@@ -19,6 +19,10 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TimelineRenderLayoutComponent } from 'src/app/pages/timeline-render/components/timeline-render-layout.component';
 import { buildTimelineSceneViewModel } from 'src/app/pages/timeline-render/timeline-render-scene-builder';
+import {
+  TimelineLegendColumnLayout,
+  TimelineSceneLegendViewModel,
+} from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
 import { StyleStoreLike } from 'src/app/store/domain/style-store';
 import { Timeline } from 'src/app/store/domain/timeline';
@@ -173,5 +177,77 @@ describe('TimelineRenderLayoutComponent', () => {
     fixture.componentRef.setInput('interactiveMode', true);
     fixture.detectChanges();
     expect(stubFrame.staticExport()).toBeFalse();
+  });
+
+  it('omits legend-host when legendPaneWidthPx is 0 and renders right-side legend column when active', () => {
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.legend-host'))).toBeNull();
+    expect(component.measureLegendHeightPx()).toBe(0);
+
+    const activeLegend: TimelineSceneLegendViewModel = {
+      columnLayout: TimelineLegendColumnLayout.SINGLE_COLUMN,
+      paneWidthPx: 280,
+      estimatedHeightPx: 140,
+      hasEvents: false,
+      severities: [],
+      cards: [
+        {
+          typeId: 1,
+          typeLabel: 'Pod',
+          icon: 'deployed_code',
+          chipBackgroundColorCss: 'rgba(30, 30, 30, 1)',
+          chipForegroundColorCss: 'rgba(255, 255, 255, 1)',
+          hasLightChipBackground: false,
+          rowCount: 1,
+          rowCountLabel: '1 row',
+          revisions: [],
+          events: [
+            {
+              key: 'audit',
+              label: 'k8s_audit',
+              colorCss: 'rgba(25, 118, 210, 1)',
+            },
+          ],
+        },
+      ],
+      leftColumnCards: [
+        {
+          typeId: 1,
+          typeLabel: 'Pod',
+          icon: 'deployed_code',
+          chipBackgroundColorCss: 'rgba(30, 30, 30, 1)',
+          chipForegroundColorCss: 'rgba(255, 255, 255, 1)',
+          hasLightChipBackground: false,
+          rowCount: 1,
+          rowCountLabel: '1 row',
+          revisions: [],
+          events: [
+            {
+              key: 'audit',
+              label: 'k8s_audit',
+              colorCss: 'rgba(25, 118, 210, 1)',
+            },
+          ],
+        },
+      ],
+      rightColumnCards: [],
+    };
+
+    const sceneWithLegend = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 1, heightPx: 50 }],
+      overlay: null,
+      legend: activeLegend,
+    });
+    fixture.componentRef.setInput('scene', sceneWithLegend);
+    fixture.detectChanges();
+
+    expect(
+      fixture.debugElement.query(By.css('.composite-canvas.with-legend')),
+    ).not.toBeNull();
+    expect(fixture.debugElement.query(By.css('.legend-host'))).not.toBeNull();
+    expect(component.measureLegendHeightPx()).toBeGreaterThan(0);
   });
 });

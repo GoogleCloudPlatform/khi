@@ -87,8 +87,10 @@
   <svg
     class="vector-layer"
     [attr.height]="sceneVm.stageHeightPx"
-    [attr.viewBox]="'0 0 ' + sceneVm.stageWidthPx + ' ' + sceneVm.stageHeightPx"
-    [attr.width]="sceneVm.stageWidthPx"
+    [attr.viewBox]="
+      '0 0 ' + sceneVm.timelineStageWidthPx + ' ' + sceneVm.stageHeightPx
+    "
+    [attr.width]="sceneVm.timelineStageWidthPx"
   >
     @for (conn of sceneVm.connectors; track conn.id) {
       <g class="connector-group" [style.--palette-main]="conn.colors.main">

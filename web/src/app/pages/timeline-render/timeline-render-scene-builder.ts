@@ -33,6 +33,10 @@ import {
   TimelineSpanLabelPlacement,
 } from 'src/app/common/schema/timeline-render-types';
 import {
+  EMPTY_TIMELINE_SCENE_LEGEND,
+  TimelineSceneLegendViewModel,
+} from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
+import {
   CalloutItemViewModel,
   ConnectorItemViewModel,
   ConnectorPathGeometry,
@@ -190,15 +194,17 @@ export function extractTimelineRowMetrics(
 }
 
 /**
- * Resolves clamped horizontal stage, index pane, gutter boundary, and chart viewport widths in CSS pixels.
+ * Resolves clamped horizontal stage, index pane, gutter boundary, chart viewport, and legend widths in CSS pixels.
  */
 export function resolveSceneHorizontalBounds(
   rawIndexPaneWidthPx: number,
   requiredDeckWidthPx = 0,
+  legendPaneWidthPx = 0,
 ): SceneHorizontalBounds {
   return resolveHorizontalStageGeometry(
     rawIndexPaneWidthPx,
     requiredDeckWidthPx,
+    legendPaneWidthPx,
   );
 }
 
@@ -997,20 +1003,29 @@ export function buildSpanViewModels(
 }
 
 /**
- * Computes the complete geometry and layout ViewModel for all timeline annotations and deck cards.
+ * Computes the complete geometry and layout ViewModel for all timeline annotations, right-side legend, and deck cards.
  */
 export function buildTimelineSceneViewModel(
   input: TimelineSceneLayoutInput,
 ): TimelineSceneViewModel {
   const measureText = input.measureText ?? defaultTextWidthMeasurer;
+  const legend: TimelineSceneLegendViewModel =
+    input.legend ?? EMPTY_TIMELINE_SCENE_LEGEND;
   const deckPlan =
     input.deckPlan ??
     planExcerptDeckLayout(input.overlay?.excerpts ?? [], measureText);
-  const { indexPaneWidthPx, chartLeftPx, chartViewportWidthPx, stageWidthPx } =
-    resolveSceneHorizontalBounds(
-      input.indexPaneWidthPx,
-      deckPlan.requiredDeckWidthPx,
-    );
+  const {
+    indexPaneWidthPx,
+    chartLeftPx,
+    chartViewportWidthPx,
+    timelineStageWidthPx,
+    legendPaneWidthPx,
+    stageWidthPx,
+  } = resolveSceneHorizontalBounds(
+    input.indexPaneWidthPx,
+    deckPlan.requiredDeckWidthPx,
+    legend.paneWidthPx,
+  );
   const toStageX = createStageTimeProjector(
     input.viewportLeftTimeMs,
     chartLeftPx,
@@ -1026,23 +1041,31 @@ export function buildTimelineSceneViewModel(
     );
   const markerPlacements = packMarkerLanes(
     visibleMarkers,
-    stageWidthPx,
+    timelineStageWidthPx,
     toStageX,
     measureText,
   );
   const {
     topBandHeightPx,
     timelineFrameHeightPx,
-    stageHeightPx,
+    stageHeightPx: timelineStageHeightPx,
     rowBoundsList,
     rowBoundsById,
   } = computeStageRowLayout(input.rows, markerPlacements.laneCount);
+  const effectiveLegendHeightPx =
+    legendPaneWidthPx > 0
+      ? Math.max(legend.estimatedHeightPx, input.measuredLegendHeightPx ?? 0)
+      : 0;
+  const stageHeightPx = Math.max(
+    timelineStageHeightPx,
+    topBandHeightPx + effectiveLegendHeightPx,
+  );
   const resolveColors = createPaletteColorResolver(input.overlay?.palette);
 
   const markers = buildMarkerViewModels(
     markerPlacements.items,
     topBandHeightPx,
-    stageHeightPx,
+    timelineStageHeightPx,
     rowBoundsById,
     resolveColors,
   );
@@ -1051,6 +1074,7 @@ export function buildTimelineSceneViewModel(
     input.overlay?.excerpts ?? [],
     deckPlan,
     chartLeftPx,
+    timelineStageWidthPx,
     stageWidthPx,
     topBandHeightPx,
     stageHeightPx,
@@ -1068,9 +1092,9 @@ export function buildTimelineSceneViewModel(
   const spans = buildSpanViewModels(
     visibleSpans,
     chartLeftPx,
-    stageWidthPx,
+    timelineStageWidthPx,
     topBandHeightPx,
-    stageHeightPx,
+    timelineStageHeightPx,
     rowBoundsById,
     toStageX,
     resolveColors,
@@ -1100,8 +1124,8 @@ export function buildTimelineSceneViewModel(
     toStageX,
     resolveColors,
     chartLeftPx,
-    stageWidthPx,
-    stageHeightPx,
+    timelineStageWidthPx,
+    timelineStageHeightPx,
     measureText,
     overlayObstacles,
   );
@@ -1109,9 +1133,9 @@ export function buildTimelineSceneViewModel(
   const callouts = buildCalloutViewModels(
     input.overlay?.callouts ?? [],
     chartLeftPx,
-    stageWidthPx,
+    timelineStageWidthPx,
     topBandHeightPx,
-    stageHeightPx,
+    timelineStageHeightPx,
     rowBoundsById,
     toStageX,
     resolveColors,
@@ -1132,9 +1156,12 @@ export function buildTimelineSceneViewModel(
     indexPaneWidthPx,
     chartLeftPx,
     chartViewportWidthPx,
+    timelineStageWidthPx,
+    legendPaneWidthPx,
     stageWidthPx,
     topBandHeightPx,
     timelineFrameHeightPx,
+    timelineStageHeightPx,
     stageHeightPx,
     estimatedTotalHeightPx:
       stageHeightPx + excerptResult.deck.estimatedHeightPx,
@@ -1147,6 +1174,7 @@ export function buildTimelineSceneViewModel(
     connectors,
     callouts,
     excerptPins: excerptResult.pins,
+    legend,
     deck: excerptResult.deck,
   };
 }
@@ -2117,6 +2145,7 @@ function buildExcerptPinsAndDeck(
   excerpts: readonly TimelineResolvedExcerptCard[],
   deckPlan: ExcerptDeckLayoutPlan,
   chartLeftPx: number,
+  timelineStageWidthPx: number,
   stageWidthPx: number,
   topBandHeightPx: number,
   stageHeightPx: number,
@@ -2154,7 +2183,7 @@ function buildExcerptPinsAndDeck(
   const positionedPins = resolveExcerptPinPositions(
     visibleExcerpts,
     chartLeftPx,
-    stageWidthPx,
+    timelineStageWidthPx,
     fallbackPinY,
     rowBoundsById,
     toStageX,

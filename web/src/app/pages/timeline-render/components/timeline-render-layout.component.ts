@@ -24,6 +24,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { TimelineEvidenceDeckComponent } from 'src/app/pages/timeline-render/components/timeline-evidence-deck.component';
+import { TimelineSceneLegendComponent } from 'src/app/pages/timeline-render/components/timeline-scene-legend.component';
 import { TimelineSceneOverlayComponent } from 'src/app/pages/timeline-render/components/timeline-scene-overlay.component';
 import {
   TimelineSceneViewModel,
@@ -42,7 +43,7 @@ import {
 import { TimelineFrameComponent } from 'src/app/timeline/components/timeline-frame.component';
 
 /**
- * Layout dumb component combining the top marker band, timeline frame, vector overlay, and bottom evidence deck.
+ * Layout dumb component combining the top marker band, timeline frame, vector overlay, right-side legend, and bottom evidence deck.
  */
 @Component({
   selector: 'khi-timeline-render-layout',
@@ -52,6 +53,7 @@ import { TimelineFrameComponent } from 'src/app/timeline/components/timeline-fra
   imports: [
     TimelineFrameComponent,
     TimelineSceneOverlayComponent,
+    TimelineSceneLegendComponent,
     TimelineEvidenceDeckComponent,
   ],
 })
@@ -64,6 +66,8 @@ export class TimelineRenderLayoutComponent {
   );
   private readonly deckContainer =
     viewChild<ElementRef<HTMLElement>>('deckContainer');
+  private readonly legendContainer =
+    viewChild<ElementRef<HTMLElement>>('legendContainer');
 
   /**
    * Unique identifier of the currently loaded InspectionData instance.
@@ -216,6 +220,17 @@ export class TimelineRenderLayoutComponent {
   public measureDeckHeightPx(): number {
     this.evidenceDeck()?.syncMeasuredAnchors();
     const el = this.deckContainer()?.nativeElement;
+    if (!el) {
+      return 0;
+    }
+    return Math.ceil(el.getBoundingClientRect().height);
+  }
+
+  /**
+   * Measures the rendered DOM height of the right-side legend container in pixels.
+   */
+  public measureLegendHeightPx(): number {
+    const el = this.legendContainer()?.nativeElement;
     if (!el) {
       return 0;
     }

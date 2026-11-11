@@ -26,6 +26,7 @@ import {
   TimelineSceneOverlay,
   TimelineSpanPattern,
 } from 'src/app/common/schema/timeline-render-types';
+import { TimelineSceneLegendViewModel } from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
 import {
   ExcerptDeckGridPreset,
   ExcerptDeckLayoutPlan,
@@ -68,6 +69,10 @@ export interface TimelineSceneLayoutInput {
   readonly rows: readonly TimelineRowMetric[];
   /** Resolved visual overlay payload, or null when rendering an unannotated timeline. */
   readonly overlay: TimelineSceneOverlay | null;
+  /** Optional right-side legend ViewModel rendered beside the timeline chart. */
+  readonly legend?: TimelineSceneLegendViewModel;
+  /** Optional measured DOM height of the right-side legend panel in CSS pixels. */
+  readonly measuredLegendHeightPx?: number;
   /** Optional text width measurer used to size bottom evidence deck columns deterministically. */
   readonly measureText?: TextWidthMeasurer;
   /** Optional precomputed bottom deck layout plan to avoid re-measuring card text. */
@@ -435,22 +440,28 @@ export interface ExcerptDeckViewModel {
 }
 
 /**
- * Complete layout ViewModel for the timeline stage overlay and bottom evidence deck.
+ * Complete layout ViewModel for the timeline stage overlay, right-side legend, and bottom evidence deck.
  */
 export interface TimelineSceneViewModel {
   /** Fitted width of the left resource hierarchy index pane in CSS pixels. */
   readonly indexPaneWidthPx: number;
   /** Left X coordinate where the chart viewport begins in CSS pixels. */
   readonly chartLeftPx: number;
-  /** Width of the right timeline chart viewport in CSS pixels. */
+  /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Total horizontal stage width in CSS pixels. */
+  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  readonly timelineStageWidthPx: number;
+  /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
+  readonly legendPaneWidthPx: number;
+  /** Total horizontal stage width including the right-side legend in CSS pixels. */
   readonly stageWidthPx: number;
   /** Height reserved above the timeline frame for staggered marker pills in CSS pixels. */
   readonly topBandHeightPx: number;
   /** Height of the timeline frame including ruler header and rows in CSS pixels. */
   readonly timelineFrameHeightPx: number;
   /** Combined height of the top marker band and timeline frame in CSS pixels. */
+  readonly timelineStageHeightPx: number;
+  /** Effective vertical height of the upper stage (max of timeline stage and top band + legend) in CSS pixels. */
   readonly stageHeightPx: number;
   /** Total vertical capture height of the rendered scene in CSS pixels. */
   readonly estimatedTotalHeightPx: number;
@@ -472,12 +483,14 @@ export interface TimelineSceneViewModel {
   readonly callouts: readonly CalloutItemViewModel[];
   /** Positioned timeline pins and vertical drop stems linked to evidence deck cards. */
   readonly excerptPins: readonly ExcerptPinViewModel[];
+  /** Right-side timeline legend ViewModel grouped by visible TimelineTypes. */
+  readonly legend: TimelineSceneLegendViewModel;
   /** Bottom synchronized evidence deck grid and S-curve tether channel. */
   readonly deck: ExcerptDeckViewModel;
 }
 
 /**
- * Clamped horizontal bounds of the timeline stage and chart viewport in CSS pixels.
+ * Clamped horizontal bounds of the timeline stage, chart viewport, and legend column in CSS pixels.
  */
 export interface SceneHorizontalBounds {
   /** Clamped width of the left resource index pane in CSS pixels. */
@@ -486,7 +499,11 @@ export interface SceneHorizontalBounds {
   readonly chartLeftPx: number;
   /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Total horizontal stage width in CSS pixels. */
+  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  readonly timelineStageWidthPx: number;
+  /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
+  readonly legendPaneWidthPx: number;
+  /** Total horizontal stage width including the right-side legend in CSS pixels. */
   readonly stageWidthPx: number;
 }
 

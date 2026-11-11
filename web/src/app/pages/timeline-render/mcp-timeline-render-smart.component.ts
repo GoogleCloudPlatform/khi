@@ -36,19 +36,23 @@ import {
   TimelineSceneOverlay,
 } from 'src/app/common/schema/timeline-render-types';
 import { TimelineRenderLayoutComponent } from 'src/app/pages/timeline-render/components/timeline-render-layout.component';
+import { buildTimelineSceneLegendViewModel } from 'src/app/pages/timeline-render/timeline-render-legend-builder';
 import {
   buildTimelineSceneViewModel,
   extractTimelineRowMetrics,
 } from 'src/app/pages/timeline-render/timeline-render-scene-builder';
+import { TimelineSceneLegendViewModel } from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
 import {
   TimelineSceneViewModel,
   TimelineSessionJumpTarget,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
 import {
   ExcerptDeckLayoutPlan,
+  MIN_CHART_VIEWPORT_WIDTH_PX,
   MIN_INDEX_PANE_WIDTH_PX,
   TIMELINE_RENDER_HORIZONTAL_OVERDRAW_PX,
   TIMELINE_TEXT_WIDTH_MEASURER,
+  calculateTimelineFrameHeightPx,
   calculateTimelineStageDimensions,
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
@@ -86,6 +90,18 @@ const NOOP_PROGRESS_UPDATOR: ProgressDialogStatusUpdator = {
 interface ViewportTimeRange {
   readonly viewStartTimeMs: number;
   readonly viewEndTimeMs: number;
+}
+
+interface ViewportTimeRangeNs {
+  readonly viewStartTimeNs: bigint;
+  readonly viewEndTimeNs: bigint;
+}
+
+interface AppliedViewportSnapshot {
+  readonly viewStartTimeNs: bigint;
+  readonly viewEndTimeNs: bigint;
+  readonly pixelsPerNs: number;
+  readonly chartViewportWidthPx: number;
 }
 
 interface SelectedTimelinesResult {
@@ -194,6 +210,12 @@ export class McpTimelineRenderSmartComponent implements OnInit {
 
   protected readonly hoveredBadge = signal<string | null>(null);
 
+  protected readonly appliedViewport = signal<AppliedViewportSnapshot | null>(
+    null,
+  );
+
+  protected readonly measuredLegendHeightPx = signal<number>(0);
+
   protected readonly styleStore = computed<StyleStoreLike>(() => {
     return this.styleOverrideService;
   });
@@ -206,11 +228,58 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     return generateDefaultRulerStyle(this.styleStore());
   });
 
+  protected readonly legendViewModel = computed<TimelineSceneLegendViewModel>(
+    () => {
+      const timelines = this.renderedTimelines();
+      const styleStore = this.styleStore();
+      const snapshot = this.appliedViewport();
+      const currentLeftNs = this.viewportLeftTimeNs();
+      const currentPixelsPerNs = this.pixelsPerNs();
+
+      let viewStartTimeNs = currentLeftNs;
+      let viewEndTimeNs = currentLeftNs;
+      if (
+        snapshot !== null &&
+        currentLeftNs === snapshot.viewStartTimeNs &&
+        currentPixelsPerNs === snapshot.pixelsPerNs
+      ) {
+        viewStartTimeNs = snapshot.viewStartTimeNs;
+        viewEndTimeNs = snapshot.viewEndTimeNs;
+      } else {
+        const chartWidthPx =
+          snapshot?.chartViewportWidthPx ?? MIN_CHART_VIEWPORT_WIDTH_PX;
+        const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
+        const durationNs = BigInt(
+          Math.max(1, Math.round(chartWidthPx / safeScale)),
+        );
+        viewEndTimeNs = viewStartTimeNs + durationNs;
+      }
+
+      const timelineFrameHeightPx = calculateTimelineFrameHeightPx(
+        timelines,
+        styleStore,
+      );
+      return buildTimelineSceneLegendViewModel({
+        timelines,
+        styleStore,
+        viewStartTimeNs,
+        viewEndTimeNs,
+        timelineFrameHeightPx,
+        measureText: this.measureText,
+      });
+    },
+  );
+
   protected readonly sceneViewModel = computed<TimelineSceneViewModel>(() => {
     const rows = extractTimelineRowMetrics(
       this.renderedTimelines(),
       this.styleStore(),
     );
+    const snapshot = this.appliedViewport();
+    const isAppliedSnapshot =
+      snapshot !== null &&
+      this.viewportLeftTimeNs() === snapshot.viewStartTimeNs &&
+      this.pixelsPerNs() === snapshot.pixelsPerNs;
     return buildTimelineSceneViewModel({
       indexPaneWidthPx: this.indexPaneWidthPx(),
       viewportLeftTimeMs: BigIntTimeUtil.NsToNumberMs(
@@ -219,6 +288,10 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       pixelsPerMs: this.pixelsPerNs() * 1_000_000,
       rows,
       overlay: this.activeOverlay(),
+      legend: this.legendViewModel(),
+      measuredLegendHeightPx: isAppliedSnapshot
+        ? this.measuredLegendHeightPx()
+        : undefined,
       measureText: this.measureText,
       deckPlan: this.activeDeckPlan(),
     });
@@ -351,20 +424,39 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     this.renderedTimelines.set(rendered);
     this.timezoneShiftHours.set(params.timezoneShiftHours ?? 0);
     this.activeOverlay.set(params.overlay ?? null);
+    this.measuredLegendHeightPx.set(0);
+
+    const requestedRangeNs = this.resolveRequestedViewportNs(
+      params.viewStartTimeMs,
+      params.viewEndTimeMs,
+    );
+    const timelineFrameHeightPx = calculateTimelineFrameHeightPx(
+      rendered,
+      this.styleStore(),
+    );
+    const initialLegend = buildTimelineSceneLegendViewModel({
+      timelines: rendered,
+      styleStore: this.styleStore(),
+      viewStartTimeNs: requestedRangeNs.viewStartTimeNs,
+      viewEndTimeNs: requestedRangeNs.viewEndTimeNs,
+      timelineFrameHeightPx,
+      measureText: this.measureText,
+    });
 
     const dimensions = calculateTimelineStageDimensions(
       rendered,
       this.styleStore(),
       this.measureText,
       params.overlay,
+      initialLegend.paneWidthPx,
     );
     this.indexPaneWidthPx.set(dimensions.indexPaneWidthPx);
     this.activeDeckPlan.set(dimensions.deckPlan);
 
     const { viewStartTimeMs, viewEndTimeMs } = this.applyHorizontalViewport(
       dimensions.chartViewportWidthPx,
-      params.viewStartTimeMs,
-      params.viewEndTimeMs,
+      requestedRangeNs.viewStartTimeNs,
+      requestedRangeNs.viewEndTimeNs,
     );
 
     if (this.isDestroyed) {
@@ -381,6 +473,12 @@ export class McpTimelineRenderSmartComponent implements OnInit {
 
     this.appRef.tick();
 
+    const domLegendHeightPx = this.renderLayout().measureLegendHeightPx();
+    if (domLegendHeightPx > 0) {
+      this.measuredLegendHeightPx.set(domLegendHeightPx);
+      this.appRef.tick();
+    }
+
     const vm = this.sceneViewModel();
     const measuredDeckHeightPx = this.renderLayout().measureDeckHeightPx();
     const deckHeightPx =
@@ -390,7 +488,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     const height = vm.stageHeightPx + deckHeightPx;
 
     return {
-      width: dimensions.stageWidthPx,
+      width: vm.stageWidthPx,
       height,
       renderedCount: rendered.length,
       totalMatched: selection.matched.length,
@@ -682,11 +780,10 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     return result;
   }
 
-  private applyHorizontalViewport(
-    chartViewportWidthPx: number,
+  private resolveRequestedViewportNs(
     requestedStartTimeMs?: number,
     requestedEndTimeMs?: number,
-  ): ViewportTimeRange {
+  ): ViewportTimeRangeNs {
     const minLogNs = this.minQueryLogTimeNs();
     const maxLogNs = this.maxQueryLogTimeNs();
     const viewStartTimeNs =
@@ -697,6 +794,14 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       requestedEndTimeMs !== undefined
         ? BigInt(Math.round(requestedEndTimeMs)) * 1_000_000n
         : maxLogNs;
+    return { viewStartTimeNs, viewEndTimeNs };
+  }
+
+  private applyHorizontalViewport(
+    chartViewportWidthPx: number,
+    viewStartTimeNs: bigint,
+    viewEndTimeNs: bigint,
+  ): ViewportTimeRange {
     const durationNs = Math.max(
       1_000_000,
       Number(viewEndTimeNs - viewStartTimeNs),
@@ -707,6 +812,12 @@ export class McpTimelineRenderSmartComponent implements OnInit {
 
     this.pendingPixelsPerNs = pixelsPerNs;
     this.pendingViewportLeftTimeNs = viewStartTimeNs;
+    this.appliedViewport.set({
+      viewStartTimeNs,
+      viewEndTimeNs,
+      pixelsPerNs,
+      chartViewportWidthPx,
+    });
     this.pixelsPerNs.set(pixelsPerNs);
     this.viewportLeftTimeNs.set(viewStartTimeNs);
 

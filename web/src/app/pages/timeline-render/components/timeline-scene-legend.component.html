@@ -1,0 +1,209 @@
+<!--
+ Copyright 2026 Google LLC
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+
+@let legendVm = legend();
+
+@if (legendVm.columnLayout !== TimelineLegendColumnLayout.HIDDEN) {
+  <aside class="scene-legend-root">
+    <div class="legend-header-band">
+      <div class="header-title-row">
+        <mat-icon class="header-icon">timeline</mat-icon>
+        <span class="header-title">Legend</span>
+      </div>
+
+      @if (legendVm.hasEvents) {
+        <div
+          class="severity-flow"
+          [style.--anatomy-upper]="anatomyUpperColorCss()"
+        >
+          <span class="anatomy-lead">
+            <svg
+              class="anatomy-diamond"
+              height="12"
+              viewBox="0 0 14 14"
+              width="12"
+            >
+              <polygon
+                class="anatomy-upper-half"
+                points="7,1 12.4,6.4 1.6,6.4"
+              />
+              <polygon
+                class="anatomy-lower-half"
+                points="1.6,6.4 13,7 7,13 1,7"
+              />
+              <polygon class="diamond-outline" points="7,1 13,7 7,13 1,7" />
+            </svg>
+            <span class="anatomy-text">Upper = Severity:</span>
+          </span>
+
+          @for (sev of legendVm.severities; track sev.id) {
+            <span
+              class="severity-item"
+              [style.--sev-bg]="sev.backgroundColorCss"
+              [style.--sev-fg]="sev.foregroundColorCss"
+            >
+              <svg
+                class="severity-diamond"
+                height="10"
+                viewBox="0 0 14 14"
+                width="10"
+              >
+                <polygon
+                  class="severity-upper-half"
+                  points="7,1 12.4,6.4 1.6,6.4"
+                />
+                <polygon
+                  class="diamond-neutral-half"
+                  points="1.6,6.4 13,7 7,13 1,7"
+                />
+                <polygon class="diamond-outline" points="7,1 13,7 7,13 1,7" />
+              </svg>
+              <span
+                class="severity-pill"
+                [class.light-pill]="sev.hasLightBackground"
+              >
+                {{ sev.label }}
+              </span>
+            </span>
+          }
+
+          <span class="anatomy-suffix">&middot; Lower = Log Type</span>
+        </div>
+      } @else {
+        <div class="header-subtitle">Observed resource revision states</div>
+      }
+    </div>
+
+    <div
+      class="legend-cards-body"
+      [class.cols-1]="
+        legendVm.columnLayout === TimelineLegendColumnLayout.SINGLE_COLUMN
+      "
+      [class.cols-2]="
+        legendVm.columnLayout === TimelineLegendColumnLayout.TWO_COLUMN
+      "
+    >
+      @for (col of columns(); track col.area) {
+        <div
+          class="legend-column"
+          [class.col-left]="col.area === 'col-left'"
+          [class.col-right]="col.area === 'col-right'"
+        >
+          @for (card of col.cards; track card.typeId) {
+            <section class="legend-type-card">
+              <div
+                class="type-card-header"
+                [class.no-icon]="!card.icon"
+                [style.--chip-bg]="card.chipBackgroundColorCss"
+                [style.--chip-fg]="card.chipForegroundColorCss"
+              >
+                @if (card.icon) {
+                  <mat-icon class="type-icon">{{ card.icon }}</mat-icon>
+                }
+                <span
+                  class="type-chip"
+                  [class.light-chip]="card.hasLightChipBackground"
+                >
+                  {{ card.typeLabel }}
+                </span>
+                <span class="row-count">{{ card.rowCountLabel }}</span>
+              </div>
+
+              <div class="type-card-body">
+                @if (card.revisions.length > 0) {
+                  <div class="legend-section">
+                    <div class="section-title">REVISIONS</div>
+                    <div class="revision-list">
+                      @for (rev of card.revisions; track rev.key) {
+                        <div class="revision-item">
+                          <div
+                            class="revision-swatch"
+                            [class.style-deleted]="
+                              rev.style === RevisionStateStyle.DELETED
+                            "
+                            [class.style-normal]="
+                              rev.style === RevisionStateStyle.NORMAL
+                            "
+                            [class.style-partial-info]="
+                              rev.style === RevisionStateStyle.PARTIAL_INFO
+                            "
+                            [style.--rev-border]="rev.baseColorCss"
+                            [style.--rev-fill]="rev.fillColorCss"
+                            [style.--rev-icon-color]="rev.iconColorCss"
+                            [style.--rev-stripe-alt]="rev.stripeAltFillColorCss"
+                          >
+                            @if (rev.icon) {
+                              <mat-icon class="swatch-icon">{{
+                                rev.icon
+                              }}</mat-icon>
+                            }
+                          </div>
+                          <span class="revision-label">{{ rev.label }}</span>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+
+                @if (card.events.length > 0) {
+                  <div class="legend-section">
+                    <div class="section-title">EVENTS (LOWER DIAMOND)</div>
+                    <div class="event-list">
+                      @for (ev of card.events; track ev.key) {
+                        <span
+                          class="event-item"
+                          [style.--event-color]="ev.colorCss"
+                        >
+                          <svg
+                            class="event-diamond"
+                            height="13"
+                            viewBox="0 0 14 14"
+                            width="13"
+                          >
+                            <polygon
+                              class="diamond-neutral-half"
+                              points="7,1 12.4,6.4 1.6,6.4"
+                            />
+                            <polygon
+                              class="event-lower-half"
+                              points="1.6,6.4 13,7 7,13 1,7"
+                            />
+                            <line
+                              class="diamond-split-line"
+                              x1="1.6"
+                              x2="12.4"
+                              y1="6.4"
+                              y2="6.4"
+                            />
+                            <polygon
+                              class="diamond-outline"
+                              points="7,1 13,7 7,13 1,7"
+                            />
+                          </svg>
+                          <span class="event-label">{{ ev.label }}</span>
+                        </span>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+    </div>
+  </aside>
+}

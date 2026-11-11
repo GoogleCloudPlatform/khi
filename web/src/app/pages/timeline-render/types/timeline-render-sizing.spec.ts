@@ -23,11 +23,14 @@ import {
 import {
   ExcerptDeckGridPreset,
   ExcerptDeckLayoutPlan,
+  LEGEND_SINGLE_COL_WIDTH_PX,
+  LEGEND_TWO_COL_WIDTH_PX,
   MAX_DECK_CARD_WIDTH_PX,
   MAX_FOUR_COL_CARD_WIDTH_PX,
   MAX_INDEX_PANE_WIDTH_PX,
   MAX_STAGE_WIDTH_PX,
   MIN_CHART_VIEWPORT_WIDTH_PX,
+  MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX,
   MIN_INDEX_PANE_WIDTH_PX,
   TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
   TIMELINE_GUTTER_WIDTH_PX,
@@ -40,6 +43,7 @@ import {
   getExcerptActionLabel,
   getExcerptKindLabel,
   planExcerptDeckLayout,
+  resolveHorizontalStageGeometry,
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { TimelineType } from 'src/app/store/domain/style';
 import { StyleStoreLike } from 'src/app/store/domain/style-store';
@@ -118,6 +122,7 @@ describe('timeline-render-sizing', () => {
     readonly timelines: readonly ReadonlyDomainElement<Timeline>[];
     readonly styleStore: StyleStoreLike;
     readonly overlay?: TimelineSceneOverlay | null;
+    readonly legendPaneWidthPx?: number;
     readonly want: Omit<TimelineStageDimensions, 'deckPlan'>;
   }
 
@@ -129,6 +134,11 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
         chartViewportWidthPx: MIN_CHART_VIEWPORT_WIDTH_PX,
+        timelineStageWidthPx:
+          MIN_INDEX_PANE_WIDTH_PX +
+          TIMELINE_GUTTER_WIDTH_PX +
+          MIN_CHART_VIEWPORT_WIDTH_PX,
+        legendPaneWidthPx: 0,
         stageWidthPx:
           MIN_INDEX_PANE_WIDTH_PX +
           TIMELINE_GUTTER_WIDTH_PX +
@@ -146,6 +156,8 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
+        timelineStageWidthPx: 1588,
+        legendPaneWidthPx: 0,
         stageWidthPx: 1588,
         timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
@@ -160,6 +172,8 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 459,
         chartViewportWidthPx: 1280,
+        timelineStageWidthPx: 459 + 8 + 1280,
+        legendPaneWidthPx: 0,
         stageWidthPx: 459 + 8 + 1280,
         timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
@@ -171,6 +185,11 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: MAX_INDEX_PANE_WIDTH_PX,
         chartViewportWidthPx: MIN_CHART_VIEWPORT_WIDTH_PX,
+        timelineStageWidthPx:
+          MAX_INDEX_PANE_WIDTH_PX +
+          TIMELINE_GUTTER_WIDTH_PX +
+          MIN_CHART_VIEWPORT_WIDTH_PX,
+        legendPaneWidthPx: 0,
         stageWidthPx:
           MAX_INDEX_PANE_WIDTH_PX +
           TIMELINE_GUTTER_WIDTH_PX +
@@ -191,6 +210,8 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
+        timelineStageWidthPx: 1588,
+        legendPaneWidthPx: 0,
         stageWidthPx: 1588,
         timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
@@ -218,6 +239,8 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 403,
         chartViewportWidthPx: 1280,
+        timelineStageWidthPx: 403 + 8 + 1280,
+        legendPaneWidthPx: 0,
         stageWidthPx: 403 + 8 + 1280,
         timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
@@ -244,6 +267,8 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 336,
         chartViewportWidthPx: 1280,
+        timelineStageWidthPx: 336 + 8 + 1280,
+        legendPaneWidthPx: 0,
         stageWidthPx: 336 + 8 + 1280,
         timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
@@ -263,6 +288,8 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 2058 - 308,
+        timelineStageWidthPx: 2058,
+        legendPaneWidthPx: 0,
         stageWidthPx: 2058,
         timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
@@ -281,7 +308,45 @@ describe('timeline-render-sizing', () => {
       want: {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24 - 308,
+        timelineStageWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24,
+        legendPaneWidthPx: 0,
         stageWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+      },
+    },
+    {
+      desc: 'expands total stage width by LEGEND_SINGLE_COL_WIDTH_PX without shrinking 1280px chart viewport',
+      timelines: [makeTimeline(1, 'pod', 1)],
+      styleStore: defaultStyleStore,
+      legendPaneWidthPx: LEGEND_SINGLE_COL_WIDTH_PX,
+      want: {
+        indexPaneWidthPx: 300,
+        chartViewportWidthPx: 1280,
+        timelineStageWidthPx: 1588,
+        legendPaneWidthPx: 280,
+        stageWidthPx: 1868,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+      },
+    },
+    {
+      desc: 'expands total stage width by LEGEND_TWO_COL_WIDTH_PX and coordinates with wider evidence deck',
+      // 3 wide diff cards require 2226px total stage width (88-char diff line -> 88*7+106+4 = 726 -> 24+3*726+24 = 2226).
+      timelines: [makeTimeline(1, 'pod', 1)],
+      styleStore: defaultStyleStore,
+      overlay: {
+        excerpts: [
+          makeExcerptCard('e1', TimelineExcerptKind.DIFF, 'x'.repeat(88)),
+          makeExcerptCard('e2', TimelineExcerptKind.DIFF, 'short'),
+          makeExcerptCard('e3', TimelineExcerptKind.LOG, 'short'),
+        ],
+      },
+      legendPaneWidthPx: LEGEND_TWO_COL_WIDTH_PX,
+      want: {
+        indexPaneWidthPx: 300,
+        chartViewportWidthPx: 2226 - 464 - 308,
+        timelineStageWidthPx: 2226 - 464,
+        legendPaneWidthPx: 464,
+        stageWidthPx: 2226,
         timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
@@ -294,15 +359,38 @@ describe('timeline-render-sizing', () => {
         tc.styleStore,
         fixedCharWidthMeasurer,
         tc.overlay,
+        tc.legendPaneWidthPx,
       );
       expect({
         indexPaneWidthPx: got.indexPaneWidthPx,
         chartViewportWidthPx: got.chartViewportWidthPx,
+        timelineStageWidthPx: got.timelineStageWidthPx,
+        legendPaneWidthPx: got.legendPaneWidthPx,
         stageWidthPx: got.stageWidthPx,
         timelineFrameHeightPx: got.timelineFrameHeightPx,
       }).toEqual(tc.want);
     });
   }
+
+  it('should clamp chartViewportWidthPx down toward MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX when index plus legend exceed MAX_STAGE_WIDTH_PX', () => {
+    const clamped = resolveHorizontalStageGeometry(
+      MAX_INDEX_PANE_WIDTH_PX,
+      0,
+      1900,
+    );
+    expect(clamped.chartLeftPx).toBe(
+      MAX_INDEX_PANE_WIDTH_PX + TIMELINE_GUTTER_WIDTH_PX,
+    );
+    expect(clamped.chartViewportWidthPx).toBe(
+      MAX_STAGE_WIDTH_PX -
+        1900 -
+        (MAX_INDEX_PANE_WIDTH_PX + TIMELINE_GUTTER_WIDTH_PX),
+    );
+    expect(clamped.chartViewportWidthPx).toBeGreaterThanOrEqual(
+      MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX,
+    );
+    expect(clamped.stageWidthPx).toBe(MAX_STAGE_WIDTH_PX);
+  });
 
   interface DeckPlanCase {
     readonly desc: string;

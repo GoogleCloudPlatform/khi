@@ -30,19 +30,35 @@ import {
 } from 'src/app/common/schema/timeline-render-types';
 import { TimelineEvidenceDeckComponent } from 'src/app/pages/timeline-render/components/timeline-evidence-deck.component';
 import { TimelineRenderLayoutComponent } from 'src/app/pages/timeline-render/components/timeline-render-layout.component';
+import { TimelineSceneLegendComponent } from 'src/app/pages/timeline-render/components/timeline-scene-legend.component';
 import { TimelineSceneOverlayComponent } from 'src/app/pages/timeline-render/components/timeline-scene-overlay.component';
 import {
   McpTimelineRenderSmartComponent,
   TIMELINE_SESSION_URL_OPENER,
 } from 'src/app/pages/timeline-render/mcp-timeline-render-smart.component';
-import { TIMELINE_TEXT_WIDTH_MEASURER } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
+import {
+  LEGEND_SINGLE_COL_WIDTH_PX,
+  LEGEND_TWO_COL_WIDTH_PX,
+  TIMELINE_TEXT_WIDTH_MEASURER,
+} from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { WorkbenchClientService } from 'src/app/services/api/workbench/workbench-client.service';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { StyleOverrideService } from 'src/app/services/style-override.service';
 import { TimelineFrameComponent } from 'src/app/timeline/components/timeline-frame.component';
-import { Timeline, TimelinePathNode } from 'src/app/store/domain/timeline';
-import { TimelineType } from 'src/app/store/domain/style';
+import {
+  Event,
+  Revision,
+  Timeline,
+  TimelinePathNode,
+} from 'src/app/store/domain/timeline';
+import {
+  LogType,
+  RevisionState,
+  RevisionStateStyle,
+  Severity,
+  TimelineType,
+} from 'src/app/store/domain/style';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
 import { BackendFilterParams } from 'src/app/store/domain/filter/backend-filter';
@@ -101,14 +117,29 @@ const mockTimelineType: TimelineType = {
   height: 2,
 };
 
+interface FakeRevisionSpec {
+  readonly startTimeNs: bigint;
+  readonly endTimeNs: bigint;
+  readonly state: RevisionState;
+}
+
+interface FakeEventSpec {
+  readonly timestampNs: bigint;
+  readonly logType: LogType;
+  readonly severity: Severity;
+}
+
 function createFakeTimeline(
   id: number,
   pathIds: number[],
   name = `node-${id}`,
+  type: TimelineType = mockTimelineType,
+  revisions: readonly FakeRevisionSpec[] = [],
+  events: readonly FakeEventSpec[] = [],
 ): ReadonlyDomainElement<Timeline> {
   const pathNodes: TimelinePathNode[] = pathIds.map((nodeId) => ({
     id: nodeId,
-    type: mockTimelineType,
+    type,
     label: `node-${nodeId}`,
     rawLabel: `node-${nodeId}`,
   }));
@@ -116,13 +147,28 @@ function createFakeTimeline(
     id,
     name,
     rawName: name,
-    type: mockTimelineType,
+    type,
     path: pathNodes,
     layer: pathNodes.length - 1,
     revisions: [],
     events: [],
     parent: null,
     childrenCount: 0,
+    lookupRevisionsInRangeNs: (startNs: bigint, endExclusiveNs: bigint) =>
+      revisions
+        .filter((r) => r.endTimeNs > startNs && r.startTimeNs < endExclusiveNs)
+        .map((r) => ({ state: r.state }) as unknown as Revision),
+    lookupEventsInRangeNs: (startNs: bigint, endExclusiveNs: bigint) =>
+      events
+        .filter(
+          (e) => e.timestampNs >= startNs && e.timestampNs < endExclusiveNs,
+        )
+        .map(
+          (e) =>
+            ({
+              log: { logType: e.logType, severity: e.severity },
+            }) as unknown as Event,
+        ),
   } as unknown as ReadonlyDomainElement<Timeline>;
 }
 
@@ -222,7 +268,8 @@ describe('McpTimelineRenderSmartComponent', () => {
     const mockStyleOverrideService = {
       severities: [],
       timelineTypes: [mockTimelineType],
-      getTimelineType: () => mockTimelineType,
+      getTimelineType: (id: number) =>
+        id === mockTimelineType.id ? mockTimelineType : undefined,
     };
 
     await TestBed.configureTestingModule({
@@ -264,6 +311,7 @@ describe('McpTimelineRenderSmartComponent', () => {
           imports: [
             StubTimelineFrameComponent,
             TimelineSceneOverlayComponent,
+            TimelineSceneLegendComponent,
             TimelineEvidenceDeckComponent,
           ],
         },
@@ -816,6 +864,7 @@ describe('McpTimelineRenderSmartComponent', () => {
           imports: [
             StubTimelineFrameComponent,
             TimelineSceneOverlayComponent,
+            TimelineSceneLegendComponent,
             TimelineEvidenceDeckComponent,
           ],
         },
@@ -919,6 +968,7 @@ describe('McpTimelineRenderSmartComponent', () => {
           imports: [
             StubTimelineFrameComponent,
             TimelineSceneOverlayComponent,
+            TimelineSceneLegendComponent,
             TimelineEvidenceDeckComponent,
           ],
         },
@@ -1002,6 +1052,7 @@ describe('McpTimelineRenderSmartComponent', () => {
           imports: [
             StubTimelineFrameComponent,
             TimelineSceneOverlayComponent,
+            TimelineSceneLegendComponent,
             TimelineEvidenceDeckComponent,
           ],
         },
@@ -1023,5 +1074,120 @@ describe('McpTimelineRenderSmartComponent', () => {
     expect(localFixture.componentInstance['errorMessage']()).toContain(
       'Scene scn_not_found was not found',
     );
+  });
+
+  it('should automatically display single-column or two-column right-side legend and expand composite height on short 1-row timelines', async () => {
+    const containerType: TimelineType = {
+      ...mockTimelineType,
+      id: 2,
+      label: 'container',
+    };
+    const statusType: TimelineType = {
+      ...mockTimelineType,
+      id: 3,
+      label: 'status',
+    };
+    const readyState: RevisionState = {
+      id: 10,
+      label: 'Resource may be ready',
+      description: 'Ready',
+      icon: 'check',
+      style: RevisionStateStyle.NORMAL,
+      backgroundColor: { r: 0.2, g: 0.7, b: 0.3, a: 1 },
+    };
+    const deletedState: RevisionState = {
+      ...readyState,
+      id: 11,
+      label: 'Resource is deleted',
+      style: RevisionStateStyle.DELETED,
+    };
+    const auditLogType: LogType = {
+      id: 20,
+      label: 'k8s_audit',
+      description: 'Audit log',
+      backgroundColor: { r: 0.1, g: 0.5, b: 0.85, a: 1 },
+      foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
+    };
+    const errorSeverity: Severity = {
+      id: 30,
+      label: 'ERROR',
+      shortLabel: 'E',
+      order: 30,
+      backgroundColor: { r: 0.85, g: 0.15, b: 0.15, a: 1 },
+      foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
+    };
+
+    // Single short 1-row timeline with multiple revision states and events:
+    // timelineFrameHeightPx is 60 + 50 = 110, while the rendered single-column legend is taller (> 110px).
+    const singleRowTimeline = createFakeTimeline(
+      101,
+      [101],
+      'api-pod-0',
+      mockTimelineType,
+      [
+        {
+          startTimeNs: 1_100_000_000_000n,
+          endTimeNs: 1_500_000_000_000n,
+          state: readyState,
+        },
+        {
+          startTimeNs: 1_500_000_000_000n,
+          endTimeNs: 1_900_000_000_000n,
+          state: deletedState,
+        },
+      ],
+      [
+        {
+          timestampNs: 1_300_000_000_000n,
+          logType: auditLogType,
+          severity: errorSeverity,
+        },
+      ],
+    );
+    filteredTimelinesSignal.set([singleRowTimeline]);
+
+    const shortResult = await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_200_000,
+      viewEndTimeMs: 1_400_000,
+    });
+    fixture.detectChanges();
+
+    expect(shortResult.width).toBe(1588 + LEGEND_SINGLE_COL_WIDTH_PX);
+    expect(shortResult.height).toBeGreaterThan(110);
+    // Chart viewport stays 1280px, so pixelsPerNs over 200s (2e11 ns) remains 6.4e-9.
+    expect(stubFrame.pixelsPerNs()).toBe(6.4e-9);
+    expect(fixture.debugElement.query(By.css('.legend-host'))).not.toBeNull();
+
+    // Three active TimelineTypes -> switches to balanced TWO_COLUMN (464px).
+    filteredTimelinesSignal.set([
+      singleRowTimeline,
+      createFakeTimeline(102, [102], 'app', containerType, [
+        {
+          startTimeNs: 1_100_000_000_000n,
+          endTimeNs: 1_600_000_000_000n,
+          state: readyState,
+        },
+      ]),
+      createFakeTimeline(103, [103], 'Ready', statusType, [
+        {
+          startTimeNs: 1_100_000_000_000n,
+          endTimeNs: 1_600_000_000_000n,
+          state: readyState,
+        },
+      ]),
+    ]);
+
+    const twoColResult = await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_200_000,
+      viewEndTimeMs: 1_400_000,
+    });
+    fixture.detectChanges();
+
+    expect(twoColResult.width).toBe(1588 + LEGEND_TWO_COL_WIDTH_PX);
+    expect(
+      fixture.debugElement.query(By.css('.legend-cards-body.cols-2')),
+    ).not.toBeNull();
   });
 });

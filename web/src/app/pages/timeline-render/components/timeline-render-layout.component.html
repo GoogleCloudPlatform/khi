@@ -52,7 +52,13 @@
       {{ errorMessage() }}
     </div>
   } @else {
-    <div class="composite-canvas" [style.width.px]="sceneVm.stageWidthPx">
+    <div
+      class="composite-canvas"
+      [class.with-legend]="sceneVm.legendPaneWidthPx > 0"
+      [style.--legend-pane-width.px]="sceneVm.legendPaneWidthPx"
+      [style.--timeline-stage-width.px]="sceneVm.timelineStageWidthPx"
+      [style.width.px]="sceneVm.stageWidthPx"
+    >
       <div
         class="top-band-spacer"
         [style.height.px]="sceneVm.topBandHeightPx"
@@ -87,7 +93,10 @@
       </div>
 
       @if (sceneVm.hasOverlayItems) {
-        <div class="overlay-host">
+        <div
+          class="overlay-host"
+          [style.width.px]="sceneVm.timelineStageWidthPx"
+        >
           <khi-timeline-scene-overlay
             [hoveredBadge]="hoveredBadge()"
             [interactiveMode]="interactiveMode()"
@@ -95,6 +104,14 @@
             (badgeHover)="onBadgeHover($event)"
             (jumpToSession)="onJumpToSession($event)"
           ></khi-timeline-scene-overlay>
+        </div>
+      }
+
+      @if (sceneVm.legendPaneWidthPx > 0) {
+        <div #legendContainer class="legend-host">
+          <khi-timeline-scene-legend
+            [legend]="sceneVm.legend"
+          ></khi-timeline-scene-legend>
         </div>
       }
 
