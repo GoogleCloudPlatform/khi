@@ -90,7 +90,7 @@ func TestResolve_Excerpts(t *testing.T) {
 				Annotations: &Annotations{
 					DiffExcerpts: []DiffExcerpt{
 						{
-							Revision: RevisionRef{TimelineID: fx.podTimelineID, RevisionIndex: 0},
+							Revision: RevisionRef{TimelineID: idStr(fx.podTimelineID), RevisionIndex: 0},
 							Paths:    []string{"$.metadata", "$.status"},
 							Note:     maxNote,
 						},
@@ -148,7 +148,7 @@ func TestResolve_Excerpts(t *testing.T) {
 					},
 					ManifestExcerpts: []ManifestExcerpt{
 						{
-							TimelineID:    fx.nodeTimelineID,
+							TimelineID:    idStr(fx.nodeTimelineID),
 							RevisionIndex: &revZero,
 							Badge:         "BEFORE",
 							PaletteID:     "before",
@@ -156,7 +156,7 @@ func TestResolve_Excerpts(t *testing.T) {
 							Note:          "Steady Ready=True prior to incident",
 						},
 						{
-							TimelineID: fx.nodeTimelineID,
+							TimelineID: idStr(fx.nodeTimelineID),
 							Time:       &steadyPointTime,
 							Badge:      "DURING",
 							PaletteID:  "incident",
@@ -228,12 +228,12 @@ func TestResolve_Excerpts(t *testing.T) {
 				Annotations: &Annotations{
 					LogExcerpts: []LogExcerpt{
 						{
-							LogID:      fx.oomEventLogID,
-							TimelineID: fx.podTimelineID,
+							LogID:      idStr(fx.oomEventLogID),
+							TimelineID: idStr(fx.podTimelineID),
 							Note:       maxNote,
 						},
 						{
-							LogID: fx.unlinkedLogID,
+							LogID: idStr(fx.unlinkedLogID),
 						},
 					},
 				},
@@ -319,7 +319,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "diffExcerpt note exceeding maxAnnotationRunes returns INVALID_ARGUMENT",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status"}, Note: overNote}}},
+				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status"}, Note: overNote}}},
 			},
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.diffExcerpts[0].note` exceeds maximum length of 120 characters.",
@@ -328,7 +328,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "diffExcerpt unknown paletteId returns UNKNOWN_PALETTE_ID",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status"}, PaletteID: "missing"}}},
+				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status"}, PaletteID: "missing"}}},
 			},
 			wantCode: "UNKNOWN_PALETTE_ID",
 		},
@@ -341,45 +341,21 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.diffExcerpts[0].revision.timelineId` is required.",
 		},
+		// Rejects non-numeric diffExcerpt timelineId string with INVALID_ARGUMENT.
 		{
-			name: "omitted diffExcerpt paths returns INVALID_ARGUMENT",
+			name: "diffExcerpt non-numeric timelineId returns INVALID_ARGUMENT",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}}}},
+				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: "pod-1", RevisionIndex: 1}, Paths: []string{"$.status"}}}},
 			},
-			wantCode: "INVALID_ARGUMENT",
-		},
-		{
-			name: "invalid JSONPath syntax in diffExcerpt returns INVALID_ARGUMENT",
-			spec: Spec{
-				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status["}}}},
-			},
-			wantCode: "INVALID_ARGUMENT",
-		},
-		{
-			name: "unmatched diff JSONPath returns SLICE_QUERY_NOT_FOUND with guidance",
-			spec: Spec{
-				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status.noSuchCondition"}}}},
-			},
-			wantCode: "SLICE_QUERY_NOT_FOUND",
-		},
-		{
-			name: "diffExcerpt outside viewport reports revision fieldPath",
-			spec: Spec{
-				InspectionID: fx.inspectionID,
-				Filter:       workbench.Filter{StartTime: &narrowStart, EndTime: &narrowEnd},
-				Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status"}}}},
-			},
-			wantCode:   "ANCHOR_OUT_OF_VIEWPORT",
-			wantSubstr: "`annotations.diffExcerpts[0].revision`",
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "`annotations.diffExcerpts[0].revision.timelineId` must be a positive integer ID string",
 		},
 		{
 			name: "manifestExcerpt note exceeding maxAnnotationRunes returns INVALID_ARGUMENT",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(0), Paths: []string{"$.status"}, Note: overNote}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(0), Paths: []string{"$.status"}, Note: overNote}}},
 			},
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.manifestExcerpts[0].note` exceeds maximum length of 120 characters.",
@@ -388,7 +364,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "manifestExcerpt unknown paletteId returns UNKNOWN_PALETTE_ID",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(0), Paths: []string{"$.status"}, PaletteID: "missing"}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(0), Paths: []string{"$.status"}, PaletteID: "missing"}}},
 			},
 			wantCode: "UNKNOWN_PALETTE_ID",
 		},
@@ -401,35 +377,21 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.manifestExcerpts[0].timelineId` is required.",
 		},
+		// Rejects non-numeric manifestExcerpt timelineId string with INVALID_ARGUMENT.
 		{
-			name: "manifestExcerpt with neither revisionIndex nor time returns INVALID_ARGUMENT",
+			name: "manifestExcerpt non-numeric timelineId returns INVALID_ARGUMENT",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, Paths: []string{"$.status"}}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: "bad", RevisionIndex: intRef(0), Paths: []string{"$.status"}}}},
 			},
-			wantCode: "INVALID_ARGUMENT",
-		},
-		{
-			name: "manifestExcerpt with omitted paths returns INVALID_ARGUMENT",
-			spec: Spec{
-				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(0)}}},
-			},
-			wantCode: "INVALID_ARGUMENT",
-		},
-		{
-			name: "manifestExcerpt with both revisionIndex and time returns INVALID_ARGUMENT",
-			spec: Spec{
-				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(0), Time: &narrowStart, Paths: []string{"$.status"}}}},
-			},
-			wantCode: "INVALID_ARGUMENT",
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "`annotations.manifestExcerpts[0].timelineId` must be a positive integer ID string",
 		},
 		{
 			name: "manifestExcerpt time on unknown timelineId returns TIMELINE_NOT_FOUND",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: 999999, Time: timeRef(fx.baseTime.Add(25 * time.Minute)), Paths: []string{"$.status"}}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: "999999", Time: timeRef(fx.baseTime.Add(25 * time.Minute)), Paths: []string{"$.status"}}}},
 			},
 			wantCode: "TIMELINE_NOT_FOUND",
 		},
@@ -438,7 +400,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Filter:       workbench.Filter{StartTime: &narrowStart, EndTime: &narrowEnd},
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, Time: timeRef(fx.baseTime.Add(25 * time.Minute)), Paths: []string{"$.status"}}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), Time: timeRef(fx.baseTime.Add(25 * time.Minute)), Paths: []string{"$.status"}}}},
 			},
 			wantCode:   "ANCHOR_OUT_OF_VIEWPORT",
 			wantSubstr: "`annotations.manifestExcerpts[0].time`",
@@ -448,7 +410,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Filter:       workbench.Filter{StartTime: &narrowStart, EndTime: &narrowEnd},
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(0), Paths: []string{"$.status"}}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(0), Paths: []string{"$.status"}}}},
 			},
 			wantCode:   "ANCHOR_OUT_OF_VIEWPORT",
 			wantSubstr: "`annotations.manifestExcerpts[0].revisionIndex`",
@@ -458,7 +420,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Filter:       workbench.Filter{StartTime: timeRef(fx.baseTime.Add(15 * time.Minute)), EndTime: timeRef(fx.baseTime.Add(30 * time.Minute))},
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(2), Paths: []string{"$.status"}}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(2), Paths: []string{"$.status"}}}},
 			},
 			wantCode:   "ANCHOR_OUT_OF_VIEWPORT",
 			wantSubstr: "`annotations.manifestExcerpts[0].revisionIndex`",
@@ -467,7 +429,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "unmatched manifest JSONPath returns SLICE_QUERY_NOT_FOUND",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: fx.nodeTimelineID, RevisionIndex: intRef(0), Paths: []string{"$.status.noSuchManifestField"}}}},
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(0), Paths: []string{"$.status.noSuchManifestField"}}}},
 			},
 			wantCode: "SLICE_QUERY_NOT_FOUND",
 		},
@@ -475,7 +437,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "logExcerpt note exceeding maxAnnotationRunes returns INVALID_ARGUMENT",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: fx.oomEventLogID, Note: overNote}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), Note: overNote}}},
 			},
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.logExcerpts[0].note` exceeds maximum length of 120 characters.",
@@ -484,7 +446,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "logExcerpt unknown paletteId returns UNKNOWN_PALETTE_ID",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: fx.oomEventLogID, PaletteID: "missing"}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), PaletteID: "missing"}}},
 			},
 			wantCode: "UNKNOWN_PALETTE_ID",
 		},
@@ -497,11 +459,31 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.logExcerpts[0].logId` is required.",
 		},
+		// Rejects non-numeric logExcerpt logId string with INVALID_ARGUMENT.
+		{
+			name: "logExcerpt non-numeric logId returns INVALID_ARGUMENT",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: "abc"}}},
+			},
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "`annotations.logExcerpts[0].logId` must be a positive integer ID string",
+		},
+		// Rejects non-numeric optional logExcerpt timelineId string with INVALID_ARGUMENT.
+		{
+			name: "logExcerpt non-numeric timelineId returns INVALID_ARGUMENT",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), TimelineID: "bad"}}},
+			},
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "`annotations.logExcerpts[0].timelineId` must be a positive integer ID string",
+		},
 		{
 			name: "unmatched log slice query returns SLICE_QUERY_NOT_FOUND",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: fx.oomEventLogID, Windows: []SliceWindow{{Query: "NoSuchField"}}}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), Windows: []SliceWindow{{Query: "NoSuchField"}}}}},
 			},
 			wantCode: "SLICE_QUERY_NOT_FOUND",
 		},
@@ -509,7 +491,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "empty slice window returns INVALID_ARGUMENT",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: fx.oomEventLogID, Windows: []SliceWindow{{}}}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), Windows: []SliceWindow{{}}}}},
 			},
 			wantCode: "INVALID_ARGUMENT",
 		},
@@ -517,7 +499,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "unknown logId in logExcerpt returns LOG_NOT_FOUND",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: 999999}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: "999999"}}},
 			},
 			wantCode: "LOG_NOT_FOUND",
 		},
@@ -526,7 +508,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Filter:       workbench.Filter{StartTime: &narrowStart, EndTime: &narrowEnd},
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: fx.oomEventLogID}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID)}}},
 			},
 			wantCode:   "ANCHOR_OUT_OF_VIEWPORT",
 			wantSubstr: "`annotations.logExcerpts[0].logId`",
@@ -535,7 +517,7 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			name: "logExcerpt unknown explicit timelineId returns TIMELINE_NOT_FOUND",
 			spec: Spec{
 				InspectionID: fx.inspectionID,
-				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: fx.oomEventLogID, TimelineID: 999999}}},
+				Annotations:  &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), TimelineID: "999999"}}},
 			},
 			wantCode: "TIMELINE_NOT_FOUND",
 		},
@@ -546,6 +528,70 @@ func TestResolveExcerpts_Errors(t *testing.T) {
 			assertResolveError(t, ctx, fx, tc.spec, tc.wantCode, tc.wantSubstr)
 		})
 	}
+
+	// Groups diffExcerpt path, slicing, and viewport validation errors sharing valid revision timelineId parsing.
+	t.Run("diffExcerpt slice and viewport validation errors", func(t *testing.T) {
+		diffErrCases := []struct {
+			spec       Spec
+			wantCode   string
+			wantSubstr string
+		}{
+			{
+				spec: Spec{
+					InspectionID: fx.inspectionID,
+					Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}}}},
+				},
+				wantCode: "INVALID_ARGUMENT",
+			},
+			{
+				spec: Spec{
+					InspectionID: fx.inspectionID,
+					Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status["}}}},
+				},
+				wantCode: "INVALID_ARGUMENT",
+			},
+			{
+				spec: Spec{
+					InspectionID: fx.inspectionID,
+					Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status.noSuchCondition"}}}},
+				},
+				wantCode: "SLICE_QUERY_NOT_FOUND",
+			},
+			{
+				spec: Spec{
+					InspectionID: fx.inspectionID,
+					Filter:       workbench.Filter{StartTime: &narrowStart, EndTime: &narrowEnd},
+					Annotations:  &Annotations{DiffExcerpts: []DiffExcerpt{{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status"}}}},
+				},
+				wantCode:   "ANCHOR_OUT_OF_VIEWPORT",
+				wantSubstr: "`annotations.diffExcerpts[0].revision`",
+			},
+		}
+		for _, tc := range diffErrCases {
+			assertResolveError(t, ctx, fx, tc.spec, tc.wantCode, tc.wantSubstr)
+		}
+	})
+
+	// Groups manifestExcerpt selector and path validation errors sharing valid timelineId parsing.
+	t.Run("manifestExcerpt selector and path validation errors", func(t *testing.T) {
+		manifestErrSpecs := []Spec{
+			{
+				InspectionID: fx.inspectionID,
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), Paths: []string{"$.status"}}}},
+			},
+			{
+				InspectionID: fx.inspectionID,
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(0)}}},
+			},
+			{
+				InspectionID: fx.inspectionID,
+				Annotations:  &Annotations{ManifestExcerpts: []ManifestExcerpt{{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: intRef(0), Time: &narrowStart, Paths: []string{"$.status"}}}},
+			},
+		}
+		for _, spec := range manifestErrSpecs {
+			assertResolveError(t, ctx, fx, spec, "INVALID_ARGUMENT", "")
+		}
+	})
 }
 
 func TestResolveManifestRevisionViewportPinTime(t *testing.T) {

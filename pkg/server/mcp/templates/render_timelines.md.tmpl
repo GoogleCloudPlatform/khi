@@ -17,5 +17,15 @@ Pass {{ code (printf "parentSceneId: %q" .SceneID) }} to `render_timelines` to r
 Embed the static PNG in Markdown ({{ code (printf "![Timeline](%s)" .ImageURL) }}) or download it before it expires:
 
 {{ fence "sh" (printf "curl --fail-with-body -o timeline.png '%s'" .ImageURL) }}
+{{- if .Evidence }}
+
+## Resolved evidence
+
+| Badge | Kind | UTC Time | Resource | KHI Pointer (timelineId / logId / revisionIndex) | Cloud Logging insertId | Label |
+| --- | --- | --- | --- | --- | --- | --- |
+{{- range .Evidence }}
+| {{ cell .Badge }} | {{ cell .Kind }} | {{ cell .UTCTime }} | {{ cell .Resource }} | {{ cell .KHIPointer }} | {{ if .InsertID }}{{ code .InsertID }}{{ else }}-{{ end }} | {{ cell .Label }} |
+{{- end }}
+{{- end }}
 
 {{ appliedFilter .Applied }}

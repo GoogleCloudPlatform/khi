@@ -199,8 +199,8 @@ type SliceWindow struct {
 
 // RevisionRef identifies a resource revision transition by timeline ID and 0-based revision index.
 type RevisionRef struct {
-	// TimelineID is the target resource timeline ID.
-	TimelineID uint32 `json:"timelineId" jsonschema:"Target resource timeline ID from search_timelines."`
+	// TimelineID is the target resource timeline ID string.
+	TimelineID string `json:"timelineId" jsonschema:"Target resource timeline ID string from search_timelines (e.g. '42')."`
 	// RevisionIndex is the 0-based revision index on the timeline.
 	RevisionIndex int `json:"revisionIndex" jsonschema:"0-based revision index from get_resource_revisions."`
 }
@@ -214,41 +214,41 @@ type DiffExcerpt struct {
 	// Paths specifies required non-empty JSONPath selectors evaluated against both old and new revisions.
 	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.conditions[?(@.type==\"Ready\")]') evaluated against both old and new managedFields-stripped revisions. Both changed (-/+) and unchanged fields are rendered with 'N lines omitted' bands."`
 	// Note is an optional one-line summary rendered in the card footer.
-	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim diff lines (max 80 chars)."`
+	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim diff lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
 	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits automatically from a co-anchored item or enclosing rowHighlight when omitted."`
 }
 
 // ManifestExcerpt slices JSONPath-selected fields from a static or point-in-time resource manifest into a bottom deck card.
 type ManifestExcerpt struct {
-	// TimelineID is the target resource timeline ID.
-	TimelineID uint32 `json:"timelineId" jsonschema:"Target resource timeline ID from search_timelines."`
+	// TimelineID is the target resource timeline ID string.
+	TimelineID string `json:"timelineId" jsonschema:"Target resource timeline ID string from search_timelines (e.g. '42')."`
 	// RevisionIndex selects the 0-based revision index on TimelineID.
-	RevisionIndex *int `json:"revisionIndex,omitempty" jsonschema:"0-based revision index from get_resource_revisions. Specify either revisionIndex or time."`
+	RevisionIndex *int `json:"revisionIndex,omitempty" jsonschema:"0-based revision index from get_resource_revisions. Specify either revisionIndex or time (never both)."`
 	// Time selects the effective revision at a point-in-time RFC3339 timestamp.
-	Time *time.Time `json:"time,omitempty" jsonschema:"Point-in-time timestamp in RFC3339 format selecting the effective revision at that moment. Specify either revisionIndex or time."`
+	Time *time.Time `json:"time,omitempty" jsonschema:"Point-in-time timestamp in RFC3339 format selecting the effective revision at that moment. Specify either revisionIndex or time (never both)."`
 	// Badge is an optional short pin badge, defaulting to sequential E1..En labels.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E1'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Paths specifies required non-empty JSONPath selectors within the resource YAML manifest.
 	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.currentMetrics[0].resource.current') within the managedFields-stripped resource YAML manifest. Disjoint matches are joined with 'N lines omitted' bands."`
 	// Note is an optional one-line summary rendered in the card footer.
-	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim manifest lines (max 80 chars)."`
+	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim manifest lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
 	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits automatically from a co-anchored item or enclosing rowHighlight when omitted."`
 }
 
 // LogExcerpt slices structured YAML or multiline payload lines from a log entry into a bottom deck card.
 type LogExcerpt struct {
-	// LogID is the target log ID.
-	LogID uint32 `json:"logId" jsonschema:"Target log ID from get_timeline_logs or search_logs."`
-	// TimelineID optionally selects the associated timeline when a log is linked to multiple timelines.
-	TimelineID uint32 `json:"timelineId,omitempty" jsonschema:"Optional timeline ID when a single log entry is linked to multiple timelines."`
+	// LogID is the target log ID string.
+	LogID string `json:"logId" jsonschema:"Target log ID string from get_timeline_logs or search_logs (e.g. '1089')."`
+	// TimelineID optionally selects the associated timeline ID string when a log is linked to multiple timelines.
+	TimelineID string `json:"timelineId,omitempty" jsonschema:"Optional timeline ID string when a single log entry is linked to multiple timelines."`
 	// Badge is an optional short pin badge, defaulting to sequential E1..En labels.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E2'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Windows specifies optional JSONPath and/or substring search windows across structured log YAML.
 	Windows []SliceWindow `json:"windows,omitempty" jsonschema:"Optional JSONPath and/or substring search windows across structured log YAML. The parser-distilled Summary is always included."`
 	// Note is an optional one-line summary rendered in the card footer.
-	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim log lines (max 80 chars)."`
+	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim log lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
 	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits automatically from a co-anchored item or enclosing rowHighlight when omitted."`
 }
@@ -258,7 +258,7 @@ type MarkerAnnotation struct {
 	// Anchor pins the marker to a log event, resource revision, or fallback timestamp.
 	Anchor Anchor `json:"anchor" jsonschema:"Target timeline event (timelineId + logId), revision (timelineId + revisionIndex), or fallback RFC3339 time."`
 	// Label is the concise callout text shown in the top annotation band.
-	Label string `json:"label" jsonschema:"Concise callout text shown in the top annotation band (max 80 chars)."`
+	Label string `json:"label" jsonschema:"Concise callout text shown in the top annotation band (max 120 chars)."`
 	// Badge is an optional short badge text, defaulting to a 1-based sequence number.
 	Badge string `json:"badge,omitempty" jsonschema:"Short badge text such as '1', '2', 'ALERT', or 'TICKET'. Defaults to 1-based index."`
 	// Style selects between a row-anchored pin and a full-height reference line.
@@ -274,11 +274,11 @@ type SpanAnnotation struct {
 	// End is the inclusive end anchor of the time-range band.
 	End Anchor `json:"end" jsonschema:"Inclusive end anchor of the interval."`
 	// Label is the concise text displayed for the span band.
-	Label string `json:"label" jsonschema:"Concise label for the span or region box (max 80 chars)."`
+	Label string `json:"label" jsonschema:"Concise label for the span or region box (max 120 chars)."`
 	// TimelineQuery optionally scopes the span vertically using a Timeline CEL query.
 	TimelineQuery string `json:"timelineQuery,omitempty" jsonschema:"Optional Timeline CEL query scoping the box vertically to matching rows."`
-	// TimelineIDs optionally scopes the span vertically to the specified timeline IDs.
-	TimelineIDs []uint32 `json:"timelineIds,omitempty" jsonschema:"Optional timeline IDs scoping the box vertically. Omit both for a full-height chart span."`
+	// TimelineIDs optionally scopes the span vertically to the specified timeline ID strings.
+	TimelineIDs []string `json:"timelineIds,omitempty" jsonschema:"Optional timeline ID strings scoping the box vertically (e.g. ['42']). Omit both for a full-height chart span."`
 	// Pattern selects the visual fill style of the span band.
 	Pattern SpanPattern `json:"pattern,omitempty" jsonschema:"Fill style: 'solid' (default), 'hatched' (diagonal stripes + dashed border for missing logs), or 'outline'."`
 	// LabelPlacement specifies where the span header chip is placed relative to the span box.
@@ -286,7 +286,7 @@ type SpanAnnotation struct {
 	// HideDuration omits the automatic '(duration)' suffix from the span header chip when true.
 	HideDuration bool `json:"hideDuration,omitempty" jsonschema:"Omits the automatic '(duration)' suffix from the span header chip when true."`
 	// IncludeSubtree controls whether descendants of matched timelines are included when scoped.
-	IncludeSubtree *bool `json:"includeSubtree,omitempty" jsonschema:"Defaults to true when scoped to specific timelines."`
+	IncludeSubtree *bool `json:"includeSubtree,omitempty" jsonschema:"Defaults to true when scoped to specific timelines; styles already-rendered descendants without forcing excluded descendants back into the scene."`
 	// PaletteID references a named entry in Annotations.Palette.
 	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits from an enclosing rowHighlight when scoped to rows, or uses built-in 'default' when omitted."`
 }
@@ -295,12 +295,12 @@ type SpanAnnotation struct {
 type RowHighlight struct {
 	// TimelineQuery is an optional Timeline CEL query selecting resource subtrees to highlight.
 	TimelineQuery string `json:"timelineQuery,omitempty" jsonschema:"Optional Timeline CEL query selecting the resource subtree(s) to highlight."`
-	// TimelineIDs lists explicit root timeline IDs of resource subtrees to highlight.
-	TimelineIDs []uint32 `json:"timelineIds,omitempty" jsonschema:"Optional root timeline IDs of the resource subtree(s) to highlight."`
+	// TimelineIDs lists explicit root timeline ID strings of resource subtrees to highlight.
+	TimelineIDs []string `json:"timelineIds,omitempty" jsonschema:"Optional root timeline ID strings of the resource subtree(s) to highlight (e.g. ['42'])."`
 	// RoleLabel is a concise role badge rendered in the left gutter.
-	RoleLabel string `json:"roleLabel,omitempty" jsonschema:"Concise role badge shown in the left margin (max 28 chars), e.g. 'TRIGGER · Node', 'VICTIM · Pod-1'."`
+	RoleLabel string `json:"roleLabel,omitempty" jsonschema:"Concise role badge shown in the left margin (max 40 chars), e.g. 'TRIGGER · Node', 'VICTIM · Pod-1'."`
 	// IncludeSubtree controls whether descendant rows under matched timelines are highlighted.
-	IncludeSubtree *bool `json:"includeSubtree,omitempty" jsonschema:"Defaults to true, covering child rows under matched timelines."`
+	IncludeSubtree *bool `json:"includeSubtree,omitempty" jsonschema:"Defaults to true, highlighting rendered child rows under matched timelines without forcing excluded descendants back into the scene."`
 	// PaletteID references a named entry in Annotations.Palette.
 	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Uses built-in 'default' when omitted."`
 }
@@ -312,7 +312,7 @@ type ConnectorAnnotation struct {
 	// To is the destination anchor of the connector.
 	To Anchor `json:"to" jsonschema:"Destination anchor (effect event/revision or interval end)."`
 	// Label is an optional label shown on the connector pill, defaulting to elapsed duration.
-	Label string `json:"label,omitempty" jsonschema:"Optional concise label on the connector pill. Defaults to formatted elapsed delta."`
+	Label string `json:"label,omitempty" jsonschema:"Optional concise label on the connector pill (max 120 chars). Defaults to formatted elapsed delta."`
 	// Badge is an optional step badge shown on causal arrows.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional step number badge on causal arrows such as '1', '2'."`
 	// Style selects the connector geometry (curve, step, or caliper).
@@ -326,7 +326,7 @@ type CalloutAnnotation struct {
 	// Anchor pins the callout leader line to a timeline event, revision, or fallback timestamp.
 	Anchor Anchor `json:"anchor" jsonschema:"Target timeline event (timelineId + logId), revision (timelineId + revisionIndex), or fallback (time + timelineId) to point the leader line at."`
 	// Label is the concise text rendered inside the callout card.
-	Label string `json:"label" jsonschema:"Concise annotation text shown inside the card (max 80 chars)."`
+	Label string `json:"label" jsonschema:"Concise annotation text shown inside the card (max 120 chars)."`
 	// Placement specifies the preferred card placement relative to Anchor.
 	Placement CalloutPlacement `json:"placement,omitempty" jsonschema:"Preferred side relative to anchor: 'auto' (default), 'left', 'right', 'above', or 'below'."`
 	// Dashed renders a dashed border and leader line when true.
@@ -337,10 +337,10 @@ type CalloutAnnotation struct {
 
 // Anchor pins an annotation to a timeline event (TimelineID + LogID), a resource revision (TimelineID + RevisionIndex), or a fallback timestamp.
 type Anchor struct {
-	// TimelineID is the target timeline ID, required for revisionIndex and optional for logId or time.
-	TimelineID uint32 `json:"timelineId,omitempty" jsonschema:"Target timeline ID from search_timelines or search_logs. Required when specifying logId or revisionIndex; optional when attaching a row to time."`
+	// TimelineID is the target timeline ID string, required for revisionIndex and optional for logId or time.
+	TimelineID string `json:"timelineId,omitempty" jsonschema:"Target timeline ID string from search_timelines or search_logs (e.g. '42'). Required when specifying revisionIndex; optional for logId or time."`
 	// LogID anchors to a specific log entry timestamp.
-	LogID uint32 `json:"logId,omitempty" jsonschema:"Log ID on timelineId from get_timeline_logs or search_logs. Preferred for event anchors to avoid timestamp hallucination."`
+	LogID string `json:"logId,omitempty" jsonschema:"Log ID string on timelineId from get_timeline_logs or search_logs (e.g. '1089'). Preferred for event anchors to avoid timestamp hallucination."`
 	// RevisionIndex anchors to a 0-based resource revision on TimelineID.
 	RevisionIndex *int `json:"revisionIndex,omitempty" jsonschema:"0-based revision index on timelineId from get_resource_revisions. Preferred for revision anchors to avoid timestamp hallucination."`
 	// RevisionEdge selects the start or end timestamp of the revision specified by RevisionIndex.
@@ -445,8 +445,12 @@ type ResolvedMarker struct {
 	TimeLabel string `json:"timeLabel"`
 	// TimelineID is the associated timeline ID, if any.
 	TimelineID uint32 `json:"timelineId,omitempty"`
+	// ResourcePath is the compacted resource path of TimelineID, if any.
+	ResourcePath string `json:"resourcePath,omitempty"`
 	// LogID is the anchored log ID, if any.
 	LogID uint32 `json:"logId,omitempty"`
+	// InsertID is the Cloud Logging insertId of the anchored log, if any.
+	InsertID string `json:"insertId,omitempty"`
 	// RevisionIndex is the anchored 0-based revision index, if any.
 	RevisionIndex *int `json:"revisionIndex,omitempty"`
 }

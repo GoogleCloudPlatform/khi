@@ -82,19 +82,19 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 				Annotations: &Annotations{
 					Markers: []MarkerAnnotation{
 						{Anchor: Anchor{Time: &lateRefTime}, Label: "Post-incident check", Style: MarkerStyleReference},
-						{Anchor: Anchor{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne}, Label: "Node NotReady transition"},
-						{Anchor: Anchor{LogID: fx.oomEventLogID}, Label: "App OOMKilled", Badge: "OOM"},
+						{Anchor: Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne}, Label: "Node NotReady transition"},
+						{Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}, Label: "App OOMKilled", Badge: "OOM"},
 						{Anchor: Anchor{Time: &earlyRefTime}, Label: "Traffic surge started", Style: MarkerStyleReference},
 					},
 					ManifestExcerpts: []ManifestExcerpt{
-						{TimelineID: fx.podTimelineID, RevisionIndex: &revZero, Paths: []string{"$.status.phase"}},
-						{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne, Paths: []string{"$.metadata.name"}},
+						{TimelineID: idStr(fx.podTimelineID), RevisionIndex: &revZero, Paths: []string{"$.status.phase"}},
+						{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne, Paths: []string{"$.metadata.name"}},
 					},
 					DiffExcerpts: []DiffExcerpt{
-						{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status.reason"}},
+						{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status.reason"}},
 					},
 					LogExcerpts: []LogExcerpt{
-						{LogID: fx.oomEventLogID},
+						{LogID: idStr(fx.oomEventLogID)},
 					},
 				},
 			},
@@ -107,8 +107,8 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 					},
 					Markers: []ResolvedMarker{
 						{ID: "marker-1", Badge: "1", Label: "Traffic surge started", Style: MarkerStyleReference, PaletteID: "default-reference", TimeMs: earlyRefTime.UnixMilli(), TimeLabel: "09:21:00Z"},
-						{ID: "marker-2", Badge: "E2", Label: "Node NotReady transition", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(24 * time.Minute).UnixMilli(), TimeLabel: "09:24:00Z", TimelineID: fx.nodeTimelineID, LogID: nodeRev1Bounds.Revision.LogID, RevisionIndex: &revOne},
-						{ID: "marker-3", Badge: "OOM", Label: "App OOMKilled", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(25 * time.Minute).UnixMilli(), TimeLabel: "09:25:00Z", TimelineID: fx.appTimelineID, LogID: fx.oomEventLogID},
+						{ID: "marker-2", Badge: "E2", Label: "Node NotReady transition", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(24 * time.Minute).UnixMilli(), TimeLabel: "09:24:00Z", TimelineID: fx.nodeTimelineID, ResourcePath: "node · gke-node-1", LogID: nodeRev1Bounds.Revision.LogID, RevisionIndex: &revOne},
+						{ID: "marker-3", Badge: "OOM", Label: "App OOMKilled", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(25 * time.Minute).UnixMilli(), TimeLabel: "09:25:00Z", TimelineID: fx.appTimelineID, ResourcePath: "web-1/app · container", LogID: fx.oomEventLogID, InsertID: "evt-oom"},
 						{ID: "marker-4", Badge: "2", Label: "Post-incident check", Style: MarkerStyleReference, PaletteID: "default-reference", TimeMs: lateRefTime.UnixMilli(), TimeLabel: "09:36:00Z"},
 					},
 					Excerpts: []ResolvedExcerptCard{
@@ -434,60 +434,57 @@ func TestIsSameMarkerExcerptAnchor(t *testing.T) {
 	}
 }
 
+// Verifies Resolve preserves explicit diffExcerpt badges alongside co-anchored markers and rejects duplicate excerpt badges with INVALID_ARGUMENT.
 func TestResolve_ExplicitDiffBadgeAndErrors(t *testing.T) {
 	fx := setupResolverFixture(t)
 	ctx := context.Background()
 	revOne := 1
 
-	t.Run("explicit diffExcerpt badge is preserved even when co-anchored marker has explicit badge", func(t *testing.T) {
-		spec := Spec{
-			InspectionID: fx.inspectionID,
-			Annotations: &Annotations{
-				Markers: []MarkerAnnotation{
-					{Anchor: Anchor{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne}, Label: "Node NotReady", Badge: "M1"},
-				},
-				DiffExcerpts: []DiffExcerpt{
-					{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status.reason"}, Badge: "DIFF"},
-				},
+	spec := Spec{
+		InspectionID: fx.inspectionID,
+		Annotations: &Annotations{
+			Markers: []MarkerAnnotation{
+				{Anchor: Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne}, Label: "Node NotReady", Badge: "M1"},
 			},
-		}
-		applied := fx.wb.ResolveFilter(spec.Filter)
-		gotOverlay, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
-		if err != nil {
-			t.Fatalf("Resolve() unexpected error = %v", err)
-		}
-		if errRes != nil {
-			t.Fatalf("Resolve() unexpected tool error = %+v", errRes)
-		}
-		if len(gotOverlay.Excerpts) != 1 || gotOverlay.Excerpts[0].Badge != "DIFF" {
-			t.Errorf("overlay Excerpts = %+v, want single card with Badge DIFF", gotOverlay.Excerpts)
-		}
-		if spec.Annotations.DiffExcerpts[0].Badge != "DIFF" {
-			t.Errorf("DiffExcerpts[0].Badge = %q, want %q", spec.Annotations.DiffExcerpts[0].Badge, "DIFF")
-		}
-	})
+			DiffExcerpts: []DiffExcerpt{
+				{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status.reason"}, Badge: "DIFF"},
+			},
+		},
+	}
+	applied := fx.wb.ResolveFilter(spec.Filter)
+	gotOverlay, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
+	if err != nil {
+		t.Fatalf("Resolve() unexpected error = %v", err)
+	}
+	if errRes != nil {
+		t.Fatalf("Resolve() unexpected tool error = %+v", errRes)
+	}
+	if len(gotOverlay.Excerpts) != 1 || gotOverlay.Excerpts[0].Badge != "DIFF" {
+		t.Errorf("overlay Excerpts = %+v, want single card with Badge DIFF", gotOverlay.Excerpts)
+	}
+	if spec.Annotations.DiffExcerpts[0].Badge != "DIFF" {
+		t.Errorf("DiffExcerpts[0].Badge = %q, want %q", spec.Annotations.DiffExcerpts[0].Badge, "DIFF")
+	}
 
-	t.Run("duplicate excerpt badge returns INVALID_ARGUMENT through Resolve", func(t *testing.T) {
-		spec := Spec{
-			InspectionID: fx.inspectionID,
-			Annotations: &Annotations{
-				DiffExcerpts: []DiffExcerpt{
-					{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1}, Paths: []string{"$.status.reason"}, Badge: "DUP"},
-					{Revision: RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 2}, Paths: []string{"$.status.reason"}, Badge: "DUP"},
-				},
+	dupSpec := Spec{
+		InspectionID: fx.inspectionID,
+		Annotations: &Annotations{
+			DiffExcerpts: []DiffExcerpt{
+				{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status.reason"}, Badge: "DUP"},
+				{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 2}, Paths: []string{"$.status.reason"}, Badge: "DUP"},
 			},
-		}
-		applied := fx.wb.ResolveFilter(spec.Filter)
-		_, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
-		if err != nil {
-			t.Fatalf("Resolve() unexpected error = %v", err)
-		}
-		if errRes == nil || !errRes.IsError || len(errRes.Content) == 0 {
-			t.Fatalf("Resolve() errRes = %+v, want INVALID_ARGUMENT error", errRes)
-		}
-		txt := errRes.Content[0].(*mcpsdk.TextContent).Text
-		if !strings.HasPrefix(txt, "Error: INVALID_ARGUMENT") {
-			t.Errorf("error text = %q, want prefix Error: INVALID_ARGUMENT", txt)
-		}
-	})
+		},
+	}
+	dupApplied := fx.wb.ResolveFilter(dupSpec.Filter)
+	_, errRes, err = Resolve(ctx, fx.wb, fx.inspectionID, &dupSpec, dupApplied)
+	if err != nil {
+		t.Fatalf("Resolve(duplicate badge) unexpected error = %v", err)
+	}
+	if errRes == nil || !errRes.IsError || len(errRes.Content) == 0 {
+		t.Fatalf("Resolve(duplicate badge) errRes = %+v, want INVALID_ARGUMENT error", errRes)
+	}
+	txt := errRes.Content[0].(*mcpsdk.TextContent).Text
+	if !strings.HasPrefix(txt, "Error: INVALID_ARGUMENT") {
+		t.Errorf("error text = %q, want prefix Error: INVALID_ARGUMENT", txt)
+	}
 }

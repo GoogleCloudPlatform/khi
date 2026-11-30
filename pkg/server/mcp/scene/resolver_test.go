@@ -348,7 +348,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 					Style:  MarkerStyleReference,
 				},
 				{
-					Anchor: Anchor{LogID: fx.oomEventLogID},
+					Anchor: Anchor{LogID: idStr(fx.oomEventLogID)},
 					Label:  "Container OOMKilled",
 				},
 			},
@@ -357,8 +357,8 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 					Label:     "Node NotReady window",
 					PaletteID: "trigger",
 					Pattern:   SpanPatternHatched,
-					Start:     Anchor{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne, RevisionEdge: RevisionEdgeStart},
-					End:       Anchor{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne, RevisionEdge: RevisionEdgeEnd},
+					Start:     Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne, RevisionEdge: RevisionEdgeStart},
+					End:       Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne, RevisionEdge: RevisionEdgeEnd},
 				},
 			},
 			RowHighlights: []RowHighlight{
@@ -370,7 +370,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 			},
 			DiffExcerpts: []DiffExcerpt{
 				{
-					Revision:  RevisionRef{TimelineID: fx.nodeTimelineID, RevisionIndex: 1},
+					Revision:  RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1},
 					Paths:     []string{"$.status.reason"},
 					Note:      "Node transitioned to KubeletNotReady",
 					PaletteID: "trigger",
@@ -378,22 +378,22 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 			},
 			LogExcerpts: []LogExcerpt{
 				{
-					LogID:   fx.oomEventLogID,
+					LogID:   idStr(fx.oomEventLogID),
 					Windows: []SliceWindow{{Query: "exitCode: 137", BeforeLines: 0, AfterLines: 0}},
 					Note:    "Exit code 137 recorded",
 				},
 			},
 			Connectors: []ConnectorAnnotation{
 				{
-					From:      Anchor{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne},
-					To:        Anchor{LogID: fx.oomEventLogID},
+					From:      Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne},
+					To:        Anchor{LogID: idStr(fx.oomEventLogID)},
 					Badge:     "1",
 					PaletteID: "victim",
 				},
 			},
 			Callouts: []CalloutAnnotation{
 				{
-					Anchor: Anchor{LogID: fx.oomEventLogID},
+					Anchor: Anchor{LogID: idStr(fx.oomEventLogID)},
 					Label:  "Leaf container selected automatically",
 					Dashed: true,
 				},
@@ -426,15 +426,17 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				TimeLabel: "09:24:30Z",
 			},
 			{
-				ID:         "marker-2",
-				Badge:      "E2",
-				Label:      "Container OOMKilled",
-				Style:      MarkerStylePin,
-				PaletteID:  "victim",
-				TimeMs:     fx.baseTime.Add(25 * time.Minute).UnixMilli(),
-				TimeLabel:  "09:25:00Z",
-				TimelineID: fx.appTimelineID,
-				LogID:      fx.oomEventLogID,
+				ID:           "marker-2",
+				Badge:        "E2",
+				Label:        "Container OOMKilled",
+				Style:        MarkerStylePin,
+				PaletteID:    "victim",
+				TimeMs:       fx.baseTime.Add(25 * time.Minute).UnixMilli(),
+				TimeLabel:    "09:25:00Z",
+				TimelineID:   fx.appTimelineID,
+				ResourcePath: "web-1/app · container",
+				LogID:        fx.oomEventLogID,
+				InsertID:     "evt-oom",
 			},
 		},
 		Spans: []ResolvedSpan{
@@ -578,7 +580,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				Annotations: &Annotations{
 					Markers: []MarkerAnnotation{
 						{
-							Anchor: Anchor{LogID: fx.oomEventLogID},
+							Anchor: Anchor{LogID: idStr(fx.oomEventLogID)},
 							Label:  strings.Repeat("x", maxAnnotationRunes),
 							Badge:  "MAX",
 						},
@@ -599,15 +601,17 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 					},
 					Markers: []ResolvedMarker{
 						{
-							ID:         "marker-1",
-							Badge:      "MAX",
-							Label:      strings.Repeat("x", maxAnnotationRunes),
-							Style:      MarkerStylePin,
-							PaletteID:  "default",
-							TimeMs:     fx.baseTime.Add(25 * time.Minute).UnixMilli(),
-							TimeLabel:  "09:25:00Z",
-							TimelineID: fx.appTimelineID,
-							LogID:      fx.oomEventLogID,
+							ID:           "marker-1",
+							Badge:        "MAX",
+							Label:        strings.Repeat("x", maxAnnotationRunes),
+							Style:        MarkerStylePin,
+							PaletteID:    "default",
+							TimeMs:       fx.baseTime.Add(25 * time.Minute).UnixMilli(),
+							TimeLabel:    "09:25:00Z",
+							TimelineID:   fx.appTimelineID,
+							ResourcePath: "web-1/app · container",
+							LogID:        fx.oomEventLogID,
+							InsertID:     "evt-oom",
 						},
 					},
 				},
@@ -671,7 +675,7 @@ func TestResolve_Errors(t *testing.T) {
 				},
 				Annotations: &Annotations{
 					Markers: []MarkerAnnotation{
-						{Label: "OOM", Anchor: Anchor{LogID: fx.oomEventLogID}},
+						{Label: "OOM", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}},
 					},
 				},
 			},
@@ -711,7 +715,7 @@ func TestResolve_Errors(t *testing.T) {
 				InspectionID: fx.inspectionID,
 				Annotations: &Annotations{
 					Palette:    []PaletteEntry{{ID: "victim", Color: "red"}},
-					Connectors: []ConnectorAnnotation{{From: Anchor{LogID: fx.oomEventLogID}, To: Anchor{LogID: fx.oomEventLogID}, PaletteID: "missing-id"}},
+					Connectors: []ConnectorAnnotation{{From: Anchor{LogID: idStr(fx.oomEventLogID)}, To: Anchor{LogID: idStr(fx.oomEventLogID)}, PaletteID: "missing-id"}},
 				},
 			},
 			wantCode: "UNKNOWN_PALETTE_ID",
@@ -721,7 +725,7 @@ func TestResolve_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Annotations: &Annotations{
-					Callouts: []CalloutAnnotation{{Label: "bad", Placement: "bottom", Anchor: Anchor{LogID: fx.oomEventLogID}}},
+					Callouts: []CalloutAnnotation{{Label: "bad", Placement: "bottom", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
 				},
 			},
 			wantCode: "INVALID_ARGUMENT",

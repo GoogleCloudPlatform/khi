@@ -52,7 +52,7 @@ func TestResolve_SpanLabelPlacementAndHideDuration(t *testing.T) {
 					Label:          "averageUtilization: 20 ~ 27%",
 					Start:          Anchor{Time: &beforeStart},
 					End:            Anchor{Time: &beforeEnd},
-					TimelineIDs:    []uint32{fx.podTimelineID},
+					TimelineIDs:    []string{idStr(fx.podTimelineID)},
 					IncludeSubtree: boolRef(false),
 					Pattern:        SpanPatternOutline,
 					LabelPlacement: SpanLabelPlacementAbove,
@@ -62,7 +62,7 @@ func TestResolve_SpanLabelPlacementAndHideDuration(t *testing.T) {
 					Label:          "averageUtilization: 1 ~ 2%",
 					Start:          Anchor{Time: &afterStart},
 					End:            Anchor{Time: &afterEnd},
-					TimelineIDs:    []uint32{fx.podTimelineID},
+					TimelineIDs:    []string{idStr(fx.podTimelineID)},
 					IncludeSubtree: boolRef(false),
 					LabelPlacement: SpanLabelPlacementInside,
 					HideDuration:   false,
@@ -103,8 +103,8 @@ func TestResolve_SpanLabelPlacementAndHideDuration(t *testing.T) {
 			spans: []SpanAnnotation{
 				{
 					Label:        maxLabel,
-					Start:        Anchor{TimelineID: fx.nodeTimelineID, RevisionIndex: &revOne},
-					End:          Anchor{LogID: fx.oomEventLogID},
+					Start:        Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne},
+					End:          Anchor{LogID: idStr(fx.oomEventLogID)},
 					Pattern:      SpanPatternSolid,
 					HideDuration: true,
 				},
@@ -127,7 +127,7 @@ func TestResolve_SpanLabelPlacementAndHideDuration(t *testing.T) {
 			},
 		},
 		{
-			name: "scopes span via timelineQuery with default subtree inclusion",
+			name: "scopes span via timelineQuery with default subtree inclusion without auto-including descendants",
 			spans: []SpanAnnotation{
 				{
 					Label:          "Pod subtree window",
@@ -139,7 +139,7 @@ func TestResolve_SpanLabelPlacementAndHideDuration(t *testing.T) {
 				},
 			},
 			want: spanResolveOutcome{
-				AutoIncludeTimelineIDs: fx.allPodTreeIDs,
+				AutoIncludeTimelineIDs: []uint32{fx.podTimelineID},
 				Spans: []ResolvedSpan{
 					{
 						ID:             "span-1",
@@ -276,7 +276,7 @@ func TestResolve_SpanErrors(t *testing.T) {
 			span: SpanAnnotation{
 				Label: "bad end",
 				Start: Anchor{Time: &validStart},
-				End:   Anchor{LogID: 999999},
+				End:   Anchor{LogID: "999999"},
 			},
 			wantCode:   "LOG_NOT_FOUND",
 			wantSubstr: "No log with ID 999999",
@@ -297,7 +297,7 @@ func TestResolve_SpanErrors(t *testing.T) {
 				Label:       "bad scope",
 				Start:       Anchor{Time: &validStart},
 				End:         Anchor{Time: &validEnd},
-				TimelineIDs: []uint32{999999},
+				TimelineIDs: []string{"999999"},
 			},
 			wantCode:   "TIMELINE_NOT_FOUND",
 			wantSubstr: "No timeline with ID 999999",

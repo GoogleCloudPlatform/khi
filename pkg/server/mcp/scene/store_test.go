@@ -19,6 +19,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,10 @@ func timeRef(t time.Time) *time.Time {
 
 func intRef(v int) *int {
 	return &v
+}
+
+func idStr(id uint32) string {
+	return strconv.FormatUint(uint64(id), 10)
 }
 
 func wantErrorResult(code string, bullets ...string) *mcpsdk.CallToolResult {
@@ -214,14 +219,14 @@ func TestStore_MergePatchAndZeroCostBranching(t *testing.T) {
 				{ID: "victim", Color: "red"},
 			},
 			Markers: []MarkerAnnotation{
-				{Badge: "ALERT", Label: "External alert fired", Anchor: Anchor{TimelineID: 1, LogID: 1}},
-				{Badge: "2", Label: "Pod OOMKilled", Anchor: Anchor{TimelineID: 1, LogID: 2}, PaletteID: "victim"},
+				{Badge: "ALERT", Label: "External alert fired", Anchor: Anchor{TimelineID: "1", LogID: "1"}},
+				{Badge: "2", Label: "Pod OOMKilled", Anchor: Anchor{TimelineID: "1", LogID: "2"}, PaletteID: "victim"},
 			},
 			DiffExcerpts: []DiffExcerpt{
-				{Badge: "E1", Revision: RevisionRef{TimelineID: 5, RevisionIndex: 1}, Note: "Node condition transition", PaletteID: "trigger"},
+				{Badge: "E1", Revision: RevisionRef{TimelineID: "5", RevisionIndex: 1}, Note: "Node condition transition", PaletteID: "trigger"},
 			},
 			ManifestExcerpts: []ManifestExcerpt{
-				{Badge: "SPEC", TimelineID: 5, Time: timeRef(tStart), Note: "Baseline manifest", PaletteID: "trigger"},
+				{Badge: "SPEC", TimelineID: "5", Time: timeRef(tStart), Note: "Baseline manifest", PaletteID: "trigger"},
 			},
 		},
 	}
@@ -265,7 +270,7 @@ func TestStore_MergePatchAndZeroCostBranching(t *testing.T) {
 					ClearLayers: []AnnotationLayer{AnnotationLayerManifestExcerpts},
 					RemoveIDs:   []string{"2", "E1", " trigger "},
 					Spans: []SpanAnnotation{
-						{Label: "Customer impact window", Start: Anchor{TimelineID: 1, LogID: 1}, End: Anchor{TimelineID: 1, LogID: 2}, LabelPlacement: SpanLabelPlacementAbove, HideDuration: true, PaletteID: "victim"},
+						{Label: "Customer impact window", Start: Anchor{TimelineID: "1", LogID: "1"}, End: Anchor{TimelineID: "1", LogID: "2"}, LabelPlacement: SpanLabelPlacementAbove, HideDuration: true, PaletteID: "victim"},
 					},
 				},
 			},
@@ -280,8 +285,8 @@ func TestStore_MergePatchAndZeroCostBranching(t *testing.T) {
 				Annotations: &Annotations{
 					DimUnlistedRows: boolRef(true),
 					Palette:         []PaletteEntry{{ID: "victim", Color: "red"}},
-					Markers:         []MarkerAnnotation{{Badge: "ALERT", Label: "External alert fired", Anchor: Anchor{TimelineID: 1, LogID: 1}}},
-					Spans:           []SpanAnnotation{{Label: "Customer impact window", Start: Anchor{TimelineID: 1, LogID: 1}, End: Anchor{TimelineID: 1, LogID: 2}, LabelPlacement: SpanLabelPlacementAbove, HideDuration: true, PaletteID: "victim"}},
+					Markers:         []MarkerAnnotation{{Badge: "ALERT", Label: "External alert fired", Anchor: Anchor{TimelineID: "1", LogID: "1"}}},
+					Spans:           []SpanAnnotation{{Label: "Customer impact window", Start: Anchor{TimelineID: "1", LogID: "1"}, End: Anchor{TimelineID: "1", LogID: "2"}, LabelPlacement: SpanLabelPlacementAbove, HideDuration: true, PaletteID: "victim"}},
 				},
 			},
 		},
@@ -297,8 +302,8 @@ func TestStore_MergePatchAndZeroCostBranching(t *testing.T) {
 						{ID: " trigger ", Color: "teal"},
 						{ID: "recovery", Color: "green"},
 					},
-					ManifestExcerpts: []ManifestExcerpt{{Badge: "AFTER", TimelineID: 5, Time: timeRef(tEnd), Note: "Updated manifest", PaletteID: "recovery"}},
-					LogExcerpts:      []LogExcerpt{{Badge: "E2", LogID: 20, Note: "Container exitCode=137", PaletteID: "victim"}},
+					ManifestExcerpts: []ManifestExcerpt{{Badge: "AFTER", TimelineID: "5", Time: timeRef(tEnd), Note: "Updated manifest", PaletteID: "recovery"}},
+					LogExcerpts:      []LogExcerpt{{Badge: "E2", LogID: "20", Note: "Container exitCode=137", PaletteID: "victim"}},
 				},
 			},
 			wantSpec: Spec{
@@ -318,17 +323,17 @@ func TestStore_MergePatchAndZeroCostBranching(t *testing.T) {
 						{ID: "recovery", Color: "green"},
 					},
 					Markers: []MarkerAnnotation{
-						{Badge: "ALERT", Label: "External alert fired", Anchor: Anchor{TimelineID: 1, LogID: 1}},
-						{Badge: "2", Label: "Pod OOMKilled", Anchor: Anchor{TimelineID: 1, LogID: 2}, PaletteID: "victim"},
+						{Badge: "ALERT", Label: "External alert fired", Anchor: Anchor{TimelineID: "1", LogID: "1"}},
+						{Badge: "2", Label: "Pod OOMKilled", Anchor: Anchor{TimelineID: "1", LogID: "2"}, PaletteID: "victim"},
 					},
 					DiffExcerpts: []DiffExcerpt{
-						{Badge: "E1", Revision: RevisionRef{TimelineID: 5, RevisionIndex: 1}, Note: "Node condition transition", PaletteID: "trigger"},
+						{Badge: "E1", Revision: RevisionRef{TimelineID: "5", RevisionIndex: 1}, Note: "Node condition transition", PaletteID: "trigger"},
 					},
 					ManifestExcerpts: []ManifestExcerpt{
-						{Badge: "AFTER", TimelineID: 5, Time: timeRef(tEnd), Note: "Updated manifest", PaletteID: "recovery"},
+						{Badge: "AFTER", TimelineID: "5", Time: timeRef(tEnd), Note: "Updated manifest", PaletteID: "recovery"},
 					},
 					LogExcerpts: []LogExcerpt{
-						{Badge: "E2", LogID: 20, Note: "Container exitCode=137", PaletteID: "victim"},
+						{Badge: "E2", LogID: "20", Note: "Container exitCode=137", PaletteID: "victim"},
 					},
 				},
 			},
@@ -558,20 +563,20 @@ func TestMergeAnnotations_AllLayersAndRemoveIDs(t *testing.T) {
 					{Label: "Span keep", Start: Anchor{Time: &tAnchor}, End: Anchor{Time: &tAnchor}},
 				},
 				RowHighlights: []RowHighlight{
-					{RoleLabel: "ROLE-DROP", TimelineIDs: []uint32{1}},
-					{RoleLabel: "", TimelineIDs: []uint32{2}},
+					{RoleLabel: "ROLE-DROP", TimelineIDs: []string{"1"}},
+					{RoleLabel: "", TimelineIDs: []string{"2"}},
 				},
 				DiffExcerpts: []DiffExcerpt{
-					{Badge: "D1", Revision: RevisionRef{TimelineID: 1, RevisionIndex: 0}, Paths: []string{"$.spec"}},
-					{Badge: "", Revision: RevisionRef{TimelineID: 2, RevisionIndex: 0}, Paths: []string{"$.spec"}},
+					{Badge: "D1", Revision: RevisionRef{TimelineID: "1", RevisionIndex: 0}, Paths: []string{"$.spec"}},
+					{Badge: "", Revision: RevisionRef{TimelineID: "2", RevisionIndex: 0}, Paths: []string{"$.spec"}},
 				},
 				ManifestExcerpts: []ManifestExcerpt{
-					{Badge: "MF1", TimelineID: 1, Time: timeRef(tAnchor), Paths: []string{"$.spec"}},
-					{Badge: "", TimelineID: 2, Time: timeRef(tAnchor), Paths: []string{"$.spec"}},
+					{Badge: "MF1", TimelineID: "1", Time: timeRef(tAnchor), Paths: []string{"$.spec"}},
+					{Badge: "", TimelineID: "2", Time: timeRef(tAnchor), Paths: []string{"$.spec"}},
 				},
 				LogExcerpts: []LogExcerpt{
-					{Badge: "L1", LogID: 10},
-					{Badge: "", LogID: 11},
+					{Badge: "L1", LogID: "10"},
+					{Badge: "", LogID: "11"},
 				},
 				Connectors: []ConnectorAnnotation{
 					{Badge: "C1", Label: "Conn keep?", From: Anchor{Time: &tAnchor}, To: Anchor{Time: &tAnchor}},
@@ -601,10 +606,10 @@ func TestMergeAnnotations_AllLayersAndRemoveIDs(t *testing.T) {
 				Palette:          []PaletteEntry{{ID: "p-new", Color: "green"}},
 				Markers:          []MarkerAnnotation{{Badge: "M2", Label: "Added marker", Anchor: Anchor{Time: &tAnchor}}},
 				Spans:            []SpanAnnotation{{Label: "Added span", Start: Anchor{Time: &tAnchor}, End: Anchor{Time: &tAnchor}}},
-				RowHighlights:    []RowHighlight{{RoleLabel: "ROLE-NEW", TimelineIDs: []uint32{3}}},
-				DiffExcerpts:     []DiffExcerpt{{Badge: "D2", Revision: RevisionRef{TimelineID: 3, RevisionIndex: 0}, Paths: []string{"$.status"}}},
-				ManifestExcerpts: []ManifestExcerpt{{Badge: "MF2", TimelineID: 3, Time: timeRef(tAnchor), Paths: []string{"$.status"}}},
-				LogExcerpts:      []LogExcerpt{{Badge: "L2", LogID: 12}},
+				RowHighlights:    []RowHighlight{{RoleLabel: "ROLE-NEW", TimelineIDs: []string{"3"}}},
+				DiffExcerpts:     []DiffExcerpt{{Badge: "D2", Revision: RevisionRef{TimelineID: "3", RevisionIndex: 0}, Paths: []string{"$.status"}}},
+				ManifestExcerpts: []ManifestExcerpt{{Badge: "MF2", TimelineID: "3", Time: timeRef(tAnchor), Paths: []string{"$.status"}}},
+				LogExcerpts:      []LogExcerpt{{Badge: "L2", LogID: "12"}},
 				Connectors:       []ConnectorAnnotation{{Badge: "C2", Label: "Added conn", From: Anchor{Time: &tAnchor}, To: Anchor{Time: &tAnchor}}},
 				Callouts:         []CalloutAnnotation{{Label: "Added callout", Anchor: Anchor{Time: &tAnchor}}},
 			},
@@ -624,20 +629,20 @@ func TestMergeAnnotations_AllLayersAndRemoveIDs(t *testing.T) {
 					{Label: "Added span", Start: Anchor{Time: &tAnchor}, End: Anchor{Time: &tAnchor}},
 				},
 				RowHighlights: []RowHighlight{
-					{RoleLabel: "", TimelineIDs: []uint32{2}},
-					{RoleLabel: "ROLE-NEW", TimelineIDs: []uint32{3}},
+					{RoleLabel: "", TimelineIDs: []string{"2"}},
+					{RoleLabel: "ROLE-NEW", TimelineIDs: []string{"3"}},
 				},
 				DiffExcerpts: []DiffExcerpt{
-					{Badge: "", Revision: RevisionRef{TimelineID: 2, RevisionIndex: 0}, Paths: []string{"$.spec"}},
-					{Badge: "D2", Revision: RevisionRef{TimelineID: 3, RevisionIndex: 0}, Paths: []string{"$.status"}},
+					{Badge: "", Revision: RevisionRef{TimelineID: "2", RevisionIndex: 0}, Paths: []string{"$.spec"}},
+					{Badge: "D2", Revision: RevisionRef{TimelineID: "3", RevisionIndex: 0}, Paths: []string{"$.status"}},
 				},
 				ManifestExcerpts: []ManifestExcerpt{
-					{Badge: "", TimelineID: 2, Time: timeRef(tAnchor), Paths: []string{"$.spec"}},
-					{Badge: "MF2", TimelineID: 3, Time: timeRef(tAnchor), Paths: []string{"$.status"}},
+					{Badge: "", TimelineID: "2", Time: timeRef(tAnchor), Paths: []string{"$.spec"}},
+					{Badge: "MF2", TimelineID: "3", Time: timeRef(tAnchor), Paths: []string{"$.status"}},
 				},
 				LogExcerpts: []LogExcerpt{
-					{Badge: "", LogID: 11},
-					{Badge: "L2", LogID: 12},
+					{Badge: "", LogID: "11"},
+					{Badge: "L2", LogID: "12"},
 				},
 				Connectors: []ConnectorAnnotation{
 					{Badge: "", Label: "Conn kept", From: Anchor{Time: &tAnchor}, To: Anchor{Time: &tAnchor}},

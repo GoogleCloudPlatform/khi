@@ -152,7 +152,14 @@ func resolveRowHighlights(
 		}
 
 		includeSubtree := rh.IncludeSubtree == nil || *rh.IncludeSubtree
-		timelineIDs, errRes, err := resolveScopedTimelineIDs(ctx, wb, inspectionID, fieldPath, rh.TimelineQuery, rh.TimelineIDs, includeSubtree, autoInclude)
+		timelineIDs, errRes, err := resolveScopedTimelineIDs(ctx, wb, scopedTimelineOptions{
+			inspectionID:           inspectionID,
+			fieldPath:              fieldPath,
+			query:                  rh.TimelineQuery,
+			timelineExclusionQuery: spec.Filter.TimelineExclusionQuery,
+			timelineIDs:            rh.TimelineIDs,
+			includeSubtree:         includeSubtree,
+		}, autoInclude)
 		if err != nil || errRes != nil {
 			return errRes, err
 		}
