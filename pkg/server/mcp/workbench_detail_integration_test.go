@@ -121,8 +121,8 @@ func TestWorkbenchDetailBodyContinuation(t *testing.T) {
 
 			gotBody := readDetailBodyPages(t, session, tc.tool, tc.args, tc.language)
 
-			if gotBody != wantBody {
-				t.Errorf("reassembled %s body differs from the expected content (got %d bytes, want %d)", tc.tool, len(gotBody), len(wantBody))
+			if diff := cmp.Diff(wantBody, gotBody); diff != "" {
+				t.Errorf("reassembled %s body mismatch (-want +got):\n%s", tc.tool, diff)
 			}
 		})
 	}
@@ -263,9 +263,18 @@ func detailToolResult(t *testing.T, session *mcpsdk.ClientSession, tool string, 
 	return content.Text, result.IsError
 }
 
+// assertDetailGolden compares tool output to its fixture. To refresh all detail fixtures,
+// run KHI_UPDATE_DETAIL_GOLDENS=1 go test ./pkg/server/mcp -run 'TestWorkbenchDetail(Paging|Bodies)$' -count=1.
 func assertDetailGolden(t *testing.T, name, got string) {
 	t.Helper()
-	want := readGolden(t, filepath.Join("testdata", name+".golden.md"))
+	path := filepath.Join("testdata", name+".golden.md")
+	if os.Getenv("KHI_UPDATE_DETAIL_GOLDENS") == "1" {
+		if err := os.WriteFile(path, []byte(got+"\n"), 0644); err != nil {
+			t.Fatalf("failed to update golden file %s: %v", path, err)
+		}
+		return
+	}
+	want := readGolden(t, path)
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("%s mismatch (-want +got):\n%s", name, diff)
 	}
