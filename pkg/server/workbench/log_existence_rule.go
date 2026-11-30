@@ -29,9 +29,132 @@ import (
 const (
 	// RuleIDLogExistence identifies the validation rule that checks whether inline code spans exist in the inspection logs.
 	RuleIDLogExistence = "log-existence"
+	isoDateClockToken  = `(?:20\d{2}-\d{2}-\d{2}[T ])?(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z| UTC|UTC|[+-](?:[01]\d|2[0-3]):[0-5]\d)?`
 )
 
-var _ ValidationRule = (*LogExistenceRule)(nil)
+var (
+	_ ValidationRule = (*LogExistenceRule)(nil)
+
+	utcTimeRangePattern = regexp.MustCompile(`^` + isoDateClockToken + `\s*(?:–|—|-|\.\.|to)\s*` + isoDateClockToken + `$`)
+
+	standardK8sKindNames = map[string]struct{}{
+		"AuthorizationPolicy":            {},
+		"BackendConfig":                  {},
+		"CertificateSigningRequest":      {},
+		"Cluster":                        {},
+		"ClusterRole":                    {},
+		"ClusterRoleBinding":             {},
+		"ConfigMap":                      {},
+		"Container":                      {},
+		"ControllerRevision":             {},
+		"CronJob":                        {},
+		"CustomResourceDefinition":       {},
+		"DaemonSet":                      {},
+		"Deployment":                     {},
+		"DestinationRule":                {},
+		"EndpointSlice":                  {},
+		"Endpoints":                      {},
+		"EphemeralContainer":             {},
+		"Event":                          {},
+		"FrontendConfig":                 {},
+		"Gateway":                        {},
+		"HTTPRoute":                      {},
+		"HorizontalPodAutoscaler":        {},
+		"Ingress":                        {},
+		"IngressClass":                   {},
+		"InitContainer":                  {},
+		"Job":                            {},
+		"Lease":                          {},
+		"LimitRange":                     {},
+		"ManagedCertificate":             {},
+		"MutatingWebhookConfiguration":   {},
+		"Namespace":                      {},
+		"NetworkPolicy":                  {},
+		"Node":                           {},
+		"NodePool":                       {},
+		"PeerAuthentication":             {},
+		"PersistentVolume":               {},
+		"PersistentVolumeClaim":          {},
+		"Pod":                            {},
+		"PodDisruptionBudget":            {},
+		"PodTemplate":                    {},
+		"PriorityClass":                  {},
+		"ReplicaSet":                     {},
+		"ReplicationController":          {},
+		"ResourceQuota":                  {},
+		"Role":                           {},
+		"RoleBinding":                    {},
+		"RuntimeClass":                   {},
+		"Secret":                         {},
+		"Service":                        {},
+		"ServiceAccount":                 {},
+		"ServiceEntry":                   {},
+		"StatefulSet":                    {},
+		"StorageClass":                   {},
+		"ValidatingWebhookConfiguration": {},
+		"VerticalPodAutoscaler":          {},
+		"VirtualService":                 {},
+	}
+
+	k8sManifestRootSegments = map[string]struct{}{
+		"$":                             {},
+		"affinity":                      {},
+		"behavior":                      {},
+		"conditions":                    {},
+		"containerStatuses":             {},
+		"containers":                    {},
+		"data":                          {},
+		"disruptionsAllowed":            {},
+		"dnsConfig":                     {},
+		"dnsPolicy":                     {},
+		"egress":                        {},
+		"env":                           {},
+		"envFrom":                       {},
+		"ephemeralContainers":           {},
+		"imagePullSecrets":              {},
+		"ingress":                       {},
+		"initContainerStatuses":         {},
+		"initContainers":                {},
+		"lifecycle":                     {},
+		"limits":                        {},
+		"livenessProbe":                 {},
+		"maxUnavailable":                {},
+		"metadata":                      {},
+		"metrics":                       {},
+		"minAvailable":                  {},
+		"namespaceSelector":             {},
+		"nodeSelector":                  {},
+		"podSelector":                   {},
+		"policyTypes":                   {},
+		"ports":                         {},
+		"readinessProbe":                {},
+		"requests":                      {},
+		"resources":                     {},
+		"restartPolicy":                 {},
+		"roleRef":                       {},
+		"rollingUpdate":                 {},
+		"rules":                         {},
+		"scaleTargetRef":                {},
+		"securityContext":               {},
+		"selector":                      {},
+		"serviceAccountName":            {},
+		"spec":                          {},
+		"startupProbe":                  {},
+		"status":                        {},
+		"strategy":                      {},
+		"stringData":                    {},
+		"subjects":                      {},
+		"subsets":                       {},
+		"template":                      {},
+		"terminationGracePeriodSeconds": {},
+		"tolerations":                   {},
+		"topologySpreadConstraints":     {},
+		"updateStrategy":                {},
+		"volumeClaimTemplates":          {},
+		"volumeMounts":                  {},
+		"volumes":                       {},
+	}
+)
 
 // LogExistenceRule verifies that inline code spans in a Markdown report exist in the inspection logs.
 type LogExistenceRule struct{}
@@ -42,10 +165,11 @@ type spanValidationOutcome struct {
 }
 
 type logTermMatcher struct {
-	index      *SearchIndex
-	serializer *khifilev6model.DirectYAMLSerializer
-	termCache  map[string]bool
-	yamlCache  map[uint32]string
+	index        *SearchIndex
+	inspectionID string
+	serializer   *khifilev6model.DirectYAMLSerializer
+	termCache    map[string]bool
+	yamlCache    map[uint32]string
 }
 
 // NewLogExistenceRule creates a new LogExistenceRule.
@@ -74,7 +198,7 @@ func (r *LogExistenceRule) Validate(ctx context.Context, report string, wb *Work
 		return nil, nil
 	}
 
-	matcher := newLogTermMatcher(index)
+	matcher := newLogTermMatcher(index, wb.InspectionID())
 	spanCache := make(map[string]spanValidationOutcome)
 	var findings []ValidationFinding
 
@@ -100,49 +224,54 @@ func (r *LogExistenceRule) Validate(ctx context.Context, report string, wb *Work
 	return findings, nil
 }
 
-func newLogTermMatcher(index *SearchIndex) *logTermMatcher {
+func newLogTermMatcher(index *SearchIndex, inspectionID string) *logTermMatcher {
 	return &logTermMatcher{
-		index:      index,
-		serializer: khifilev6model.NewDirectYAMLSerializer(),
-		termCache:  make(map[string]bool),
-		yamlCache:  make(map[uint32]string),
+		index:        index,
+		inspectionID: inspectionID,
+		serializer:   khifilev6model.NewDirectYAMLSerializer(),
+		termCache:    make(map[string]bool),
+		yamlCache:    make(map[uint32]string),
 	}
 }
 
 func (m *logTermMatcher) evaluateSpan(text string) spanValidationOutcome {
-	if m.isTermGrounded(text) {
+	if isSyntheticKHIMetadataSpan(text, m.inspectionID) || m.isTermGrounded(text) {
 		return spanValidationOutcome{grounded: true}
 	}
-
-	if !strings.ContainsAny(text, " \t\r\n") {
-		if strings.Contains(text, "/") {
-			if grounded, missing, ok := m.checkCompositeParts(splitNonEmpty(text, "/")); ok {
-				if grounded {
-					return spanValidationOutcome{grounded: true}
-				}
-				return spanValidationOutcome{
-					grounded: false,
-					message:  formatCompositeMissingMessage(missing),
-				}
-			}
-		} else if strings.Count(text, "=") == 1 && !strings.ContainsAny(text, "<>!~") {
-			k, v, _ := strings.Cut(text, "=")
-			if grounded, missing, ok := m.checkCompositeParts([]string{k, v}); ok {
-				if grounded {
-					return spanValidationOutcome{grounded: true}
-				}
-				return spanValidationOutcome{
-					grounded: false,
-					message:  formatCompositeMissingMessage(missing),
-				}
-			}
-		}
+	if outcome, handled := m.evaluateCompositeSpan(text); handled {
+		return outcome
 	}
-
 	return spanValidationOutcome{
 		grounded: false,
 		message:  "Not found in inspection logs.",
 	}
+}
+
+func (m *logTermMatcher) evaluateCompositeSpan(text string) (spanValidationOutcome, bool) {
+	if strings.ContainsAny(text, " \t\r\n") {
+		return spanValidationOutcome{}, false
+	}
+	var parts []string
+	switch {
+	case strings.Contains(text, "/"):
+		parts = splitNonEmpty(text, "/")
+	case strings.Count(text, "=") == 1 && !strings.ContainsAny(text, "<>!~"):
+		k, v, _ := strings.Cut(text, "=")
+		parts = []string{k, v}
+	default:
+		return spanValidationOutcome{}, false
+	}
+	grounded, missing, ok := m.checkCompositeParts(parts)
+	if !ok {
+		return spanValidationOutcome{}, false
+	}
+	if grounded {
+		return spanValidationOutcome{grounded: true}, true
+	}
+	return spanValidationOutcome{
+		grounded: false,
+		message:  formatCompositeMissingMessage(missing),
+	}, true
 }
 
 // checkCompositeParts checks whether parts form a valid multi-segment expression (at least 2 parts, each >= 2 runes) and verifies each part against the logs.
@@ -254,4 +383,139 @@ func formatCompositeMissingMessage(missing []string) string {
 		quoted[i] = "`" + item + "`"
 	}
 	return fmt.Sprintf("Not found in inspection logs (unmatched components: %s).", strings.Join(quoted, ", "))
+}
+
+// isSyntheticKHIMetadataSpan reports whether text is a KHI-generated synthetic identifier, URL,
+// pointer expression, wildcard glob, standard Kubernetes kind/manifest field path, or UTC time range
+// that does not appear verbatim in raw inspection logs.
+func isSyntheticKHIMetadataSpan(text, inspectionID string) bool {
+	if inspectionID != "" && text == inspectionID {
+		return true
+	}
+	if isSyntheticURL(text) || isPrefixedSyntheticID(text, "scn_") || isPrefixedSyntheticID(text, "inspection-") {
+		return true
+	}
+	return isKHIPointerExpression(text) ||
+		isWildcardGlobSpan(text) ||
+		isStandardKubernetesReferenceSpan(text) ||
+		utcTimeRangePattern.MatchString(text)
+}
+
+func isWildcardGlobSpan(text string) bool {
+	if strings.ContainsAny(text, " \t\r\n") || !strings.Contains(text, "*") {
+		return false
+	}
+	hasLiteral := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '-' || c == '_' || c == '.' || c == '/' || c == ':' || c == '*'
+		if !isValid {
+			return false
+		}
+		if c != '*' {
+			hasLiteral = true
+		}
+	}
+	return hasLiteral
+}
+
+func isStandardKubernetesReferenceSpan(text string) bool {
+	if _, ok := standardK8sKindNames[text]; ok {
+		return true
+	}
+	return isKubernetesManifestDottedPath(text)
+}
+
+func isKubernetesManifestDottedPath(text string) bool {
+	if !strings.Contains(text, ".") {
+		return false
+	}
+	parts := strings.Split(text, ".")
+	root := strings.SplitN(parts[0], "[", 2)[0]
+	if _, ok := k8sManifestRootSegments[root]; !ok {
+		return false
+	}
+	for _, seg := range parts {
+		if !isManifestPathSegment(seg) {
+			return false
+		}
+	}
+	return true
+}
+
+func isManifestPathSegment(seg string) bool {
+	if seg == "" {
+		return false
+	}
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '-' || c == '_' || c == '[' || c == ']' || c == '*'
+		if !isValid {
+			return false
+		}
+	}
+	return true
+}
+
+func isSyntheticURL(text string) bool {
+	if strings.ContainsAny(text, " \t\r\n") {
+		return false
+	}
+	for _, prefix := range []string{"http://", "https://", "khi://"} {
+		if strings.HasPrefix(text, prefix) && len(text) > len(prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPrefixedSyntheticID(text, prefix string) bool {
+	suffix, ok := strings.CutPrefix(text, prefix)
+	if !ok || suffix == "" {
+		return false
+	}
+	for i := 0; i < len(suffix); i++ {
+		c := suffix[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+		if !isValid {
+			return false
+		}
+	}
+	return true
+}
+
+func isKHIPointerExpression(text string) bool {
+	// Support both "/" and "," as pointer separators without collapsing empty segments.
+	normalized := strings.ReplaceAll(text, ",", "/")
+	segments := strings.Split(normalized, "/")
+	for _, raw := range segments {
+		key, val, ok := strings.Cut(strings.TrimSpace(raw), "=")
+		if !ok || !isKHIPointerKey(key) || !isASCIIDigits(val) {
+			return false
+		}
+	}
+	return true
+}
+
+func isKHIPointerKey(key string) bool {
+	switch key {
+	case "timelineId", "logId", "revisionIndex":
+		return true
+	default:
+		return false
+	}
+}
+
+func isASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
