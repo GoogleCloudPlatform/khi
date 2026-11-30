@@ -28,12 +28,17 @@ import (
 )
 
 const (
-	defaultTimelineRenderTimeout      = 30 * time.Second
+	// defaultTimelineRenderTimeout allows cold loading large inspections plus annotated SwiftShader capture.
+	defaultTimelineRenderTimeout      = 120 * time.Second
 	defaultTimelineDeviceScaleFactor  = 2
 	fallbackTimelineDeviceScaleFactor = 1
 	// maxTimelinePhysicalDimension caps the rendered backing store dimension so SwiftShader
 	// WebGL2 and Chromium Canvas2D stay safely within an 8192px texture and renderbuffer limit.
 	maxTimelinePhysicalDimension = 8192
+	// maxTimelinePhysicalPixels caps total backing store pixel area so software SwiftShader
+	// WebGL2 and PNG encoding stay fast on wide or tall annotated scenes.
+	maxTimelinePhysicalPixels = 16_000_000
+	bridgeReadyExpr           = "typeof window.__khiCDPBridge?.timelineRenderer !== 'undefined'"
 )
 
 var _ TimelineImageRenderer = (*ChromeTimelineImageRenderer)(nil)
@@ -100,11 +105,12 @@ type TimelineImageRenderer interface {
 
 // ChromeTimelineImageRenderer renders timelines using a warm headless Chrome page over CDP.
 type ChromeTimelineImageRenderer struct {
-	mu        sync.Mutex
-	browser   *cdp.Browser
-	baseURL   string
-	client    *cdp.Client
-	pageReady bool
+	mu           sync.Mutex
+	browser      *cdp.Browser
+	baseURL      string
+	client       *cdp.Client
+	pageReady    bool
+	hasNavigated bool
 }
 
 type timelineMeasurePayload struct {
@@ -141,27 +147,27 @@ func (r *ChromeTimelineImageRenderer) RenderTimeline(ctx context.Context, req Ti
 
 	res, err := r.executeRenderLocked(ctx, req)
 	if err != nil {
-		// Reset the CDP page client on failure so subsequent calls reconnect cleanly.
-		_ = r.closeLocked()
+		var transportErr *cdp.TransportError
+		if errors.As(err, &transportErr) {
+			// Reset only the CDP WebSocket client on transport failures; the warm page is probed before re-navigating.
+			_ = r.closeLocked()
+		}
 		return nil, err
 	}
 	return res, nil
 }
 
-// Close closes the active CDP page client connection.
+// Close closes the active CDP page client connection and resets page navigation state.
 func (r *ChromeTimelineImageRenderer) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.hasNavigated = false
 	return r.closeLocked()
 }
 
 func (r *ChromeTimelineImageRenderer) ensurePageReadyLocked(ctx context.Context) error {
-	if r.client != nil && r.pageReady {
+	if r.pageReady {
 		return nil
-	}
-	if r.client != nil {
-		_ = r.client.Close()
-		r.client = nil
 	}
 
 	client, err := r.browser.DialPage(ctx)
@@ -170,12 +176,38 @@ func (r *ChromeTimelineImageRenderer) ensurePageReadyLocked(ctx context.Context)
 	}
 	r.client = client
 
+	if r.hasNavigated {
+		ready, err := r.probeBridgeReadyLocked(ctx)
+		if err != nil {
+			_ = r.closeLocked()
+			return err
+		}
+		if ready {
+			r.pageReady = true
+			return nil
+		}
+	}
+
 	if err := r.navigateToRenderPageLocked(ctx); err != nil {
 		_ = r.closeLocked()
 		return err
 	}
+	r.hasNavigated = true
 	r.pageReady = true
 	return nil
+}
+
+func (r *ChromeTimelineImageRenderer) probeBridgeReadyLocked(ctx context.Context) (bool, error) {
+	var ready bool
+	err := r.client.Evaluate(ctx, bridgeReadyExpr, false, &ready)
+	if err == nil {
+		return ready, nil
+	}
+	var transportErr *cdp.TransportError
+	if errors.As(err, &transportErr) {
+		return ready, fmt.Errorf("CDP connection failed while probing /render/mcp-timeline bridge: %w", err)
+	}
+	return false, nil
 }
 
 func (r *ChromeTimelineImageRenderer) navigateToRenderPageLocked(ctx context.Context) error {
@@ -189,7 +221,7 @@ func (r *ChromeTimelineImageRenderer) navigateToRenderPageLocked(ctx context.Con
 
 	for {
 		var ready bool
-		err := r.client.Evaluate(ctx, "typeof window.__khiCDPBridge?.timelineRenderer !== 'undefined'", false, &ready)
+		err := r.client.Evaluate(ctx, bridgeReadyExpr, false, &ready)
 		if err == nil && ready {
 			return nil
 		}
@@ -215,6 +247,15 @@ func (r *ChromeTimelineImageRenderer) executeRenderLocked(ctx context.Context, r
 	applyExpr := fmt.Sprintf("window.__khiCDPBridge.timelineRenderer.applyAndMeasure(%s)", string(reqJSON))
 	if err := r.client.Evaluate(ctx, applyExpr, true, &measure); err != nil {
 		return nil, fmt.Errorf("failed to apply timeline render parameters: %w", err)
+	}
+	if measure.RenderedCount == 0 {
+		return &TimelineRenderResult{
+			RenderedCount:   0,
+			TotalMatched:    measure.TotalMatched,
+			HasMore:         measure.HasMore,
+			ViewStartTimeMs: measure.ViewStartTimeMs,
+			ViewEndTimeMs:   measure.ViewEndTimeMs,
+		}, nil
 	}
 
 	scaleFactor := timelineDeviceScaleFactor(measure.Width, measure.Height)
@@ -251,10 +292,14 @@ func (r *ChromeTimelineImageRenderer) closeLocked() error {
 	return nil
 }
 
-// timelineDeviceScaleFactor returns Retina 2x scale when the physical dimensions fit within
-// WebGL backing store limits, and falls back to 1x for oversized layouts.
+// timelineDeviceScaleFactor returns Retina 2x scale when both physical dimensions and total
+// backing store pixel area fit within WebGL and SwiftShader budgets, and falls back to 1x otherwise.
 func timelineDeviceScaleFactor(width, height int) int {
 	if max(width, height)*defaultTimelineDeviceScaleFactor > maxTimelinePhysicalDimension {
+		return fallbackTimelineDeviceScaleFactor
+	}
+	physicalPixels := int64(width) * int64(height) * int64(defaultTimelineDeviceScaleFactor*defaultTimelineDeviceScaleFactor)
+	if physicalPixels > maxTimelinePhysicalPixels {
 		return fallbackTimelineDeviceScaleFactor
 	}
 	return defaultTimelineDeviceScaleFactor
