@@ -44,7 +44,11 @@
     >
       <div class="row-highlight-accent"></div>
       @if (rh.roleLabel) {
-        <span class="row-role-badge" [style.left.px]="rh.badgeRightX">
+        <span
+          class="row-role-badge"
+          [style.left.px]="rh.badgeRightX"
+          [style.top.px]="rh.badgeTopPx"
+        >
           {{ rh.roleLabel }}
         </span>
       }
@@ -117,6 +121,23 @@
         />
       </g>
     }
+
+    @for (pin of sceneVm.excerptPins; track pin.id) {
+      @if (pin.isDisplaced) {
+        <g
+          class="excerpt-anchor-vector"
+          [style.--palette-main]="pin.colors.main"
+        >
+          <path class="excerpt-anchor-stem" [attr.d]="pin.anchorStemPath" />
+          <circle
+            class="excerpt-anchor-dot"
+            [attr.cx]="pin.anchorX"
+            [attr.cy]="pin.anchorY"
+            r="3"
+          />
+        </g>
+      }
+    }
   </svg>
 
   @for (conn of sceneVm.connectors; track conn.id) {
@@ -140,6 +161,19 @@
   }
 
   @for (marker of sceneVm.markers; track marker.id) {
+    @if (marker.topBandStemHeightPx > 0) {
+      <div
+        class="marker-top-stem"
+        [class.reference]="marker.style === TimelineMarkerStyle.REFERENCE"
+        [class.pin]="marker.style !== TimelineMarkerStyle.REFERENCE"
+        [class.is-hovered]="hoveredBadge() === marker.badge"
+        [style.--palette-main]="marker.colors.main"
+        [style.height.px]="marker.topBandStemHeightPx"
+        [style.left.px]="marker.stemX"
+        [style.top.px]="marker.topBandStemTopPx"
+      ></div>
+    }
+
     <div
       class="marker-stem"
       [class.reference]="marker.style === TimelineMarkerStyle.REFERENCE"

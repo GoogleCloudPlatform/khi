@@ -642,4 +642,45 @@ describe('TimelineFrameComponent - time range selection', () => {
     expect(args.top).toBe(1700);
     expect(args.left).toBeGreaterThan(0);
   });
+
+  it('should hide interactive chrome and apply static-export styling when staticExport is true', () => {
+    const timelines = [new MockTimeline(1), new MockTimeline(2)];
+    frameFixture.componentRef.setInput('timelines', timelines);
+    frameFixture.componentRef.setInput('staticExport', false);
+    frameFixture.detectChanges();
+
+    expect(
+      frameFixture.nativeElement.querySelector('khi-timeline-corner-indicator'),
+    ).not.toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelector('.static-corner-header'),
+    ).toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelector('.cursor-time-label-container'),
+    ).not.toBeNull();
+
+    frameFixture.componentRef.setInput('staticExport', true);
+    frameFixture.componentRef.setInput(
+      'rowRightInsets',
+      new Map<number, number>([[1, 140]]),
+    );
+    frameFixture.detectChanges();
+
+    const rootContainer = frameFixture.nativeElement.querySelector(
+      '.container',
+    ) as HTMLElement;
+    expect(rootContainer.classList.contains('static-export')).toBeTrue();
+    expect(
+      frameFixture.nativeElement.querySelector('khi-timeline-corner-indicator'),
+    ).toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelector('.static-corner-header'),
+    ).not.toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelector('.cursor-time-label-container'),
+    ).toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelectorAll('.menu-trigger-btn').length,
+    ).toBe(0);
+  });
 });

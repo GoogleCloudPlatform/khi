@@ -41,6 +41,7 @@ import {
   ExcerptLineViewModel,
   ExcerptPinViewModel,
   ExcerptPinsAndDeckResult,
+  ExcerptTetherRoutingOptions,
   ExcerptTetherViewModel,
   LocalSpanInterval,
   MarkerItemViewModel,
@@ -75,6 +76,7 @@ import {
   ROLE_BADGE_RIGHT_INSET_PX,
   TIMELINE_HEADER_HEIGHT_PX,
   TextWidthMeasurer,
+  calculateRoleBadgeRowRightInsetPx,
   clampTimelineFrameHeightPx,
   createCanvasTextWidthMeasurer,
   estimateExcerptCardHeightPx,
@@ -92,6 +94,21 @@ import { clampNumber } from 'src/app/utils/math-util';
 const MARKER_LANE_STEP_PX = 30;
 const MARKER_PILL_HEIGHT_PX = 24;
 const MARKER_BAND_VERTICAL_PADDING_PX = 12;
+const MARKER_MAX_PILL_WIDTH_PX = 560;
+const MARKER_BADGE_FONT = '700 10px Roboto, sans-serif';
+const MARKER_LABEL_FONT = '600 11px Roboto, sans-serif';
+const MARKER_TIME_FONT = '400 10px "Google Sans Code", monospace';
+const SPAN_CHIP_FONT = '700 11px Roboto, sans-serif';
+const CALLOUT_LABEL_FONT = '600 11px Roboto, sans-serif';
+const CONNECTOR_BADGE_FONT = '700 10px Roboto, sans-serif';
+const CONNECTOR_LABEL_FONT = '600 11px Roboto, sans-serif';
+const EXCERPT_PIN_BADGE_FONT = '700 11px "Google Sans Code", monospace';
+const EXCERPT_PIN_HEIGHT_PX = 24;
+const EXCERPT_PIN_MIN_WIDTH_PX = 28;
+const EXCERPT_PIN_GAP_PX = 6;
+const ROLE_BADGE_HEIGHT_PX = 18;
+const CONNECTOR_CHIP_HEIGHT_PX = 20;
+const OVERLAY_OBSTACLE_PAD_PX = 4;
 const SPAN_COMPACT_ROW_MAX_HEIGHT_PX = 44;
 const SPAN_CHIP_HEIGHT_PX = 19;
 const SPAN_ABOVE_CHIP_GAP_PX = 2;
@@ -100,6 +117,42 @@ const SPAN_ABOVE_CHIP_NEIGHBOR_GAP_PX = 6;
 const DECK_TETHER_STRIP_HEIGHT_PX = 32;
 const VIEWPORT_TIME_EPSILON_MS = 1e-3;
 const defaultTextWidthMeasurer = createCanvasTextWidthMeasurer();
+
+interface OverlayRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function rectOverlapArea(a: OverlayRect, b: OverlayRect): number {
+  const overlapW = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  if (overlapW <= 0) {
+    return 0;
+  }
+  const overlapH = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return overlapH > 0 ? overlapW * overlapH : 0;
+}
+
+function totalOverlapArea(
+  candidate: OverlayRect,
+  obstacles: readonly OverlayRect[],
+): number {
+  let area = 0;
+  for (const obs of obstacles) {
+    area += rectOverlapArea(candidate, obs);
+  }
+  return area;
+}
+
+function padOverlayRect(rect: OverlayRect, padPx: number): OverlayRect {
+  return {
+    left: rect.left - padPx,
+    top: rect.top - padPx,
+    right: rect.right + padPx,
+    bottom: rect.bottom + padPx,
+  };
+}
 
 /**
  * Built-in fallback palette colors when a scene item uses the default blue palette.
@@ -210,6 +263,7 @@ export function packMarkerLanes(
   markers: readonly TimelineResolvedMarker[],
   stageWidthPx: number,
   toStageX: StageTimeProjector,
+  measureText: TextWidthMeasurer = defaultTextWidthMeasurer,
 ): PackedMarkerLanes {
   if (markers.length === 0) {
     return { laneCount: 0, items: [] };
@@ -217,12 +271,24 @@ export function packMarkerLanes(
   const sorted = [...markers].sort((a, b) => a.timeMs - b.timeMs);
   const laneRightEdges: number[] = [];
   const items: PreliminaryMarkerPlacement[] = [];
+  const maxPillWidthPx = Math.max(
+    240,
+    Math.min(MARKER_MAX_PILL_WIDTH_PX, Math.floor((stageWidthPx - 16) * 0.48)),
+  );
 
   for (const marker of sorted) {
     const stemX = toStageX(marker.timeMs);
-    const textLen =
-      marker.badge.length + marker.label.length + marker.timeLabel.length + 3;
-    const pillWidthPx = clampNumber(Math.round(28 + textLen * 6.6), 96, 360);
+    const badgeWidthPx = measureText(marker.badge, MARKER_BADGE_FONT) + 12;
+    const labelWidthPx = measureText(marker.label, MARKER_LABEL_FONT);
+    const timeWidthPx = marker.timeLabel
+      ? measureText(marker.timeLabel, MARKER_TIME_FONT)
+      : 0;
+    const chromeWidthPx = marker.timeLabel ? 31 : 24;
+    const pillWidthPx = clampNumber(
+      Math.ceil(badgeWidthPx + labelWidthPx + timeWidthPx + chromeWidthPx),
+      96,
+      maxPillWidthPx,
+    );
     const pillLeftPx = Math.round(
       clampNumber(stemX - pillWidthPx / 2, 8, stageWidthPx - pillWidthPx - 8),
     );
@@ -321,17 +387,22 @@ export function createPaletteColorResolver(
 }
 
 /**
- * Builds positioned marker ViewModels including pill coordinates, drop stem height, and target dots.
+ * Builds positioned marker ViewModels including pill coordinates, split top-band and chart drop stems, and target dots.
  */
 export function buildMarkerViewModels(
   placements: readonly PreliminaryMarkerPlacement[],
+  topBandHeightPx: number,
   stageHeightPx: number,
   rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   resolveColors: PaletteColorResolver,
 ): MarkerItemViewModel[] {
+  const chartTopPx = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
   return placements.map((item): MarkerItemViewModel => {
     const pillTopPx = 6 + item.laneIndex * MARKER_LANE_STEP_PX;
-    const stemTopPx = pillTopPx + MARKER_PILL_HEIGHT_PX;
+    const topBandStemTopPx = pillTopPx + MARKER_PILL_HEIGHT_PX;
+    const topBandStemHeightPx = Math.max(0, topBandHeightPx - topBandStemTopPx);
+    // Start the chart vertical guide line below the 60px ruler bar so drop-lines never slice through ruler timestamp digits.
+    const stemTopPx = chartTopPx;
     const targetRow =
       item.marker.timelineId !== undefined
         ? rowBoundsById.get(item.marker.timelineId)
@@ -358,6 +429,8 @@ export function buildMarkerViewModels(
       pillWidthPx: item.pillWidthPx,
       pillHeightPx: MARKER_PILL_HEIGHT_PX,
       stemX: item.stemX,
+      topBandStemTopPx,
+      topBandStemHeightPx,
       stemTopPx,
       stemHeightPx: Math.max(0, stemEndPx - stemTopPx),
       hasTargetDot,
@@ -591,13 +664,18 @@ function selectSpanChipLocalOffsetPx(
   return fallbackOffsetPx;
 }
 
-function buildSpanChipTextSpec(span: TimelineResolvedSpan): SpanChipTextSpec {
+function buildSpanChipTextSpec(
+  span: TimelineResolvedSpan,
+  measureText: TextWidthMeasurer,
+): SpanChipTextSpec {
   const showDuration = !span.hideDuration && Boolean(span.durationLabel);
   const headerText = showDuration
     ? `${span.label} (${span.durationLabel})`
     : span.label;
-  // Estimates horizontal chip width for 11px label typography plus border and padding.
-  const estimatedChipWidthPx = Math.round(headerText.length * 5.35 + 14);
+  // Measures horizontal chip width for 11px bold typography plus 1px borders and 6px horizontal padding (14px total).
+  const estimatedChipWidthPx = Math.ceil(
+    measureText(headerText, SPAN_CHIP_FONT) + 14,
+  );
   return { headerText, estimatedChipWidthPx };
 }
 
@@ -776,8 +854,9 @@ export function layoutSpanHeaderChip(
   vertical: SpanVerticalBounds,
   verticalStems: readonly VerticalStemSegment[],
   bounds: SpanChipHorizontalBounds,
+  measureText: TextWidthMeasurer = defaultTextWidthMeasurer,
 ): SpanHeaderChipLayout {
-  const textSpec = buildSpanChipTextSpec(span);
+  const textSpec = buildSpanChipTextSpec(span, measureText);
   if (resolveSpanIsLabelAbove(span, vertical)) {
     return layoutAboveSpanHeaderChip(
       textSpec,
@@ -803,6 +882,7 @@ export function buildSpanViewModels(
   toStageX: StageTimeProjector,
   resolveColors: PaletteColorResolver,
   verticalStems: readonly VerticalStemSegment[],
+  measureText: TextWidthMeasurer = defaultTextWidthMeasurer,
 ): SpanItemViewModel[] {
   const chartTopPx = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
   const candidates: PreparedSpanCandidate[] = [];
@@ -854,6 +934,7 @@ export function buildSpanViewModels(
         candidate.vertical,
         verticalStems,
         { chartLeftPx, stageWidthPx },
+        measureText,
       );
     }
   }
@@ -881,6 +962,7 @@ export function buildSpanViewModels(
         stageWidthPx,
         maxAboveRightStagePx,
       },
+      measureText,
     );
     chipLayouts[curr.index] = chip;
     placedAboveChips.push({
@@ -946,6 +1028,7 @@ export function buildTimelineSceneViewModel(
     visibleMarkers,
     stageWidthPx,
     toStageX,
+    measureText,
   );
   const {
     topBandHeightPx,
@@ -958,6 +1041,7 @@ export function buildTimelineSceneViewModel(
 
   const markers = buildMarkerViewModels(
     markerPlacements.items,
+    topBandHeightPx,
     stageHeightPx,
     rowBoundsById,
     resolveColors,
@@ -966,6 +1050,7 @@ export function buildTimelineSceneViewModel(
   const excerptResult = buildExcerptPinsAndDeck(
     input.overlay?.excerpts ?? [],
     deckPlan,
+    chartLeftPx,
     stageWidthPx,
     topBandHeightPx,
     stageHeightPx,
@@ -990,6 +1075,7 @@ export function buildTimelineSceneViewModel(
     toStageX,
     resolveColors,
     verticalStems,
+    measureText,
   );
 
   const rowHighlightResult = buildRowHighlightViewModels(
@@ -999,7 +1085,13 @@ export function buildTimelineSceneViewModel(
     rowBoundsList,
     rowBoundsById,
     resolveColors,
+    measureText,
   );
+
+  const overlayObstacles: OverlayRect[] = [
+    ...collectExcerptPinObstacleRects(excerptResult.pins, measureText),
+    ...collectSpanChipObstacleRects(spans, measureText),
+  ];
 
   const connectors = buildConnectorViewModels(
     input.overlay?.connectors ?? [],
@@ -1007,6 +1099,11 @@ export function buildTimelineSceneViewModel(
     rowBoundsById,
     toStageX,
     resolveColors,
+    chartLeftPx,
+    stageWidthPx,
+    stageHeightPx,
+    measureText,
+    overlayObstacles,
   );
 
   const callouts = buildCalloutViewModels(
@@ -1018,6 +1115,8 @@ export function buildTimelineSceneViewModel(
     rowBoundsById,
     toStageX,
     resolveColors,
+    measureText,
+    overlayObstacles,
   );
 
   const hasOverlayItems =
@@ -1043,12 +1142,52 @@ export function buildTimelineSceneViewModel(
     markers,
     spans,
     rowHighlights: rowHighlightResult.highlights,
+    rowRightInsetsByTimelineId: rowHighlightResult.rowRightInsetsByTimelineId,
     dimmedRowMasks: rowHighlightResult.dimmedMasks,
     connectors,
     callouts,
     excerptPins: excerptResult.pins,
     deck: excerptResult.deck,
   };
+}
+
+function collectExcerptPinObstacleRects(
+  pins: readonly ExcerptPinViewModel[],
+  measureText: TextWidthMeasurer,
+): OverlayRect[] {
+  return pins.map((pin) => {
+    const widthPx = measureExcerptPinWidthPx(pin.badge, measureText);
+    return padOverlayRect(
+      {
+        left: pin.pinX - widthPx / 2,
+        top: pin.pinY - EXCERPT_PIN_HEIGHT_PX / 2,
+        right: pin.pinX + widthPx / 2,
+        bottom: pin.pinY + EXCERPT_PIN_HEIGHT_PX / 2,
+      },
+      OVERLAY_OBSTACLE_PAD_PX,
+    );
+  });
+}
+
+function collectSpanChipObstacleRects(
+  spans: readonly SpanItemViewModel[],
+  measureText: TextWidthMeasurer,
+): OverlayRect[] {
+  return spans.map((span) => {
+    const measuredWidthPx = Math.min(
+      span.chipMaxWidthPx,
+      Math.ceil(measureText(span.headerText, SPAN_CHIP_FONT) + 14),
+    );
+    return padOverlayRect(
+      {
+        left: span.chipStageLeftPx,
+        top: span.chipStageTopPx,
+        right: span.chipStageLeftPx + measuredWidthPx,
+        bottom: span.chipStageTopPx + SPAN_CHIP_HEIGHT_PX,
+      },
+      OVERLAY_OBSTACLE_PAD_PX,
+    );
+  });
 }
 
 /**
@@ -1061,9 +1200,11 @@ function buildRowHighlightViewModels(
   rowBoundsList: readonly TimelineRowStageBounds[],
   rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
+  measureText: TextWidthMeasurer,
 ): RowHighlightBuildResult {
   const highlights: RowHighlightBandViewModel[] = [];
   const highlightedRowIndices = new Set<number>();
+  const rowRightInsetsByTimelineId = new Map<number, number>();
 
   for (const rh of rowHighlights) {
     const matchedRows: TimelineRowStageBounds[] = [];
@@ -1087,13 +1228,29 @@ function buildRowHighlightViewModels(
     const colors = resolveColors(rh.paletteId);
 
     const flushRun = (): void => {
+      const roleLabel = runCount === 0 ? (rh.roleLabel?.trim() ?? '') : '';
+      const badgeTopPx = Math.max(
+        1,
+        Math.round((runStart.heightPx - ROLE_BADGE_HEIGHT_PX) / 2),
+      );
+      if (roleLabel) {
+        const insetPx = calculateRoleBadgeRowRightInsetPx(
+          roleLabel,
+          measureText,
+        );
+        rowRightInsetsByTimelineId.set(
+          runStart.id,
+          Math.max(rowRightInsetsByTimelineId.get(runStart.id) ?? 0, insetPx),
+        );
+      }
       highlights.push({
         id: `${rh.id}-run-${runCount}`,
-        roleLabel: runCount === 0 ? (rh.roleLabel?.trim() ?? '') : '',
+        roleLabel,
         paletteId: rh.paletteId,
         colors,
         topPx: runStart.topPx,
         heightPx: runEnd.bottomPx - runStart.topPx,
+        badgeTopPx,
         badgeRightX: indexPaneWidthPx - ROLE_BADGE_RIGHT_INSET_PX,
       });
       runCount++;
@@ -1143,7 +1300,7 @@ function buildRowHighlightViewModels(
     }
   }
 
-  return { highlights, dimmedMasks };
+  return { highlights, dimmedMasks, rowRightInsetsByTimelineId };
 }
 
 function formatConnectorArrowHead(
@@ -1261,6 +1418,83 @@ export function resolveConnectorPathGeometry(
   }
 }
 
+function measureConnectorChipWidthPx(
+  badge: string,
+  label: string,
+  measureText: TextWidthMeasurer,
+): number {
+  const badgeWidthPx = badge
+    ? measureText(badge, CONNECTOR_BADGE_FONT) + 10
+    : 0;
+  const labelWidthPx = label ? measureText(label, CONNECTOR_LABEL_FONT) : 0;
+  const gapPx = badge && label ? 4 : 0;
+  return Math.ceil(badgeWidthPx + labelWidthPx + gapPx + 16);
+}
+
+function resolveConnectorChipCenter(
+  preferredX: number,
+  preferredY: number,
+  chipWidthPx: number,
+  chartLeftPx: number,
+  stageWidthPx: number,
+  chartTopPx: number,
+  stageHeightPx: number,
+  obstacles: readonly OverlayRect[],
+): { centerX: number; centerY: number; rect: OverlayRect } {
+  const halfW = chipWidthPx / 2;
+  const halfH = CONNECTOR_CHIP_HEIGHT_PX / 2;
+  const minX = chartLeftPx + halfW + 4;
+  const maxX = Math.max(minX, stageWidthPx - halfW - 4);
+  const minY = chartTopPx + halfH + 2;
+  const maxY = Math.max(minY, stageHeightPx - halfH - 2);
+  const offsets: readonly (readonly [number, number])[] = [
+    [0, 0],
+    [0, -22],
+    [0, 22],
+    [0, -44],
+    [0, 44],
+    [-36, -22],
+    [36, -22],
+    [-36, 22],
+    [36, 22],
+    [0, -66],
+    [0, 66],
+  ];
+
+  let bestX = clampNumber(preferredX, minX, maxX);
+  let bestY = clampNumber(preferredY, minY, maxY);
+  let bestRect: OverlayRect = {
+    left: bestX - halfW,
+    top: bestY - halfH,
+    right: bestX + halfW,
+    bottom: bestY + halfH,
+  };
+  let bestOverlap = Number.POSITIVE_INFINITY;
+
+  for (const [dx, dy] of offsets) {
+    const cx = Math.round(clampNumber(preferredX + dx, minX, maxX) * 10) / 10;
+    const cy = Math.round(clampNumber(preferredY + dy, minY, maxY) * 10) / 10;
+    const rect: OverlayRect = {
+      left: cx - halfW,
+      top: cy - halfH,
+      right: cx + halfW,
+      bottom: cy + halfH,
+    };
+    const overlap = totalOverlapArea(rect, obstacles);
+    if (overlap < bestOverlap) {
+      bestOverlap = overlap;
+      bestX = cx;
+      bestY = cy;
+      bestRect = rect;
+      if (overlap === 0) {
+        break;
+      }
+    }
+  }
+
+  return { centerX: bestX, centerY: bestY, rect: bestRect };
+}
+
 /**
  * Builds positioned connector and duration caliper ViewModels for causal relationship lines.
  */
@@ -1270,6 +1504,11 @@ export function buildConnectorViewModels(
   rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   toStageX: (timeMs: number) => number,
   resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
+  chartLeftPx = 0,
+  stageWidthPx = Number.POSITIVE_INFINITY,
+  stageHeightPx = Number.POSITIVE_INFINITY,
+  measureText: TextWidthMeasurer = defaultTextWidthMeasurer,
+  obstacles: OverlayRect[] = [],
 ): ConnectorItemViewModel[] {
   const chartTopPx = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
   const defaultY = chartTopPx + 24;
@@ -1304,26 +1543,202 @@ export function buildConnectorViewModels(
       chartTopPx,
     );
 
+    const badge = conn.badge ?? '';
+    const label = conn.label ?? '';
+    let labelCenterX = geometry.labelCenterX;
+    let labelCenterY = geometry.labelCenterY;
+
+    if (
+      (badge || label) &&
+      Number.isFinite(stageWidthPx) &&
+      Number.isFinite(stageHeightPx)
+    ) {
+      const chipWidthPx = measureConnectorChipWidthPx(
+        badge,
+        label,
+        measureText,
+      );
+      const placed = resolveConnectorChipCenter(
+        labelCenterX,
+        labelCenterY,
+        chipWidthPx,
+        chartLeftPx,
+        stageWidthPx,
+        chartTopPx,
+        stageHeightPx,
+        obstacles,
+      );
+      labelCenterX = placed.centerX;
+      labelCenterY = placed.centerY;
+      obstacles.push(padOverlayRect(placed.rect, OVERLAY_OBSTACLE_PAD_PX));
+    }
+
     result.push({
       id: conn.id,
-      badge: conn.badge ?? '',
-      label: conn.label ?? '',
+      badge,
+      label,
       style: conn.style,
       paletteId: conn.paletteId,
       colors: resolveColors(conn.paletteId),
       svgPath: geometry.svgPath,
       hasArrowHead: geometry.hasArrowHead,
       arrowHeadPoints: geometry.arrowHeadPoints,
-      labelCenterX: geometry.labelCenterX,
-      labelCenterY: geometry.labelCenterY,
+      labelCenterX,
+      labelCenterY,
     });
   }
 
   return result;
 }
 
+type ConcreteCalloutPlacement = Exclude<
+  TimelineCalloutPlacement,
+  TimelineCalloutPlacement.AUTO
+>;
+
+interface CalloutCandidateLayout {
+  readonly cardLeftPx: number;
+  readonly cardTopPx: number;
+  readonly attachX: number;
+  readonly attachY: number;
+  readonly rect: OverlayRect;
+}
+
+function computeCalloutCandidate(
+  placement: ConcreteCalloutPlacement,
+  verticalOffsetPx: number,
+  anchorX: number,
+  anchorY: number,
+  cardWidthPx: number,
+  cardHeightPx: number,
+  leaderGapPx: number,
+  minLeft: number,
+  maxLeft: number,
+  minTop: number,
+  maxTop: number,
+): CalloutCandidateLayout {
+  let cardLeftPx: number;
+  let cardTopPx: number;
+  let attachX: number;
+  let attachY: number;
+
+  switch (placement) {
+    case TimelineCalloutPlacement.LEFT:
+    case TimelineCalloutPlacement.RIGHT: {
+      const desiredLeft =
+        placement === TimelineCalloutPlacement.LEFT
+          ? anchorX - leaderGapPx - cardWidthPx
+          : anchorX + leaderGapPx;
+      cardLeftPx = Math.round(clampNumber(desiredLeft, minLeft, maxLeft));
+      cardTopPx = Math.round(
+        clampNumber(
+          anchorY - cardHeightPx / 2 + verticalOffsetPx,
+          minTop,
+          maxTop,
+        ),
+      );
+      attachX = clampNumber(anchorX, cardLeftPx, cardLeftPx + cardWidthPx);
+      attachY = cardTopPx + cardHeightPx / 2;
+      break;
+    }
+    case TimelineCalloutPlacement.ABOVE:
+    case TimelineCalloutPlacement.BELOW: {
+      const desiredTop =
+        placement === TimelineCalloutPlacement.ABOVE
+          ? anchorY - leaderGapPx - cardHeightPx + verticalOffsetPx
+          : anchorY + leaderGapPx + verticalOffsetPx;
+      cardLeftPx = Math.round(
+        clampNumber(anchorX - cardWidthPx / 2, minLeft, maxLeft),
+      );
+      cardTopPx = Math.round(clampNumber(desiredTop, minTop, maxTop));
+      attachX = clampNumber(
+        anchorX,
+        cardLeftPx + 8,
+        cardLeftPx + cardWidthPx - 8,
+      );
+      attachY =
+        placement === TimelineCalloutPlacement.ABOVE
+          ? cardTopPx + cardHeightPx
+          : cardTopPx;
+      break;
+    }
+    default:
+      return unreachable(placement);
+  }
+
+  return {
+    cardLeftPx,
+    cardTopPx,
+    attachX,
+    attachY,
+    rect: {
+      left: cardLeftPx,
+      top: cardTopPx,
+      right: cardLeftPx + cardWidthPx,
+      bottom: cardTopPx + cardHeightPx,
+    },
+  };
+}
+
+function buildCalloutPlacementOrder(
+  requested: TimelineCalloutPlacement,
+  anchorX: number,
+  cardWidthPx: number,
+  leaderGapPx: number,
+  chartLeftPx: number,
+  stageWidthPx: number,
+): readonly (readonly [ConcreteCalloutPlacement, number])[] {
+  if (requested !== TimelineCalloutPlacement.AUTO) {
+    const opposite: ConcreteCalloutPlacement =
+      requested === TimelineCalloutPlacement.RIGHT
+        ? TimelineCalloutPlacement.LEFT
+        : requested === TimelineCalloutPlacement.LEFT
+          ? TimelineCalloutPlacement.RIGHT
+          : requested === TimelineCalloutPlacement.ABOVE
+            ? TimelineCalloutPlacement.BELOW
+            : TimelineCalloutPlacement.ABOVE;
+    return [
+      [requested, 0],
+      [requested, -28],
+      [requested, 28],
+      [requested, -56],
+      [requested, 56],
+      [opposite, 0],
+      [opposite, -28],
+      [opposite, 28],
+    ];
+  }
+
+  const fitsRight = anchorX + leaderGapPx + cardWidthPx <= stageWidthPx - 10;
+  const fitsLeft = anchorX - leaderGapPx - cardWidthPx >= chartLeftPx + 10;
+  const primary: ConcreteCalloutPlacement = fitsRight
+    ? TimelineCalloutPlacement.RIGHT
+    : fitsLeft
+      ? TimelineCalloutPlacement.LEFT
+      : TimelineCalloutPlacement.ABOVE;
+  const secondary: ConcreteCalloutPlacement =
+    primary === TimelineCalloutPlacement.RIGHT
+      ? TimelineCalloutPlacement.LEFT
+      : TimelineCalloutPlacement.RIGHT;
+
+  return [
+    [primary, 0],
+    [secondary, 0],
+    [TimelineCalloutPlacement.ABOVE, 0],
+    [TimelineCalloutPlacement.BELOW, 0],
+    [primary, -28],
+    [primary, 28],
+    [secondary, -28],
+    [secondary, 28],
+    [primary, -56],
+    [primary, 56],
+    [TimelineCalloutPlacement.ABOVE, -28],
+    [TimelineCalloutPlacement.BELOW, 28],
+  ];
+}
+
 /**
- * Builds positioned inline callout cards and leader lines for pinned events.
+ * Builds positioned inline callout cards and leader lines for pinned events with collision avoidance.
  */
 function buildCalloutViewModels(
   callouts: readonly TimelineResolvedCallout[],
@@ -1334,12 +1749,18 @@ function buildCalloutViewModels(
   rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   toStageX: (timeMs: number) => number,
   resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
+  measureText: TextWidthMeasurer,
+  obstacles: OverlayRect[],
 ): CalloutItemViewModel[] {
   const chartTopPx = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
   const cardHeightPx = 24;
   const leaderGapPx = 18;
   const minTop = chartTopPx + 4;
-  const maxTop = stageHeightPx - cardHeightPx - 4;
+  const maxTop = Math.max(minTop, stageHeightPx - cardHeightPx - 4);
+  const maxCalloutWidthPx = Math.min(
+    440,
+    Math.max(160, Math.floor((stageWidthPx - chartLeftPx) * 0.45)),
+  );
   const result: CalloutItemViewModel[] = [];
 
   for (const callout of callouts) {
@@ -1356,69 +1777,50 @@ function buildCalloutViewModels(
         ? (rowBoundsById.get(callout.timelineId)?.centerPx ?? chartTopPx + 24)
         : chartTopPx + 24;
     const cardWidthPx = clampNumber(
-      Math.round(22 + callout.label.length * 6.6),
+      Math.ceil(measureText(callout.label, CALLOUT_LABEL_FONT) + 22),
       88,
-      320,
+      maxCalloutWidthPx,
     );
     const minLeft = chartLeftPx + 6;
-    const maxLeft = stageWidthPx - cardWidthPx - 8;
+    const maxLeft = Math.max(minLeft, stageWidthPx - cardWidthPx - 8);
 
-    const resolvedPlacement: Exclude<
-      TimelineCalloutPlacement,
-      TimelineCalloutPlacement.AUTO
-    > =
-      callout.placement !== TimelineCalloutPlacement.AUTO
-        ? callout.placement
-        : anchorX + leaderGapPx + cardWidthPx <= stageWidthPx - 10
-          ? TimelineCalloutPlacement.RIGHT
-          : anchorX - leaderGapPx - cardWidthPx >= chartLeftPx + 10
-            ? TimelineCalloutPlacement.LEFT
-            : TimelineCalloutPlacement.ABOVE;
+    const candidates = buildCalloutPlacementOrder(
+      callout.placement,
+      anchorX,
+      cardWidthPx,
+      leaderGapPx,
+      chartLeftPx,
+      stageWidthPx,
+    );
 
-    let cardLeftPx: number;
-    let cardTopPx: number;
-    let attachX: number;
-    let attachY: number;
-
-    switch (resolvedPlacement) {
-      case TimelineCalloutPlacement.LEFT:
-      case TimelineCalloutPlacement.RIGHT: {
-        const desiredLeft =
-          resolvedPlacement === TimelineCalloutPlacement.LEFT
-            ? anchorX - leaderGapPx - cardWidthPx
-            : anchorX + leaderGapPx;
-        cardLeftPx = Math.round(clampNumber(desiredLeft, minLeft, maxLeft));
-        cardTopPx = Math.round(
-          clampNumber(anchorY - cardHeightPx / 2, minTop, maxTop),
-        );
-        attachX = clampNumber(anchorX, cardLeftPx, cardLeftPx + cardWidthPx);
-        attachY = cardTopPx + cardHeightPx / 2;
-        break;
+    let chosen: CalloutCandidateLayout | null = null;
+    let bestOverlap = Number.POSITIVE_INFINITY;
+    for (const [placement, dy] of candidates) {
+      const candidate = computeCalloutCandidate(
+        placement,
+        dy,
+        anchorX,
+        anchorY,
+        cardWidthPx,
+        cardHeightPx,
+        leaderGapPx,
+        minLeft,
+        maxLeft,
+        minTop,
+        maxTop,
+      );
+      const overlap = totalOverlapArea(candidate.rect, obstacles);
+      if (overlap < bestOverlap) {
+        bestOverlap = overlap;
+        chosen = candidate;
+        if (overlap === 0) {
+          break;
+        }
       }
-      case TimelineCalloutPlacement.ABOVE:
-      case TimelineCalloutPlacement.BELOW: {
-        const desiredTop =
-          resolvedPlacement === TimelineCalloutPlacement.ABOVE
-            ? anchorY - leaderGapPx - cardHeightPx
-            : anchorY + leaderGapPx;
-        cardLeftPx = Math.round(
-          clampNumber(anchorX - cardWidthPx / 2, minLeft, maxLeft),
-        );
-        cardTopPx = Math.round(clampNumber(desiredTop, minTop, maxTop));
-        attachX = clampNumber(
-          anchorX,
-          cardLeftPx + 8,
-          cardLeftPx + cardWidthPx - 8,
-        );
-        attachY =
-          resolvedPlacement === TimelineCalloutPlacement.ABOVE
-            ? cardTopPx + cardHeightPx
-            : cardTopPx;
-        break;
-      }
-      default:
-        return unreachable(resolvedPlacement);
     }
+
+    const placed = chosen!;
+    obstacles.push(padOverlayRect(placed.rect, OVERLAY_OBSTACLE_PAD_PX));
 
     result.push({
       id: callout.id,
@@ -1428,9 +1830,9 @@ function buildCalloutViewModels(
       colors: resolveColors(callout.paletteId),
       anchorX,
       anchorY,
-      leaderPath: `M ${anchorX} ${anchorY} L ${attachX} ${attachY}`,
-      cardLeftPx,
-      cardTopPx,
+      leaderPath: `M ${anchorX} ${anchorY} L ${placed.attachX} ${placed.attachY}`,
+      cardLeftPx: placed.cardLeftPx,
+      cardTopPx: placed.cardTopPx,
       cardWidthPx,
       cardHeightPx,
       jumpTarget: buildJumpTarget(
@@ -1454,15 +1856,251 @@ interface PreliminaryExcerptTether {
   readonly gridRowIndex: number;
 }
 
+interface PreliminaryExcerptPin {
+  readonly index: number;
+  readonly excerpt: TimelineResolvedExcerptCard;
+  readonly anchorX: number;
+  readonly anchorY: number;
+  readonly widthPx: number;
+  pinX: number;
+  pinY: number;
+}
+
+function measureExcerptPinWidthPx(
+  badge: string,
+  measureText: TextWidthMeasurer,
+): number {
+  return Math.max(
+    EXCERPT_PIN_MIN_WIDTH_PX,
+    Math.ceil(measureText(badge, EXCERPT_PIN_BADGE_FONT) + 14),
+  );
+}
+
+function roundTenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
 /**
- * Computes a cubic Bezier SVG path connecting a timeline drop-stem X coordinate to a deck card's top-center anchor.
+ * Staggers co-located excerpt pins horizontally within the chart bounds so colliding badges remain individually readable with short anchor stems.
+ */
+function resolveExcerptPinPositions(
+  excerpts: readonly TimelineResolvedExcerptCard[],
+  chartLeftPx: number,
+  stageWidthPx: number,
+  fallbackPinY: number,
+  rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
+  toStageX: (timeMs: number) => number,
+  measureText: TextWidthMeasurer,
+): PreliminaryExcerptPin[] {
+  const entries: PreliminaryExcerptPin[] = excerpts.map((excerpt, index) => {
+    const anchorX = toStageX(excerpt.timeMs);
+    const anchorY =
+      rowBoundsById.get(excerpt.timelineId)?.centerPx ?? fallbackPinY;
+    const widthPx = measureExcerptPinWidthPx(excerpt.badge, measureText);
+    return {
+      index,
+      excerpt,
+      anchorX,
+      anchorY,
+      widthPx,
+      pinX: anchorX,
+      pinY: anchorY,
+    };
+  });
+
+  // Group pins that occupy colliding vertical bands (same row or tightly adjacent rows) and fan colliding horizontal clusters symmetrically.
+  const ordered = [...entries].sort(
+    (a, b) =>
+      a.anchorY - b.anchorY || a.anchorX - b.anchorX || a.index - b.index,
+  );
+  const visited = new Set<number>();
+
+  for (const seed of ordered) {
+    if (visited.has(seed.index)) {
+      continue;
+    }
+    const cluster: PreliminaryExcerptPin[] = [seed];
+    visited.add(seed.index);
+
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      for (const candidate of ordered) {
+        if (visited.has(candidate.index)) {
+          continue;
+        }
+        const collidesWithCluster = cluster.some(
+          (member) =>
+            Math.abs(member.anchorY - candidate.anchorY) <
+              EXCERPT_PIN_HEIGHT_PX &&
+            Math.abs(member.anchorX - candidate.anchorX) <
+              (member.widthPx + candidate.widthPx) / 2 + EXCERPT_PIN_GAP_PX,
+        );
+        if (collidesWithCluster) {
+          cluster.push(candidate);
+          visited.add(candidate.index);
+          expanded = true;
+        }
+      }
+    }
+
+    cluster.sort((a, b) => a.anchorX - b.anchorX || a.index - b.index);
+    const totalWidthPx =
+      cluster.reduce((sum, item) => sum + item.widthPx, 0) +
+      Math.max(0, cluster.length - 1) * EXCERPT_PIN_GAP_PX;
+    const meanAnchorX =
+      cluster.reduce((sum, item) => sum + item.anchorX, 0) / cluster.length;
+    const minLeftPx = chartLeftPx + 4;
+    const maxLeftPx = Math.max(minLeftPx, stageWidthPx - totalWidthPx - 4);
+    let cursorX = clampNumber(
+      meanAnchorX - totalWidthPx / 2,
+      minLeftPx,
+      maxLeftPx,
+    );
+    for (const item of cluster) {
+      item.pinX = roundTenth(cursorX + item.widthPx / 2);
+      cursorX += item.widthPx + EXCERPT_PIN_GAP_PX;
+    }
+  }
+
+  return entries;
+}
+
+interface PathPoint2D {
+  readonly x: number;
+  readonly y: number;
+}
+
+function buildRoundedOrthogonalPath(
+  rawPoints: readonly PathPoint2D[],
+  cornerRadiusPx: number,
+): string {
+  const points: PathPoint2D[] = [];
+  for (const pt of rawPoints) {
+    const prev = points[points.length - 1];
+    if (
+      !prev ||
+      Math.abs(prev.x - pt.x) > 0.2 ||
+      Math.abs(prev.y - pt.y) > 0.2
+    ) {
+      points.push(pt);
+    }
+  }
+  if (points.length === 0) {
+    return '';
+  }
+  if (points.length === 1) {
+    return `M ${roundTenth(points[0].x)} ${roundTenth(points[0].y)}`;
+  }
+
+  const cmds: string[] = [
+    `M ${roundTenth(points[0].x)} ${roundTenth(points[0].y)}`,
+  ];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len1 = Math.hypot(dx1, dy1);
+    const len2 = Math.hypot(dx2, dy2);
+    if (len1 < 0.5 || len2 < 0.5) {
+      continue;
+    }
+    const radius = Math.min(cornerRadiusPx, len1 / 2, len2 / 2);
+    const enterX = curr.x - (dx1 / len1) * radius;
+    const enterY = curr.y - (dy1 / len1) * radius;
+    const exitX = curr.x + (dx2 / len2) * radius;
+    const exitY = curr.y + (dy2 / len2) * radius;
+    cmds.push(`L ${roundTenth(enterX)} ${roundTenth(enterY)}`);
+    cmds.push(
+      `Q ${roundTenth(curr.x)} ${roundTenth(curr.y)}, ${roundTenth(exitX)} ${roundTenth(exitY)}`,
+    );
+  }
+  const last = points[points.length - 1];
+  cmds.push(`L ${roundTenth(last.x)} ${roundTenth(last.y)}`);
+  return cmds.join(' ');
+}
+
+/**
+ * Computes planned vertical gutter X coordinates (outer edges and inter-column gaps) for multi-row evidence decks.
+ */
+export function computeDeckGutterXs(
+  columns: number,
+  stageWidthPx: number,
+): number[] {
+  if (columns <= 0) {
+    return [];
+  }
+  const usableWidthPx =
+    stageWidthPx - DECK_GRID_PADDING_PX * 2 - (columns - 1) * DECK_GRID_GAP_PX;
+  const colWidthPx = usableWidthPx / columns;
+  const gutters: number[] = [roundTenth(DECK_GRID_PADDING_PX / 2)];
+  for (let c = 0; c < columns - 1; c++) {
+    const gapCenterX =
+      DECK_GRID_PADDING_PX +
+      (c + 1) * colWidthPx +
+      c * DECK_GRID_GAP_PX +
+      DECK_GRID_GAP_PX / 2;
+    gutters.push(roundTenth(gapCenterX));
+  }
+  gutters.push(roundTenth(stageWidthPx - DECK_GRID_PADDING_PX / 2));
+  return gutters;
+}
+
+/**
+ * Computes an SVG tether path connecting a timeline drop-stem X coordinate to a deck card's top-center anchor,
+ * routing row-2+ cards through inter-card vertical gutters and the horizontal row gap so leaders never dead-end behind row-1 cards.
  */
 export function buildExcerptTetherSvgPath(
   pinX: number,
   cardAnchorX: number,
   cardAnchorY: number,
+  routing?: ExcerptTetherRoutingOptions,
 ): string {
   const safeAnchorY = Math.max(DECK_TETHER_STRIP_HEIGHT_PX, cardAnchorY);
+  if (
+    safeAnchorY > DECK_TETHER_STRIP_HEIGHT_PX + 12 &&
+    routing &&
+    routing.gutterXs.length > 0
+  ) {
+    const targetMidX = (pinX + cardAnchorX) / 2;
+    let bestGutterX = routing.gutterXs[0];
+    let bestDist = Math.abs(bestGutterX - targetMidX);
+    for (let i = 1; i < routing.gutterXs.length; i++) {
+      const dist = Math.abs(routing.gutterXs[i] - targetMidX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestGutterX = routing.gutterXs[i];
+      }
+    }
+    const laneIndex = routing.laneIndex ?? 0;
+    const gutterOffsetPx = ((laneIndex % 3) - 1) * 3;
+    const routedGutterX = roundTenth(bestGutterX + gutterOffsetPx);
+    const topChannelY = clampNumber(
+      10 + (laneIndex % 3) * 6,
+      8,
+      DECK_TETHER_STRIP_HEIGHT_PX - 6,
+    );
+    const corridorY =
+      routing.rowGapCorridorY ??
+      roundTenth(safeAnchorY - DECK_GRID_ROW_GAP_PX / 2);
+
+    return buildRoundedOrthogonalPath(
+      [
+        { x: pinX, y: 0 },
+        { x: pinX, y: topChannelY },
+        { x: routedGutterX, y: topChannelY },
+        { x: routedGutterX, y: corridorY },
+        { x: cardAnchorX, y: corridorY },
+        { x: cardAnchorX, y: safeAnchorY },
+      ],
+      6,
+    );
+  }
+
   const ctrlOffset = Math.min(28, Math.round(safeAnchorY * 0.56));
   const ctrlY1 = ctrlOffset;
   const ctrlY2 =
@@ -1473,11 +2111,12 @@ export function buildExcerptTetherSvgPath(
 }
 
 /**
- * Builds synchronized bottom evidence deck cards, S-curve tethers, and timeline drop pins.
+ * Builds synchronized bottom evidence deck cards, S-curve or gutter-routed tethers, and staggered timeline drop pins.
  */
 function buildExcerptPinsAndDeck(
   excerpts: readonly TimelineResolvedExcerptCard[],
   deckPlan: ExcerptDeckLayoutPlan,
+  chartLeftPx: number,
   stageWidthPx: number,
   topBandHeightPx: number,
   stageHeightPx: number,
@@ -1512,13 +2151,29 @@ function buildExcerptPinsAndDeck(
   const cardRowHeights: number[] = [];
 
   const fallbackPinY = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX + 20;
+  const positionedPins = resolveExcerptPinPositions(
+    visibleExcerpts,
+    chartLeftPx,
+    stageWidthPx,
+    fallbackPinY,
+    rowBoundsById,
+    toStageX,
+    measureText,
+  );
 
   for (let i = 0; i < visibleExcerpts.length; i++) {
     const excerpt = visibleExcerpts[i];
+    const placedPin = positionedPins[i];
     const colors = resolveColors(excerpt.paletteId);
-    const pinX = toStageX(excerpt.timeMs);
-    const pinY =
-      rowBoundsById.get(excerpt.timelineId)?.centerPx ?? fallbackPinY;
+    const pinX = placedPin.pinX;
+    const pinY = placedPin.pinY;
+    const anchorX = placedPin.anchorX;
+    const anchorY = placedPin.anchorY;
+    const isDisplaced =
+      Math.abs(pinX - anchorX) > 0.5 || Math.abs(pinY - anchorY) > 0.5;
+    const anchorStemPath = isDisplaced
+      ? `M ${anchorX} ${anchorY} L ${pinX} ${pinY}`
+      : '';
     const jumpTarget: TimelineSessionJumpTarget = {
       timelineId: excerpt.timelineId,
       revisionIndex: excerpt.revisionIndex,
@@ -1534,6 +2189,10 @@ function buildExcerptPinsAndDeck(
       colors,
       pinX,
       pinY,
+      anchorX,
+      anchorY,
+      isDisplaced,
+      anchorStemPath,
       stemTopPx,
       stemHeightPx: Math.max(0, stageHeightPx - stemTopPx),
       jumpTarget,
@@ -1602,6 +2261,8 @@ function buildExcerptPinsAndDeck(
     }
   }
 
+  const gutterXs = computeDeckGutterXs(columns, stageWidthPx);
+  let row2LaneCounter = 0;
   const tethers: ExcerptTetherViewModel[] = preliminaryTethers.map((item) => {
     const cardAnchorX =
       Math.round(
@@ -1615,17 +2276,31 @@ function buildExcerptPinsAndDeck(
         (rowTopYByRowIndex[item.gridRowIndex] ?? DECK_TETHER_STRIP_HEIGHT_PX) *
           10,
       ) / 10;
+    const routing: ExcerptTetherRoutingOptions | undefined =
+      item.gridRowIndex > 0
+        ? {
+            gutterXs,
+            rowGapCorridorY: roundTenth(cardAnchorY - DECK_GRID_ROW_GAP_PX / 2),
+            laneIndex: row2LaneCounter++,
+          }
+        : undefined;
     return {
       id: `tether-${item.cardId}`,
       cardId: item.cardId,
       badge: item.badge,
       paletteId: item.paletteId,
       colors: item.colors,
-      svgPath: buildExcerptTetherSvgPath(item.pinX, cardAnchorX, cardAnchorY),
+      svgPath: buildExcerptTetherSvgPath(
+        item.pinX,
+        cardAnchorX,
+        cardAnchorY,
+        routing,
+      ),
       pinX: item.pinX,
       cardAnchorX,
       cardAnchorY,
       jointCenterY: Math.round((cardAnchorY - 2) * 10) / 10,
+      gridRowIndex: item.gridRowIndex,
     };
   });
 

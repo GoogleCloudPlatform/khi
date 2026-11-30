@@ -141,6 +141,37 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
       pointer-events: none;
     }
   }
+
+  &.static-export {
+    .virtual-scroll-container {
+      overflow: hidden;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .index {
+      background-color: #fafafa;
+    }
+  }
+}
+
+.static-corner-header {
+  align-items: center;
+  box-sizing: border-box;
+  color: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 700);
+  display: flex;
+  font-family: Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  height: 100%;
+  letter-spacing: 0.04em;
+  padding: 0 12px;
+  text-transform: uppercase;
+  user-select: none;
+  width: 100%;
 }
 
 .virtual-scroll-container {

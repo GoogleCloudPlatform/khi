@@ -24,14 +24,17 @@ import {
   ExcerptDeckGridPreset,
   ExcerptDeckLayoutPlan,
   MAX_DECK_CARD_WIDTH_PX,
+  MAX_FOUR_COL_CARD_WIDTH_PX,
   MAX_INDEX_PANE_WIDTH_PX,
   MAX_STAGE_WIDTH_PX,
   MIN_CHART_VIEWPORT_WIDTH_PX,
   MIN_INDEX_PANE_WIDTH_PX,
+  TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
   TIMELINE_GUTTER_WIDTH_PX,
   TIMELINE_HEADER_HEIGHT_PX,
   TextWidthMeasurer,
   TimelineStageDimensions,
+  calculateRoleBadgeRowRightInsetPx,
   calculateTimelineStageDimensions,
   createCanvasTextWidthMeasurer,
   getExcerptActionLabel,
@@ -115,12 +118,12 @@ describe('timeline-render-sizing', () => {
     readonly timelines: readonly ReadonlyDomainElement<Timeline>[];
     readonly styleStore: StyleStoreLike;
     readonly overlay?: TimelineSceneOverlay | null;
-    readonly want: TimelineStageDimensions;
+    readonly want: Omit<TimelineStageDimensions, 'deckPlan'>;
   }
 
   const cases: readonly SizingCase[] = [
     {
-      desc: 'returns baseline minimum stage and frame dimensions when no timelines are rendered',
+      desc: 'returns baseline minimum stage and frame dimensions including bottom clearance when no timelines are rendered',
       timelines: [],
       styleStore: defaultStyleStore,
       want: {
@@ -130,7 +133,10 @@ describe('timeline-render-sizing', () => {
           MIN_INDEX_PANE_WIDTH_PX +
           TIMELINE_GUTTER_WIDTH_PX +
           MIN_CHART_VIEWPORT_WIDTH_PX,
-        timelineFrameHeightPx: TIMELINE_HEADER_HEIGHT_PX + BASE_ROW_HEIGHT,
+        timelineFrameHeightPx:
+          TIMELINE_HEADER_HEIGHT_PX +
+          BASE_ROW_HEIGHT +
+          TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
@@ -141,7 +147,7 @@ describe('timeline-render-sizing', () => {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
         stageWidthPx: 1588,
-        timelineFrameHeightPx: 160,
+        timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
@@ -155,7 +161,7 @@ describe('timeline-render-sizing', () => {
         indexPaneWidthPx: 459,
         chartViewportWidthPx: 1280,
         stageWidthPx: 459 + 8 + 1280,
-        timelineFrameHeightPx: 110,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
@@ -169,7 +175,7 @@ describe('timeline-render-sizing', () => {
           MAX_INDEX_PANE_WIDTH_PX +
           TIMELINE_GUTTER_WIDTH_PX +
           MIN_CHART_VIEWPORT_WIDTH_PX,
-        timelineFrameHeightPx: 110,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
@@ -186,14 +192,14 @@ describe('timeline-render-sizing', () => {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
         stageWidthPx: 1588,
-        timelineFrameHeightPx: 110,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
       desc: 'widens index pane so a primary row highlight role badge does not overlap the resource label',
       // Row 1 ('test-pod-alpha-01', layer 2): leftContent = 5 + 8 + 54 + 12 + 119 + 80 = 278 (fits 300px without badge).
-      // Role badge 'VICTIM · Pod' (12 chars): pillWidth = 84 + 6 + 14 = 104 -> rightAllowance = 8 + 104 + 6 = 118.
-      // Required index width = 278 + 118 + 4 = 400.
+      // Role badge 'VICTIM · Pod' (12 chars): pillWidth = ceil(84 + 3 + 18) = 105 -> rightAllowance = 10 + 105 + 6 = 121.
+      // Required index width = 278 + 121 + 4 = 403.
       timelines: [
         makeTimeline(1, 'test-pod-alpha-01', 2),
         makeTimeline(2, 'container', 3),
@@ -210,16 +216,16 @@ describe('timeline-render-sizing', () => {
         ],
       },
       want: {
-        indexPaneWidthPx: 400,
+        indexPaneWidthPx: 403,
         chartViewportWidthPx: 1280,
-        stageWidthPx: 400 + 8 + 1280,
-        timelineFrameHeightPx: 160,
+        stageWidthPx: 403 + 8 + 1280,
+        timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
       desc: 'charge role badge width only to the topmost matched row of a highlight group',
-      // Row 1 ('test-pod', layer 1) receives the badge: leftContent (5+4+54+12+56+80 = 211) + 118 + 4 = 333.
-      // Row 2 ('test-pod-alpha-01', layer 2) has no badge: 278 + 8 + 4 = 290 <= 333 (would be 400 if charged).
+      // Row 1 ('test-pod', layer 1) receives the badge: leftContent (5+4+54+12+56+80 = 211) + 121 + 4 = 336.
+      // Row 2 ('test-pod-alpha-01', layer 2) has no badge: 278 + 8 + 4 = 290 <= 336 (would be 403 if charged).
       timelines: [
         makeTimeline(1, 'test-pod', 1),
         makeTimeline(2, 'test-pod-alpha-01', 2),
@@ -236,10 +242,10 @@ describe('timeline-render-sizing', () => {
         ],
       },
       want: {
-        indexPaneWidthPx: 333,
+        indexPaneWidthPx: 336,
         chartViewportWidthPx: 1280,
-        stageWidthPx: 333 + 8 + 1280,
-        timelineFrameHeightPx: 160,
+        stageWidthPx: 336 + 8 + 1280,
+        timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
@@ -258,7 +264,7 @@ describe('timeline-render-sizing', () => {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 2058 - 308,
         stageWidthPx: 2058,
-        timelineFrameHeightPx: 110,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
     {
@@ -276,7 +282,7 @@ describe('timeline-render-sizing', () => {
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24 - 308,
         stageWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24,
-        timelineFrameHeightPx: 110,
+        timelineFrameHeightPx: 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       },
     },
   ];
@@ -289,7 +295,12 @@ describe('timeline-render-sizing', () => {
         fixedCharWidthMeasurer,
         tc.overlay,
       );
-      expect(got).toEqual(tc.want);
+      expect({
+        indexPaneWidthPx: got.indexPaneWidthPx,
+        chartViewportWidthPx: got.chartViewportWidthPx,
+        stageWidthPx: got.stageWidthPx,
+        timelineFrameHeightPx: got.timelineFrameHeightPx,
+      }).toEqual(tc.want);
     });
   }
 
@@ -310,10 +321,10 @@ describe('timeline-render-sizing', () => {
       },
     },
     {
-      desc: 'use 4 horizontal columns when 4 wide diff cards fit within MAX_STAGE_WIDTH_PX',
-      // 125-char diff line -> 125 * 7 + 106 + 4 = 985px -> 24 + 4 * 985 + 36 = 4000 <= 4096.
+      desc: 'use 4 horizontal columns when 4 diff cards fit below MAX_FOUR_COL_CARD_WIDTH_PX',
+      // 70-char diff line -> 70 * 7 + 106 + 4 = 600px -> 24 + 4 * 600 + 36 = 2460.
       excerpts: [
-        makeExcerptCard('e1', TimelineExcerptKind.DIFF, 'a'.repeat(125)),
+        makeExcerptCard('e1', TimelineExcerptKind.DIFF, 'a'.repeat(70)),
         makeExcerptCard('e2', TimelineExcerptKind.DIFF, 'short'),
         makeExcerptCard('e3', TimelineExcerptKind.DIFF, 'short'),
         makeExcerptCard('e4', TimelineExcerptKind.DIFF, 'short'),
@@ -321,27 +332,12 @@ describe('timeline-render-sizing', () => {
       want: {
         preset: ExcerptDeckGridPreset.COLS_4,
         columns: 4,
-        requiredDeckWidthPx: 4000,
+        requiredDeckWidthPx: 2460,
       },
     },
     {
-      desc: 'wrap 4 wide cards to GRID_2X2 when unclamped card width exceeds MAX_DECK_CARD_WIDTH_PX even below MAX_STAGE_WIDTH_PX',
-      // 128-char diff line -> 128 * 7 + 106 + 4 = 1006px (> 1000px cap, though 24 + 4 * 1006 + 36 = 4084 <= 4096) -> wraps to 2x2.
-      excerpts: [
-        makeExcerptCard('e1', TimelineExcerptKind.DIFF, 'a'.repeat(128)),
-        makeExcerptCard('e2', TimelineExcerptKind.DIFF, 'short'),
-        makeExcerptCard('e3', TimelineExcerptKind.DIFF, 'short'),
-        makeExcerptCard('e4', TimelineExcerptKind.DIFF, 'short'),
-      ],
-      want: {
-        preset: ExcerptDeckGridPreset.GRID_2X2,
-        columns: 2,
-        requiredDeckWidthPx: 24 + 2 * MAX_DECK_CARD_WIDTH_PX + 12,
-      },
-    },
-    {
-      desc: 'wrap 4 ultra-wide cards to GRID_2X2 when 4 unclamped columns would exceed MAX_STAGE_WIDTH_PX',
-      // 130-char diff line -> 130 * 7 + 106 + 4 = 1020px -> 4-col width 4140 > 4096 -> wraps to 2x2 clamped at 1000px.
+      desc: 'keep 4 wide cards on a single COLS_4 horizontal row capped at MAX_FOUR_COL_CARD_WIDTH_PX instead of wrapping to 2x2',
+      // 130-char diff line -> clamped to MAX_FOUR_COL_CARD_WIDTH_PX per card so 4 cards never suffer row-2 leader occlusion.
       excerpts: [
         makeExcerptCard('e1', TimelineExcerptKind.DIFF, 'a'.repeat(130)),
         makeExcerptCard('e2', TimelineExcerptKind.DIFF, 'short'),
@@ -349,9 +345,24 @@ describe('timeline-render-sizing', () => {
         makeExcerptCard('e4', TimelineExcerptKind.DIFF, 'short'),
       ],
       want: {
-        preset: ExcerptDeckGridPreset.GRID_2X2,
-        columns: 2,
-        requiredDeckWidthPx: 24 + 2 * MAX_DECK_CARD_WIDTH_PX + 12,
+        preset: ExcerptDeckGridPreset.COLS_4,
+        columns: 4,
+        requiredDeckWidthPx: 24 + 4 * MAX_FOUR_COL_CARD_WIDTH_PX + 36,
+      },
+    },
+    {
+      desc: 'use GRID_3X2 for 5 evidence cards',
+      excerpts: [
+        makeExcerptCard('e1', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e2', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e3', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e4', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e5', TimelineExcerptKind.LOG, 'short'),
+      ],
+      want: {
+        preset: ExcerptDeckGridPreset.GRID_3X2,
+        columns: 3,
+        requiredDeckWidthPx: 24 + 3 * 380 + 24,
       },
     },
     {
@@ -367,6 +378,15 @@ describe('timeline-render-sizing', () => {
       },
     },
   ];
+
+  it('should compute non-overlapping right inset clearance for role badges and zero for empty labels', () => {
+    expect(
+      calculateRoleBadgeRowRightInsetPx('   ', fixedCharWidthMeasurer),
+    ).toBe(0);
+    expect(
+      calculateRoleBadgeRowRightInsetPx('VICTIM · Pod', fixedCharWidthMeasurer),
+    ).toBe(121);
+  });
 
   for (const tc of deckPlanCases) {
     it(`should ${tc.desc}`, () => {

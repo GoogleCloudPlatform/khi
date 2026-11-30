@@ -34,11 +34,13 @@ import {
   buildCaliperConnectorPath,
   buildConnectorViewModels,
   buildCurveConnectorPath,
+  buildExcerptTetherSvgPath,
   buildMarkerViewModels,
   buildSpanViewModels,
   buildStepConnectorPath,
   buildTimelineSceneViewModel,
   collectMarkerVerticalStems,
+  computeDeckGutterXs,
   computeStageRowLayout,
   createPaletteColorResolver,
   createStageTimeProjector,
@@ -56,9 +58,11 @@ import {
 import {
   ExcerptDeckGridPreset,
   MAX_DECK_CARD_WIDTH_PX,
+  MAX_FOUR_COL_CARD_WIDTH_PX,
   MAX_STAGE_WIDTH_PX,
   MIN_CHART_VIEWPORT_WIDTH_PX,
   MIN_INDEX_PANE_WIDTH_PX,
+  TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
   TIMELINE_GUTTER_WIDTH_PX,
   TIMELINE_HEADER_HEIGHT_PX,
   TextWidthMeasurer,
@@ -167,9 +171,9 @@ describe('buildTimelineSceneViewModel', () => {
       chartViewportWidthPx: 1280,
       stageWidthPx: defaultStageWidthPx,
       topBandHeightPx: 0,
-      timelineFrameHeightPx: 260,
-      stageHeightPx: 260,
-      estimatedTotalHeightPx: 260,
+      timelineFrameHeightPx: 260 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+      stageHeightPx: 260 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+      estimatedTotalHeightPx: 260 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
       hasOverlayItems: false,
       deckPreset: ExcerptDeckGridPreset.EMPTY,
     });
@@ -395,6 +399,7 @@ describe('buildTimelineSceneViewModel', () => {
         colors: victimPalette,
         topPx: TIMELINE_HEADER_HEIGHT_PX + 50,
         heightPx: 100,
+        badgeTopPx: 16,
         badgeRightX: 294,
       },
     ]);
@@ -697,7 +702,8 @@ describe('buildTimelineSceneViewModel', () => {
       lines: [{ kind: TimelineExcerptLineKind.CONTEXT, text: lineText }],
     });
 
-    // 4 moderate cards (100 chars -> 748px each): 24 + 4 * 748 + 36 = 3052 <= 4096 -> COLS_4.
+    // 4 cards (even with long lines) stay on a single unobstructed COLS_4 horizontal row capped at MAX_FOUR_COL_CARD_WIDTH_PX per card.
+    const wantFourColWidth = 24 + 4 * MAX_FOUR_COL_CARD_WIDTH_PX + 36;
     const fourColVm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
       viewportLeftTimeMs: 1_000_000,
@@ -723,12 +729,15 @@ describe('buildTimelineSceneViewModel', () => {
       gridPreset: ExcerptDeckGridPreset.COLS_4,
       columns: 4,
       indexPaneWidthPx: 300,
-      stageWidthPx: 3052,
-      chartViewportWidthPx: 3052 - 308,
+      stageWidthPx: wantFourColWidth,
+      chartViewportWidthPx: wantFourColWidth - 308,
     });
+    expect(fourColVm.deck.tethers.every((t) => t.cardAnchorY === 32)).toBe(
+      true,
+    );
 
-    // 4 ultra-wide cards (200 chars -> 1448px unclamped): 4 cols = 5852 > 4096 -> GRID_2X2 clamped at 1000px.
-    const twoByTwoVm = buildTimelineSceneViewModel({
+    // 5 wide cards wrap to GRID_3X2 (3 columns x 2 rows) and route row-2 tethers through vertical inter-card gutters.
+    const threeByTwoVm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
       viewportLeftTimeMs: 1_000_000,
       pixelsPerMs: 0.01,
@@ -740,28 +749,32 @@ describe('buildTimelineSceneViewModel', () => {
           makeLogCard('e2', 1, 'ok'),
           makeLogCard('e3', 2, 'ok'),
           makeLogCard('e4', 3, 'ok'),
+          makeLogCard('e5', 4, 'ok'),
         ],
       },
     });
-    const wantTwoByTwoWidth = 24 + 2 * MAX_DECK_CARD_WIDTH_PX + 12;
+    const wantThreeByTwoWidth = 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24;
     expect({
-      gridPreset: twoByTwoVm.deck.gridPreset,
-      columns: twoByTwoVm.deck.columns,
-      stageWidthPx: twoByTwoVm.stageWidthPx,
-      chartViewportWidthPx: twoByTwoVm.chartViewportWidthPx,
+      gridPreset: threeByTwoVm.deck.gridPreset,
+      columns: threeByTwoVm.deck.columns,
+      stageWidthPx: threeByTwoVm.stageWidthPx,
+      chartViewportWidthPx: threeByTwoVm.chartViewportWidthPx,
     }).toEqual({
-      gridPreset: ExcerptDeckGridPreset.GRID_2X2,
-      columns: 2,
-      stageWidthPx: wantTwoByTwoWidth,
-      chartViewportWidthPx: wantTwoByTwoWidth - 308,
+      gridPreset: ExcerptDeckGridPreset.GRID_3X2,
+      columns: 3,
+      stageWidthPx: wantThreeByTwoWidth,
+      chartViewportWidthPx: wantThreeByTwoWidth - 308,
     });
-    expect(twoByTwoVm.stageWidthPx).toBeLessThanOrEqual(MAX_STAGE_WIDTH_PX);
-    expect(twoByTwoVm.deck.tethers[0].cardAnchorY).toBe(32);
-    expect(twoByTwoVm.deck.tethers[1].cardAnchorY).toBe(32);
-    expect(twoByTwoVm.deck.tethers[2].cardAnchorY).toBeGreaterThan(32);
-    expect(twoByTwoVm.deck.tethers[3].cardAnchorY).toBe(
-      twoByTwoVm.deck.tethers[2].cardAnchorY,
+    expect(threeByTwoVm.stageWidthPx).toBeLessThanOrEqual(MAX_STAGE_WIDTH_PX);
+    expect(threeByTwoVm.deck.tethers[0].cardAnchorY).toBe(32);
+    expect(threeByTwoVm.deck.tethers[1].cardAnchorY).toBe(32);
+    expect(threeByTwoVm.deck.tethers[2].cardAnchorY).toBe(32);
+    expect(threeByTwoVm.deck.tethers[3].cardAnchorY).toBeGreaterThan(32);
+    expect(threeByTwoVm.deck.tethers[4].cardAnchorY).toBe(
+      threeByTwoVm.deck.tethers[3].cardAnchorY,
     );
+    expect(threeByTwoVm.deck.tethers[3].svgPath).toContain(' Q ');
+    expect(threeByTwoVm.deck.tethers[4].svgPath).toContain(' Q ');
   });
 
   it('disambiguates coinciding span boundaries, slides labels into stem-free sub-intervals, and suppresses brackets on narrow spans', () => {
@@ -1234,7 +1247,7 @@ describe('computeStageRowLayout', () => {
     const layout = computeStageRowLayout(rows, 0);
     expect(layout.topBandHeightPx).toBe(0);
     expect(layout.timelineFrameHeightPx).toBe(
-      TIMELINE_HEADER_HEIGHT_PX + 40 + 60,
+      TIMELINE_HEADER_HEIGHT_PX + 40 + 60 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
     );
     expect(layout.stageHeightPx).toBe(layout.timelineFrameHeightPx);
     expect(layout.rowBoundsList.length).toBe(2);
@@ -1323,6 +1336,7 @@ describe('buildMarkerViewModels', () => {
     ];
     const markers = buildMarkerViewModels(
       placements,
+      42,
       500,
       rowBoundsMap,
       resolver,
@@ -1330,6 +1344,9 @@ describe('buildMarkerViewModels', () => {
     expect(markers.length).toBe(1);
     expect(markers[0].hasTargetDot).toBe(true);
     expect(markers[0].dotY).toBe(125);
+    expect(markers[0].topBandStemTopPx).toBe(30);
+    expect(markers[0].topBandStemHeightPx).toBe(12);
+    expect(markers[0].stemTopPx).toBe(42 + TIMELINE_HEADER_HEIGHT_PX);
     expect(markers[0].stemHeightPx).toBe(125 - markers[0].stemTopPx);
     expect(markers[0].jumpTarget).toEqual({
       timelineId: 10,
@@ -1358,6 +1375,7 @@ describe('buildMarkerViewModels', () => {
     ];
     const markers = buildMarkerViewModels(
       placements,
+      72,
       500,
       rowBoundsMap,
       resolver,
@@ -1365,6 +1383,7 @@ describe('buildMarkerViewModels', () => {
     expect(markers.length).toBe(1);
     expect(markers[0].hasTargetDot).toBe(false);
     expect(markers[0].dotY).toBe(500);
+    expect(markers[0].stemTopPx).toBe(72 + TIMELINE_HEADER_HEIGHT_PX);
     expect(markers[0].stemTopPx + markers[0].stemHeightPx).toBe(500);
     expect(markers[0].jumpTarget).toBeNull();
   });
@@ -1386,6 +1405,8 @@ describe('collectMarkerVerticalStems', () => {
         pillWidthPx: 100,
         pillHeightPx: 24,
         stemX: 60,
+        topBandStemTopPx: 30,
+        topBandStemHeightPx: 12,
         stemTopPx: 30,
         stemHeightPx: 150,
         hasTargetDot: true,
@@ -1405,6 +1426,8 @@ describe('collectMarkerVerticalStems', () => {
         pillWidthPx: 100,
         pillHeightPx: 24,
         stemX: 170,
+        topBandStemTopPx: 30,
+        topBandStemHeightPx: 12,
         stemTopPx: 30,
         stemHeightPx: 0,
         hasTargetDot: false,
@@ -1732,8 +1755,9 @@ describe('layoutSpanHeaderChip', () => {
     expect(chip.chipStageLeftPx).toBe(214);
   });
 
-  it('uses estimatedChipWidthPx (+14 chrome) and 48px box-width threshold when shifting inside chips', () => {
-    // 10-char label -> estimatedChipWidthPx = round(10 * 5.35 + 14) = 68.
+  it('uses measured chip width (+14 chrome) and 48px box-width threshold when shifting inside chips', () => {
+    const chipMeasurer: TextWidthMeasurer = (text) => text.length * 5.4;
+    // 10-char label -> measuredChipWidthPx = ceil(10 * 5.4 + 14) = 68.
     // Stem at local +70 leaves [6, 64] (width 58) and [76, 144] (width 68), so chip must jump to +76.
     const span = {
       id: 'sp-est',
@@ -1755,11 +1779,17 @@ describe('layoutSpanHeaderChip', () => {
       { x: 270, topPx: 50, bottomPx: 200 },
     ];
     expect(
-      layoutSpanHeaderChip(span, box, vertical, stemAt70, defaultBounds)
-        .labelLeftPx,
+      layoutSpanHeaderChip(
+        span,
+        box,
+        vertical,
+        stemAt70,
+        defaultBounds,
+        chipMeasurer,
+      ).labelLeftPx,
     ).toBe(76);
 
-    // First interval [6, 74] matches estimatedChipWidthPx (68) exactly while later intervals [86, 194] and [206, 294] remain unclipped.
+    // First interval [6, 74] matches measuredChipWidthPx (68) exactly while later intervals [86, 194] and [206, 294] remain unclipped.
     const exactEarlierFitStems: readonly VerticalStemSegment[] = [
       { x: 280, topPx: 50, bottomPx: 200 },
       { x: 400, topPx: 50, bottomPx: 200 },
@@ -1771,6 +1801,7 @@ describe('layoutSpanHeaderChip', () => {
         vertical,
         exactEarlierFitStems,
         defaultBounds,
+        chipMeasurer,
       ).labelLeftPx,
     ).toBe(6);
 
@@ -1786,6 +1817,7 @@ describe('layoutSpanHeaderChip', () => {
         vertical,
         [],
         defaultBounds,
+        chipMeasurer,
       ).labelLeftPx,
     ).toBe(6);
     expect(
@@ -1795,6 +1827,7 @@ describe('layoutSpanHeaderChip', () => {
         vertical,
         [],
         defaultBounds,
+        chipMeasurer,
       ).labelLeftPx,
     ).toBe(14);
     expect(
@@ -1804,6 +1837,7 @@ describe('layoutSpanHeaderChip', () => {
         vertical,
         stemAt215,
         defaultBounds,
+        chipMeasurer,
       ).labelLeftPx,
     ).toBe(6);
     expect(
@@ -1813,6 +1847,7 @@ describe('layoutSpanHeaderChip', () => {
         vertical,
         stemAt215,
         defaultBounds,
+        chipMeasurer,
       ).labelLeftPx,
     ).toBe(21);
   });
@@ -1971,12 +2006,14 @@ describe('layoutSpanHeaderChip', () => {
       coincidentLeft: false,
       coincidentRight: false,
     };
+    const chipMeasurer: TextWidthMeasurer = (text) => text.length * 5;
     const tightCeilingChip = layoutSpanHeaderChip(
       span,
       wideBox,
       compactVertical,
       unclippedFallbackStems,
       { chartLeftPx: 100, stageWidthPx: 1000, maxAboveRightStagePx: 290 },
+      chipMeasurer,
     );
     expect(tightCeilingChip.labelLeftPx).toBe(6);
     expect(tightCeilingChip.chipMaxWidthPx).toBe(290 - 206);
@@ -1987,6 +2024,7 @@ describe('layoutSpanHeaderChip', () => {
       compactVertical,
       unclippedFallbackStems,
       { chartLeftPx: 100, stageWidthPx: 1000, maxAboveRightStagePx: 345 },
+      chipMeasurer,
     );
     expect(unclippedStartChip.labelLeftPx).toBe(56);
   });
@@ -2319,5 +2357,192 @@ describe('buildConnectorViewModels', () => {
     expect(vms[0].id).toBe('conn-valid');
     expect(vms[0].colors).toEqual(DEFAULT_TIMELINE_PALETTE_COLORS);
     expect(vms[0].labelCenterY).toBe(80);
+  });
+});
+
+describe('Iteration 3 visual clarity layout', () => {
+  const fixedMeasurer: TextWidthMeasurer = (text) => text.length * 7;
+
+  it('staggers co-located excerpt pins horizontally with short anchor stems back to the true timestamp', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 40 }],
+      measureText: fixedMeasurer,
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-1',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timeLabel: '00:17:20',
+            timelineId: 10,
+            resourcePath: 'pod · api-0',
+            title: 'Log 1',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'A' }],
+          },
+          {
+            id: 'ex-2',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timeLabel: '00:17:20',
+            timelineId: 10,
+            resourcePath: 'pod · api-0',
+            title: 'Log 2',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'B' }],
+          },
+          {
+            id: 'ex-3',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E3',
+            paletteId: 'default',
+            timeMs: 1_040_200,
+            timeLabel: '00:17:20',
+            timelineId: 10,
+            resourcePath: 'pod · api-0',
+            title: 'Log 3',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'C' }],
+          },
+        ],
+      },
+    });
+
+    expect(vm.excerptPins.length).toBe(3);
+    const [p1, p2, p3] = vm.excerptPins;
+    expect(p1.pinX).toBeLessThan(p2.pinX);
+    expect(p2.pinX).toBeLessThan(p3.pinX);
+    expect(p2.pinX - p1.pinX).toBeGreaterThanOrEqual(30);
+    expect(p3.pinX - p2.pinX).toBeGreaterThanOrEqual(30);
+    expect(p1.isDisplaced).toBeTrue();
+    expect(p1.anchorStemPath).toContain(`M ${p1.anchorX} ${p1.anchorY}`);
+    expect(p3.isDisplaced).toBeTrue();
+    expect(p3.anchorStemPath).toContain(`M ${p3.anchorX} ${p3.anchorY}`);
+  });
+
+  it('uses measureText in packMarkerLanes and allows wide marker pills without premature truncation when lane space exists', () => {
+    const longLabel =
+      'ReplicaSet rolled out new payment-worker container image';
+    const packed = packMarkerLanes(
+      [
+        {
+          id: 'm-long',
+          badge: '1',
+          label: longLabel,
+          timeLabel: '07:15:00',
+          style: TimelineMarkerStyle.PIN,
+          paletteId: 'default',
+          timeMs: 1_000,
+        },
+      ],
+      2000,
+      () => 1000,
+      fixedMeasurer,
+    );
+
+    expect(packed.laneCount).toBe(1);
+    expect(packed.items[0].pillWidthPx).toBeGreaterThan(360);
+    expect(packed.items[0].pillWidthPx).toBeLessThanOrEqual(560);
+  });
+
+  it('routes row-2 deck tethers through vertical inter-card gutters instead of straight across row-1 cards', () => {
+    const gutters = computeDeckGutterXs(3, 1800);
+    expect(gutters.length).toBe(4);
+    const path = buildExcerptTetherSvgPath(650, 900, 260, {
+      gutterXs: gutters,
+      rowGapCorridorY: 248,
+      laneIndex: 0,
+    });
+    expect(path).toContain('M 650 0');
+    expect(path).toContain(' Q ');
+    expect(path).toContain('L 900 260');
+  });
+
+  it('separates colliding callout boxes, connector midpoint chips, and excerpt pins', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [
+        { id: 10, heightPx: 40 },
+        { id: 20, heightPx: 40 },
+        { id: 30, heightPx: 40 },
+        { id: 40, heightPx: 40 },
+      ],
+      measureText: fixedMeasurer,
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-obs',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timeLabel: '00:17:20',
+            timelineId: 20,
+            resourcePath: 'pod · api-0',
+            title: 'Event',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'Err' }],
+          },
+        ],
+        connectors: [
+          {
+            id: 'conn-1',
+            label: 'Triggers OOM',
+            style: TimelineConnectorStyle.CURVE,
+            paletteId: 'default',
+            fromTimeMs: 1_030_000,
+            fromTimelineId: 20,
+            toTimeMs: 1_050_000,
+            toTimelineId: 20,
+          },
+        ],
+        callouts: [
+          {
+            id: 'co-1',
+            label: 'First callout on row 20',
+            placement: TimelineCalloutPlacement.AUTO,
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timelineId: 20,
+          },
+          {
+            id: 'co-2',
+            label: 'Second callout on row 20',
+            placement: TimelineCalloutPlacement.AUTO,
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timelineId: 20,
+          },
+        ],
+      },
+    });
+
+    const pin = vm.excerptPins[0];
+    const conn = vm.connectors[0];
+    const [co1, co2] = vm.callouts;
+
+    // Connector midpoint chip at x=708, y=row20 collided with pin E1 and must shift off row20 center.
+    expect(Math.abs(conn.labelCenterY - pin.pinY)).toBeGreaterThanOrEqual(20);
+
+    // Two callouts at identical anchor must not occupy identical bounding boxes.
+    const boxesOverlap =
+      Math.min(
+        co1.cardLeftPx + co1.cardWidthPx,
+        co2.cardLeftPx + co2.cardWidthPx,
+      ) > Math.max(co1.cardLeftPx, co2.cardLeftPx) &&
+      Math.min(
+        co1.cardTopPx + co1.cardHeightPx,
+        co2.cardTopPx + co2.cardHeightPx,
+      ) > Math.max(co1.cardTopPx, co2.cardTopPx);
+    expect(boxesOverlap).toBeFalse();
   });
 });

@@ -665,4 +665,42 @@ describe('TimelineRulerComponent', () => {
     ).not.toBeNull();
     expect(selectedRange).toBeUndefined();
   });
+
+  it('should clamp edge time labels inside the visible viewport and drop out-of-viewport labels in staticExport mode', () => {
+    const edgeViewModel: TimelineRulerViewModel = {
+      tickTimeNs: 1000n,
+      histogramBucketTimeNs: 1000n,
+      histogramBeginTimeNs: 0n,
+      histogramBuckets: [],
+      ticks: [],
+      timeLabels: [
+        { offsetLeftInPx: 20, label: '07:10:00' },
+        { offsetLeftInPx: 120, label: '07:15:00' },
+        { offsetLeftInPx: 500, label: '07:20:00' },
+        { offsetLeftInPx: 1120, label: '07:25:00' },
+        { offsetLeftInPx: 1200, label: '07:30:00' },
+      ],
+    };
+    fixture.componentRef.setInput('viewModel', edgeViewModel);
+    fixture.componentRef.setInput('leftEdgeTime', 1000n);
+    fixture.componentRef.setInput('pixelsPerNs', 1);
+    fixture.componentRef.setInput('viewportLeftTimeNs', 1120n);
+    fixture.componentRef.setInput('viewportWidthPx', 1000);
+    fixture.componentRef.setInput('staticExport', true);
+    fixture.detectChanges();
+
+    const containers = Array.from(
+      fixture.nativeElement.querySelectorAll('.time-container'),
+    ) as HTMLElement[];
+    expect(containers.length).toBe(3);
+
+    const offsets = containers.map((el) =>
+      parseFloat(el.style.getPropertyValue('--offset-x')),
+    );
+    // Visible window in content coordinates is [120, 1120]; left edge label (120) must be inset right,
+    // right edge label (1120) must be inset left, and out-of-viewport labels (20 and 1200) must be omitted.
+    expect(offsets[0]).toBeGreaterThan(120 + 30);
+    expect(offsets[1]).toBe(500);
+    expect(offsets[2]).toBeLessThan(1120 - 30);
+  });
 });

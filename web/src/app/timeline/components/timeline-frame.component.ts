@@ -155,6 +155,14 @@ export class TimelineFrameComponent implements AfterViewInit {
    */
   readonly showResizerHandle = input<boolean>(true);
   /**
+   * Suppresses interactive-only chrome (scroll-mode corner indicator, per-row menus, scrollbars, hover cursors) and clamps ruler edge labels for headless static PNG capture.
+   */
+  readonly staticExport = input<boolean>(false);
+  /**
+   * Extra right-side clearance in CSS pixels per timeline ID reserved inside the index pane for overlaid role badges.
+   */
+  readonly rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
+  /**
    * Width of the left resource index pane in CSS pixels.
    */
   readonly indexPaneSize = input<number>(300);
@@ -319,11 +327,20 @@ export class TimelineFrameComponent implements AfterViewInit {
    * It shares the same time range and bucket size as the allLogsHistogramCache.
    */
   protected readonly filteredLogsHistogramCache = computed(() => {
+    const allLogIds = this.allLogIds();
+    const filteredLogIds = this.filteredLogIds();
+    // Reuse the full-archive histogram when the filtered log set matches all logs to avoid a redundant full-log scan on large inspections.
+    if (
+      allLogIds.size > 0 &&
+      filteredLogIds.size === allLogIds.size &&
+      filteredLogIds.equals(allLogIds)
+    ) {
+      return this.allLogsHistogramCache();
+    }
     const minTimeSpanForHistogram = this.minTimeSpanForHistogram();
     const minQueryTime = this.minQueryLogTimeNs();
     const maxQueryTime = this.maxQueryLogTimeNs();
     const allLogs = this.allLogs();
-    const filteredLogIds = this.filteredLogIds();
     return new HistogramCache(
       this.styleStore().severities,
       allLogs,

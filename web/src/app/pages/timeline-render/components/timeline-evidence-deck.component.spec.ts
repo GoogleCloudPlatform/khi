@@ -305,6 +305,25 @@ describe('TimelineEvidenceDeckComponent', () => {
                 text: 'DeadlineExceeded',
               },
             ],
+            note: 'Multi-line note explaining why the second row card wraps cleanly without ellipsis clipping',
+          },
+          {
+            id: 'ex-5',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E5',
+            paletteId: 'default',
+            timeMs: 1_050_000,
+            timeLabel: '00:17:30',
+            timelineId: 10,
+            resourcePath: 'pod · default/worker',
+            title: 'container · ERROR',
+            subtitle: '1 line',
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.SUMMARY,
+                text: 'ConnectionResetByPeer',
+              },
+            ],
           },
         ],
       },
@@ -334,19 +353,25 @@ describe('TimelineEvidenceDeckComponent', () => {
       .queryAll(By.css('path.tether-curve'))
       .map((de) => de.nativeElement as SVGPathElement);
 
-    expect(cardElements.length).toBe(4);
-    expect(joints.length).toBe(4);
+    expect(cardElements.length).toBe(5);
+    expect(joints.length).toBe(5);
 
     const row0TopY = cardsGrid.offsetTop + cardElements[0].offsetTop;
-    const row1TopY = cardsGrid.offsetTop + cardElements[2].offsetTop;
+    const row1TopY = cardsGrid.offsetTop + cardElements[3].offsetTop;
     expect(row1TopY).toBeGreaterThan(
       row0TopY + cardElements[0].offsetHeight + 10,
     );
 
     expect(Number(joints[0].getAttribute('cy'))).toBeCloseTo(row0TopY - 2, 1);
-    expect(Number(joints[2].getAttribute('cy'))).toBeCloseTo(row1TopY - 2, 1);
     expect(Number(joints[3].getAttribute('cy'))).toBeCloseTo(row1TopY - 2, 1);
-    expect(curves[2].getAttribute('d') ?? '').toContain(` ${row1TopY}`);
+    expect(Number(joints[4].getAttribute('cy'))).toBeCloseTo(row1TopY - 2, 1);
     expect(curves[3].getAttribute('d') ?? '').toContain(` ${row1TopY}`);
+    expect(curves[3].getAttribute('d') ?? '').toContain(' Q ');
+    expect(curves[4].getAttribute('d') ?? '').toContain(` ${row1TopY}`);
+    expect(curves[4].getAttribute('d') ?? '').toContain(' Q ');
+
+    const noteEl = fixture.debugElement.query(By.css('.note-text'))
+      .nativeElement as HTMLElement;
+    expect(getComputedStyle(noteEl).whiteSpace).toBe('normal');
   });
 });

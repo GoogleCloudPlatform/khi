@@ -490,7 +490,7 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
 }
 
 .card-note-footer {
-  align-items: center;
+  align-items: start;
   background-color: $note-bg;
   border-top: 1px solid $gutter-border;
   column-gap: 6px;
@@ -509,12 +509,14 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   font-weight: 700;
   grid-area: tag;
   letter-spacing: 0.04em;
+  line-height: 16px;
 }
 
 .note-text {
   color: $text-primary;
   grid-area: text;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }

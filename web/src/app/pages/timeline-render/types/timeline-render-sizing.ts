@@ -33,6 +33,11 @@ import { clampNumber } from 'src/app/utils/math-util';
 export const TIMELINE_HEADER_HEIGHT_PX = 60;
 
 /**
+ * Extra vertical clearance appended beneath the last timeline row in CSS pixels so bottom borders and role badges never clip.
+ */
+export const TIMELINE_FRAME_BOTTOM_CLEARANCE_PX = 12;
+
+/**
  * Width of the resizer gutter between the left index pane and chart canvas in CSS pixels.
  */
 export const TIMELINE_GUTTER_WIDTH_PX = 8;
@@ -76,6 +81,11 @@ const MIN_DECK_CARD_WIDTH_PX = 380;
  * Maximum width allocated to a single evidence deck card in CSS pixels so pathological lines wrap instead of stretching the stage.
  */
 export const MAX_DECK_CARD_WIDTH_PX = 1000;
+
+/**
+ * Maximum preferred width per card in CSS pixels for a 4-column single-row evidence deck so 4 cards stay on one unobstructed row within Retina 2x budgets.
+ */
+export const MAX_FOUR_COL_CARD_WIDTH_PX = 720;
 
 /**
  * Horizontal and bottom padding around the evidence deck CSS grid in CSS pixels.
@@ -165,10 +175,15 @@ const INDEX_CHIP_HORIZONTAL_CHROME_PX = 12;
 const INDEX_CHIP_LETTER_SPACING_PX = 0.5;
 const INDEX_NAME_TO_CHIP_GAP_PX = 8;
 const INDEX_SUBPIXEL_SAFETY_PX = 4;
-const ROLE_BADGE_FONT = '500 10px Roboto, sans-serif';
-const ROLE_BADGE_LETTER_SPACING_PX = 0.5;
-const ROLE_BADGE_HORIZONTAL_CHROME_PX = 14;
-const ROLE_BADGE_GAP_FROM_LABEL_PX = 8;
+const ROLE_BADGE_FONT = '700 10px Roboto, sans-serif';
+const ROLE_BADGE_LETTER_SPACING_PX = 0.25;
+const ROLE_BADGE_HORIZONTAL_CHROME_PX = 18;
+const ROLE_BADGE_GAP_FROM_LABEL_PX = 10;
+
+/**
+ * Maximum rendered width of a left-pane row highlight role badge in CSS pixels.
+ */
+const MAX_ROLE_BADGE_WIDTH_PX = 260;
 const DECK_HEADER_BADGE_FONT = '500 10px Roboto, sans-serif';
 const DECK_HEADER_KIND_FONT = '500 9px Roboto, sans-serif';
 const DECK_HEADER_PATH_FONT = '400 11px "Google Sans Code", monospace';
@@ -211,8 +226,10 @@ export interface TimelineStageDimensions {
   readonly chartViewportWidthPx: number;
   /** Total horizontal stage width in CSS pixels across index pane, gutter, and chart viewport. */
   readonly stageWidthPx: number;
-  /** Total vertical height of the timeline frame including ruler header and rows in CSS pixels. */
+  /** Total vertical height of the timeline frame including ruler header, rows, and bottom clearance in CSS pixels. */
   readonly timelineFrameHeightPx: number;
+  /** Planned bottom evidence deck layout reused when building the scene ViewModel. */
+  readonly deckPlan: ExcerptDeckLayoutPlan;
 }
 
 /**
@@ -454,6 +471,7 @@ export function planExcerptDeckLayout(
 
   let preset: ExcerptDeckGridPreset;
   let columns: number;
+  let effectiveCardWidthPx = clampedMaxCardWidthPx;
   switch (visible.length) {
     case 1:
       preset = ExcerptDeckGridPreset.COLS_1;
@@ -468,19 +486,13 @@ export function planExcerptDeckLayout(
       columns = 3;
       break;
     case 4: {
-      // Uses a single 4-column row only when unclamped cards fit without wrapping and stay inside the 4096px @2x stage limit.
-      const fourColUnclampedWidthPx =
-        DECK_GRID_PADDING_PX * 2 + 4 * rawMaxCardWidthPx + 3 * DECK_GRID_GAP_PX;
-      if (
-        rawMaxCardWidthPx <= MAX_DECK_CARD_WIDTH_PX &&
-        fourColUnclampedWidthPx <= MAX_STAGE_WIDTH_PX
-      ) {
-        preset = ExcerptDeckGridPreset.COLS_4;
-        columns = 4;
-      } else {
-        preset = ExcerptDeckGridPreset.GRID_2X2;
-        columns = 2;
-      }
+      // Keeps <= 4 cards in a single unobstructed horizontal row so no row-2 leader lines cross row-1 cards; long code/note lines wrap inside each card.
+      preset = ExcerptDeckGridPreset.COLS_4;
+      columns = 4;
+      effectiveCardWidthPx = Math.min(
+        clampedMaxCardWidthPx,
+        MAX_FOUR_COL_CARD_WIDTH_PX,
+      );
       break;
     }
     default:
@@ -491,7 +503,7 @@ export function planExcerptDeckLayout(
 
   const requiredDeckWidthPx = Math.ceil(
     DECK_GRID_PADDING_PX * 2 +
-      columns * clampedMaxCardWidthPx +
+      columns * effectiveCardWidthPx +
       (columns - 1) * DECK_GRID_GAP_PX,
   );
 
@@ -578,12 +590,18 @@ export function resolveHorizontalStageGeometry(
 }
 
 /**
- * Clamps total timeline frame height in CSS pixels so at least one row remains visible beneath the ruler header.
+ * Clamps total timeline frame height in CSS pixels so at least one row and bottom clearance remain visible beneath the ruler header.
  */
 export function clampTimelineFrameHeightPx(rowsTotalHeightPx: number): number {
   return Math.max(
-    TIMELINE_HEADER_HEIGHT_PX + BASE_ROW_HEIGHT,
-    Math.ceil(TIMELINE_HEADER_HEIGHT_PX + rowsTotalHeightPx),
+    TIMELINE_HEADER_HEIGHT_PX +
+      BASE_ROW_HEIGHT +
+      TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+    Math.ceil(
+      TIMELINE_HEADER_HEIGHT_PX +
+        rowsTotalHeightPx +
+        TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+    ),
   );
 }
 
@@ -631,7 +649,41 @@ export function calculateTimelineStageDimensions(
     chartViewportWidthPx: horizontal.chartViewportWidthPx,
     stageWidthPx: horizontal.stageWidthPx,
     timelineFrameHeightPx,
+    deckPlan,
   };
+}
+
+/**
+ * Measures the rendered width of a left-pane row highlight role badge pill in CSS pixels.
+ */
+function measureRoleBadgeWidthPx(
+  roleLabel: string,
+  measureText: TextWidthMeasurer,
+): number {
+  const trimmed = roleLabel.trim();
+  if (!trimmed) {
+    return 0;
+  }
+  const rawWidthPx = Math.ceil(
+    measureText(trimmed, ROLE_BADGE_FONT) +
+      trimmed.length * ROLE_BADGE_LETTER_SPACING_PX +
+      ROLE_BADGE_HORIZONTAL_CHROME_PX,
+  );
+  return Math.min(MAX_ROLE_BADGE_WIDTH_PX, rawWidthPx);
+}
+
+/**
+ * Calculates the extra right-side clearance in CSS pixels reserved inside an index row for a role badge pill so resource-type chips never collide with it.
+ */
+export function calculateRoleBadgeRowRightInsetPx(
+  roleLabel: string,
+  measureText: TextWidthMeasurer,
+): number {
+  const pillWidthPx = measureRoleBadgeWidthPx(roleLabel, measureText);
+  if (pillWidthPx <= 0) {
+    return 0;
+  }
+  return ROLE_BADGE_GAP_FROM_LABEL_PX + pillWidthPx + ROLE_BADGE_RIGHT_INSET_PX;
 }
 
 function collectPrimaryRoleBadgeWidthsByRowIndex(
@@ -650,8 +702,11 @@ function collectPrimaryRoleBadgeWidthsByRowIndex(
   }
 
   for (const rh of rowHighlights) {
-    const roleLabel = rh.roleLabel?.trim() ?? '';
-    if (!roleLabel) {
+    const pillWidthPx = measureRoleBadgeWidthPx(
+      rh.roleLabel ?? '',
+      measureText,
+    );
+    if (pillWidthPx <= 0) {
       continue;
     }
     let minRowIndex = Number.POSITIVE_INFINITY;
@@ -664,11 +719,6 @@ function collectPrimaryRoleBadgeWidthsByRowIndex(
     if (!Number.isFinite(minRowIndex)) {
       continue;
     }
-    const pillWidthPx = Math.ceil(
-      measureText(roleLabel, ROLE_BADGE_FONT) +
-        roleLabel.length * ROLE_BADGE_LETTER_SPACING_PX +
-        ROLE_BADGE_HORIZONTAL_CHROME_PX,
-    );
     result.set(
       minRowIndex,
       Math.max(result.get(minRowIndex) ?? 0, pillWidthPx),

@@ -102,9 +102,13 @@ export interface MarkerItemViewModel {
   readonly pillHeightPx: number;
   /** Horizontal X coordinate of the vertical marker stem in stage CSS pixels. */
   readonly stemX: number;
-  /** Top Y coordinate where the vertical marker stem begins in stage CSS pixels. */
+  /** Top Y coordinate where the upper marker pill stem begins inside the top annotation band in stage CSS pixels. */
+  readonly topBandStemTopPx: number;
+  /** Vertical length of the upper marker pill stem down to the ruler top edge in CSS pixels. */
+  readonly topBandStemHeightPx: number;
+  /** Top Y coordinate where the chart-area vertical marker drop-line begins below the ruler header in stage CSS pixels. */
   readonly stemTopPx: number;
-  /** Vertical length of the marker stem extending down into the chart in CSS pixels. */
+  /** Vertical length of the chart-area marker drop-line extending down into the chart in CSS pixels. */
   readonly stemHeightPx: number;
   /** True when a target dot should be rendered at the row intersection point. */
   readonly hasTargetDot: boolean;
@@ -172,6 +176,8 @@ export interface RowHighlightBandViewModel {
   readonly topPx: number;
   /** Vertical height of the highlight band covering contiguous rows in CSS pixels. */
   readonly heightPx: number;
+  /** Band-relative top Y offset for the role badge pill so it centers inside the first highlighted row in CSS pixels. */
+  readonly badgeTopPx: number;
   /** Stage-relative right X coordinate where the role badge chip ends in CSS pixels. */
   readonly badgeRightX: number;
 }
@@ -278,10 +284,18 @@ export interface ExcerptPinViewModel {
   readonly paletteId: string;
   /** Resolved semantic pin and drop-stem colors. */
   readonly colors: TimelineResolvedPaletteColors;
-  /** Stage-relative center X coordinate of the timeline pin in CSS pixels. */
+  /** Stage-relative center X coordinate of the displayed timeline pin badge in CSS pixels. */
   readonly pinX: number;
-  /** Stage-relative center Y coordinate of the timeline pin in CSS pixels. */
+  /** Stage-relative center Y coordinate of the displayed timeline pin badge in CSS pixels. */
   readonly pinY: number;
+  /** Stage-relative X coordinate of the true event timestamp anchor in CSS pixels. */
+  readonly anchorX: number;
+  /** Stage-relative Y coordinate of the true timeline row center anchor in CSS pixels. */
+  readonly anchorY: number;
+  /** True when this pin was staggered away from its true anchor to avoid colliding with a co-located pin. */
+  readonly isDisplaced: boolean;
+  /** SVG path data string connecting the true timestamp anchor dot to the staggered badge center, or empty when not displaced. */
+  readonly anchorStemPath: string;
   /** Stage-relative top Y coordinate where the vertical drop stem starts below the pin. */
   readonly stemTopPx: number;
   /** Vertical length of the drop stem reaching the bottom tether channel in CSS pixels. */
@@ -386,6 +400,20 @@ export interface ExcerptTetherViewModel {
   readonly cardAnchorY: number;
   /** Deck-local Y coordinate of the circular joint indicator rendered just above the card top border in CSS pixels. */
   readonly jointCenterY: number;
+  /** Zero-based grid row index of the target card in the evidence deck. */
+  readonly gridRowIndex: number;
+}
+
+/**
+ * Optional routing geometry used to guide multi-row evidence deck tethers through vertical inter-card gutters instead of across row-1 cards.
+ */
+export interface ExcerptTetherRoutingOptions {
+  /** Candidate vertical inter-card and outer gutter X coordinates in deck-local CSS pixels. */
+  readonly gutterXs: readonly number[];
+  /** Horizontal corridor Y coordinate in the gap above row-2 cards in deck-local CSS pixels. */
+  readonly rowGapCorridorY?: number;
+  /** Zero-based routing lane index for staggering multiple row-2 tethers cleanly inside the top strip and gutters. */
+  readonly laneIndex?: number;
 }
 
 /**
@@ -434,6 +462,8 @@ export interface TimelineSceneViewModel {
   readonly spans: readonly SpanItemViewModel[];
   /** Positioned focal subtree highlight bands and left-gutter role badges. */
   readonly rowHighlights: readonly RowHighlightBandViewModel[];
+  /** Extra right-side clearance in CSS pixels reserved per timeline ID in the left index pane so role badges never overlap resource-type chips. */
+  readonly rowRightInsetsByTimelineId: ReadonlyMap<number, number>;
   /** Positioned translucent masks over contiguous unlisted background rows. */
   readonly dimmedRowMasks: readonly DimmedRowMaskViewModel[];
   /** Positioned causal connectors and horizontal duration calipers. */
@@ -538,6 +568,8 @@ export interface RowHighlightBuildResult {
   readonly highlights: readonly RowHighlightBandViewModel[];
   /** Positioned dimmed row masks over unlisted rows. */
   readonly dimmedMasks: readonly DimmedRowMaskViewModel[];
+  /** Reserved right-side clearance in CSS pixels per timeline ID for rows displaying a role badge. */
+  readonly rowRightInsetsByTimelineId: ReadonlyMap<number, number>;
 }
 
 /**

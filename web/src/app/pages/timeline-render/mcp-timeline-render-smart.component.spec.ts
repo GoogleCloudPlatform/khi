@@ -36,6 +36,7 @@ import {
   TIMELINE_SESSION_URL_OPENER,
 } from 'src/app/pages/timeline-render/mcp-timeline-render-smart.component';
 import { TIMELINE_TEXT_WIDTH_MEASURER } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
+import { WorkbenchClientService } from 'src/app/services/api/workbench/workbench-client.service';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { StyleOverrideService } from 'src/app/services/style-override.service';
@@ -76,6 +77,8 @@ class StubTimelineFrameComponent {
   readonly horizontalOverdrawInPx = input<number>(300);
   readonly showLegend = input<unknown>();
   readonly showResizerHandle = input<unknown>();
+  readonly staticExport = input<boolean>(false);
+  readonly rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
   readonly readyToRender = signal(true);
   readonly pixelsPerNs = model<number>(1e-6);
   readonly viewportLeftTimeNs = model<bigint>(0n);
@@ -128,6 +131,10 @@ describe('McpTimelineRenderSmartComponent', () => {
   let fixture: ComponentFixture<McpTimelineRenderSmartComponent>;
   let stubFrame: StubTimelineFrameComponent;
   let mockLoader: jasmine.SpyObj<InspectionDataLoaderService>;
+  let mockWorkbenchClient: jasmine.SpyObj<WorkbenchClientService>;
+  let setNewInspectionDataSpy: jasmine.Spy<
+    (data: InspectionData, inspectionId: string) => void
+  >;
   let sessionUrlOpenerSpy: jasmine.Spy<(url: string) => void>;
   let inspectionDataSignal: WritableSignal<InspectionData | null>;
   let timelineViewSignal: WritableSignal<TimelineView | null>;
@@ -150,14 +157,8 @@ describe('McpTimelineRenderSmartComponent', () => {
     podTimelineB,
   ];
 
-  beforeEach(async () => {
-    filteredTimelinesSignal =
-      signal<ReadonlyDomainElement<Timeline>[]>(allFakeTimelines);
-    updateFilterParamsSpy = jasmine.createSpy('updateFilterParams');
-    expandAllSpy = jasmine.createSpy('expandAllTimelines');
-    sessionUrlOpenerSpy = jasmine.createSpy('sessionUrlOpener');
-
-    const fakeInspectionData = {
+  const createFakeInspectionData = (): InspectionData =>
+    ({
       metadata: {
         header: {
           startTimeUnixSeconds: 1000,
@@ -170,7 +171,14 @@ describe('McpTimelineRenderSmartComponent', () => {
       timelineStore: {
         timelines: allFakeTimelines,
       },
-    } as unknown as InspectionData;
+    }) as unknown as InspectionData;
+
+  beforeEach(async () => {
+    filteredTimelinesSignal =
+      signal<ReadonlyDomainElement<Timeline>[]>(allFakeTimelines);
+    updateFilterParamsSpy = jasmine.createSpy('updateFilterParams');
+    expandAllSpy = jasmine.createSpy('expandAllTimelines');
+    sessionUrlOpenerSpy = jasmine.createSpy('sessionUrlOpener');
 
     const fakeTimelineView = {
       expandAllTimelines: expandAllSpy,
@@ -189,13 +197,26 @@ describe('McpTimelineRenderSmartComponent', () => {
       'loadInspectionDataFromBackend',
     ]);
     mockLoader.loadInspectionDataFromBackend.and.callFake(async () => {
-      inspectionDataSignal.set(fakeInspectionData);
+      inspectionDataSignal.set(createFakeInspectionData());
       timelineViewSignal.set(fakeTimelineView);
     });
+
+    mockWorkbenchClient = jasmine.createSpyObj('WorkbenchClientService', [
+      'openWorkbench',
+    ]);
+    mockWorkbenchClient.openWorkbench.and.resolveTo('wb-1');
+
+    setNewInspectionDataSpy = jasmine
+      .createSpy('setNewInspectionData')
+      .and.callFake((data: InspectionData) => {
+        inspectionDataSignal.set(data);
+        timelineViewSignal.set(fakeTimelineView);
+      });
 
     const mockInspectionDataStore = {
       inspectionData: inspectionDataSignal,
       timelineView: timelineViewSignal,
+      setNewInspectionData: setNewInspectionDataSpy,
     };
 
     const mockStyleOverrideService = {
@@ -218,6 +239,7 @@ describe('McpTimelineRenderSmartComponent', () => {
           },
         },
         { provide: InspectionDataStore, useValue: mockInspectionDataStore },
+        { provide: WorkbenchClientService, useValue: mockWorkbenchClient },
         { provide: StyleOverrideService, useValue: mockStyleOverrideService },
         {
           provide: TIMELINE_TEXT_WIDTH_MEASURER,
@@ -286,10 +308,10 @@ describe('McpTimelineRenderSmartComponent', () => {
       filterEndTime: null,
     });
     // MIN_INDEX_PANE_WIDTH_PX (300) + GUTTER_WIDTH (8) + MIN_CHART_VIEWPORT_WIDTH_PX (1280) = 1588.
-    // HEADER_HEIGHT (60) + 5 rows * (height 2 * BASE_ROW_HEIGHT 25 = 50) = 310.
+    // HEADER_HEIGHT (60) + 5 rows * (height 2 * BASE_ROW_HEIGHT 25 = 50) + BOTTOM_CLEARANCE (12) = 322.
     expect(firstResult).toEqual({
       width: 1588,
-      height: 310,
+      height: 322,
       renderedCount: 5,
       totalMatched: 5,
       hasMore: false,
@@ -312,7 +334,7 @@ describe('McpTimelineRenderSmartComponent', () => {
       wantIds: [1, 2, 3, 4],
       wantResult: {
         width: 1588,
-        height: 260,
+        height: 272,
         totalMatched: 4,
         renderedCount: 4,
         hasMore: false,
@@ -326,7 +348,7 @@ describe('McpTimelineRenderSmartComponent', () => {
       wantIds: [1, 2, 3],
       wantResult: {
         width: 1588,
-        height: 210,
+        height: 222,
         totalMatched: 3,
         renderedCount: 3,
         hasMore: false,
@@ -340,7 +362,7 @@ describe('McpTimelineRenderSmartComponent', () => {
       wantIds: [1, 2],
       wantResult: {
         width: 1588,
-        height: 160,
+        height: 172,
         totalMatched: 3,
         renderedCount: 2,
         hasMore: true,
@@ -372,7 +394,7 @@ describe('McpTimelineRenderSmartComponent', () => {
 
     expect(res).toEqual({
       width: 1588,
-      height: 310,
+      height: 322,
       renderedCount: 5,
       totalMatched: 5,
       hasMore: false,
@@ -450,7 +472,6 @@ describe('McpTimelineRenderSmartComponent', () => {
     });
     expect(stubFrame.syncViewportAndInvalidate.calls.allArgs()).toEqual([
       [1_200_000_000_000n, 6.4e-9],
-      [1_200_000_000_000n, 6.4e-9],
     ]);
   });
 
@@ -470,6 +491,83 @@ describe('McpTimelineRenderSmartComponent', () => {
     ).toBeRejectedWithError(
       /Failed to load inspection data for inspectionId=insp-2/,
     );
+  });
+
+  // Reuses cached inspection data and reopens the backend workbench when switching back to a previously loaded inspection.
+  it('should reuse cached inspection data without reloading from backend when switching inspections', async () => {
+    await component.applyAndMeasure({ inspectionId: 'insp-1' });
+    const cachedInsp1Data = inspectionDataSignal()!;
+    await component.applyAndMeasure({ inspectionId: 'insp-2' });
+    mockLoader.loadInspectionDataFromBackend.calls.reset();
+
+    await component.applyAndMeasure({ inspectionId: 'insp-1' });
+
+    expect(mockLoader.loadInspectionDataFromBackend).not.toHaveBeenCalled();
+    expect(mockWorkbenchClient.openWorkbench).toHaveBeenCalledOnceWith(
+      '0',
+      'insp-1',
+    );
+    expect(setNewInspectionDataSpy).toHaveBeenCalledOnceWith(
+      cachedInsp1Data,
+      'insp-1',
+    );
+    expect(inspectionDataSignal()).toBe(cachedInsp1Data);
+  });
+
+  // Rejects and clears loadedInspectionId when reopening the backend workbench fails on a cache hit.
+  it('should reject without updating the store when openWorkbench returns empty on a cache hit', async () => {
+    await component.applyAndMeasure({ inspectionId: 'insp-1' });
+    await component.applyAndMeasure({ inspectionId: 'insp-2' });
+    mockWorkbenchClient.openWorkbench.and.resolveTo(undefined);
+
+    await expectAsync(
+      component.applyAndMeasure({ inspectionId: 'insp-1' }),
+    ).toBeRejectedWithError(
+      /Failed to open workbench session for inspectionId=insp-1/,
+    );
+
+    expect(setNewInspectionDataSpy).not.toHaveBeenCalled();
+  });
+
+  // Reopens the previous inspection's workbench after a failed cache-hit switch rather than trusting stale loadedInspectionId.
+  it('should reopen the previous inspection workbench after a failed cache-hit switch', async () => {
+    await component.applyAndMeasure({ inspectionId: 'insp-1' });
+    await component.applyAndMeasure({ inspectionId: 'insp-2' });
+    mockWorkbenchClient.openWorkbench.and.resolveTo(undefined);
+    await expectAsync(
+      component.applyAndMeasure({ inspectionId: 'insp-1' }),
+    ).toBeRejected();
+    mockWorkbenchClient.openWorkbench.calls.reset();
+    mockWorkbenchClient.openWorkbench.and.resolveTo('wb-2');
+
+    await component.applyAndMeasure({ inspectionId: 'insp-2' });
+
+    expect(mockWorkbenchClient.openWorkbench).toHaveBeenCalledOnceWith(
+      '0',
+      'insp-2',
+    );
+  });
+
+  // Evicts the least recently used inspection beyond capacity 4 while keeping recently accessed entries cached.
+  it('should evict the least recently used inspection when cache capacity is exceeded', async () => {
+    await component.applyAndMeasure({ inspectionId: 'insp-1' });
+    await component.applyAndMeasure({ inspectionId: 'insp-2' });
+    await component.applyAndMeasure({ inspectionId: 'insp-3' });
+    await component.applyAndMeasure({ inspectionId: 'insp-4' });
+    // Promotes insp-1 to MRU so insp-2 becomes the LRU entry.
+    await component.applyAndMeasure({ inspectionId: 'insp-1' });
+    await component.applyAndMeasure({ inspectionId: 'insp-5' });
+
+    await component.applyAndMeasure({ inspectionId: 'insp-2' });
+
+    expect(mockLoader.loadInspectionDataFromBackend.calls.allArgs()).toEqual([
+      ['insp-1'],
+      ['insp-2'],
+      ['insp-3'],
+      ['insp-4'],
+      ['insp-5'],
+      ['insp-2'],
+    ]);
   });
 
   it('should wait for document.fonts.ready in CDP bridge functions before completing', async () => {
@@ -683,8 +781,10 @@ describe('McpTimelineRenderSmartComponent', () => {
           useValue: {
             inspectionData: inspectionDataSignal,
             timelineView: timelineViewSignal,
+            setNewInspectionData: setNewInspectionDataSpy,
           },
         },
+        { provide: WorkbenchClientService, useValue: mockWorkbenchClient },
         {
           provide: StyleOverrideService,
           useValue: {
@@ -784,8 +884,10 @@ describe('McpTimelineRenderSmartComponent', () => {
           useValue: {
             inspectionData: inspectionDataSignal,
             timelineView: timelineViewSignal,
+            setNewInspectionData: setNewInspectionDataSpy,
           },
         },
+        { provide: WorkbenchClientService, useValue: mockWorkbenchClient },
         {
           provide: StyleOverrideService,
           useValue: {
@@ -865,8 +967,10 @@ describe('McpTimelineRenderSmartComponent', () => {
           useValue: {
             inspectionData: inspectionDataSignal,
             timelineView: timelineViewSignal,
+            setNewInspectionData: setNewInspectionDataSpy,
           },
         },
+        { provide: WorkbenchClientService, useValue: mockWorkbenchClient },
         {
           provide: StyleOverrideService,
           useValue: {
