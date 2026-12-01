@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"golang.org/x/oauth2"
 )
 
@@ -51,7 +52,7 @@ func TestRawTokenTokenSource_Token(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Token() unexpected error: %v", err)
 			}
-			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(oauth2.Token{})); diff != "" {
+			if diff := cmp.Diff(tc.want, got, cmpopts.IgnoreUnexported(oauth2.Token{})); diff != "" {
 				t.Errorf("Token() mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -60,7 +61,6 @@ func TestRawTokenTokenSource_Token(t *testing.T) {
 
 // TestRawTokenTokenSource_TokenReturnsIndependentCopies verifies that mutating a returned token does not affect subsequent Token calls.
 func TestRawTokenTokenSource_TokenReturnsIndependentCopies(t *testing.T) {
-	// Arrange.
 	tokenSource := NewRawTokenTokenSource("original-token")
 	firstToken, err := tokenSource.Token()
 	if err != nil {
@@ -68,15 +68,13 @@ func TestRawTokenTokenSource_TokenReturnsIndependentCopies(t *testing.T) {
 	}
 	firstToken.AccessToken = "mutated-token"
 
-	// Act.
 	secondToken, err := tokenSource.Token()
 
-	// Assert.
 	if err != nil {
 		t.Fatalf("Token() unexpected error: %v", err)
 	}
 	want := &oauth2.Token{AccessToken: "original-token"}
-	if diff := cmp.Diff(want, secondToken, cmp.AllowUnexported(oauth2.Token{})); diff != "" {
+	if diff := cmp.Diff(want, secondToken, cmpopts.IgnoreUnexported(oauth2.Token{})); diff != "" {
 		t.Errorf("Token() mismatch (-want +got):\n%s", diff)
 	}
 }
