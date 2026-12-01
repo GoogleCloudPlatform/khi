@@ -25,7 +25,7 @@ import (
 )
 
 // GetValue retrieves a typed value from the context.
-// Returns error if the value doesn't exist or can't be converted to type T.
+// Returns an error wrapping khierrors.ErrNotFound when no value (or a nil interface value) is stored for key, or wrapping khierrors.ErrTypeConversionFailed when the stored value cannot be converted to type T.
 func GetValue[T any](ctx context.Context, key typedmap.TypedKey[T]) (T, error) {
 	var zero T
 	valueAny := ctx.Value(key)
@@ -35,17 +35,17 @@ func GetValue[T any](ctx context.Context, key typedmap.TypedKey[T]) (T, error) {
 
 	value, convertible := valueAny.(T)
 	if !convertible {
-		return zero, fmt.Errorf("value of type %T cannot be converted to type %T: %w", valueAny, *new(T), khierrors.ErrTypeConversionFailed)
+		return zero, fmt.Errorf("value of type %T cannot be converted to type %s: %w", valueAny, reflect.TypeFor[T]().String(), khierrors.ErrTypeConversionFailed)
 	}
 	return value, nil
 }
 
 // WithValue returns a new context with the provided value stored under the given key.
-// Warns when nil pointer values are stored as this may be confused with "not found" cases.
+// Logs an error when a nil pointer value is stored, though the value is still stored in the context.
 func WithValue[T any](ctx context.Context, key typedmap.TypedKey[T], value T) context.Context {
-	v := reflect.ValueOf(value)
-	if v.Kind() == reflect.Ptr && v.IsNil() {
-		slog.ErrorContext(ctx, fmt.Sprintf("WithValue got a nil pointer value for key %s of type %T. Assigning a nil value on context is discouraged.", key.Key(), *new(T)))
+	reflectedValue := reflect.ValueOf(value)
+	if reflectedValue.Kind() == reflect.Pointer && reflectedValue.IsNil() {
+		slog.ErrorContext(ctx, fmt.Sprintf("WithValue got a nil pointer value for key %s of type %s. Assigning a nil value on context is discouraged.", key.Key(), reflect.TypeFor[T]().String()))
 	}
 	return context.WithValue(ctx, key, value)
 }
