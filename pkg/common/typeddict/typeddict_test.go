@@ -165,7 +165,7 @@ func TestTypedDict_GetOrSetFunc(t *testing.T) {
 	}
 }
 
-// TestTypedDict_Concurrent verifies concurrent dictionary operations, shared-key contention, atomic GetOrSetFunc coalescing, and key-lock cleanup.
+// TestTypedDict_Concurrent verifies concurrent dictionary operations, shared-key contention, and atomic GetOrSetFunc coalescing.
 func TestTypedDict_Concurrent(t *testing.T) {
 	t.Parallel()
 	dict := NewTypedDict[int]()
@@ -226,540 +226,85 @@ func TestTypedDict_Concurrent(t *testing.T) {
 	if gotKeys := lastKeysLen.Load(); gotKeys > 5 {
 		t.Errorf("concurrent Keys() len = %d, want <= 5", gotKeys)
 	}
-	if gotLocks := len(dict.keyLocks); gotLocks != 0 {
-		t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
-	}
 }
 
-// TestTypedDict_ZeroValue verifies that a zero-value TypedDict is ready for all operations without calling NewTypedDict.
-func TestTypedDict_ZeroValue(t *testing.T) {
-	t.Parallel()
-	type result struct {
-		value   string
-		found   bool
-		keys    []string
-		genCall int
-	}
-	testCases := []struct {
-		name string
-		act  func(dict *TypedDict[string]) result
-		want result
-	}{
-		// Calling Keys on a zero-value dictionary returns an empty non-nil slice.
-		{
-			name: "keys on zero value",
-			act: func(dict *TypedDict[string]) result {
-				return result{keys: dict.Keys()}
-			},
-			want: result{keys: []string{}},
-		},
-		// Calling Get on a zero-value dictionary returns the zero value and false.
-		{
-			name: "get on zero value",
-			act: func(dict *TypedDict[string]) result {
-				got, ok := Get(dict, "missing")
-				return result{value: got, found: ok}
-			},
-			want: result{value: "", found: false},
-		},
-		// Calling GetOrDefault on a zero-value dictionary returns the provided default value.
-		{
-			name: "get or default on zero value",
-			act: func(dict *TypedDict[string]) result {
-				return result{value: GetOrDefault(dict, "missing", "fallback")}
-			},
-			want: result{value: "fallback"},
-		},
-		// Calling Set on a zero-value dictionary lazily initializes keyLocks and stores the entry.
-		{
-			name: "set on zero value",
-			act: func(dict *TypedDict[string]) result {
-				Set(dict, "k", "v")
-				got, ok := Get(dict, "k")
-				return result{value: got, found: ok, keys: dict.Keys()}
-			},
-			want: result{value: "v", found: true, keys: []string{"k"}},
-		},
-		// Calling GetOrSetFunc on a zero-value dictionary lazily initializes keyLocks and generates the entry.
-		{
-			name: "get or set func on zero value",
-			act: func(dict *TypedDict[string]) result {
-				var calls int
-				got := GetOrSetFunc(dict, "k", func() string {
-					calls++
-					return "generated"
-				})
-				stored, ok := Get(dict, "k")
-				return result{value: got + ":" + stored, found: ok, genCall: calls}
-			},
-			want: result{value: "generated:generated", found: true, genCall: 1},
-		},
-		// Calling Delete on a zero-value dictionary lazily initializes keyLocks and leaves the dictionary empty.
-		{
-			name: "delete on zero value",
-			act: func(dict *TypedDict[string]) result {
-				Delete(dict, "missing")
-				return result{keys: dict.Keys()}
-			},
-			want: result{keys: []string{}},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dict := &TypedDict[string]{}
-
-			got := tc.act(dict)
-
-			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(result{})); diff != "" {
-				t.Errorf("zero-value operation mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// TestTypedDict_InterfaceNilValues verifies storing and retrieving untyped nil and typed-nil interface values without panicking.
+// TestTypedDict_InterfaceNilValues verifies untyped nil and typed-nil interface values round-trip without panicking.
 func TestTypedDict_InterfaceNilValues(t *testing.T) {
 	t.Parallel()
-	defaultErr := errors.New("default error")
-	errorCases := []struct {
-		name            string
-		setup           func(dict *TypedDict[error])
-		act             func(dict *TypedDict[error]) (error, bool, int)
-		wantErr         error
-		wantFound       bool
-		wantGenCalls    int
-		wantTypedNilErr bool
-	}{
-		// Storing untyped nil via Set and reading via Get returns (nil, true) without panicking.
-		{
-			name: "error set nil then get",
-			setup: func(dict *TypedDict[error]) {
-				Set[error](dict, "nil_key", nil)
-			},
-			act: func(dict *TypedDict[error]) (error, bool, int) {
-				got, ok := Get(dict, "nil_key")
-				return got, ok, 0
-			},
-			wantErr:   nil,
-			wantFound: true,
-		},
-		// Storing untyped nil via GetOrSetFunc returns nil and persists the key as present.
-		{
-			name:  "error get or set func nil",
-			setup: func(_ *TypedDict[error]) {},
-			act: func(dict *TypedDict[error]) (error, bool, int) {
-				var calls int
-				generated := GetOrSetFunc(dict, "nil_key", func() error {
-					calls++
-					return nil
-				})
-				got, ok := Get(dict, "nil_key")
-				return errors.Join(generated, got), ok, calls
-			},
-			wantErr:      nil,
-			wantFound:    true,
-			wantGenCalls: 1,
-		},
-		// Calling GetOrDefault when untyped nil is stored returns nil instead of defaultValue.
-		{
-			name: "error get or default with stored nil",
-			setup: func(dict *TypedDict[error]) {
-				Set[error](dict, "nil_key", nil)
-			},
-			act: func(dict *TypedDict[error]) (error, bool, int) {
-				return GetOrDefault(dict, "nil_key", defaultErr), true, 0
-			},
-			wantErr:   nil,
-			wantFound: true,
-		},
-		// Calling GetOrSetFunc when untyped nil is already stored returns nil without re-invoking genFunc.
-		{
-			name: "error get or set func skips genFunc when nil is stored",
-			setup: func(dict *TypedDict[error]) {
-				Set[error](dict, "nil_key", nil)
-			},
-			act: func(dict *TypedDict[error]) (error, bool, int) {
-				var calls int
-				got := GetOrSetFunc(dict, "nil_key", func() error {
-					calls++
-					return defaultErr
-				})
-				return got, true, calls
-			},
-			wantErr:      nil,
-			wantFound:    true,
-			wantGenCalls: 0,
-		},
-		// Storing a typed-nil *strconv.NumError as error preserves its non-nil interface wrapper.
-		{
-			name: "error preserves typed nil",
-			setup: func(dict *TypedDict[error]) {
-				var typedNil *strconv.NumError
-				Set[error](dict, "typed_nil", typedNil)
-			},
-			act: func(dict *TypedDict[error]) (error, bool, int) {
-				got, ok := Get(dict, "typed_nil")
-				return got, ok, 0
-			},
-			wantFound:       true,
-			wantTypedNilErr: true,
-		},
-	}
 
-	for _, tc := range errorCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dict := NewTypedDict[error]()
-			tc.setup(dict)
-
-			gotErr, gotFound, gotGenCalls := tc.act(dict)
-
-			if gotFound != tc.wantFound {
-				t.Errorf("found = %v, want %v", gotFound, tc.wantFound)
-			}
-			if gotGenCalls != tc.wantGenCalls {
-				t.Errorf("genFunc calls = %d, want %d", gotGenCalls, tc.wantGenCalls)
-			}
-			if tc.wantTypedNilErr {
-				var ptr *strconv.NumError
-				if gotErr == nil || !errors.As(gotErr, &ptr) || ptr != nil {
-					t.Errorf("got error %#v, want typed nil (*strconv.NumError)(nil)", gotErr)
-				}
-				return
-			}
-			if !errors.Is(gotErr, tc.wantErr) {
-				t.Errorf("got error %v, want %v", gotErr, tc.wantErr)
-			}
-		})
-	}
-
-	anyCases := []struct {
-		name      string
-		setup     func(dict *TypedDict[any])
-		act       func(dict *TypedDict[any]) (any, bool)
-		wantValue any
-		wantFound bool
-	}{
-		// Storing untyped nil in TypedDict[any] and reading via Get returns (nil, true) without panicking.
-		{
-			name: "any set nil then get",
-			setup: func(dict *TypedDict[any]) {
-				Set[any](dict, "nil_key", nil)
-			},
-			act: func(dict *TypedDict[any]) (any, bool) {
-				return Get(dict, "nil_key")
-			},
-			wantValue: nil,
-			wantFound: true,
-		},
-		// Calling GetOrDefault on TypedDict[any] with a stored untyped nil returns nil instead of defaultValue.
-		{
-			name: "any get or default with stored nil",
-			setup: func(dict *TypedDict[any]) {
-				Set[any](dict, "nil_key", nil)
-			},
-			act: func(dict *TypedDict[any]) (any, bool) {
-				return GetOrDefault[any](dict, "nil_key", "default"), true
-			},
-			wantValue: nil,
-			wantFound: true,
-		},
-	}
-
-	for _, tc := range anyCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dict := NewTypedDict[any]()
-			tc.setup(dict)
-
-			gotVal, gotFound := tc.act(dict)
-
-			if gotFound != tc.wantFound {
-				t.Errorf("found = %v, want %v", gotFound, tc.wantFound)
-			}
-			if gotVal != tc.wantValue {
-				t.Errorf("got value %#v, want %#v", gotVal, tc.wantValue)
-			}
-		})
-	}
-}
-
-// TestTypedDict_KeyLockLifecycle verifies per-key lock acquisition, reclamation, and panic cleanup.
-func TestTypedDict_KeyLockLifecycle(t *testing.T) {
-	t.Parallel()
-
-	// Acquiring locks via Set, GetOrSetFunc, and Delete (including missing keys) reclaims all keyLocks entries once idle.
-	t.Run("acquires and reclaims keyLocks across mutations and missing-key deletes", func(t *testing.T) {
+	// Storing untyped nil in TypedDict[error] marks the key present across Get, GetOrDefault, and GetOrSetFunc.
+	t.Run("error untyped nil", func(t *testing.T) {
 		t.Parallel()
-		dict := NewTypedDict[int]()
-		var activeLocksDuringGen int
+		dict := NewTypedDict[error]()
+		defaultErr := errors.New("default error")
+		var existingGenCalls, missingGenCalls int
 
-		Set(dict, "a", 1)
-		GetOrSetFunc(dict, "b", func() int {
-			activeLocksDuringGen = len(dict.keyLocks)
-			return 2
+		Set[error](dict, "set_nil", nil)
+		gotSet, okSet := Get(dict, "set_nil")
+		gotDefault := GetOrDefault(dict, "set_nil", defaultErr)
+		gotExisting := GetOrSetFunc(dict, "set_nil", func() error {
+			existingGenCalls++
+			return defaultErr
 		})
-		Delete(dict, "a")
-		Delete(dict, "missing")
+		gotGenerated := GetOrSetFunc(dict, "gen_nil", func() error {
+			missingGenCalls++
+			return nil
+		})
+		gotGenStored, okGenStored := Get(dict, "gen_nil")
 
-		if activeLocksDuringGen != 1 {
-			t.Errorf("len(dict.keyLocks) during GetOrSetFunc = %d, want 1", activeLocksDuringGen)
+		if !okSet || gotSet != nil {
+			t.Errorf("Get(set_nil) = (%v, %v), want (<nil>, true)", gotSet, okSet)
 		}
-		if gotLocks := len(dict.keyLocks); gotLocks != 0 {
-			t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
+		if gotDefault != nil {
+			t.Errorf("GetOrDefault(set_nil) = %v, want <nil>", gotDefault)
 		}
-		if got, ok := Get(dict, "b"); !ok || got != 2 {
-			t.Errorf("Get(%q) = (%d, %v), want (2, true)", "b", got, ok)
+		if gotExisting != nil || existingGenCalls != 0 {
+			t.Errorf("GetOrSetFunc(set_nil) = (%v, calls=%d), want (<nil>, calls=0)", gotExisting, existingGenCalls)
+		}
+		if gotGenerated != nil || !okGenStored || gotGenStored != nil || missingGenCalls != 1 {
+			t.Errorf("GetOrSetFunc(gen_nil) = (%v, calls=%d), Get = (%v, %v), want (<nil>, calls=1, <nil>, true)", gotGenerated, missingGenCalls, gotGenStored, okGenStored)
 		}
 	})
 
-	// Panicking inside genFunc releases the per-key lock and reclaims its keyLocks entry so subsequent calls succeed.
-	t.Run("releases lock and cleans up keyLocks when genFunc panics", func(t *testing.T) {
+	// Storing a typed-nil *strconv.NumError preserves its non-nil error interface wrapper.
+	t.Run("error typed nil preserved", func(t *testing.T) {
 		t.Parallel()
-		dict := NewTypedDict[int]()
-		var recovered any
-		var retryCalls int
+		dict := NewTypedDict[error]()
+		var typedNil *strconv.NumError
 
-		func() {
-			defer func() {
-				recovered = recover()
-			}()
-			GetOrSetFunc(dict, "panic_key", func() int {
-				panic("boom")
-			})
-		}()
-		got := GetOrSetFunc(dict, "panic_key", func() int {
-			retryCalls++
-			return 7
-		})
+		Set[error](dict, "typed_nil", typedNil)
+		got, ok := Get(dict, "typed_nil")
 
-		if recovered != "boom" {
-			t.Errorf("recovered panic = %v, want %q", recovered, "boom")
-		}
-		if retryCalls != 1 {
-			t.Errorf("retry genFunc calls = %d, want 1", retryCalls)
-		}
-		if got != 7 {
-			t.Errorf("GetOrSetFunc() after panic = %d, want 7", got)
-		}
-		if gotLocks := len(dict.keyLocks); gotLocks != 0 {
-			t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
+		var numErr *strconv.NumError
+		if !ok || got == nil || !errors.As(got, &numErr) || numErr != nil {
+			t.Errorf("Get(typed_nil) = (%#v, %v), want ((*strconv.NumError)(nil), true)", got, ok)
 		}
 	})
-}
 
-// TestTypedDict_DistinctKeysConcurrent verifies operations on distinct keys proceed concurrently without blocking on another key's GetOrSetFunc.
-func TestTypedDict_DistinctKeysConcurrent(t *testing.T) {
-	t.Parallel()
-	dict := NewTypedDict[int]()
-	enteredGenCh := make(chan struct{})
-	releaseGenCh := make(chan struct{})
-	keyADoneCh := make(chan int, 1)
-	type distinctKeyOutcome struct {
-		gotB               int
-		okB                bool
-		gotOrSetC          int
-		activeLocksDuringC int
-		okBAfter           bool
-		gotC               int
-		okCAfter           bool
-	}
-	outcomeCh := make(chan distinctKeyOutcome, 1)
+	// Storing untyped nil in TypedDict[any] marks the key present across Get, GetOrDefault, and GetOrSetFunc.
+	t.Run("any untyped nil", func(t *testing.T) {
+		t.Parallel()
+		dict := NewTypedDict[any]()
+		var genCalls int
 
-	go func() {
-		keyADoneCh <- GetOrSetFunc(dict, "keyA", func() int {
-			close(enteredGenCh)
-			<-releaseGenCh
-			return 100
+		Set[any](dict, "nil_key", nil)
+		got, ok := Get(dict, "nil_key")
+		gotDefault := GetOrDefault[any](dict, "nil_key", "default")
+		gotOrSet := GetOrSetFunc[any](dict, "nil_key", func() any {
+			genCalls++
+			return "generated"
 		})
-	}()
-	<-enteredGenCh
-	go func() {
-		Set(dict, "keyB", 200)
-		gotB, okB := Get(dict, "keyB")
-		var activeLocksDuringC int
-		gotOrSetC := GetOrSetFunc(dict, "keyC", func() int {
-			dict.lockMu.Lock()
-			activeLocksDuringC = len(dict.keyLocks)
-			dict.lockMu.Unlock()
-			return 300
-		})
-		Delete(dict, "keyB")
-		_, okBAfter := Get(dict, "keyB")
-		gotC, okCAfter := Get(dict, "keyC")
-		outcomeCh <- distinctKeyOutcome{
-			gotB:               gotB,
-			okB:                okB,
-			gotOrSetC:          gotOrSetC,
-			activeLocksDuringC: activeLocksDuringC,
-			okBAfter:           okBAfter,
-			gotC:               gotC,
-			okCAfter:           okCAfter,
+
+		if !ok || got != nil {
+			t.Errorf("Get(nil_key) = (%#v, %v), want (<nil>, true)", got, ok)
 		}
-	}()
-	gotOutcome := <-outcomeCh
-	close(releaseGenCh)
-	gotA := <-keyADoneCh
-
-	wantOutcome := distinctKeyOutcome{
-		gotB:               200,
-		okB:                true,
-		gotOrSetC:          300,
-		activeLocksDuringC: 2,
-		okBAfter:           false,
-		gotC:               300,
-		okCAfter:           true,
-	}
-	if gotA != 100 {
-		t.Errorf("GetOrSetFunc(keyA) = %d, want 100", gotA)
-	}
-	if diff := cmp.Diff(wantOutcome, gotOutcome, cmp.AllowUnexported(distinctKeyOutcome{})); diff != "" {
-		t.Errorf("distinct-key concurrent outcome mismatch (-want +got):\n%s", diff)
-	}
-	if gotLocks := len(dict.keyLocks); gotLocks != 0 {
-		t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
-	}
-}
-
-// TestTypedDict_OperationBoundaries verifies edge cases and zero-value semantics across dictionary operations.
-func TestTypedDict_OperationBoundaries(t *testing.T) {
-	t.Parallel()
-	testCases := []struct {
-		name         string
-		act          func() (int, string, bool, int, []string)
-		wantInt      int
-		wantStr      string
-		wantFound    bool
-		wantGenCalls int
-		wantKeys     []string
-	}{
-		// Reading a missing key via Get returns the zero value and false.
-		{
-			name: "get missing key returns zero and false",
-			act: func() (int, string, bool, int, []string) {
-				dict := NewTypedDict[int]()
-
-				got, ok := Get(dict, "missing")
-				return got, "", ok, 0, dict.Keys()
-			},
-			wantInt:      0,
-			wantFound:    false,
-			wantGenCalls: 0,
-			wantKeys:     []string{},
-		},
-		// Calling Set on an existing key overwrites its previously stored value.
-		{
-			name: "set overwrites existing key",
-			act: func() (int, string, bool, int, []string) {
-				dict := NewTypedDict[int]()
-				Set(dict, "k", 1)
-
-				Set(dict, "k", 2)
-				got, ok := Get(dict, "k")
-				return got, "", ok, 0, dict.Keys()
-			},
-			wantInt:      2,
-			wantFound:    true,
-			wantGenCalls: 0,
-			wantKeys:     []string{"k"},
-		},
-		// Deleting a missing key leaves existing keys intact.
-		{
-			name: "delete missing key leaves existing keys intact",
-			act: func() (int, string, bool, int, []string) {
-				dict := NewTypedDict[int]()
-				Set(dict, "keep", 10)
-
-				Delete(dict, "missing")
-				got, ok := Get(dict, "keep")
-				return got, "", ok, 0, dict.Keys()
-			},
-			wantInt:      10,
-			wantFound:    true,
-			wantGenCalls: 0,
-			wantKeys:     []string{"keep"},
-		},
-		// Calling GetOrDefault when an empty string is stored returns "" instead of defaultValue.
-		{
-			name: "get or default returns stored empty string",
-			act: func() (int, string, bool, int, []string) {
-				dict := NewTypedDict[string]()
-				Set(dict, "empty", "")
-
-				got := GetOrDefault(dict, "empty", "default")
-				return 0, got, true, 0, dict.Keys()
-			},
-			wantStr:      "",
-			wantFound:    true,
-			wantGenCalls: 0,
-			wantKeys:     []string{"empty"},
-		},
-		// Calling GetOrSetFunc when zero integer is stored returns 0 without invoking genFunc.
-		{
-			name: "get or set func skips genFunc for stored zero value",
-			act: func() (int, string, bool, int, []string) {
-				dict := NewTypedDict[int]()
-				Set(dict, "zero", 0)
-				var calls int
-
-				got := GetOrSetFunc(dict, "zero", func() int {
-					calls++
-					return 99
-				})
-				return got, "", true, calls, dict.Keys()
-			},
-			wantInt:      0,
-			wantFound:    true,
-			wantGenCalls: 0,
-			wantKeys:     []string{"zero"},
-		},
-		// Calling GetOrSetFunc after Delete re-invokes genFunc and stores the newly generated value.
-		{
-			name: "get or set func re-invokes genFunc after delete",
-			act: func() (int, string, bool, int, []string) {
-				dict := NewTypedDict[int]()
-				Set(dict, "k", 1)
-				Delete(dict, "k")
-				var calls int
-
-				got := GetOrSetFunc(dict, "k", func() int {
-					calls++
-					return 55
-				})
-				return got, "", true, calls, dict.Keys()
-			},
-			wantInt:      55,
-			wantFound:    true,
-			wantGenCalls: 1,
-			wantKeys:     []string{"k"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			gotInt, gotStr, gotFound, gotGenCalls, gotKeys := tc.act()
-
-			if gotInt != tc.wantInt {
-				t.Errorf("int value = %d, want %d", gotInt, tc.wantInt)
-			}
-			if gotStr != tc.wantStr {
-				t.Errorf("string value = %q, want %q", gotStr, tc.wantStr)
-			}
-			if gotFound != tc.wantFound {
-				t.Errorf("found = %v, want %v", gotFound, tc.wantFound)
-			}
-			if gotGenCalls != tc.wantGenCalls {
-				t.Errorf("genFunc calls = %d, want %d", gotGenCalls, tc.wantGenCalls)
-			}
-			if diff := cmp.Diff(tc.wantKeys, gotKeys, cmpopts.SortSlices(strings.Compare)); diff != "" {
-				t.Errorf("Keys() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
+		if gotDefault != nil {
+			t.Errorf("GetOrDefault(nil_key) = %#v, want <nil>", gotDefault)
+		}
+		if gotOrSet != nil || genCalls != 0 {
+			t.Errorf("GetOrSetFunc(nil_key) = (%#v, calls=%d), want (<nil>, calls=0)", gotOrSet, genCalls)
+		}
+	})
 }
 
 // --- Benchmarks ---

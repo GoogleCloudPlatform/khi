@@ -23,24 +23,15 @@ import (
 )
 
 // TypedDict is a generic, concurrent, type-safe dictionary.
-// It stores values in a sync.Map and serializes write operations per key with reference-counted mutexes.
-// Its zero value is ready for use without calling NewTypedDict.
+// It stores entries in a sync.Map and serializes write operations per key with a sync.Map of mutexes.
 type TypedDict[T any] struct {
 	container sync.Map
-	lockMu    sync.Mutex
-	keyLocks  map[string]*keyLock
-}
-
-type keyLock struct {
-	mu   sync.Mutex
-	refs int
+	lockers   sync.Map
 }
 
 // NewTypedDict creates and returns a new, empty TypedDict.
 func NewTypedDict[T any]() *TypedDict[T] {
-	return &TypedDict[T]{
-		keyLocks: make(map[string]*keyLock),
-	}
+	return &TypedDict[T]{}
 }
 
 // Keys returns all keys in the dictionary as a slice of strings.
@@ -54,28 +45,11 @@ func (dict *TypedDict[T]) Keys() []string {
 }
 
 func (dict *TypedDict[T]) lockKey(key string) func() {
-	dict.lockMu.Lock()
-	if dict.keyLocks == nil {
-		dict.keyLocks = make(map[string]*keyLock)
-	}
-	lock, exists := dict.keyLocks[key]
-	if !exists {
-		lock = &keyLock{}
-		dict.keyLocks[key] = lock
-	}
-	lock.refs++
-	dict.lockMu.Unlock()
-
-	lock.mu.Lock()
+	mutexAny, _ := dict.lockers.LoadOrStore(key, &sync.Mutex{})
+	mutex := mutexAny.(*sync.Mutex)
+	mutex.Lock()
 	return func() {
-		lock.mu.Unlock()
-
-		dict.lockMu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(dict.keyLocks, key)
-		}
-		dict.lockMu.Unlock()
+		mutex.Unlock()
 	}
 }
 
