@@ -36,17 +36,18 @@ type mergeHeap[T any] struct {
 // Merge merges multiple pre-sorted slices into a single sorted slice based on cmp.
 // Each input slice must already be sorted in ascending order according to cmp.
 // The comparison function cmp should return a negative integer if a < b, zero if a == b, and a positive integer if a > b.
-// When elements have equal keys (cmp returns 0), tie-breaking preserves the order of the slice in which they appeared.
+// When elements have equal keys (cmp returns 0), ties are broken by input slice order in slices while preserving element order within each slice.
+// It always returns a newly allocated non-nil slice without modifying the input slices.
 func Merge[T any](slices [][]T, cmp func(a, b T) int) []T {
 	totalCount := 0
 	nonEmptyCount := 0
 	var singleNonEmptySlice []T
-	for _, s := range slices {
-		l := len(s)
-		if l > 0 {
-			totalCount += l
+	for _, inputSlice := range slices {
+		sliceLen := len(inputSlice)
+		if sliceLen > 0 {
+			totalCount += sliceLen
 			nonEmptyCount++
-			singleNonEmptySlice = s
+			singleNonEmptySlice = inputSlice
 		}
 	}
 	if nonEmptyCount == 0 {
@@ -59,30 +60,30 @@ func Merge[T any](slices [][]T, cmp func(a, b T) int) []T {
 	}
 
 	result := make([]T, 0, totalCount)
-	h := &mergeHeap[T]{
+	cursorHeap := &mergeHeap[T]{
 		cursors: make([]*mergeCursor[T], 0, nonEmptyCount),
 		cmp:     cmp,
 	}
 
-	for i, s := range slices {
-		if len(s) > 0 {
-			h.cursors = append(h.cursors, &mergeCursor[T]{
+	for i, inputSlice := range slices {
+		if len(inputSlice) > 0 {
+			cursorHeap.cursors = append(cursorHeap.cursors, &mergeCursor[T]{
 				sliceIndex: i,
-				slice:      s,
+				slice:      inputSlice,
 				elemIndex:  0,
 			})
 		}
 	}
-	heap.Init(h)
+	heap.Init(cursorHeap)
 
-	for len(h.cursors) > 0 {
-		top := h.cursors[0]
+	for len(cursorHeap.cursors) > 0 {
+		top := cursorHeap.cursors[0]
 		result = append(result, top.slice[top.elemIndex])
 		top.elemIndex++
 		if top.elemIndex < len(top.slice) {
-			heap.Fix(h, 0)
+			heap.Fix(cursorHeap, 0)
 		} else {
-			heap.Pop(h)
+			heap.Pop(cursorHeap)
 		}
 	}
 
@@ -114,12 +115,12 @@ func (h *mergeHeap[T]) Push(x any) {
 	h.cursors = append(h.cursors, x.(*mergeCursor[T]))
 }
 
-// Pop removes and returns the minimum cursor from the heap.
+// Pop removes and returns the last cursor from the heap slice as required by heap.Interface.
 func (h *mergeHeap[T]) Pop() any {
-	old := h.cursors
-	n := len(old)
-	x := old[n-1]
-	old[n-1] = nil
-	h.cursors = old[0 : n-1]
-	return x
+	cursors := h.cursors
+	lastIndex := len(cursors) - 1
+	lastCursor := cursors[lastIndex]
+	cursors[lastIndex] = nil
+	h.cursors = cursors[:lastIndex]
+	return lastCursor
 }
