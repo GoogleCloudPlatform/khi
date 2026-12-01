@@ -18,27 +18,25 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 )
 
-// TypedMapFilter is an interface for filtering objects that have a TypedMap
-// Type parameter T represents the type of the value to filter on.
+// TypedMapFilter defines a predicate for filtering items by a typed map entry.
+// Type parameter T specifies the value type retrieved for KeyToFilter.
 type TypedMapFilter[T any] interface {
 	// KeyToFilter returns the key to evaluate.
 	KeyToFilter() typedmap.TypedKey[T]
 
-	// ShouldInclude determines if an item should be included in filtered results
-	// found: whether the key exists on the item
-	// value: the value if it exists (zero value if found=false).
+	// ShouldInclude reports whether an item passes the filter for a key lookup result.
+	// Parameter found indicates whether the key exists, and value holds the entry value (or the zero value of T when found is false).
 	ShouldInclude(found bool, value T) bool
 }
 
-// EnabledFilter checks if a boolean value is true.
+// EnabledFilter filters items by a boolean typed map key, using a configured fallback when the key is absent.
 type EnabledFilter struct {
 	key              typedmap.TypedKey[bool]
 	includeUndefined bool
 }
 
-// FilterTypedMapCollection filters a collection of items using a type-safe filter
-// TItem: the type of items being filtered
-// TValue: the type of value being filtered on.
+// FilterTypedMapCollection returns items matching the given typed map filter while preserving input order.
+// Type parameter TItem is the element type of items, and TValue is the value type evaluated by filter.
 func FilterTypedMapCollection[TItem any, TValue any](
 	items []TItem,
 	getMap func(TItem) *typedmap.ReadonlyTypedMap,
@@ -59,7 +57,7 @@ func FilterTypedMapCollection[TItem any, TValue any](
 	return result
 }
 
-// NewEnabledFilter creates a filter that checks if a boolean value is true.
+// NewEnabledFilter creates a boolean filter for key that includes items with a missing key when includeUndefined is true.
 func NewEnabledFilter(key typedmap.TypedKey[bool], includeUndefined bool) TypedMapFilter[bool] {
 	return &EnabledFilter{
 		key:              key,
@@ -67,12 +65,12 @@ func NewEnabledFilter(key typedmap.TypedKey[bool], includeUndefined bool) TypedM
 	}
 }
 
-// KeyToFilter implements TypedMapFilter interface.
+// KeyToFilter returns the boolean key evaluated by this filter.
 func (f *EnabledFilter) KeyToFilter() typedmap.TypedKey[bool] {
 	return f.key
 }
 
-// ShouldInclude implements TypedMapFilter interface.
+// ShouldInclude returns value when found is true, or the configured fallback for missing keys when found is false.
 func (f *EnabledFilter) ShouldInclude(found bool, value bool) bool {
 	if !found {
 		return f.includeUndefined
