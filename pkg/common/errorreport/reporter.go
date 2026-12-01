@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"cloud.google.com/go/errorreporting"
@@ -29,7 +30,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/constants"
 )
 
-// DefaultErrorReporter is the default reporter to be used for reporting an error on panic.
+// DefaultErrorReporter is the default reporter used to report errors on panic.
 var DefaultErrorReporter *Reporter = &Reporter{
 	metadata: map[string]string{},
 	writer:   &ConsoleReportWriter{},
@@ -47,20 +48,30 @@ type Reporter struct {
 	writer       ReportWriter
 }
 
-// ReportWriter is an interface to send an error.
-// The destination can be only stdout or a backend for collecting errors.
+// ReportWriter writes error reports synchronously to a destination such as structured logs or an error-reporting backend.
 type ReportWriter interface {
-	// WriteReportSync reports the given error.
+	// WriteReportSync reports the given error synchronously.
 	WriteReportSync(ctx context.Context, err error)
 }
 
-// ConsoleReportWriter reports error through stderr.
+// ConsoleReportWriter writes error reports using slog.ErrorContext.
 type ConsoleReportWriter struct {
 }
 
-// CloudErrorReportWriter sends error over Cloud Error Reporting on GCP.
+// CloudErrorReportWriter sends error reports to Google Cloud Error Reporting.
 type CloudErrorReportWriter struct {
-	client *errorreporting.Client
+	client cloudErrorReportingClient
+}
+
+type cloudErrorReportingClient interface {
+	ReportSync(ctx context.Context, e errorreporting.Entry) error
+	Close() error
+}
+
+type cloudErrorReportWriterParams struct {
+	projectID string
+	apiKey    string
+	newClient func(ctx context.Context, projectID string, cfg errorreporting.Config, opts ...option.ClientOption) (cloudErrorReportingClient, error)
 }
 
 // NewReporter returns a new Reporter with the given ReportWriter.
@@ -94,41 +105,50 @@ func (r *Reporter) getErrorMessageWithMetadata(err error) error {
 	metadata := r.GetMetadata()
 	message := err.Error()
 	if len(metadata) > 0 {
-		// convert metadata map to bullet point list string
-		metadataList := ""
-		keys := maps.Keys(metadata)
-		sortedKeys := slices.Sorted(keys)
+		// Sort keys so the formatted metadata block is deterministic across runs.
+		sortedKeys := slices.Sorted(maps.Keys(metadata))
+		var builder strings.Builder
 		for _, key := range sortedKeys {
-			metadataList += fmt.Sprintf("    * %s: %s\n", key, metadata[key])
+			fmt.Fprintf(&builder, "    * %s: %s\n", key, metadata[key])
 		}
-		message = fmt.Sprintf("%s\n  Metadata:\n%v", message, metadataList)
+		message = fmt.Sprintf("%s\n  Metadata:\n%s", message, builder.String())
 	}
 	return errors.New(message)
 }
 
-// WriteReportSync implements ReportWriter.
+// WriteReportSync logs the error using slog.ErrorContext.
 func (r *ConsoleReportWriter) WriteReportSync(ctx context.Context, err error) {
 	slog.ErrorContext(ctx, err.Error())
 }
 
-// NewCloudErrorReportWriter returns a new instance of CloudErrorReporter.
+// NewCloudErrorReportWriter returns a new instance of CloudErrorReportWriter.
 func NewCloudErrorReportWriter(projectId string, apiKey string) (*CloudErrorReportWriter, error) {
-	client, err := errorreporting.NewClient(context.Background(), projectId, errorreporting.Config{
+	return newCloudErrorReportWriterWith(cloudErrorReportWriterParams{
+		projectID: projectId,
+		apiKey:    apiKey,
+		newClient: func(ctx context.Context, projectID string, cfg errorreporting.Config, opts ...option.ClientOption) (cloudErrorReportingClient, error) {
+			return errorreporting.NewClient(ctx, projectID, cfg, opts...)
+		},
+	})
+}
+
+func newCloudErrorReportWriterWith(params cloudErrorReportWriterParams) (*CloudErrorReportWriter, error) {
+	client, err := params.newClient(context.Background(), params.projectID, errorreporting.Config{
 		ServiceName:    "kubernetes-history-inspector",
 		ServiceVersion: constants.VERSION,
-	}, option.WithAPIKey(apiKey))
+	}, option.WithAPIKey(params.apiKey))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create cloud error reporting client: %w", err)
 	}
 	return &CloudErrorReportWriter{client: client}, nil
 }
 
-// WriteReportSync implements Reporter.
+// WriteReportSync implements ReportWriter and logs write failures via slog.ErrorContext.
 func (c *CloudErrorReportWriter) WriteReportSync(ctx context.Context, err error) {
-	writeError := c.client.ReportSync(ctx, errorreporting.Entry{
+	reportErr := c.client.ReportSync(ctx, errorreporting.Entry{
 		Error: err,
 	})
-	if writeError != nil {
-		slog.ErrorContext(ctx, fmt.Sprintf("Failed to write the error to Cloud Error Reporting due to an error:%v", writeError))
+	if reportErr != nil {
+		slog.ErrorContext(ctx, "failed to write error to Cloud Error Reporting", "error", reportErr)
 	}
 }

@@ -19,12 +19,12 @@ import (
 	"fmt"
 )
 
-// CheckAndReportPanic checks current function is not raising an error with panic and it reports the error when recover returns an error.
-// This function be called with defer to catch the error happend in the function.
+// CheckAndReportPanic recovers any panic value, reports it via DefaultErrorReporter, and re-panics with the same value.
+// Callers must invoke this function directly with defer.
 func CheckAndReportPanic() {
-	if r := recover(); r != nil {
-		err := fmt.Errorf("panic occurred: %v", r)
+	if recovered := recover(); recovered != nil {
+		err := fmt.Errorf("panic occurred: %v", recovered)
 		DefaultErrorReporter.ReportSync(context.Background(), err)
-		panic(r)
+		panic(recovered)
 	}
 }
