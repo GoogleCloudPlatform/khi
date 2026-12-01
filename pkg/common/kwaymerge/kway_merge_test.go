@@ -168,3 +168,98 @@ func TestMerge(t *testing.T) {
 		}
 	})
 }
+
+// TestMerge_NilInputs verifies Merge returns a non-nil slice when handling nil outer or inner slices.
+func TestMerge_NilInputs(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		input [][]int
+		want  []int
+	}{
+		// Returns a non-nil empty slice when the outer slices parameter is nil.
+		{
+			name:  "nil outer slice",
+			input: nil,
+			want:  []int{},
+		},
+		// Returns a non-nil empty slice when every inner slice is nil.
+		{
+			name:  "all nil inner slices",
+			input: [][]int{nil, nil},
+			want:  []int{},
+		},
+		// Ignores nil inner slices and merges the remaining sorted slices.
+		{
+			name:  "mixed nil and non-empty slices",
+			input: [][]int{nil, {2, 4}, nil, {1, 3}},
+			want:  []int{1, 2, 3, 4},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := Merge(tc.input, cmp.Compare[int])
+
+			if got == nil {
+				t.Fatalf("Merge() returned nil, want non-nil slice")
+			}
+			if diff := gocmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("Merge() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestMerge_SingleSliceCopyIsolation verifies Merge returns a copy rather than aliasing a single non-empty input slice.
+func TestMerge_SingleSliceCopyIsolation(t *testing.T) {
+	t.Parallel()
+
+	inputSlice := []int{1, 3, 5}
+	input := [][]int{{}, inputSlice, nil}
+	want := []int{1, 3, 5}
+
+	got := Merge(input, cmp.Compare[int])
+	inputSlice[0] = 999
+
+	if diff := gocmp.Diff(want, got); diff != "" {
+		t.Errorf("Merge() mismatch after mutating input slice (-want +got):\n%s", diff)
+	}
+}
+
+// TestMerge_DescendingOrderWithIntraSliceTies verifies descending ordering and tie stability across intra-slice and cross-slice duplicates.
+func TestMerge_DescendingOrderWithIntraSliceTies(t *testing.T) {
+	t.Parallel()
+
+	input := [][]itemWithSource{
+		{
+			{key: 3, source: "s0_first"},
+			{key: 2, source: "s0_second"},
+			{key: 2, source: "s0_third"},
+		},
+		{
+			{key: 2, source: "s1_first"},
+			{key: 2, source: "s1_second"},
+			{key: 1, source: "s1_third"},
+		},
+	}
+	want := []itemWithSource{
+		{key: 3, source: "s0_first"},
+		{key: 2, source: "s0_second"},
+		{key: 2, source: "s0_third"},
+		{key: 2, source: "s1_first"},
+		{key: 2, source: "s1_second"},
+		{key: 1, source: "s1_third"},
+	}
+
+	got := Merge(input, func(a, b itemWithSource) int {
+		return cmp.Compare(b.key, a.key)
+	})
+
+	if diff := gocmp.Diff(want, got, gocmp.AllowUnexported(itemWithSource{})); diff != "" {
+		t.Errorf("Merge() mismatch (-want +got):\n%s", diff)
+	}
+}
