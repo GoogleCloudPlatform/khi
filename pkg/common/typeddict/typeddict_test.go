@@ -15,10 +15,12 @@
 package typeddict
 
 import (
-	"fmt"
+	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -163,42 +165,146 @@ func TestTypedDict_GetOrSetFunc(t *testing.T) {
 	}
 }
 
+// TestTypedDict_Concurrent verifies concurrent dictionary operations, shared-key contention, and atomic GetOrSetFunc coalescing.
 func TestTypedDict_Concurrent(t *testing.T) {
 	t.Parallel()
-	d := NewTypedDict[int]()
+	dict := NewTypedDict[int]()
 	numGoroutines := 100
 	numOperations := 1000
-
+	if testing.Short() {
+		numGoroutines = 16
+		numOperations = 100
+	}
+	const onceKey = "once_key"
+	const wantOnceValue = 42
+	var genCallCount atomic.Int32
+	var lastKeysLen atomic.Int64
+	onceResults := make([]int, numGoroutines)
+	startCh := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(numGoroutines)
 
-	for i := 0; i < numGoroutines; i++ {
-		go func(goroutineID int) {
+	for goroutineID := range numGoroutines {
+		go func(id int) {
 			defer wg.Done()
-			for j := 0; j < numOperations; j++ {
-				key := fmt.Sprintf("key_%d_%d", goroutineID, j%10)
-				value := goroutineID*1000 + j
-
-				// Mix of operations
-				switch j % 4 {
+			<-startCh
+			onceResults[id] = GetOrSetFunc(dict, onceKey, func() int {
+				genCallCount.Add(1)
+				return wantOnceValue
+			})
+			for opIdx := range numOperations {
+				key := "shared_key_" + strconv.Itoa(opIdx%4)
+				value := id*numOperations + opIdx
+				switch opIdx % 5 {
 				case 0:
-					Set(d, key, value)
+					Set(dict, key, value)
 				case 1:
-					Get(d, key)
+					Get(dict, key)
 				case 2:
-					GetOrSetFunc(d, key, func() int { return value })
+					GetOrSetFunc(dict, key, func() int { return value })
 				case 3:
-					if j%20 == 0 { // Delete less frequently
-						Delete(d, key)
-					}
+					Delete(dict, key)
+				case 4:
+					lastKeysLen.Store(int64(len(dict.Keys())))
 				}
 			}
-		}(i)
+		}(goroutineID)
 	}
-
+	close(startCh)
 	wg.Wait()
-	// No explicit checks for values, just that it completes without race conditions.
-	// Run with -race flag to be sure.
+
+	if gotCalls := genCallCount.Load(); gotCalls != 1 {
+		t.Errorf("GetOrSetFunc() genFunc calls = %d, want 1", gotCalls)
+	}
+	wantOnceResults := slices.Repeat([]int{wantOnceValue}, numGoroutines)
+	if diff := cmp.Diff(wantOnceResults, onceResults); diff != "" {
+		t.Errorf("GetOrSetFunc(%q) results mismatch (-want +got):\n%s", onceKey, diff)
+	}
+	if got, ok := Get(dict, onceKey); !ok || got != wantOnceValue {
+		t.Errorf("Get(%q) = (%d, %v), want (%d, true)", onceKey, got, ok, wantOnceValue)
+	}
+	if gotKeys := lastKeysLen.Load(); gotKeys > 5 {
+		t.Errorf("concurrent Keys() len = %d, want <= 5", gotKeys)
+	}
+}
+
+// TestTypedDict_InterfaceNilValues verifies untyped nil and typed-nil interface values round-trip without panicking.
+func TestTypedDict_InterfaceNilValues(t *testing.T) {
+	t.Parallel()
+
+	// Storing untyped nil in TypedDict[error] marks the key present across Get, GetOrDefault, and GetOrSetFunc.
+	t.Run("error untyped nil", func(t *testing.T) {
+		t.Parallel()
+		dict := NewTypedDict[error]()
+		defaultErr := errors.New("default error")
+		var existingGenCalls, missingGenCalls int
+
+		Set[error](dict, "set_nil", nil)
+		gotSet, okSet := Get(dict, "set_nil")
+		gotDefault := GetOrDefault(dict, "set_nil", defaultErr)
+		gotExisting := GetOrSetFunc(dict, "set_nil", func() error {
+			existingGenCalls++
+			return defaultErr
+		})
+		gotGenerated := GetOrSetFunc(dict, "gen_nil", func() error {
+			missingGenCalls++
+			return nil
+		})
+		gotGenStored, okGenStored := Get(dict, "gen_nil")
+
+		if !okSet || gotSet != nil {
+			t.Errorf("Get(set_nil) = (%v, %v), want (<nil>, true)", gotSet, okSet)
+		}
+		if gotDefault != nil {
+			t.Errorf("GetOrDefault(set_nil) = %v, want <nil>", gotDefault)
+		}
+		if gotExisting != nil || existingGenCalls != 0 {
+			t.Errorf("GetOrSetFunc(set_nil) = (%v, calls=%d), want (<nil>, calls=0)", gotExisting, existingGenCalls)
+		}
+		if gotGenerated != nil || !okGenStored || gotGenStored != nil || missingGenCalls != 1 {
+			t.Errorf("GetOrSetFunc(gen_nil) = (%v, calls=%d), Get = (%v, %v), want (<nil>, calls=1, <nil>, true)", gotGenerated, missingGenCalls, gotGenStored, okGenStored)
+		}
+	})
+
+	// Storing a typed-nil *strconv.NumError preserves its non-nil error interface wrapper.
+	t.Run("error typed nil preserved", func(t *testing.T) {
+		t.Parallel()
+		dict := NewTypedDict[error]()
+		var typedNil *strconv.NumError
+
+		Set[error](dict, "typed_nil", typedNil)
+		got, ok := Get(dict, "typed_nil")
+
+		var numErr *strconv.NumError
+		if !ok || got == nil || !errors.As(got, &numErr) || numErr != nil {
+			t.Errorf("Get(typed_nil) = (%#v, %v), want ((*strconv.NumError)(nil), true)", got, ok)
+		}
+	})
+
+	// Storing untyped nil in TypedDict[any] marks the key present across Get, GetOrDefault, and GetOrSetFunc.
+	t.Run("any untyped nil", func(t *testing.T) {
+		t.Parallel()
+		dict := NewTypedDict[any]()
+		var genCalls int
+
+		Set[any](dict, "nil_key", nil)
+		got, ok := Get(dict, "nil_key")
+		gotDefault := GetOrDefault[any](dict, "nil_key", "default")
+		gotOrSet := GetOrSetFunc[any](dict, "nil_key", func() any {
+			genCalls++
+			return "generated"
+		})
+
+		if !ok || got != nil {
+			t.Errorf("Get(nil_key) = (%#v, %v), want (<nil>, true)", got, ok)
+		}
+		if gotDefault != nil {
+			t.Errorf("GetOrDefault(nil_key) = %#v, want <nil>", gotDefault)
+		}
+		if gotOrSet != nil || genCalls != 0 {
+			t.Errorf("GetOrSetFunc(nil_key) = (%#v, calls=%d), want (<nil>, calls=0)", gotOrSet, genCalls)
+		}
+	})
 }
 
 // --- Benchmarks ---
