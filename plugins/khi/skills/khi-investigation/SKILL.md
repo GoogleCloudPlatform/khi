@@ -89,11 +89,11 @@ Place full traceability tables, interactive links, and Web UI filters inside a s
 
 ## Report Validation (`validate_report`)
 
-`validate_report` checks every non-fenced inline code span (`` `...` ``) verbatim against the inspection logs (summaries and serialized YAML bodies). KHI synthetic identifiers (`scn_*`, `inspection-*`, `khi://...`), `http://`/`https://` URLs, pointer expressions (`timelineId=...`, `logId=...`, `revisionIndex=...`), wildcard globs (`prefix-*`), standard Kubernetes kind names and manifest field paths (`PodDisruptionBudget`, `limits.cpu`), and UTC time ranges (`07:15:00Z–07:20:00Z`) are automatically exempted, while concrete resource names, error strings, and Cloud Logging `insertId`s remain strictly verified.
+`validate_report` checks every non-fenced inline code span (`` `...` ``) against the inspection logs (summaries and serialized YAML bodies), supporting verbatim matches, log-grounded wildcard globs (`prefix-*`), composite `ns/name` or `key=value` notations, and dotted YAML field paths (`$.spec.containers[0].image`, `status.exitCode`) whose keys exist in the logs.
 
-- **Backtick verbatim log/manifest values**: exact resource/pod/node/namespace/container names, exact Cloud Logging `insertId`s, exact Kubernetes reasons/error strings, and image tags.
+- **Backtick verbatim log/manifest values**: exact resource/pod/node/namespace/container names, exact Cloud Logging `insertId`s, exact Kubernetes reasons/error strings, verified dotted YAML field paths, and image tags.
 - **Copy `insertId`s from tool text, never OCR from PNGs**: Copy exact `insertId` strings from `render_timelines`'s `## Resolved evidence` table or `get_log` output to avoid character transcription typos.
-- **Keep non-log labels plain**: Keep chart badges (`[1]`, `[E1]`), formatted clock times, compact resource paths containing ` · `, and derived counts/percentages out of inline backticks; put `Applied filter` YAML in fenced code blocks (` ```yaml `).
+- **Keep non-log labels plain**: Keep KHI internal IDs (`inspection-*`, `scn_*`, `timelineId=...`), URLs (use Markdown links instead), UTC time ranges, chart badges (`[1]`, `[E1]`), compact resource paths containing ` · `, and derived counts/percentages out of inline backticks; put `Applied filter` YAML in fenced code blocks (` ```yaml `).
 - Resolve every finding reported by `validate_report` and re-run until it returns 0 findings.
 
 ## Creating an Inspection
