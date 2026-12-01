@@ -28,12 +28,6 @@ import (
 )
 
 func TestAuthParameters(t *testing.T) {
-	// Test environment gives the token from environment variable and it can affect this test case.
-	// The value will be kept in the variable and restored after testing them.
-	accessTokenBefore := os.Getenv("GCP_ACCESS_TOKEN")
-	os.Setenv("GCP_ACCESS_TOKEN", "")
-	defer os.Setenv("GCP_ACCESS_TOKEN", accessTokenBefore)
-
 	testCases := []struct {
 		name   string
 		want   *AuthParameters
@@ -42,7 +36,6 @@ func TestAuthParameters(t *testing.T) {
 		{
 			name: "default",
 			want: &AuthParameters{
-				AccessToken:                    testutil.P(""),
 				FixedProjectID:                 testutil.P(""),
 				QuotaProjectID:                 testutil.P(""),
 				OAuthClientID:                  testutil.P(""),
@@ -181,18 +174,6 @@ func TestAuthParameters_PostProcess(t *testing.T) {
 				OAuthClientID:     testutil.P(""),
 				OAuthClientSecret: testutil.P(""),
 				OAuthRedirectURI:  testutil.P(""),
-				AccessToken:       testutil.P(""),
-				GRPCConnPool:      testutil.P(8),
-			},
-			expectErr: false,
-		},
-		{
-			name: "valid: access token only",
-			params: &AuthParameters{
-				OAuthClientID:     testutil.P(""),
-				OAuthClientSecret: testutil.P(""),
-				OAuthRedirectURI:  testutil.P(""),
-				AccessToken:       testutil.P("some-token"),
 				GRPCConnPool:      testutil.P(8),
 			},
 			expectErr: false,
@@ -204,7 +185,6 @@ func TestAuthParameters_PostProcess(t *testing.T) {
 				OAuthClientSecret:              testutil.P("secret"),
 				OAuthRedirectURI:               testutil.P("uri"),
 				OAuthRedirectTargetServingPath: testutil.P("/oauth/callback"),
-				AccessToken:                    testutil.P(""),
 				GRPCConnPool:                   testutil.P(8),
 			},
 			expectErr: false,
@@ -215,7 +195,6 @@ func TestAuthParameters_PostProcess(t *testing.T) {
 				OAuthClientID:     testutil.P("id"),
 				OAuthClientSecret: testutil.P(""),
 				OAuthRedirectURI:  testutil.P("uri"),
-				AccessToken:       testutil.P(""),
 				GRPCConnPool:      testutil.P(8),
 			},
 			expectErr: true,
@@ -226,7 +205,6 @@ func TestAuthParameters_PostProcess(t *testing.T) {
 				OAuthClientID:     testutil.P(""),
 				OAuthClientSecret: testutil.P("secret"),
 				OAuthRedirectURI:  testutil.P("uri"),
-				AccessToken:       testutil.P(""),
 				GRPCConnPool:      testutil.P(8),
 			},
 			expectErr: true,
@@ -237,20 +215,7 @@ func TestAuthParameters_PostProcess(t *testing.T) {
 				OAuthClientID:     testutil.P("id"),
 				OAuthClientSecret: testutil.P("secret"),
 				OAuthRedirectURI:  testutil.P(""),
-				AccessToken:       testutil.P(""),
 				GRPCConnPool:      testutil.P(8),
-			},
-			expectErr: true,
-		},
-		{
-			name: "invalid: access token and oauth params",
-			params: &AuthParameters{
-				OAuthClientID:                  testutil.P("id"),
-				OAuthClientSecret:              testutil.P("secret"),
-				OAuthRedirectURI:               testutil.P("uri"),
-				OAuthRedirectTargetServingPath: testutil.P("/oauth/callback"),
-				AccessToken:                    testutil.P("some-token"),
-				GRPCConnPool:                   testutil.P(8),
 			},
 			expectErr: true,
 		},
@@ -260,7 +225,6 @@ func TestAuthParameters_PostProcess(t *testing.T) {
 				OAuthClientID:     testutil.P(""),
 				OAuthClientSecret: testutil.P(""),
 				OAuthRedirectURI:  testutil.P(""),
-				AccessToken:       testutil.P(""),
 				GRPCConnPool:      testutil.P(0),
 			},
 			expectErr: true,
