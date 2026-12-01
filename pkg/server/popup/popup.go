@@ -16,7 +16,7 @@ package popup
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"sync"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/idgenerator"
@@ -24,19 +24,22 @@ import (
 )
 
 const (
-	// PopupEventTypeOpened indicates a new popup has been displayed.
+	// PopupEventTypeOpened indicates a new popup has been displayed or is already active upon subscribing.
 	PopupEventTypeOpened PopupEventType = iota
-	// PopupEventTypeDismissed indicates the active popup has been closed or answered.
+	// PopupEventTypeDismissed indicates the active popup has been closed, answered, or is absent upon subscribing.
 	PopupEventTypeDismissed
 )
 
+// subscriberBufferSize bounds each subscriber channel so broadcasts remain non-blocking.
+const subscriberBufferSize = 10
+
 var (
 	// NoCurrentPopup indicates that an operation was attempted when no popup was active.
-	NoCurrentPopup = fmt.Errorf("no active current popup")
+	NoCurrentPopup = errors.New("no active current popup")
 	// CurrentPopupIsntMatchingWithGivenId indicates that the requested popup ID does not match the active popup.
-	CurrentPopupIsntMatchingWithGivenId = fmt.Errorf("given id is not matching with the current popup")
+	CurrentPopupIsntMatchingWithGivenId = errors.New("given id is not matching with the current popup")
 	// Instance is the singleton instance of PopupManager.
-	Instance *PopupManager = NewPopupManager()
+	Instance = NewPopupManager()
 )
 
 var popupIDGenerator = idgenerator.NewPrefixIDGenerator("popup-")
@@ -47,7 +50,7 @@ type PopupForm interface {
 	BuildProtoForm(id string) *apiv1.PopupForm
 	// Validate handles answer validation for this popup.
 	Validate(ctx context.Context, req *apiv1.ValidatePopupAnswerRequest) (*apiv1.ValidatePopupAnswerResponse, error)
-	// Answer handles answer submission for this popup. Returns the resolved result string for ShowPopup.
+	// Answer handles answer submission and returns the resolved result string for ShowPopup.
 	Answer(ctx context.Context, req *apiv1.SubmitPopupAnswerRequest) (string, error)
 }
 
@@ -62,12 +65,11 @@ type PopupEvent struct {
 	Form *apiv1.PopupForm
 }
 
-// PopupManager manages questions shown to user from frontend.
+// PopupManager manages interactive popup forms displayed to the user on the frontend.
 type PopupManager struct {
 	mu           sync.Mutex
 	showPopupMu  sync.Mutex
-	popupWaiter  chan struct{}
-	popupResult  string
+	popupWaiter  chan string
 	currentProto *apiv1.PopupForm
 	currentForm  PopupForm
 	subscribers  map[chan PopupEvent]struct{}
@@ -76,35 +78,29 @@ type PopupManager struct {
 // NewPopupManager creates an initialized instance of PopupManager.
 func NewPopupManager() *PopupManager {
 	return &PopupManager{
-		mu:           sync.Mutex{},
-		showPopupMu:  sync.Mutex{},
-		popupWaiter:  nil,
-		popupResult:  "",
-		currentProto: nil,
-		currentForm:  nil,
-		subscribers:  make(map[chan PopupEvent]struct{}),
+		subscribers: make(map[chan PopupEvent]struct{}),
 	}
 }
 
-// Subscribe registers a listener for popup lifecycle events.
-// It returns a receive-only channel and an unsubscribe function to clean up resources.
+// Subscribe registers a listener for popup lifecycle events and emits an initial snapshot event.
+// Events are dropped without blocking when a subscriber channel buffer is full, and the returned unsubscribe function is idempotent.
 func (p *PopupManager) Subscribe() (<-chan PopupEvent, func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	ch := make(chan PopupEvent, 10)
+	events := make(chan PopupEvent, subscriberBufferSize)
 	if p.subscribers == nil {
 		p.subscribers = make(map[chan PopupEvent]struct{})
 	}
-	p.subscribers[ch] = struct{}{}
+	p.subscribers[events] = struct{}{}
 
 	if p.currentProto != nil {
-		ch <- PopupEvent{
+		events <- PopupEvent{
 			Type: PopupEventTypeOpened,
 			Form: p.currentProto,
 		}
 	} else {
-		ch <- PopupEvent{
+		events <- PopupEvent{
 			Type: PopupEventTypeDismissed,
 		}
 	}
@@ -114,25 +110,34 @@ func (p *PopupManager) Subscribe() (<-chan PopupEvent, func()) {
 		once.Do(func() {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			delete(p.subscribers, ch)
-			close(ch)
+			delete(p.subscribers, events)
+			close(events)
 		})
 	}
-	return ch, unsubscribe
+	return events, unsubscribe
 }
 
-// ShowPopup shows the popup UI on frontend side and waits until receiving the input.
-func (p *PopupManager) ShowPopup(popup PopupForm) (string, error) {
+// ShowPopup displays the popup on the frontend and blocks until it is answered or dismissed.
+// Concurrent calls are serialized; it returns the resolved result from Answer or an empty string when dismissed via DismissActivePopup.
+func (p *PopupManager) ShowPopup(form PopupForm) (string, error) {
+	if form == nil {
+		return "", errors.New("popup form must not be nil")
+	}
+
 	p.showPopupMu.Lock()
 	defer p.showPopupMu.Unlock()
 
 	id := popupIDGenerator.Generate()
-	protoForm := popup.BuildProtoForm(id)
+	protoForm := form.BuildProtoForm(id)
+	if protoForm == nil {
+		return "", errors.New("popup form returned nil proto")
+	}
 
-	waiter := make(chan struct{})
+	// Per-call buffered waiter prevents stale results from leaking across popups.
+	waiter := make(chan string, 1)
 
 	p.mu.Lock()
-	p.currentForm = popup
+	p.currentForm = form
 	p.currentProto = protoForm
 	p.popupWaiter = waiter
 	p.broadcastLocked(PopupEvent{
@@ -141,23 +146,19 @@ func (p *PopupManager) ShowPopup(popup PopupForm) (string, error) {
 	})
 	p.mu.Unlock()
 
-	<-waiter
-
-	p.mu.Lock()
-	result := p.popupResult
-	p.mu.Unlock()
-
+	result := <-waiter
 	return result, nil
 }
 
-// GetCurrentPopup returns currently active popup proto data needed in frontend side to show the popup.
+// GetCurrentPopup returns the currently active popup proto for the frontend, or nil if no popup is active.
 func (p *PopupManager) GetCurrentPopup() *apiv1.PopupForm {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.currentProto
 }
 
-// Validate receives form input and checks if the request is valid to receive.
+// Validate checks the submitted input against the currently active popup.
+// It invokes PopupForm.Validate while holding p.mu, so implementations must not re-enter PopupManager.
 func (p *PopupManager) Validate(ctx context.Context, request *apiv1.ValidatePopupAnswerRequest) (*apiv1.ValidatePopupAnswerResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -171,7 +172,8 @@ func (p *PopupManager) Validate(ctx context.Context, request *apiv1.ValidatePopu
 	return p.currentForm.Validate(ctx, request)
 }
 
-// Answer processes the finalized answer for the active popup.
+// Answer processes the finalized answer for the active popup and unblocks ShowPopup on success.
+// It invokes PopupForm.Answer while holding p.mu, so implementations must not re-enter PopupManager.
 func (p *PopupManager) Answer(ctx context.Context, request *apiv1.SubmitPopupAnswerRequest) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -182,14 +184,14 @@ func (p *PopupManager) Answer(ctx context.Context, request *apiv1.SubmitPopupAns
 	if p.currentProto.GetId() != request.GetId() {
 		return CurrentPopupIsntMatchingWithGivenId
 	}
-	res, err := p.currentForm.Answer(ctx, request)
+	result, err := p.currentForm.Answer(ctx, request)
 	if err != nil {
 		return err
 	}
-	p.popupResult = res
 	p.currentForm = nil
 	p.currentProto = nil
 	if p.popupWaiter != nil {
+		p.popupWaiter <- result
 		close(p.popupWaiter)
 		p.popupWaiter = nil
 	}
@@ -222,10 +224,12 @@ func (p *PopupManager) DismissActivePopup(id string) error {
 	return nil
 }
 
-func (p *PopupManager) broadcastLocked(ev PopupEvent) {
-	for ch := range p.subscribers {
+// broadcastLocked delivers event to all subscribers without blocking on full channels.
+// Callers must hold p.mu.
+func (p *PopupManager) broadcastLocked(event PopupEvent) {
+	for events := range p.subscribers {
 		select {
-		case ch <- ev:
+		case events <- event:
 		default:
 		}
 	}
