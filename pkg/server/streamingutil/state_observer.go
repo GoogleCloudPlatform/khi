@@ -16,6 +16,7 @@ package streamingutil
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"connectrpc.com/connect"
@@ -27,8 +28,17 @@ type SnapshotProvider[T any] func(ctx context.Context) (T, error)
 // SubscriptionProvider returns a channel for real-time events and a cleanup function.
 type SubscriptionProvider[T any] func(ctx context.Context) (<-chan T, func())
 
+type watchParams[T any, Resp any] struct {
+	cycleDuration time.Duration
+	pollInterval  time.Duration
+	snapshot      SnapshotProvider[T]
+	subscribe     SubscriptionProvider[T]
+	mapResponse   func(T) (*Resp, bool)
+	send          func(*Resp) error
+}
+
 // StreamWatch executes a standard stream cycle (up to cycleDuration).
-// It streams updates from either a subscription channel or periodic polling.
+// It streams updates from either a subscription channel or periodic polling, returning CodeInvalidArgument if subscribe is nil and pollInterval is not positive.
 func StreamWatch[T any, Resp any](
 	ctx context.Context,
 	stream *connect.ServerStream[Resp],
@@ -38,61 +48,16 @@ func StreamWatch[T any, Resp any](
 	subscribe SubscriptionProvider[T],
 	mapResponse func(T) (*Resp, bool),
 ) error {
-	initial, err := snapshot(ctx)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-	if resp, ok := mapResponse(initial); ok && resp != nil {
-		if err := stream.Send(resp); err != nil {
-			return err
-		}
-	}
-
-	timer := time.NewTimer(cycleDuration)
-	defer timer.Stop()
-
-	if subscribe != nil {
-		ch, unsub := subscribe(ctx)
-		defer unsub()
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-timer.C:
-				return nil
-			case ev, ok := <-ch:
-				if !ok {
-					return nil
-				}
-				if resp, ok := mapResponse(ev); ok && resp != nil {
-					if err := stream.Send(resp); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			return nil
-		case <-ticker.C:
-			item, err := snapshot(ctx)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, err)
-			}
-			if resp, ok := mapResponse(item); ok && resp != nil {
-				if err := stream.Send(resp); err != nil {
-					return err
-				}
-			}
-		}
-	}
+	return streamWatchWith(ctx, watchParams[T, Resp]{
+		cycleDuration: cycleDuration,
+		pollInterval:  pollInterval,
+		snapshot:      snapshot,
+		subscribe:     subscribe,
+		mapResponse:   mapResponse,
+		send: func(resp *Resp) error {
+			return stream.Send(resp)
+		},
+	})
 }
 
 // PollSnapshot resolves the current snapshot and constructs a Unary connect.Response.
@@ -106,4 +71,89 @@ func PollSnapshot[T any, Resp any](
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(mapResponse(item)), nil
+}
+
+func streamWatchWith[T any, Resp any](ctx context.Context, params watchParams[T, Resp]) error {
+	if params.subscribe == nil && params.pollInterval <= 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("pollInterval must be positive when subscribe is nil"))
+	}
+
+	initial, err := params.snapshot(ctx)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if err := sendMappedResponse(initial, params.mapResponse, params.send); err != nil {
+		return err
+	}
+
+	timer := time.NewTimer(params.cycleDuration)
+	defer timer.Stop()
+
+	if params.subscribe != nil {
+		return watchSubscription(ctx, timer.C, params)
+	}
+	return watchPolling(ctx, timer.C, params)
+}
+
+func watchSubscription[T any, Resp any](
+	ctx context.Context,
+	cycleDone <-chan time.Time,
+	params watchParams[T, Resp],
+) error {
+	eventCh, unsubscribe := params.subscribe(ctx)
+	if unsubscribe != nil {
+		defer unsubscribe()
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-cycleDone:
+			return nil
+		case event, ok := <-eventCh:
+			if !ok {
+				return nil
+			}
+			if err := sendMappedResponse(event, params.mapResponse, params.send); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func watchPolling[T any, Resp any](
+	ctx context.Context,
+	cycleDone <-chan time.Time,
+	params watchParams[T, Resp],
+) error {
+	ticker := time.NewTicker(params.pollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-cycleDone:
+			return nil
+		case <-ticker.C:
+			item, err := params.snapshot(ctx)
+			if err != nil {
+				return connect.NewError(connect.CodeInternal, err)
+			}
+			if err := sendMappedResponse(item, params.mapResponse, params.send); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func sendMappedResponse[T any, Resp any](
+	item T,
+	mapResponse func(T) (*Resp, bool),
+	send func(*Resp) error,
+) error {
+	resp, ok := mapResponse(item)
+	if !ok || resp == nil {
+		return nil
+	}
+	return send(resp)
 }
