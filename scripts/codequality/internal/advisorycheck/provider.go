@@ -32,15 +32,17 @@ import (
 const (
 	providerName = "advisorycheck"
 
-	checkTestRemoved           = "test_removed"
-	checkTestCasesReduced      = "test_cases_reduced"
-	checkTestAssertionWeakened = "test_assertion_weakened"
-	checkTestSkipAdded         = "test_skip_added"
-	checkTestStressReduced     = "test_stress_reduced"
-	checkTestSleepAdded        = "test_sleep_added"
-	checkSuppressionAdded      = "suppression_added"
-	checkTSDoubleCastAdded     = "ts_double_cast_added"
-	checkOrphanTestFile        = "orphan_test_file"
+	checkTestRemoved             = "test_removed"
+	checkTestCasesReduced        = "test_cases_reduced"
+	checkTestAssertionWeakened   = "test_assertion_weakened"
+	checkTestSkipAdded           = "test_skip_added"
+	checkTestStressReduced       = "test_stress_reduced"
+	checkTestSleepAdded          = "test_sleep_added"
+	checkSuppressionAdded        = "suppression_added"
+	checkTSDoubleCastAdded       = "ts_double_cast_added"
+	checkOrphanTestFile          = "orphan_test_file"
+	checkClosureSliceIndirection = "closure_slice_indirection"
+	checkTestTRunUnwrapped       = "test_trun_unwrapped"
 )
 
 // Provider evaluates fast, offline differential anti-Goodhart advisory signals across Go and TypeScript changes.

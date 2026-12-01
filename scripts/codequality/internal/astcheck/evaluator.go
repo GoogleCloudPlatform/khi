@@ -211,18 +211,22 @@ func (s *evalSession) evaluateTestFile(relPath string) error {
 	evaluateFileStyleIssues(s, fm, fileStyleRules)
 
 	for _, fn := range fm.Funcs {
-		if fn.IsTestEntry || !OverlapsLines(fn.StartLine, fn.EndLine, changed) {
+		if !OverlapsLines(fn.StartLine, fn.EndLine, changed) {
 			continue
 		}
 		s.res.FuncsEvaluated++
 		s.res.EvaluatedLines[relPath][fn.StartLine] = struct{}{}
+		ruleID := rule.RuleTestHelperCognitive
+		if fn.IsTestEntry {
+			ruleID = rule.RuleTestEntryCognitive
+		}
 		baseFn, hasBase := s.base.LookupFunc(relPath, fn.Key)
 		s.recordCheck(fm, checkInput{
-			ruleID:   rule.RuleTestHelperCognitive,
+			ruleID:   ruleID,
 			declLine: fn.StartLine,
 			endLine:  fn.EndLine,
 			subject:  fn.DisplayName,
-			sample:   rule.Sample{After: fn.Cognitive, Limit: s.opts.Thresholds.Limit(rule.RuleTestHelperCognitive), Before: baseFn.Cognitive, HasBefore: hasBase},
+			sample:   rule.Sample{After: fn.Cognitive, Limit: s.opts.Thresholds.Limit(ruleID), Before: baseFn.Cognitive, HasBefore: hasBase},
 			hotspots: fn.Hotspots,
 		})
 	}

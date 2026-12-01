@@ -276,6 +276,108 @@ func F(a, b, c bool) {
 				},
 			},
 		},
+		// Simple early-return if err != nil guards inside loops and closures cost flat +1 with no nesting depth increment.
+		{
+			name: "nested simple error-return guards cost flat one without inflating nesting",
+			src: `package p
+type state struct{ err error }
+func F(xs []int, st *state, work func(int) error) error {
+	for _, x := range xs {
+		if err := work(x); err != nil {
+			return err
+		}
+		if parseErr := work(x); nil != parseErr {
+			return parseErr
+		}
+		if st.err != nil {
+			return st.err
+		}
+	}
+	return nil
+}`,
+			want: ComplexitySummary{
+				Cognitive:  4,
+				MaxNesting: 1,
+				Hotspots: []rule.Hotspot{
+					{Line: 4, Delta: 1, Summary: "+1 (range)"},
+					{Line: 5, Delta: 1, Summary: "+1 (if err != nil guard)"},
+					{Line: 8, Delta: 1, Summary: "+1 (if err != nil guard)"},
+					{Line: 11, Delta: 1, Summary: "+1 (if err != nil guard)"},
+				},
+			},
+		},
+		// Multi-statement, else-branched, compound-condition, non-return, call-expression, or non-error nil checks keep full nesting penalties.
+		{
+			name: "non-guard error branches retain full nesting complexity",
+			src: `package p
+func F(xs []int, err, otherErr error, retry bool, val *int, logFn func(error), getErr func() error) error {
+	for range xs {
+		if err != nil {
+			logFn(err)
+			return err
+		}
+		if err != nil {
+			return err
+		} else {
+			_ = val
+		}
+		if err != nil && retry {
+			return err
+		}
+		if nil != val {
+			return nil
+		}
+		if err != otherErr {
+			return err
+		}
+		if getErr() != nil {
+			return nil
+		}
+		if err != nil {
+			continue
+		}
+	}
+	return nil
+}`,
+			want: ComplexitySummary{
+				Cognitive:  17,
+				MaxNesting: 2,
+				Hotspots: []rule.Hotspot{
+					{Line: 3, Delta: 1, Summary: "+1 (range)"},
+					{Line: 4, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					{Line: 8, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					{Line: 10, Delta: 1, Summary: "+1 (else)"},
+					{Line: 13, Delta: 1, Summary: "+1 (boolean operator sequence)"},
+					{Line: 13, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					{Line: 16, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					{Line: 19, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					{Line: 22, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					{Line: 25, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+				},
+			},
+		},
+		// Closures nested inside an error-return guard's return expression still incur nesting depth beyond the guard.
+		{
+			name: "closure inside error-return guard preserves nested depth",
+			src: `package p
+func F(err error, flag bool, wrap func(func()) error) error {
+	if err != nil {
+		return wrap(func() {
+			if flag {
+			}
+		})
+	}
+	return nil
+}`,
+			want: ComplexitySummary{
+				Cognitive:  4,
+				MaxNesting: 3,
+				Hotspots: []rule.Hotspot{
+					{Line: 3, Delta: 1, Summary: "+1 (if err != nil guard)"},
+					{Line: 5, Delta: 3, Summary: "+3 (nested if, depth=2)"},
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {

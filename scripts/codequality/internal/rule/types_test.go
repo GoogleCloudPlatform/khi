@@ -69,8 +69,8 @@ func TestMutantOperatorMethods(t *testing.T) {
 
 func TestLookupRuleSpecAndThresholds(t *testing.T) {
 	specs := AllRuleSpecs()
-	if len(specs) != 17 {
-		t.Fatalf("len(AllRuleSpecs()) = %d, want 17", len(specs))
+	if len(specs) != 18 {
+		t.Fatalf("len(AllRuleSpecs()) = %d, want 18", len(specs))
 	}
 
 	th := DefaultThresholds()
@@ -79,6 +79,9 @@ func TestLookupRuleSpecAndThresholds(t *testing.T) {
 	}
 	if th.Limits[RuleTRunCognitive] != 11 {
 		t.Errorf("DefaultThresholds().Limits[%q] = %d, want 11", RuleTRunCognitive, th.Limits[RuleTRunCognitive])
+	}
+	if th.Limits[RuleTestEntryCognitive] != 15 {
+		t.Errorf("DefaultThresholds().Limits[%q] = %d, want 15", RuleTestEntryCognitive, th.Limits[RuleTestEntryCognitive])
 	}
 	if got := (Thresholds{}).Limit(RuleID("unknown_rule")); got != 0 {
 		t.Errorf("Thresholds{}.Limit(unknown_rule) = %d, want 0", got)
@@ -107,6 +110,15 @@ func TestLookupRuleSpecAndThresholds(t *testing.T) {
 			id:        RuleTRunCognitive,
 			wantFound: true,
 			wantLimit: 11,
+			checkCat:  CategoryProtocol,
+			wantAllow: true,
+		},
+		// Returns the default test entry cognitive limit of 15 and permits protocol category overrides.
+		{
+			name:      "default test entry cognitive limit is 15",
+			id:        RuleTestEntryCognitive,
+			wantFound: true,
+			wantLimit: 15,
 			checkCat:  CategoryProtocol,
 			wantAllow: true,
 		},
