@@ -31,8 +31,33 @@ func setupValidateReportTestWorkbench(t *testing.T) *Workbench {
 	wb := NewWorkbench("wb-validate", "insp-validate")
 	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
 
-	log1YAML := "insertId: abc123valid\nresource:\n  labels:\n    namespace_name: default\n    pod_name: frontend-pod-7f8b9c\nmetadata:\n  labels:\n    app: nginx\nstatus:\n  exitCode: 137\ntimestamp: \"2026-10-01T10:15:00Z\"\n"
-	log2YAML := "insertId: xyz987valid\nkind: Pod\nmessage: Container crashed with OOMKilled\n"
+	log1YAML := `insertId: abc123valid
+resource:
+  labels:
+    namespace_name: default
+    pod_name: frontend-pod-7f8b9c
+metadata:
+  id: 9
+  labels:
+    app: nginx
+    az_key: Az09z
+    app.kubernetes.io/name: store-web
+spec:
+  containers:
+    - name: web
+      resources:
+        limits:
+          memory: 512Mi
+status:
+  exitCode: 137
+  Az09z: ok
+  zA90: ok
+timestamp: "2026-10-01T10:15:00Z"
+`
+	log2YAML := `insertId: xyz987valid
+kind: Pod
+message: Container crashed with OOMKilled
+`
 
 	logs := []cel.LogData{
 		{
@@ -84,77 +109,201 @@ func TestLogExistenceRule(t *testing.T) {
 			}, "\n"),
 			want: nil,
 		},
-		// Passes when inline code spans contain KHI synthetic scene/inspection IDs, URLs, or pointer expressions.
+		// Passes when wildcard globs actually match log summary or YAML body tokens, and rejects unmatched/reversed/invalid globs.
 		{
-			name: "exempts KHI synthetic identifiers, URLs, and pointer expressions",
+			name: "verifies wildcard globs against inspection logs",
 			report: strings.Join([]string{
-				"Scene `scn_aAzZ09_-` in `inspection-imported-1` (active `insp-validate`).",
-				"Resource `khi://inspections/inspection-imported-1` and URLs `http://127.0.0.1:8080/api/v1/mcp-assets/abc.png` / `https://console.cloud.google.com/logs`.",
-				"Pointers: `timelineId=42`, `logId=1089`, `revisionIndex=0`, `timelineId=42 / logId=1089 / revisionIndex=3`, `timelineId=42, logId=1089`.",
+				"1. Grounded globs `frontend-pod-*`, `frontend-*-7f8b9c`, `*-pool-1`, `node-**`, `Az*z`, `abc123*`, `app.kubernetes.io/*`, `2026-10-01T10:15:*`, and `ok*` matched logs.",
+				"2. Ungrounded globs `hallucinated-pod-*`, `7f8b9c*frontend`, `Container *OOMKilled`, `frontend-pod-*-ghost`, bare `*`, short `a*`, and invalid `foo*(bar)`.",
 			}, "\n"),
-			want: nil,
+			want: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "*",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "7f8b9c*frontend",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "Container *OOMKilled",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "a*",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "foo*(bar)",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "frontend-pod-*-ghost",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "hallucinated-pod-*",
+					Message: "Not found in inspection logs.",
+				},
+			},
 		},
-		// Rejects hallucinated insertIds, typo'd UUIDs, malformed synthetic tokens, and non-numeric pointer values.
+		// Verifies dotted YAML field paths by checking each key against actual serialized YAML keys in inspection logs.
 		{
-			name: "still rejects typoed insertIds and malformed synthetic or pointer tokens",
+			name: "verifies dotted YAML field paths against inspection log keys",
 			report: strings.Join([]string{
-				"1. Typo insertId `abc123val1d` and fake UUID `550e8400-e29b-41d4-a716-446655440000`.",
-				"2. Fake insertId pointer `insertId=abc123typo`, unknown pointer `unknownKey=42`, and non-numeric `timelineId=ghost-pod`.",
-				"3. Malformed scene `scn_`, bare scheme `http://`, trailing separator `timelineId=42/`, and URL with spaces `http://127.0.0.1:8080/foo bar`.",
+				"1. Grounded paths `status.exitCode`, `metadata.id`, `$.metadata.labels.app`, `resource.labels.pod_name`, `spec.containers[9].resources.limits.memory`, `spec.containers[*].resources.limits.memory`, `status.Az09z`, and `status.zA90`.",
+				"2. Unmatched field `spec.containers[0].hallucinatedField`, value-as-key `metadata.nginx`, fake IP `10.23.45.67`, and fake host `fake-svc.default.svc.cluster.local`.",
+				"3. Malformed paths `spec..containers`, `spec.foo$bar`, `spec.containers[abc].name`, `spec.containers[0]x.name`, `spec.containers[].name`, `spec.[0].name`, `[0].exitCode`, `$.status`, `a.exitCode`, `a/b`, and spaced `Pod / frontend-pod-7f8b9c`.",
+			}, "\n"),
+			want: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "10.23.45.67",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "fake-svc.default.svc.cluster.local",
+					Message: "Not found in inspection logs (unmatched components: `fake-svc`, `default`, `svc`, `cluster`, `local`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "metadata.nginx",
+					Message: "Not found in inspection logs (unmatched component: `nginx`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "spec.containers[0].hallucinatedField",
+					Message: "Not found in inspection logs (unmatched component: `hallucinatedField`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "$.status",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "Pod / frontend-pod-7f8b9c",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "[0].exitCode",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "a.exitCode",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "a/b",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec..containers",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.[0].name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.containers[0]x.name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.containers[].name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.containers[abc].name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.foo$bar",
+					Message: "Not found in inspection logs.",
+				},
+			},
+		},
+		// Does not blindly exempt KHI internal IDs, URLs, pointer expressions, time ranges, or Kubernetes kinds absent from logs.
+		{
+			name: "does not blindly exempt synthetic IDs, URLs, pointers, time ranges, or absent kinds",
+			report: strings.Join([]string{
+				"1. Internal IDs `insp-validate`, `scn_abc123`, `timelineId=42`, URL `http://127.0.0.1:8080/api/v1/mcp-assets/abc.png`.",
+				"2. Absent kind `VerticalPodAutoscaler` and time range `07:15:00Z–07:20:00Z`.",
 			}, "\n"),
 			want: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
-					Target:  "550e8400-e29b-41d4-a716-446655440000",
+					Target:  "http://127.0.0.1:8080/api/v1/mcp-assets/abc.png",
+					Message: "Not found in inspection logs (unmatched components: `http:`, `127.0.0.1:8080`, `api`, `v1`, `mcp-assets`, `abc.png`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "insp-validate",
 					Message: "Not found in inspection logs.",
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
-					Target:  "abc123val1d",
+					Target:  "scn_abc123",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "timelineId=42",
+					Message: "Not found in inspection logs (unmatched components: `timelineId`, `42`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "07:15:00Z–07:20:00Z",
 					Message: "Not found in inspection logs.",
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
-					Target:  "insertId=abc123typo",
-					Message: "Not found in inspection logs (unmatched component: `abc123typo`).",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    2,
-					Target:  "timelineId=ghost-pod",
-					Message: "Not found in inspection logs (unmatched components: `timelineId`, `ghost-pod`).",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    2,
-					Target:  "unknownKey=42",
-					Message: "Not found in inspection logs (unmatched components: `unknownKey`, `42`).",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "http://",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "http://127.0.0.1:8080/foo bar",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "scn_",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "timelineId=42/",
+					Target:  "VerticalPodAutoscaler",
 					Message: "Not found in inspection logs.",
 				},
 			},
@@ -191,81 +340,6 @@ func TestLogExistenceRule(t *testing.T) {
 					Line:    4,
 					Target:  "app=ghost-app",
 					Message: "Not found in inspection logs (unmatched component: `ghost-app`).",
-				},
-			},
-		},
-		// Exempts wildcard globs, standard Kubernetes kind names, manifest dotted paths, and UTC time ranges.
-		{
-			name: "exempts wildcard globs, standard kubernetes kinds/paths, and UTC time ranges",
-			report: strings.Join([]string{
-				"Wildcards `payment-AZ09z-*` and `gke-node-*-pool-*` matched affected pods.",
-				"Checked `PodDisruptionBudget`, `NetworkPolicy`, `HorizontalPodAutoscaler`, `limits.cpu`, `requests.memory`, `spec.aAZ09z`, and `spec.template.spec.containers[0].resources.limits.memory`.",
-				"Incident windows `07:15:00Z–07:20:00Z`, `2026-10-16T07:15:00Z–2026-10-16T07:20:00Z`, `2026-10-16T07:15:00Z-07:20:00Z`, and `07:15:00..07:20:00`.",
-			}, "\n"),
-			want: nil,
-		},
-		// Continues rejecting ungrounded concrete pod names, hostnames, bare wildcards, malformed synthetic patterns, and fake insertIds.
-		{
-			name: "rejects concrete ungrounded names, hostnames, bare wildcard, and fake insertIds",
-			report: strings.Join([]string{
-				"Fake pod `ghost-worker-7f8b` and fake host `fake-svc.default.svc.cluster.local`.",
-				"Bare wildcard `*`, invalid glob `foo*(bar)`, and fake insertId `fake-insert-9999`.",
-				"Malformed paths `spec..containers`, `spec.foo$bar`, invalid synthetic id `scn_abc$def`, and empty pointer `timelineId=`.",
-			}, "\n"),
-			want: []ValidationFinding{
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    1,
-					Target:  "fake-svc.default.svc.cluster.local",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    1,
-					Target:  "ghost-worker-7f8b",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    2,
-					Target:  "*",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    2,
-					Target:  "fake-insert-9999",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    2,
-					Target:  "foo*(bar)",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "scn_abc$def",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "spec..containers",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "spec.foo$bar",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    3,
-					Target:  "timelineId=",
-					Message: "Not found in inspection logs.",
 				},
 			},
 		},
