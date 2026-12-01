@@ -23,37 +23,59 @@ import (
 )
 
 // TypedDict is a generic, concurrent, type-safe dictionary.
-// It internally uses a sync.Map for the container and another for key-specific mutexes,
-// ensuring thread-safe operations on individual keys.
+// It stores values in a sync.Map and serializes write operations per key with reference-counted mutexes.
+// Its zero value is ready for use without calling NewTypedDict.
 type TypedDict[T any] struct {
 	container sync.Map
-	lockers   sync.Map
+	lockMu    sync.Mutex
+	keyLocks  map[string]*keyLock
+}
+
+type keyLock struct {
+	mu   sync.Mutex
+	refs int
 }
 
 // NewTypedDict creates and returns a new, empty TypedDict.
 func NewTypedDict[T any]() *TypedDict[T] {
 	return &TypedDict[T]{
-		container: sync.Map{},
-		lockers:   sync.Map{},
+		keyLocks: make(map[string]*keyLock),
 	}
 }
 
-// Keys returns all keys in the map as a slice of strings.
-func (m *TypedDict[T]) Keys() []string {
+// Keys returns all keys in the dictionary as a slice of strings.
+func (dict *TypedDict[T]) Keys() []string {
 	keys := []string{}
-	m.container.Range(func(key, _ any) bool {
+	dict.container.Range(func(key, _ any) bool {
 		keys = append(keys, key.(string))
 		return true
 	})
 	return keys
 }
 
-func (m *TypedDict[T]) lockKey(key string) func() {
-	mutexAny, _ := m.lockers.LoadOrStore(key, &sync.Mutex{})
-	mutex := mutexAny.(*sync.Mutex)
-	mutex.Lock()
+func (dict *TypedDict[T]) lockKey(key string) func() {
+	dict.lockMu.Lock()
+	if dict.keyLocks == nil {
+		dict.keyLocks = make(map[string]*keyLock)
+	}
+	lock, exists := dict.keyLocks[key]
+	if !exists {
+		lock = &keyLock{}
+		dict.keyLocks[key] = lock
+	}
+	lock.refs++
+	dict.lockMu.Unlock()
+
+	lock.mu.Lock()
 	return func() {
-		mutex.Unlock()
+		lock.mu.Unlock()
+
+		dict.lockMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(dict.keyLocks, key)
+		}
+		dict.lockMu.Unlock()
 	}
 }
 
@@ -62,47 +84,49 @@ func (m *TypedDict[T]) lockKey(key string) func() {
 // It panics if the stored value is not of the expected type T, which indicates a bug or misuse.
 func Get[T any](dict *TypedDict[T], key string) (T, bool) {
 	value, ok := dict.container.Load(key)
-	if ok {
-		typed, ok := value.(T)
-		if !ok {
-			panic(fmt.Sprintf("expected dict value at %s is convertible to %T, but got %T.\nThis error rarely happens unless users forcibly casting the key types or a bug in KHI.\n Please report a bug. https://github.com/GoogleCloudPlatform/khi/issues", key, *new(T), value))
-		}
-		return typed, true
+	if !ok {
+		return *new(T), false
 	}
-	return *new(T), false
+	if value == nil {
+		return *new(T), true
+	}
+	typed, ok := value.(T)
+	if !ok {
+		panic(fmt.Sprintf("expected dict value at %s to be convertible to %T, but got %T.\nThis error indicates an internal type mismatch in KHI.\nPlease report a bug: https://github.com/GoogleCloudPlatform/khi/issues", key, *new(T), value))
+	}
+	return typed, true
 }
 
 // GetOrDefault retrieves a value for a key, or returns the provided default value if the key is not found.
-func GetOrDefault[T any](m *TypedDict[T], key string, defaultValue T) T {
-	v, ok := Get(m, key)
+func GetOrDefault[T any](dict *TypedDict[T], key string, defaultValue T) T {
+	value, ok := Get(dict, key)
 	if !ok {
 		return defaultValue
 	}
-	return v
+	return value
 }
 
-// GetOrSetFunc retrieves the value for a key, or if the key is not found,
-// it generates a new value using the provided genFunc, stores it, and returns the new value.
-// The operation is atomic for each key.
-func GetOrSetFunc[T any](m *TypedDict[T], key string, genFunc func() T) T {
-	defer m.lockKey(key)()
-	v, found := Get(m, key)
+// GetOrSetFunc retrieves the value for a key or atomically generates and stores one if missing.
+// It holds a per-key lock while checking, invoking genFunc, and storing the generated value.
+func GetOrSetFunc[T any](dict *TypedDict[T], key string, genFunc func() T) T {
+	defer dict.lockKey(key)()
+	value, found := Get(dict, key)
 	if !found {
-		v = genFunc()
-		m.container.Store(key, v)
+		value = genFunc()
+		dict.container.Store(key, value)
 	}
-	return v
+	return value
 }
 
 // Set stores a key-value pair in the dictionary.
 // If the key already exists, its value is overwritten.
-func Set[T any](m *TypedDict[T], key string, value T) {
-	defer m.lockKey(key)()
-	m.container.Store(key, value)
+func Set[T any](dict *TypedDict[T], key string, value T) {
+	defer dict.lockKey(key)()
+	dict.container.Store(key, value)
 }
 
 // Delete removes the key-value pair associated with the given key from the dictionary.
-func Delete[T any](m *TypedDict[T], key string) {
-	defer m.lockKey(key)()
-	m.container.Delete(key)
+func Delete[T any](dict *TypedDict[T], key string) {
+	defer dict.lockKey(key)()
+	dict.container.Delete(key)
 }
