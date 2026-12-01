@@ -54,62 +54,98 @@ func TestNewEnabledFilter_KeyToFilter(t *testing.T) {
 	got := enabledFilter.KeyToFilter()
 
 	// Assert.
-	if got.Key() != wantKey.Key() {
-		t.Errorf("KeyToFilter().Key() = %q, want %q", got.Key(), wantKey.Key())
+	if got != wantKey {
+		t.Errorf("KeyToFilter() = %v, want %v", got, wantKey)
 	}
 }
 
 // TestEnabledFilter_ShouldInclude verifies that EnabledFilter handles absent and present keys according to includeUndefined.
 func TestEnabledFilter_ShouldInclude(t *testing.T) {
 	key := typedmap.NewTypedKey[bool]("feature-enabled")
-	type shouldIncludeInput struct {
+	testCases := []struct {
+		name             string
 		includeUndefined bool
 		found            bool
 		value            bool
-	}
-	testCases := []struct {
-		name   string
-		inputs []shouldIncludeInput
-		want   []bool
+		want             bool
 	}{
-		// Absent keys ignore the passed value and return includeUndefined across all four combinations.
+		// Absent key with includeUndefined false and value false returns false.
 		{
-			name: "absent key uses includeUndefined fallback",
-			inputs: []shouldIncludeInput{
-				{includeUndefined: false, found: false, value: false},
-				{includeUndefined: false, found: false, value: true},
-				{includeUndefined: true, found: false, value: false},
-				{includeUndefined: true, found: false, value: true},
-			},
-			want: []bool{false, false, true, true},
+			name:             "absent key with includeUndefined false and value false",
+			includeUndefined: false,
+			found:            false,
+			value:            false,
+			want:             false,
 		},
-		// Present keys ignore includeUndefined and return the stored value across all four combinations.
+		// Absent key with includeUndefined false ignores value true and returns false.
 		{
-			name: "present key uses stored value regardless of includeUndefined",
-			inputs: []shouldIncludeInput{
-				{includeUndefined: false, found: true, value: false},
-				{includeUndefined: false, found: true, value: true},
-				{includeUndefined: true, found: true, value: false},
-				{includeUndefined: true, found: true, value: true},
-			},
-			want: []bool{false, true, false, true},
+			name:             "absent key with includeUndefined false ignores value true",
+			includeUndefined: false,
+			found:            false,
+			value:            true,
+			want:             false,
+		},
+		// Absent key with includeUndefined true ignores value false and returns true.
+		{
+			name:             "absent key with includeUndefined true ignores value false",
+			includeUndefined: true,
+			found:            false,
+			value:            false,
+			want:             true,
+		},
+		// Absent key with includeUndefined true and value true returns true.
+		{
+			name:             "absent key with includeUndefined true and value true",
+			includeUndefined: true,
+			found:            false,
+			value:            true,
+			want:             true,
+		},
+		// Present key with stored false and includeUndefined false returns false.
+		{
+			name:             "present key false with includeUndefined false",
+			includeUndefined: false,
+			found:            true,
+			value:            false,
+			want:             false,
+		},
+		// Present key with stored true and includeUndefined false returns true.
+		{
+			name:             "present key true with includeUndefined false",
+			includeUndefined: false,
+			found:            true,
+			value:            true,
+			want:             true,
+		},
+		// Present key with stored false ignores includeUndefined true and returns false.
+		{
+			name:             "present key false ignores includeUndefined true",
+			includeUndefined: true,
+			found:            true,
+			value:            false,
+			want:             false,
+		},
+		// Present key with stored true and includeUndefined true returns true.
+		{
+			name:             "present key true with includeUndefined true",
+			includeUndefined: true,
+			found:            true,
+			value:            true,
+			want:             true,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange.
-			got := make([]bool, 0, len(tc.inputs))
+			enabledFilter := NewEnabledFilter(key, tc.includeUndefined)
 
 			// Act.
-			for _, input := range tc.inputs {
-				enabledFilter := NewEnabledFilter(key, input.includeUndefined)
-				got = append(got, enabledFilter.ShouldInclude(input.found, input.value))
-			}
+			got := enabledFilter.ShouldInclude(tc.found, tc.value)
 
 			// Assert.
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("ShouldInclude() mismatch (-want +got):\n%s", diff)
+			if got != tc.want {
+				t.Errorf("ShouldInclude(%v, %v) = %v, want %v", tc.found, tc.value, got, tc.want)
 			}
 		})
 	}
@@ -122,54 +158,60 @@ func TestFilterTypedMapCollection(t *testing.T) {
 
 	testCases := []struct {
 		name             string
-		itemBatches      [][]string
+		items            []string
 		includeUndefined bool
 		mapsByItem       map[string]*typedmap.ReadonlyTypedMap
-		want             [][]string
+		want             []string
 		wantMappedItems  []string
 	}{
-		// Nil and empty item slices return nil without invoking getMap.
+		// Nil item slice returns nil without invoking getMap.
 		{
-			name:        "nil and empty inputs return nil without invoking getMap",
-			itemBatches: [][]string{nil, {}},
-			want:        [][]string{nil, nil},
+			name:  "nil input returns nil without invoking getMap",
+			items: nil,
+			want:  nil,
+		},
+		// Empty non-nil item slice returns nil without invoking getMap.
+		{
+			name:  "empty input returns nil without invoking getMap",
+			items: []string{},
+			want:  nil,
 		},
 		// Items that are false, missing targetKey, or only have an unrelated true key return nil.
 		{
-			name:        "zero matching items returns nil",
-			itemBatches: [][]string{{"disabled", "missing", "other-key-true"}},
+			name:  "zero matching items returns nil",
+			items: []string{"disabled", "missing", "other-key-true"},
 			mapsByItem: map[string]*typedmap.ReadonlyTypedMap{
 				"disabled":       newReadonlyTypedMap(mapEntry[bool]{key: targetKey, value: false}),
 				"missing":        newReadonlyTypedMap[bool](),
 				"other-key-true": newReadonlyTypedMap(mapEntry[bool]{key: unrelatedKey, value: true}),
 			},
-			want:            [][]string{nil},
+			want:            nil,
 			wantMappedItems: []string{"disabled", "missing", "other-key-true"},
 		},
 		// Matching and undefined items when includeUndefined is true are all returned in original non-sorted order.
 		{
 			name:             "all matching items preserved in input order",
-			itemBatches:      [][]string{{"item-c", "item-a", "item-b"}},
+			items:            []string{"item-c", "item-a", "item-b"},
 			includeUndefined: true,
 			mapsByItem: map[string]*typedmap.ReadonlyTypedMap{
 				"item-c": newReadonlyTypedMap(mapEntry[bool]{key: targetKey, value: true}),
 				"item-a": newReadonlyTypedMap[bool](),
 				"item-b": newReadonlyTypedMap(mapEntry[bool]{key: targetKey, value: true}),
 			},
-			want:            [][]string{{"item-c", "item-a", "item-b"}},
+			want:            []string{"item-c", "item-a", "item-b"},
 			wantMappedItems: []string{"item-c", "item-a", "item-b"},
 		},
 		// Mixed true, false, and missing items return only true items in original order without mutating input.
 		{
-			name:        "mixed items include only matches in original order without mutating input",
-			itemBatches: [][]string{{"item-z", "item-a", "item-m", "item-b"}},
+			name:  "mixed items include only matches in original order without mutating input",
+			items: []string{"item-z", "item-a", "item-m", "item-b"},
 			mapsByItem: map[string]*typedmap.ReadonlyTypedMap{
 				"item-z": newReadonlyTypedMap(mapEntry[bool]{key: targetKey, value: true}),
 				"item-a": newReadonlyTypedMap(mapEntry[bool]{key: targetKey, value: false}),
 				"item-m": newReadonlyTypedMap[bool](),
 				"item-b": newReadonlyTypedMap(mapEntry[bool]{key: targetKey, value: true}),
 			},
-			want:            [][]string{{"item-z", "item-b"}},
+			want:            []string{"item-z", "item-b"},
 			wantMappedItems: []string{"item-z", "item-a", "item-m", "item-b"},
 		},
 	}
@@ -178,10 +220,7 @@ func TestFilterTypedMapCollection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange.
 			enabledFilter := NewEnabledFilter(targetKey, tc.includeUndefined)
-			originalBatches := make([][]string, len(tc.itemBatches))
-			for idx, batch := range tc.itemBatches {
-				originalBatches[idx] = slices.Clone(batch)
-			}
+			originalItems := slices.Clone(tc.items)
 			var gotMappedItems []string
 			getMap := func(item string) *typedmap.ReadonlyTypedMap {
 				gotMappedItems = append(gotMappedItems, item)
@@ -189,10 +228,7 @@ func TestFilterTypedMapCollection(t *testing.T) {
 			}
 
 			// Act.
-			got := make([][]string, 0, len(tc.itemBatches))
-			for _, batch := range tc.itemBatches {
-				got = append(got, FilterTypedMapCollection(batch, getMap, enabledFilter))
-			}
+			got := FilterTypedMapCollection(tc.items, getMap, enabledFilter)
 
 			// Assert.
 			if diff := cmp.Diff(tc.want, got); diff != "" {
@@ -201,8 +237,8 @@ func TestFilterTypedMapCollection(t *testing.T) {
 			if diff := cmp.Diff(tc.wantMappedItems, gotMappedItems); diff != "" {
 				t.Errorf("getMap call sequence mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(originalBatches, tc.itemBatches); diff != "" {
-				t.Errorf("input slices mutated (-want +got):\n%s", diff)
+			if diff := cmp.Diff(originalItems, tc.items); diff != "" {
+				t.Errorf("input slice mutated (-want +got):\n%s", diff)
 			}
 		})
 	}
