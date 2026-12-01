@@ -83,16 +83,17 @@ func (dict *TypedDict[T]) lockKey(key string) func() {
 // It returns the value and true if the key is found, otherwise it returns the zero value of type T and false.
 // It panics if the stored value is not of the expected type T, which indicates a bug or misuse.
 func Get[T any](dict *TypedDict[T], key string) (T, bool) {
+	var zero T
 	value, ok := dict.container.Load(key)
 	if !ok {
-		return *new(T), false
+		return zero, false
 	}
 	if value == nil {
-		return *new(T), true
+		return zero, true
 	}
 	typed, ok := value.(T)
 	if !ok {
-		panic(fmt.Sprintf("expected dict value at %s to be convertible to %T, but got %T.\nThis error indicates an internal type mismatch in KHI.\nPlease report a bug: https://github.com/GoogleCloudPlatform/khi/issues", key, *new(T), value))
+		panic(fmt.Sprintf("expected dict value at %s to be convertible to %T, but got %T.\nThis error indicates an internal type mismatch in KHI.\nPlease report a bug: https://github.com/GoogleCloudPlatform/khi/issues", key, zero, value))
 	}
 	return typed, true
 }

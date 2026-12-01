@@ -486,10 +486,11 @@ func TestTypedDict_InterfaceNilValues(t *testing.T) {
 	}
 }
 
-// TestTypedDict_KeyLockLifecycle verifies per-key lock acquisition and reclamation, panic cleanup, and non-blocking cross-key concurrency.
+// TestTypedDict_KeyLockLifecycle verifies per-key lock acquisition, reclamation, and panic cleanup.
 func TestTypedDict_KeyLockLifecycle(t *testing.T) {
 	t.Parallel()
 
+	// Acquiring locks via Set, GetOrSetFunc, and Delete (including missing keys) reclaims all keyLocks entries once idle.
 	t.Run("acquires and reclaims keyLocks across mutations and missing-key deletes", func(t *testing.T) {
 		t.Parallel()
 		dict := NewTypedDict[int]()
@@ -514,6 +515,7 @@ func TestTypedDict_KeyLockLifecycle(t *testing.T) {
 		}
 	})
 
+	// Panicking inside genFunc releases the per-key lock and reclaims its keyLocks entry so subsequent calls succeed.
 	t.Run("releases lock and cleans up keyLocks when genFunc panics", func(t *testing.T) {
 		t.Parallel()
 		dict := NewTypedDict[int]()
@@ -546,67 +548,79 @@ func TestTypedDict_KeyLockLifecycle(t *testing.T) {
 			t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
 		}
 	})
+}
 
-	t.Run("allows distinct keys to proceed concurrently without blocking", func(t *testing.T) {
-		t.Parallel()
-		dict := NewTypedDict[int]()
-		enteredGenCh := make(chan struct{})
-		releaseGenCh := make(chan struct{})
-		aDoneCh := make(chan int, 1)
-		type bOutcome struct {
-			gotB      int
-			okB       bool
-			gotOrSetC int
-			okBAfter  bool
-			gotC      int
-			okCAfter  bool
-		}
-		bDoneCh := make(chan bOutcome, 1)
+// TestTypedDict_DistinctKeysConcurrent verifies operations on distinct keys proceed concurrently without blocking on another key's GetOrSetFunc.
+func TestTypedDict_DistinctKeysConcurrent(t *testing.T) {
+	t.Parallel()
+	dict := NewTypedDict[int]()
+	enteredGenCh := make(chan struct{})
+	releaseGenCh := make(chan struct{})
+	keyADoneCh := make(chan int, 1)
+	type distinctKeyOutcome struct {
+		gotB               int
+		okB                bool
+		gotOrSetC          int
+		activeLocksDuringC int
+		okBAfter           bool
+		gotC               int
+		okCAfter           bool
+	}
+	outcomeCh := make(chan distinctKeyOutcome, 1)
 
-		go func() {
-			aDoneCh <- GetOrSetFunc(dict, "keyA", func() int {
-				close(enteredGenCh)
-				<-releaseGenCh
-				return 100
-			})
-		}()
-		<-enteredGenCh
-		go func() {
-			Set(dict, "keyB", 200)
-			gotB, okB := Get(dict, "keyB")
-			gotOrSetC := GetOrSetFunc(dict, "keyC", func() int { return 300 })
-			Delete(dict, "keyB")
-			_, okBAfter := Get(dict, "keyB")
-			gotC, okCAfter := Get(dict, "keyC")
-			bDoneCh <- bOutcome{
-				gotB:      gotB,
-				okB:       okB,
-				gotOrSetC: gotOrSetC,
-				okBAfter:  okBAfter,
-				gotC:      gotC,
-				okCAfter:  okCAfter,
-			}
-		}()
-		gotBResult := <-bDoneCh
-		close(releaseGenCh)
-		gotA := <-aDoneCh
+	go func() {
+		keyADoneCh <- GetOrSetFunc(dict, "keyA", func() int {
+			close(enteredGenCh)
+			<-releaseGenCh
+			return 100
+		})
+	}()
+	<-enteredGenCh
+	go func() {
+		Set(dict, "keyB", 200)
+		gotB, okB := Get(dict, "keyB")
+		var activeLocksDuringC int
+		gotOrSetC := GetOrSetFunc(dict, "keyC", func() int {
+			dict.lockMu.Lock()
+			activeLocksDuringC = len(dict.keyLocks)
+			dict.lockMu.Unlock()
+			return 300
+		})
+		Delete(dict, "keyB")
+		_, okBAfter := Get(dict, "keyB")
+		gotC, okCAfter := Get(dict, "keyC")
+		outcomeCh <- distinctKeyOutcome{
+			gotB:               gotB,
+			okB:                okB,
+			gotOrSetC:          gotOrSetC,
+			activeLocksDuringC: activeLocksDuringC,
+			okBAfter:           okBAfter,
+			gotC:               gotC,
+			okCAfter:           okCAfter,
+		}
+	}()
+	gotOutcome := <-outcomeCh
+	close(releaseGenCh)
+	gotA := <-keyADoneCh
 
-		if gotA != 100 {
-			t.Errorf("goroutine A GetOrSetFunc(keyA) = %d, want 100", gotA)
-		}
-		if !gotBResult.okB || gotBResult.gotB != 200 {
-			t.Errorf("Get(keyB) = (%d, %v), want (200, true)", gotBResult.gotB, gotBResult.okB)
-		}
-		if gotBResult.gotOrSetC != 300 || !gotBResult.okCAfter || gotBResult.gotC != 300 {
-			t.Errorf("GetOrSetFunc/Get(keyC) = (%d, %d, %v), want (300, 300, true)", gotBResult.gotOrSetC, gotBResult.gotC, gotBResult.okCAfter)
-		}
-		if gotBResult.okBAfter {
-			t.Errorf("Get(keyB) after Delete returned found=true, want false")
-		}
-		if gotLocks := len(dict.keyLocks); gotLocks != 0 {
-			t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
-		}
-	})
+	wantOutcome := distinctKeyOutcome{
+		gotB:               200,
+		okB:                true,
+		gotOrSetC:          300,
+		activeLocksDuringC: 2,
+		okBAfter:           false,
+		gotC:               300,
+		okCAfter:           true,
+	}
+	if gotA != 100 {
+		t.Errorf("GetOrSetFunc(keyA) = %d, want 100", gotA)
+	}
+	if diff := cmp.Diff(wantOutcome, gotOutcome, cmp.AllowUnexported(distinctKeyOutcome{})); diff != "" {
+		t.Errorf("distinct-key concurrent outcome mismatch (-want +got):\n%s", diff)
+	}
+	if gotLocks := len(dict.keyLocks); gotLocks != 0 {
+		t.Errorf("len(dict.keyLocks) = %d, want 0", gotLocks)
+	}
 }
 
 // TestTypedDict_OperationBoundaries verifies edge cases and zero-value semantics across dictionary operations.
