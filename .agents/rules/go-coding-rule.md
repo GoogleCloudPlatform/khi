@@ -21,16 +21,17 @@ When developing or modifying Go code in KHI, adhere to these rules alongside `.a
 `make qa-fast-must` and `make qa-slow-must` enforce hard limits on new/compliant units and a **strict no-worsening ratchet (`after <= before`)** on legacy units:
 
 - **Production Functions (`MUSTFIX`)**:
-  - `func_cognitive <= 15`, `func_nesting <= 4` (`else if` adds no nesting; prefer early returns), `func_code_lines <= 60` (comments/blanks excluded—never strip GoDoc), `func_statements <= 40`, `func_params <= 5`, `func_results <= 3`.
+  - `func_cognitive <= 15`, `func_nesting <= 4` (`else if` adds no nesting; simple early-return `if err != nil { return ... }` guards cost flat `+1` with no nesting penalty; prefer early returns), `func_code_lines <= 60` (comments/blanks excluded—never strip GoDoc), `func_statements <= 40`, `func_params <= 5`, `func_results <= 3`.
   - `code_clone <= 15` consecutive normalized AST statements (`qa-slow-must`).
   - `defer_unlock_before_lock == 0`: never place `defer x.Unlock()`/`RUnlock()` before `x.Lock()`/`RLock()`/`TryLock()` in the same block. When fixing mutex/defer ordering in one method, audit **all** sibling methods touching the same mutex.
 - **Files, Style & Test Complexity (`MUSTFIX`)**:
   - `file_code_lines <= 450` (prod), `test_file_code_lines <= 800` (test), excluding comments/blanks/imports.
   - `catchall_filename`: never name new files `util(s).go`, `helper(s).go`, `common.go`, `misc.go`, `shared.go`, or `*_util(s).go` / `*_helper(s).go` / `*_misc.go`.
   - `multiline_string_escape`: use raw backquote literals for multiline strings instead of middle `\n` escapes (exceptions: trailing `\n` in format strings, `cmp.Diff` failure headers, or content containing backquotes).
-  - `trun_cognitive <= 11`, `test_helper_cognitive <= 15` (prefer splitting unrelated behaviors into separate `Test*` functions over shattering flat tests into single-caller `t.Helper()` wrappers).
+  - `trun_cognitive <= 11`, `test_helper_cognitive <= 15`, `test_entry_cognitive <= 15` (measures `Test*`/`Benchmark*`/`Fuzz*`/`Example*` top-level body excluding nested `t.Run`/`b.Run` subtests; prefer splitting unrelated behaviors into separate `Test*` functions over shattering flat tests into single-caller `t.Helper()` wrappers or unwrapping `t.Run` inline into `Test*` bodies).
+  - **No Complexity-Evasion Hacks**: Never wrap sequential setup or error-checked statements inside `[]func() error{ ... }` closure slices to evade `func_cognitive`/`test_helper_cognitive`; use an error-latching recorder/builder struct (recording the first `err` and checking once at the end) or a declarative `[]struct{...}` table.
 - **Advisory Findings (`qa-fast-advisory` & `qa-slow-advisory`, Exit `0`)**:
-  - `func_uncovered_lines`, `func_surviving_mutants`, `test_redundancy`, and `advisorycheck` diff signals (`test_removed`, `test_cases_reduced`, `test_assertion_weakened`, `test_skip_added`, `test_stress_reduced`, `test_sleep_added`, `suppression_added`, `orphan_test_file`) are **advisory** for review.
+  - `func_uncovered_lines`, `func_surviving_mutants`, `test_redundancy`, and `advisorycheck` diff signals (`test_removed`, `test_cases_reduced`, `test_assertion_weakened`, `test_skip_added`, `test_stress_reduced`, `test_sleep_added`, `suppression_added`, `orphan_test_file`, `closure_slice_indirection`, `test_trun_unwrapped`) are **advisory** for review.
   - **Never** delete legitimate defensive guards (`n == 0`, `res != nil`), slice/map capacity pre-allocations (`make(..., 0, cap)`), or pre-existing tests, and never add `CODEQUALITY_ALLOW` to silence advisories.
   - **100% statement/mutant coverage is NOT a goal**: never poke unexported internals or add timer/spin-poll waits solely to clear advisories (GC zeroing, sealed-interface guards, defensive branches, and interface boilerplate require no test contortions).
   - Strengthen assertions (`cmp.Diff` on whole structs, boundary inputs) first, and prefer a single-argument `*With` injection seam (e.g., `runWith(deps)`) for testing hard-to-reach I/O boundaries.

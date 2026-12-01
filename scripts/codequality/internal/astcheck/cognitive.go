@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"strings"
 
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/rule"
 )
@@ -51,7 +52,7 @@ func AnalyzeBlockComplexity(fset *token.FileSet, body *ast.BlockStmt) Complexity
 	}
 }
 
-// AnalyzeSubtestBlockComplexity computes cognitive complexity for a t.Run/b.Run body while skipping nested .Run subtests.
+// AnalyzeSubtestBlockComplexity computes cognitive complexity for a test entry or t.Run/b.Run body while skipping nested .Run subtests.
 func AnalyzeSubtestBlockComplexity(fset *token.FileSet, body *ast.BlockStmt) ComplexitySummary {
 	w := &complexityWalker{fset: fset, skipNestedRun: true}
 	w.walkBlock(body, 0)
@@ -123,6 +124,11 @@ func (w *complexityWalker) walkStmt(stmt ast.Stmt, nest int) {
 func (w *complexityWalker) walkIf(s *ast.IfStmt, nest int) {
 	w.walkStmt(s.Init, nest)
 	w.evalBoolExpr(s.Cond, nest)
+	if isSimpleErrorReturnGuard(s) {
+		w.add(s.If, 1, "if err != nil guard")
+		w.walkBlock(s.Body, nest+1)
+		return
+	}
 	w.addControl(s.If, nest, "if")
 	w.recordNest(nest + 1)
 	w.walkBlock(s.Body, nest+1)
@@ -308,4 +314,43 @@ func flattenLogicalOps(expr ast.Expr) []token.Token {
 
 func isLogicalOp(op token.Token) bool {
 	return op == token.LAND || op == token.LOR
+}
+
+func isSimpleErrorReturnGuard(s *ast.IfStmt) bool {
+	if s.Else != nil || s.Body == nil || len(s.Body.List) != 1 {
+		return false
+	}
+	if _, ok := s.Body.List[0].(*ast.ReturnStmt); !ok {
+		return false
+	}
+	return isSimpleNilErrorCond(s.Cond)
+}
+
+func isSimpleNilErrorCond(expr ast.Expr) bool {
+	bin, ok := ast.Unparen(expr).(*ast.BinaryExpr)
+	if !ok || bin.Op != token.NEQ {
+		return false
+	}
+	return (isNilIdent(bin.X) && isErrorIdentExpr(bin.Y)) ||
+		(isNilIdent(bin.Y) && isErrorIdentExpr(bin.X))
+}
+
+func isNilIdent(expr ast.Expr) bool {
+	id, ok := ast.Unparen(expr).(*ast.Ident)
+	return ok && id.Name == "nil"
+}
+
+func isErrorIdentExpr(expr ast.Expr) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return isErrorVarName(e.Name)
+	case *ast.SelectorExpr:
+		return isErrorVarName(e.Sel.Name)
+	default:
+		return false
+	}
+}
+
+func isErrorVarName(name string) bool {
+	return name == "err" || strings.HasSuffix(name, "Err")
 }

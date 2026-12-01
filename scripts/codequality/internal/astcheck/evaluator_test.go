@@ -177,8 +177,8 @@ func RegressedLegacy(x int) int {
 	if peerReads != 1 {
 		t.Errorf("peerReads = %d, want 1", peerReads)
 	}
-	if res.FuncsEvaluated != 7 {
-		t.Errorf("FuncsEvaluated = %d, want 7", res.FuncsEvaluated)
+	if res.FuncsEvaluated != 8 {
+		t.Errorf("FuncsEvaluated = %d, want 8", res.FuncsEvaluated)
 	}
 	if len(res.DirectiveErrors) != 1 {
 		t.Errorf("len(DirectiveErrors) = %d, want 1", len(res.DirectiveErrors))
@@ -202,7 +202,7 @@ func RegressedLegacy(x int) int {
 	wantEvaluatedLines := map[string]map[int]struct{}{
 		"pkg/svc/util.go":     {1: {}, 5: {}, 7: {}},
 		"pkg/svc/new_util.go": {1: {}, 6: {}, 7: {}, 15: {}, 16: {}, 29: {}, 30: {}, 38: {}, 39: {}},
-		"pkg/svc/svc_test.go": {1: {}, 8: {}, 9: {}, 16: {}, 17: {}},
+		"pkg/svc/svc_test.go": {1: {}, 6: {}, 8: {}, 9: {}, 16: {}, 17: {}},
 	}
 	if diff := cmp.Diff(wantEvaluatedLines, res.EvaluatedLines); diff != "" {
 		t.Errorf("EvaluatedLines mismatch (-want +got):\n%s", diff)
@@ -392,5 +392,190 @@ func Helper(x int) int {
 	}
 	if diff := cmp.Diff(wantDynLines, res.DynamicChangedLines); diff != "" {
 		t.Errorf("DynamicChangedLines mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestEvaluateTestEntryCognitive verifies test_entry_cognitive hard limits, t.Run exclusion, legacy ratcheting, and protocol suppression.
+func TestEvaluateTestEntryCognitive(t *testing.T) {
+	th := rule.DefaultThresholds()
+	th.Limits[rule.RuleTestEntryCognitive] = 2
+	th.Limits[rule.RuleTRunCognitive] = 10
+
+	testCases := []struct {
+		name           string
+		baseSrc        string
+		targetSrc      string
+		changedLines   map[int]struct{}
+		wantFindings   []rule.Finding
+		wantSuppressed int
+	}{
+		// New Test* function with top-level branching exceeding limit triggers HARD_LIMIT while nested t.Run branching is excluded from test_entry_cognitive.
+		{
+			name: "new unwrapped Test body exceeds limit while t.Run complexity is excluded",
+			targetSrc: `package svc
+
+import "testing"
+
+func TestUnwrapped(t *testing.T) {
+	if true {
+		if true {
+			t.Log("nested")
+		}
+	}
+	t.Run("sub", func(t *testing.T) {
+		if true {
+			if true {
+				t.Log("inside subtest")
+			}
+		}
+	})
+}
+`,
+			changedLines: map[int]struct{}{6: {}},
+			wantFindings: []rule.Finding{
+				{
+					Rule:    rule.RuleTestEntryCognitive,
+					Kind:    rule.ViolationHardLimit,
+					File:    "pkg/svc/svc_test.go",
+					Line:    5,
+					EndLine: 18,
+					Subject: "TestUnwrapped",
+					After:   3,
+					Limit:   2,
+					Hotspots: []rule.Hotspot{
+						{Line: 6, Delta: 1, Summary: "+1 (if)"},
+						{Line: 7, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+					},
+				},
+			},
+		},
+		// Legacy Test* over the limit passes when unchanged and does not worsen.
+		{
+			name: "legacy Test over limit passes ratchet when not worsened",
+			baseSrc: `package svc
+
+import "testing"
+
+func TestLegacy(t *testing.T) {
+	if true {
+		if true {
+			t.Log("old")
+		}
+	}
+}
+`,
+			targetSrc: `package svc
+
+import "testing"
+
+func TestLegacy(t *testing.T) {
+	if true {
+		if true {
+			t.Log("updated")
+		}
+	}
+}
+`,
+			changedLines: map[int]struct{}{8: {}},
+			wantFindings: nil,
+		},
+		// Legacy Test* over the limit triggers RATCHET_REGRESSION when entry cognitive complexity increases.
+		{
+			name: "legacy Test over limit triggers ratchet regression when worsened",
+			baseSrc: `package svc
+
+import "testing"
+
+func TestLegacy(t *testing.T) {
+	if true {
+		if true {
+			t.Log("old")
+		}
+	}
+}
+`,
+			targetSrc: `package svc
+
+import "testing"
+
+func TestLegacy(t *testing.T) {
+	if true {
+		if true {
+			if true {
+				t.Log("deeper")
+			}
+		}
+	}
+}
+`,
+			changedLines: map[int]struct{}{8: {}},
+			wantFindings: []rule.Finding{
+				{
+					Rule:      rule.RuleTestEntryCognitive,
+					Kind:      rule.ViolationRatchetRegression,
+					File:      "pkg/svc/svc_test.go",
+					Line:      5,
+					EndLine:   13,
+					Subject:   "TestLegacy",
+					Before:    3,
+					HasBefore: true,
+					After:     6,
+					Limit:     2,
+					Hotspots: []rule.Hotspot{
+						{Line: 6, Delta: 1, Summary: "+1 (if)"},
+						{Line: 7, Delta: 2, Summary: "+2 (nested if, depth=1)"},
+						{Line: 8, Delta: 3, Summary: "+3 (nested if, depth=2)"},
+					},
+				},
+			},
+		},
+		// Protocol allow directive for test_entry_cognitive suppresses a HARD_LIMIT violation cleanly.
+		{
+			name: "protocol directive suppresses hard limit",
+			targetSrc: `package svc
+
+import "testing"
+
+// CODEQUALITY_ALLOW(test_entry_cognitive, protocol): external harness lifecycle
+func TestAllowed(t *testing.T) {
+	if true {
+		if true {
+			t.Log("nested")
+		}
+	}
+}
+`,
+			changedLines:   map[int]struct{}{7: {}},
+			wantFindings:   nil,
+			wantSuppressed: 1,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := Evaluate(Options{
+				Thresholds:             th,
+				SkipCloneScan:          true,
+				ChangedTestLinesByFile: map[string]map[int]struct{}{"pkg/svc/svc_test.go": tc.changedLines},
+				ReadTargetFile: func(string) ([]byte, error) {
+					return []byte(tc.targetSrc), nil
+				},
+				ReadBaseFile: func(string) ([]byte, bool, error) {
+					if tc.baseSrc == "" {
+						return nil, false, nil
+					}
+					return []byte(tc.baseSrc), true, nil
+				},
+			})
+			if err != nil {
+				t.Fatalf("Evaluate() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.wantFindings, res.Findings); diff != "" {
+				t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+			}
+			if len(res.Suppressed) != tc.wantSuppressed {
+				t.Errorf("len(Suppressed) = %d, want %d", len(res.Suppressed), tc.wantSuppressed)
+			}
+		})
 	}
 }

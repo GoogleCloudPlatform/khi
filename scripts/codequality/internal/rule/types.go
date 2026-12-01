@@ -44,6 +44,8 @@ const (
 	RuleTRunCognitive RuleID = "trun_cognitive"
 	// RuleTestHelperCognitive bounds cognitive complexity inside non-entry helper functions in *_test.go.
 	RuleTestHelperCognitive RuleID = "test_helper_cognitive"
+	// RuleTestEntryCognitive bounds top-level cognitive complexity inside Test*/Benchmark*/Fuzz*/Example* entry bodies excluding nested t.Run/b.Run subtests.
+	RuleTestEntryCognitive RuleID = "test_entry_cognitive"
 	// RuleTestFileCodeLines bounds non-blank, non-comment, non-import code lines in a *_test.go file.
 	RuleTestFileCodeLines RuleID = "test_file_code_lines"
 	// RuleMultilineStringEscape forbids non-format double-quoted string literals containing embedded middle newlines.
@@ -218,6 +220,15 @@ var ruleSpecs = []RuleSpec{
 		AllowedCategories: []AllowCategory{CategoryProtocol},
 		Why:               "Complex test helpers become untested production code inside *_test.go.",
 		Fix:               "Simplify test fixtures or move reusable builders into tested test packages.",
+	},
+	{
+		ID:                RuleTestEntryCognitive,
+		Stage:             StageAST,
+		Label:             "Test entry complexity",
+		DefaultLimit:      15,
+		AllowedCategories: []AllowCategory{CategoryProtocol},
+		Why:               "Accumulating branching directly inside Test*/Benchmark*/Fuzz*/Example* bodies obscures test intent and bypasses trun_cognitive when subtests are unwrapped.",
+		Fix:               "Split unrelated scenarios into separate Test* functions or declarative table-driven t.Run cases rather than accumulating branching in one test body.",
 	},
 	{
 		ID:                RuleTestFileCodeLines,

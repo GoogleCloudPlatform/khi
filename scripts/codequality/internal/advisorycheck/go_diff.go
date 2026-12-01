@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/astcheck"
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/gotestutil"
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/rule"
 )
@@ -59,6 +60,9 @@ type goTestFuncSummary struct {
 	caseCount         int
 	tableElems        int
 	standaloneRuns    int
+	totalRuns         int
+	entryCognitive    int
+	entryAsserts      int
 	cmpAssertCount    int
 	scalarAssertCount int
 	totalAsserts      int
@@ -171,6 +175,7 @@ func analyzeChangedGoFile(in goFileInput) []rule.QAItem {
 
 	var items []rule.QAItem
 	items = append(items, detectGoCommentSuppressions(targetFset, targetFile, baseFset, baseFile, in)...)
+	items = append(items, detectGoClosureSliceIndirection(targetFset, targetFile, baseFile, in)...)
 	if !gotestutil.IsTargetGoTestFile(in.relPath) {
 		return items
 	}
@@ -262,6 +267,9 @@ func compareGoTestPair(
 	if item, weakened := compareGoTestAssertions(relPath, baseFn, targetFn); weakened {
 		items = append(items, item)
 	}
+	if item, unwrapped := compareGoTestTRunUnwrapped(relPath, baseFn, targetFn); unwrapped {
+		items = append(items, item)
+	}
 	return items
 }
 
@@ -327,6 +335,9 @@ func collectGoTestFuncSummaries(fset *token.FileSet, file *ast.File) []goTestFun
 			caseCount:         tableElems + standaloneRuns,
 			tableElems:        tableElems,
 			standaloneRuns:    standaloneRuns,
+			totalRuns:         countAllTestingRuns(fd),
+			entryCognitive:    astcheck.AnalyzeSubtestBlockComplexity(fset, fd.Body).Cognitive,
+			entryAsserts:      countEntryTestingAsserts(fd),
 			cmpAssertCount:    metrics.cmpAsserts,
 			scalarAssertCount: metrics.scalarAsserts,
 			totalAsserts:      metrics.totalAsserts,

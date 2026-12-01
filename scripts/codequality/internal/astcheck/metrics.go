@@ -40,9 +40,9 @@ type FuncMetrics struct {
 	CodeLines int
 	// Statements is the total AST statement count in the function body.
 	Statements int
-	// Cognitive is the cognitive complexity score of the function.
+	// Cognitive is the cognitive complexity score of the function (excluding nested t.Run/b.Run subtests for test entry functions).
 	Cognitive int
-	// MaxNesting is the maximum control-flow nesting depth in the function.
+	// MaxNesting is the maximum control-flow nesting depth in the function (excluding nested t.Run/b.Run subtests for test entry functions).
 	MaxNesting int
 	// Params is the number of input parameters.
 	Params int
@@ -229,7 +229,11 @@ func excludeHeaderAndImports(fset *token.FileSet, file *ast.File, codeMask []boo
 func (a *fileAnalyzer) analyzeFuncDecl(fd *ast.FuncDecl) FuncMetrics {
 	startLine := a.fset.Position(fd.Pos()).Line
 	endLine := a.fset.Position(fd.End()).Line
+	isTestEntry := a.isTest && isGoTestEntryFunc(fd)
 	comp := AnalyzeBlockComplexity(a.fset, fd.Body)
+	if isTestEntry {
+		comp = AnalyzeSubtestBlockComplexity(a.fset, fd.Body)
+	}
 	params := countFields(fd.Type.Params)
 	results := countFields(fd.Type.Results)
 	key, display := FormatFuncIdentity(fd)
@@ -246,7 +250,7 @@ func (a *fileAnalyzer) analyzeFuncDecl(fd *ast.FuncDecl) FuncMetrics {
 		Params:      params,
 		Results:     results,
 		Hotspots:    comp.Hotspots,
-		IsTestEntry: a.isTest && isGoTestEntryFunc(fd),
+		IsTestEntry: isTestEntry,
 	}
 }
 
