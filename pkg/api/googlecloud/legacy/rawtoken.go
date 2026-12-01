@@ -20,22 +20,22 @@ var _ oauth2.TokenSource = (*rawTokenTokenSource)(nil)
 
 // rawTokenTokenSource is an oauth2.TokenSource that always returns the same access token.
 //
-// Using this authentication method is highly discouraged, this is only for keeping compatibility after supporting authentication via ADC.
+// Using this authentication method is highly discouraged; it exists only to preserve compatibility after adding ADC authentication.
 type rawTokenTokenSource struct {
-	AccessToken string
+	accessToken string
 }
 
-// NewRawTokenTokenSource creates a new RawTokenTokenSource with the given access token.
+// NewRawTokenTokenSource creates an oauth2.TokenSource that always returns the given access token.
 func NewRawTokenTokenSource(accessToken string) oauth2.TokenSource {
 	return &rawTokenTokenSource{
-		AccessToken: accessToken,
+		accessToken: accessToken,
 	}
 }
 
-// Token returns an oauth2.Token containing the stored AccessToken.
+// Token returns a new oauth2.Token containing the stored access token.
 // It implements the oauth2.TokenSource interface.
 func (r *rawTokenTokenSource) Token() (*oauth2.Token, error) {
 	return &oauth2.Token{
-		AccessToken: r.AccessToken,
+		AccessToken: r.accessToken,
 	}, nil
 }

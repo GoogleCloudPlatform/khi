@@ -21,19 +21,62 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// TestRawTokenTokenSource_Token verifies that Token returns an oauth2.Token containing the configured access token.
 func TestRawTokenTokenSource_Token(t *testing.T) {
-	accessToken := "test-access-token"
-	tokenSource := NewRawTokenTokenSource(accessToken)
+	testCases := []struct {
+		name        string
+		accessToken string
+		want        *oauth2.Token
+	}{
+		// Returns a token carrying the configured non-empty access token.
+		{
+			name:        "non-empty access token",
+			accessToken: "test-access-token",
+			want:        &oauth2.Token{AccessToken: "test-access-token"},
+		},
+		// Returns a token carrying an empty access token when configured with an empty string.
+		{
+			name:        "empty access token",
+			accessToken: "",
+			want:        &oauth2.Token{AccessToken: ""},
+		},
+	}
 
-	token, err := tokenSource.Token()
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tokenSource := NewRawTokenTokenSource(tc.accessToken)
 
+			got, err := tokenSource.Token()
+
+			if err != nil {
+				t.Fatalf("Token() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(oauth2.Token{})); diff != "" {
+				t.Errorf("Token() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestRawTokenTokenSource_TokenReturnsIndependentCopies verifies that mutating a returned token does not affect subsequent Token calls.
+func TestRawTokenTokenSource_TokenReturnsIndependentCopies(t *testing.T) {
+	// Arrange.
+	tokenSource := NewRawTokenTokenSource("original-token")
+	firstToken, err := tokenSource.Token()
 	if err != nil {
-		t.Fatalf("Token() error = %v, wantErr nil", err)
+		t.Fatalf("Token() setup unexpected error: %v", err)
 	}
-	want := &oauth2.Token{
-		AccessToken: accessToken,
+	firstToken.AccessToken = "mutated-token"
+
+	// Act.
+	secondToken, err := tokenSource.Token()
+
+	// Assert.
+	if err != nil {
+		t.Fatalf("Token() unexpected error: %v", err)
 	}
-	if diff := cmp.Diff(want, token, cmp.AllowUnexported(oauth2.Token{})); diff != "" {
+	want := &oauth2.Token{AccessToken: "original-token"}
+	if diff := cmp.Diff(want, secondToken, cmp.AllowUnexported(oauth2.Token{})); diff != "" {
 		t.Errorf("Token() mismatch (-want +got):\n%s", diff)
 	}
 }
