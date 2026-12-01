@@ -37,6 +37,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	"github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1/apiv1connect"
 	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/server"
@@ -48,6 +49,179 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
 )
+
+type timelineFixtureRecorder struct {
+	baseTime time.Time
+	idGen    *id.Generator
+	builder  *khifilev6.Builder
+	err      error
+}
+
+func (r *timelineFixtureRecorder) k8sPath(apiVersion, kind, namespace, name string) *khifilev6.TimelinePath {
+	return r.builder.TimelineAccumulator.GetPath(nil,
+		khifilev6.PathSegment{Name: apiVersion, Type: inspectioncore.TimelineTypeAPIVersion},
+		khifilev6.PathSegment{Name: kind, Type: inspectioncore.TimelineTypeKind},
+		khifilev6.PathSegment{Name: namespace, Type: inspectioncore.TimelineTypeNamespace},
+		khifilev6.PathSegment{Name: name, Type: inspectioncore.TimelineTypeResource},
+	)
+}
+
+func (r *timelineFixtureRecorder) childPath(parent *khifilev6.TimelinePath, name string, timelineType *pb.TimelineType) *khifilev6.TimelinePath {
+	return r.builder.TimelineAccumulator.GetPath(parent, khifilev6.PathSegment{Name: name, Type: timelineType})
+}
+
+func (r *timelineFixtureRecorder) addRevision(offset time.Duration, path *khifilev6.TimelinePath, state *pb.RevisionState, verb *pb.Verb, principal, summary string, sev *pb.Severity) {
+	if r.err != nil {
+		return
+	}
+	ts := r.baseTime.Add(offset)
+	manifestYAML := strings.Join([]string{
+		"metadata:",
+		"  managedFields:",
+		"    - manager: kubelet",
+		"      operation: Update",
+		"spec:",
+		"  principal: " + principal,
+		"status:",
+		"  summary: " + summary,
+	}, "\n")
+	node, err := structured.FromYAML(manifestYAML)
+	if err != nil {
+		r.err = err
+		return
+	}
+	l := log.NewLogWithTimestamp(r.idGen, structured.NewNodeReader(node), ts)
+	if err := r.flushLog(l, ts, sev, k8saudit.LogTypeAudit, summary); err != nil {
+		r.err = err
+		return
+	}
+	tlCS := khifilev6.NewTimelineChangeSet(l)
+	defer tlCS.Release()
+	tlCS.AddRevision(path, &khifilev6.StagingRevision{
+		ChangedTime:  ts,
+		ResourceBody: node,
+		Principal:    principal,
+		VerbType:     verb,
+		StateType:    state,
+	})
+	r.err = tlCS.Flush(r.builder.TimelineAccumulator, r.builder.LogAccumulator)
+}
+
+func (r *timelineFixtureRecorder) addEvent(offset time.Duration, path *khifilev6.TimelinePath, sev *pb.Severity, summary string) {
+	if r.err != nil {
+		return
+	}
+	ts := r.baseTime.Add(offset)
+	node, err := structured.FromYAML("message: ok")
+	if err != nil {
+		r.err = err
+		return
+	}
+	l := log.NewLogWithTimestamp(r.idGen, structured.NewNodeReader(node), ts)
+	if err := r.flushLog(l, ts, sev, k8saudit.LogTypeEvent, summary); err != nil {
+		r.err = err
+		return
+	}
+	tlCS := khifilev6.NewTimelineChangeSet(l)
+	defer tlCS.Release()
+	tlCS.AddEvent(path)
+	r.err = tlCS.Flush(r.builder.TimelineAccumulator, r.builder.LogAccumulator)
+}
+
+func (r *timelineFixtureRecorder) flushLog(l *log.Log, ts time.Time, sev *pb.Severity, logType *pb.LogType, summary string) error {
+	logCS, err := khifilev6.NewLogChangeSet(l)
+	if err != nil {
+		return err
+	}
+	logCS.SetTimestamp(ts)
+	logCS.SetSeverity(sev)
+	logCS.SetLogType(logType)
+	logCS.SetSummary(summary)
+	return logCS.Flush(r.builder.LogAccumulator)
+}
+
+func populateRealisticTimelineInspection(ctx context.Context, baseTime time.Time) error {
+	metadataSet := khictx.MustGetValue(ctx, inspectionmetadata.MapContextKey)
+	if header, found := typedmap.Get(metadataSet, inspectionmetadata.HeaderMetadataKey); found && header != nil {
+		header.StartTimeUnixSeconds = baseTime.Unix()
+		header.EndTimeUnixSeconds = baseTime.Add(1 * time.Hour).Unix()
+	}
+
+	rec := &timelineFixtureRecorder{
+		baseTime: baseTime,
+		idGen:    khictx.MustGetValue(ctx, inspectioncore.IDGenerator),
+		builder:  khictx.MustGetValue(ctx, inspectioncore.Builder),
+	}
+
+	nodePath := rec.k8sPath("core/v1", "node", "cluster-scope", "gke-prod-default-pool-a1b2c3")
+	nodeReadyCond := rec.childPath(nodePath, "Ready", k8saudit.TimelineTypeResourceCondition)
+	deployPath := rec.k8sPath("apps/v1", "deployment", "default", "frontend-web")
+
+	pod1Path := rec.k8sPath("core/v1", "pod", "default", "frontend-web-6d8f9b-x7k2p")
+	pod1Phase := rec.childPath(pod1Path, "phase", k8saudit.TimelineTypePodPhase)
+	pod1Container := rec.childPath(pod1Path, "app", k8saudit.TimelineTypeContainer)
+	pod1Endpoint := rec.childPath(pod1Path, "default/frontend-web", k8saudit.TimelineTypeEndpointSlice)
+
+	pod2Path := rec.k8sPath("core/v1", "pod", "default", "frontend-web-7c9a4d-m9q4w")
+	pod2Phase := rec.childPath(pod2Path, "phase", k8saudit.TimelineTypePodPhase)
+	pod2Container := rec.childPath(pod2Path, "app", k8saudit.TimelineTypeContainer)
+	pod2Endpoint := rec.childPath(pod2Path, "default/frontend-web", k8saudit.TimelineTypeEndpointSlice)
+
+	dnsPodPath := rec.k8sPath("core/v1", "pod", "kube-system", "kube-dns-5b7c8d-z2v8n")
+	dnsContainer := rec.childPath(dnsPodPath, "kubedns", k8saudit.TimelineTypeContainer)
+
+	// Node lifecycle & temporary pressure.
+	rec.addRevision(0*time.Minute, nodePath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "system:node:gke-prod", "Node registered", inspectioncore.SeverityInfo)
+	rec.addRevision(0*time.Minute, nodeReadyCond, k8saudit.RevisionStateConditionTrue, k8saudit.VerbStatusTrue, "kubelet", "Node Ready=True", inspectioncore.SeverityInfo)
+	rec.addRevision(24*time.Minute, nodeReadyCond, k8saudit.RevisionStateConditionFalse, k8saudit.VerbStatusFalse, "kubelet", "MemoryPressure detected", inspectioncore.SeverityWarning)
+	rec.addEvent(24*time.Minute+30*time.Second, nodePath, inspectioncore.SeverityWarning, "SystemOOM: host memory pressure high")
+	rec.addRevision(34*time.Minute, nodeReadyCond, k8saudit.RevisionStateConditionTrue, k8saudit.VerbStatusTrue, "kubelet", "Node Ready=True recovered", inspectioncore.SeverityInfo)
+
+	// Deployment rollout.
+	rec.addRevision(2*time.Minute, deployPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "ci-deployer@example.com", "Create deployment frontend-web", inspectioncore.SeverityInfo)
+	rec.addRevision(15*time.Minute, deployPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbUpdate, "ci-deployer@example.com", "Scale deployment replicas", inspectioncore.SeverityInfo)
+	rec.addEvent(26*time.Minute, deployPath, inspectioncore.SeverityWarning, "ReplicaSet updated after pod OOM termination")
+	rec.addRevision(30*time.Minute, deployPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbPatch, "deployment-controller", "Deployment status available", inspectioncore.SeverityInfo)
+
+	// Pod 1: Created -> Running -> OOMKilled -> Deleted.
+	rec.addRevision(2*time.Minute+15*time.Second, pod1Path, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "replicaset-controller", "Pod created", inspectioncore.SeverityInfo)
+	rec.addRevision(2*time.Minute+15*time.Second, pod1Phase, k8saudit.RevisionStatePodPhasePending, k8saudit.VerbCreate, "kube-scheduler", "Pod pending", inspectioncore.SeverityInfo)
+	rec.addRevision(2*time.Minute+40*time.Second, pod1Phase, k8saudit.RevisionStatePodPhaseScheduled, k8saudit.VerbUpdate, "kube-scheduler", "Successfully assigned pod to node", inspectioncore.SeverityInfo)
+	rec.addRevision(2*time.Minute+45*time.Second, pod1Container, k8saudit.RevisionStateContainerWaiting, k8saudit.VerbCreate, "kubelet", "Pulling container image", inspectioncore.SeverityInfo)
+	rec.addRevision(3*time.Minute+30*time.Second, pod1Phase, k8saudit.RevisionStatePodPhaseRunning, k8saudit.VerbReady, "kubelet", "Pod running", inspectioncore.SeverityInfo)
+	rec.addRevision(3*time.Minute+30*time.Second, pod1Container, k8saudit.RevisionStateContainerRunningNonReady, k8saudit.VerbNonReady, "kubelet", "Container started", inspectioncore.SeverityInfo)
+	rec.addRevision(4*time.Minute+30*time.Second, pod1Container, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "Readiness probe succeeded", inspectioncore.SeverityInfo)
+	rec.addRevision(4*time.Minute+30*time.Second, pod1Endpoint, k8saudit.RevisionStateEndpointReady, k8saudit.VerbReady, "endpointslice-controller", "Endpoint ready", inspectioncore.SeverityInfo)
+	rec.addEvent(12*time.Minute, pod1Container, inspectioncore.SeverityInfo, "GET /api/v1/checkout 200 OK")
+	rec.addEvent(20*time.Minute, pod1Container, inspectioncore.SeverityWarning, "High heap allocation rate detected")
+	rec.addEvent(25*time.Minute, pod1Container, inspectioncore.SeverityError, "OOMKilled: container app exceeded memory limit 512Mi")
+	rec.addRevision(25*time.Minute+10*time.Second, pod1Container, k8saudit.RevisionStateContainerTerminatedWithError, k8saudit.VerbDelete, "kubelet", "Container exited with code 137", inspectioncore.SeverityError)
+	rec.addRevision(25*time.Minute+15*time.Second, pod1Endpoint, k8saudit.RevisionStateEndpointUnready, k8saudit.VerbNonReady, "endpointslice-controller", "Endpoint unready", inspectioncore.SeverityWarning)
+	rec.addRevision(25*time.Minute+30*time.Second, pod1Phase, k8saudit.RevisionStatePodPhaseFailed, k8saudit.VerbDelete, "kubelet", "Pod failed", inspectioncore.SeverityError)
+	rec.addRevision(26*time.Minute, pod1Path, k8saudit.RevisionStateK8sResourceDeleting, k8saudit.VerbDelete, "replicaset-controller", "Pod terminating", inspectioncore.SeverityWarning)
+	rec.addRevision(26*time.Minute, pod1Endpoint, k8saudit.RevisionStateEndpointTerminating, k8saudit.VerbTerminating, "endpointslice-controller", "Endpoint terminating", inspectioncore.SeverityWarning)
+	rec.addRevision(28*time.Minute, pod1Path, k8saudit.RevisionStateK8sResourceDeleted, k8saudit.VerbDelete, "kubelet", "Pod deleted", inspectioncore.SeverityInfo)
+
+	// Pod 2: Replacement pod Created -> Scheduled -> Running -> Ready.
+	rec.addRevision(26*time.Minute+15*time.Second, pod2Path, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "replicaset-controller", "Replacement pod created", inspectioncore.SeverityInfo)
+	rec.addRevision(26*time.Minute+15*time.Second, pod2Phase, k8saudit.RevisionStatePodPhasePending, k8saudit.VerbCreate, "kube-scheduler", "Pod pending", inspectioncore.SeverityInfo)
+	rec.addRevision(26*time.Minute+45*time.Second, pod2Phase, k8saudit.RevisionStatePodPhaseScheduled, k8saudit.VerbUpdate, "kube-scheduler", "Scheduled replacement pod", inspectioncore.SeverityInfo)
+	rec.addRevision(27*time.Minute, pod2Container, k8saudit.RevisionStateContainerWaiting, k8saudit.VerbCreate, "kubelet", "Container waiting", inspectioncore.SeverityInfo)
+	rec.addRevision(28*time.Minute, pod2Phase, k8saudit.RevisionStatePodPhaseRunning, k8saudit.VerbReady, "kubelet", "Pod running", inspectioncore.SeverityInfo)
+	rec.addRevision(28*time.Minute, pod2Container, k8saudit.RevisionStateContainerRunningNonReady, k8saudit.VerbNonReady, "kubelet", "Container starting", inspectioncore.SeverityInfo)
+	rec.addRevision(29*time.Minute+30*time.Second, pod2Container, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "Readiness probe succeeded", inspectioncore.SeverityInfo)
+	rec.addRevision(29*time.Minute+30*time.Second, pod2Endpoint, k8saudit.RevisionStateEndpointReady, k8saudit.VerbReady, "endpointslice-controller", "Endpoint ready", inspectioncore.SeverityInfo)
+	rec.addEvent(36*time.Minute, pod2Container, inspectioncore.SeverityInfo, "GET /api/v1/checkout 200 OK")
+	rec.addEvent(48*time.Minute, pod2Container, inspectioncore.SeverityInfo, "GET /healthz 200 OK")
+
+	// kube-system DNS pod.
+	rec.addRevision(0*time.Minute, dnsPodPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "kubelet", "kube-dns pod active", inspectioncore.SeverityInfo)
+	rec.addRevision(0*time.Minute, dnsContainer, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "kubedns container ready", inspectioncore.SeverityInfo)
+	rec.addEvent(25*time.Minute+20*time.Second, dnsContainer, inspectioncore.SeverityWarning, "Transient DNS lookup retry during node memory pressure")
+	rec.addEvent(40*time.Minute, dnsContainer, inspectioncore.SeverityInfo, "DNS cache stats healthy")
+
+	return rec.err
+}
 
 func setupRealisticTimelineTestServer(t *testing.T) (*coreinspection.InspectionTaskServer, string) {
 	t.Helper()
@@ -61,247 +235,7 @@ func setupRealisticTimelineTestServer(t *testing.T) (*coreinspection.InspectionT
 				if taskMode == inspectioncore.TaskModeDryRun {
 					return struct{}{}, nil
 				}
-				metadataSet := khictx.MustGetValue(ctx, inspectionmetadata.MapContextKey)
-				if header, found := typedmap.Get(metadataSet, inspectionmetadata.HeaderMetadataKey); found && header != nil {
-					header.StartTimeUnixSeconds = baseTime.Unix()
-					header.EndTimeUnixSeconds = baseTime.Add(1 * time.Hour).Unix()
-				}
-
-				idGen := khictx.MustGetValue(ctx, inspectioncore.IDGenerator)
-				builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
-				tlAcc := builder.TimelineAccumulator
-
-				k8sPath := func(apiVersion, kind, namespace, name string) *khifilev6.TimelinePath {
-					return tlAcc.GetPath(nil,
-						khifilev6.PathSegment{Name: apiVersion, Type: inspectioncore.TimelineTypeAPIVersion},
-						khifilev6.PathSegment{Name: kind, Type: inspectioncore.TimelineTypeKind},
-						khifilev6.PathSegment{Name: namespace, Type: inspectioncore.TimelineTypeNamespace},
-						khifilev6.PathSegment{Name: name, Type: inspectioncore.TimelineTypeResource},
-					)
-				}
-
-				nodePath := k8sPath("core/v1", "node", "cluster-scope", "gke-prod-default-pool-a1b2c3")
-				nodeReadyCond := tlAcc.GetPath(nodePath, khifilev6.PathSegment{Name: "Ready", Type: k8saudit.TimelineTypeResourceCondition})
-
-				deployPath := k8sPath("apps/v1", "deployment", "default", "frontend-web")
-
-				pod1Path := k8sPath("core/v1", "pod", "default", "frontend-web-6d8f9b-x7k2p")
-				pod1Phase := tlAcc.GetPath(pod1Path, khifilev6.PathSegment{Name: "phase", Type: k8saudit.TimelineTypePodPhase})
-				pod1Container := tlAcc.GetPath(pod1Path, khifilev6.PathSegment{Name: "app", Type: k8saudit.TimelineTypeContainer})
-				pod1Endpoint := tlAcc.GetPath(pod1Path, khifilev6.PathSegment{Name: "default/frontend-web", Type: k8saudit.TimelineTypeEndpointSlice})
-
-				pod2Path := k8sPath("core/v1", "pod", "default", "frontend-web-7c9a4d-m9q4w")
-				pod2Phase := tlAcc.GetPath(pod2Path, khifilev6.PathSegment{Name: "phase", Type: k8saudit.TimelineTypePodPhase})
-				pod2Container := tlAcc.GetPath(pod2Path, khifilev6.PathSegment{Name: "app", Type: k8saudit.TimelineTypeContainer})
-				pod2Endpoint := tlAcc.GetPath(pod2Path, khifilev6.PathSegment{Name: "default/frontend-web", Type: k8saudit.TimelineTypeEndpointSlice})
-
-				dnsPodPath := k8sPath("core/v1", "pod", "kube-system", "kube-dns-5b7c8d-z2v8n")
-				dnsContainer := tlAcc.GetPath(dnsPodPath, khifilev6.PathSegment{Name: "kubedns", Type: k8saudit.TimelineTypeContainer})
-
-				recordRevision := func(offset time.Duration, path *khifilev6.TimelinePath, state *pb.RevisionState, verb *pb.Verb, principal, summary string, sev *pb.Severity) error {
-					ts := baseTime.Add(offset)
-					manifestYAML := strings.Join([]string{
-						"metadata:",
-						"  managedFields:",
-						"    - manager: kubelet",
-						"      operation: Update",
-						"spec:",
-						"  principal: " + principal,
-						"status:",
-						"  summary: " + summary,
-					}, "\n")
-					node, err := structured.FromYAML(manifestYAML)
-					if err != nil {
-						return err
-					}
-					l := log.NewLogWithTimestamp(idGen, structured.NewNodeReader(node), ts)
-					logCS, err := khifilev6.NewLogChangeSet(l)
-					if err != nil {
-						return err
-					}
-					logCS.SetTimestamp(ts)
-					logCS.SetSeverity(sev)
-					logCS.SetLogType(k8saudit.LogTypeAudit)
-					logCS.SetSummary(summary)
-					if err := logCS.Flush(builder.LogAccumulator); err != nil {
-						return err
-					}
-
-					tlCS := khifilev6.NewTimelineChangeSet(l)
-					defer tlCS.Release()
-					tlCS.AddRevision(path, &khifilev6.StagingRevision{
-						ChangedTime:  ts,
-						ResourceBody: node,
-						Principal:    principal,
-						VerbType:     verb,
-						StateType:    state,
-					})
-					return tlCS.Flush(tlAcc, builder.LogAccumulator)
-				}
-
-				recordEvent := func(offset time.Duration, path *khifilev6.TimelinePath, sev *pb.Severity, summary string) error {
-					ts := baseTime.Add(offset)
-					node, err := structured.FromYAML("message: ok")
-					if err != nil {
-						return err
-					}
-					l := log.NewLogWithTimestamp(idGen, structured.NewNodeReader(node), ts)
-					logCS, err := khifilev6.NewLogChangeSet(l)
-					if err != nil {
-						return err
-					}
-					logCS.SetTimestamp(ts)
-					logCS.SetSeverity(sev)
-					logCS.SetLogType(k8saudit.LogTypeEvent)
-					logCS.SetSummary(summary)
-					if err := logCS.Flush(builder.LogAccumulator); err != nil {
-						return err
-					}
-
-					tlCS := khifilev6.NewTimelineChangeSet(l)
-					defer tlCS.Release()
-					tlCS.AddEvent(path)
-					return tlCS.Flush(tlAcc, builder.LogAccumulator)
-				}
-
-				steps := []func() error{
-					// Node lifecycle & temporary pressure.
-					func() error {
-						return recordRevision(0*time.Minute, nodePath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "system:node:gke-prod", "Node registered", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(0*time.Minute, nodeReadyCond, k8saudit.RevisionStateConditionTrue, k8saudit.VerbStatusTrue, "kubelet", "Node Ready=True", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(24*time.Minute, nodeReadyCond, k8saudit.RevisionStateConditionFalse, k8saudit.VerbStatusFalse, "kubelet", "MemoryPressure detected", inspectioncore.SeverityWarning)
-					},
-					func() error {
-						return recordEvent(24*time.Minute+30*time.Second, nodePath, inspectioncore.SeverityWarning, "SystemOOM: host memory pressure high")
-					},
-					func() error {
-						return recordRevision(34*time.Minute, nodeReadyCond, k8saudit.RevisionStateConditionTrue, k8saudit.VerbStatusTrue, "kubelet", "Node Ready=True recovered", inspectioncore.SeverityInfo)
-					},
-
-					// Deployment rollout.
-					func() error {
-						return recordRevision(2*time.Minute, deployPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "ci-deployer@example.com", "Create deployment frontend-web", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(15*time.Minute, deployPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbUpdate, "ci-deployer@example.com", "Scale deployment replicas", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordEvent(26*time.Minute, deployPath, inspectioncore.SeverityWarning, "ReplicaSet updated after pod OOM termination")
-					},
-					func() error {
-						return recordRevision(30*time.Minute, deployPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbPatch, "deployment-controller", "Deployment status available", inspectioncore.SeverityInfo)
-					},
-
-					// Pod 1: Created -> Running -> OOMKilled -> Deleted.
-					func() error {
-						return recordRevision(2*time.Minute+15*time.Second, pod1Path, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "replicaset-controller", "Pod created", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(2*time.Minute+15*time.Second, pod1Phase, k8saudit.RevisionStatePodPhasePending, k8saudit.VerbCreate, "kube-scheduler", "Pod pending", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(2*time.Minute+40*time.Second, pod1Phase, k8saudit.RevisionStatePodPhaseScheduled, k8saudit.VerbUpdate, "kube-scheduler", "Successfully assigned pod to node", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(2*time.Minute+45*time.Second, pod1Container, k8saudit.RevisionStateContainerWaiting, k8saudit.VerbCreate, "kubelet", "Pulling container image", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(3*time.Minute+30*time.Second, pod1Phase, k8saudit.RevisionStatePodPhaseRunning, k8saudit.VerbReady, "kubelet", "Pod running", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(3*time.Minute+30*time.Second, pod1Container, k8saudit.RevisionStateContainerRunningNonReady, k8saudit.VerbNonReady, "kubelet", "Container started", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(4*time.Minute+30*time.Second, pod1Container, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "Readiness probe succeeded", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(4*time.Minute+30*time.Second, pod1Endpoint, k8saudit.RevisionStateEndpointReady, k8saudit.VerbReady, "endpointslice-controller", "Endpoint ready", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordEvent(12*time.Minute, pod1Container, inspectioncore.SeverityInfo, "GET /api/v1/checkout 200 OK")
-					},
-					func() error {
-						return recordEvent(20*time.Minute, pod1Container, inspectioncore.SeverityWarning, "High heap allocation rate detected")
-					},
-					func() error {
-						return recordEvent(25*time.Minute, pod1Container, inspectioncore.SeverityError, "OOMKilled: container app exceeded memory limit 512Mi")
-					},
-					func() error {
-						return recordRevision(25*time.Minute+10*time.Second, pod1Container, k8saudit.RevisionStateContainerTerminatedWithError, k8saudit.VerbDelete, "kubelet", "Container exited with code 137", inspectioncore.SeverityError)
-					},
-					func() error {
-						return recordRevision(25*time.Minute+15*time.Second, pod1Endpoint, k8saudit.RevisionStateEndpointUnready, k8saudit.VerbNonReady, "endpointslice-controller", "Endpoint unready", inspectioncore.SeverityWarning)
-					},
-					func() error {
-						return recordRevision(25*time.Minute+30*time.Second, pod1Phase, k8saudit.RevisionStatePodPhaseFailed, k8saudit.VerbDelete, "kubelet", "Pod failed", inspectioncore.SeverityError)
-					},
-					func() error {
-						return recordRevision(26*time.Minute, pod1Path, k8saudit.RevisionStateK8sResourceDeleting, k8saudit.VerbDelete, "replicaset-controller", "Pod terminating", inspectioncore.SeverityWarning)
-					},
-					func() error {
-						return recordRevision(26*time.Minute, pod1Endpoint, k8saudit.RevisionStateEndpointTerminating, k8saudit.VerbTerminating, "endpointslice-controller", "Endpoint terminating", inspectioncore.SeverityWarning)
-					},
-					func() error {
-						return recordRevision(28*time.Minute, pod1Path, k8saudit.RevisionStateK8sResourceDeleted, k8saudit.VerbDelete, "kubelet", "Pod deleted", inspectioncore.SeverityInfo)
-					},
-
-					// Pod 2: Replacement pod Created -> Scheduled -> Running -> Ready.
-					func() error {
-						return recordRevision(26*time.Minute+15*time.Second, pod2Path, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "replicaset-controller", "Replacement pod created", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(26*time.Minute+15*time.Second, pod2Phase, k8saudit.RevisionStatePodPhasePending, k8saudit.VerbCreate, "kube-scheduler", "Pod pending", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(26*time.Minute+45*time.Second, pod2Phase, k8saudit.RevisionStatePodPhaseScheduled, k8saudit.VerbUpdate, "kube-scheduler", "Scheduled replacement pod", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(27*time.Minute, pod2Container, k8saudit.RevisionStateContainerWaiting, k8saudit.VerbCreate, "kubelet", "Container waiting", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(28*time.Minute, pod2Phase, k8saudit.RevisionStatePodPhaseRunning, k8saudit.VerbReady, "kubelet", "Pod running", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(28*time.Minute, pod2Container, k8saudit.RevisionStateContainerRunningNonReady, k8saudit.VerbNonReady, "kubelet", "Container starting", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(29*time.Minute+30*time.Second, pod2Container, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "Readiness probe succeeded", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(29*time.Minute+30*time.Second, pod2Endpoint, k8saudit.RevisionStateEndpointReady, k8saudit.VerbReady, "endpointslice-controller", "Endpoint ready", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordEvent(36*time.Minute, pod2Container, inspectioncore.SeverityInfo, "GET /api/v1/checkout 200 OK")
-					},
-					func() error {
-						return recordEvent(48*time.Minute, pod2Container, inspectioncore.SeverityInfo, "GET /healthz 200 OK")
-					},
-
-					// kube-system DNS pod.
-					func() error {
-						return recordRevision(0*time.Minute, dnsPodPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "kubelet", "kube-dns pod active", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordRevision(0*time.Minute, dnsContainer, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "kubedns container ready", inspectioncore.SeverityInfo)
-					},
-					func() error {
-						return recordEvent(25*time.Minute+20*time.Second, dnsContainer, inspectioncore.SeverityWarning, "Transient DNS lookup retry during node memory pressure")
-					},
-					func() error {
-						return recordEvent(40*time.Minute, dnsContainer, inspectioncore.SeverityInfo, "DNS cache stats healthy")
-					},
-				}
-
-				for _, step := range steps {
-					if err := step(); err != nil {
-						return struct{}{}, err
-					}
-				}
-				return struct{}{}, nil
+				return struct{}{}, populateRealisticTimelineInspection(ctx, baseTime)
 			}
 		},
 		coretask.ProvidesTag(inspectiontaskbase.TagTimelineMapper),
