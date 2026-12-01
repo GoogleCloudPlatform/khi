@@ -49,7 +49,7 @@ const (
 type Namespace uint32
 
 // Generator generates unique IDs for different namespaces.
-// It is safe for concurrent use.
+// Callers must construct instances with NewGenerator so ServerString starts at ServerStringIDBase; Generator is safe for concurrent use.
 type Generator struct {
 	counters [namespaceMax]nsCounter
 }
@@ -67,7 +67,7 @@ func NewGenerator() *Generator {
 }
 
 // New allocates a fresh uint32 ID in the given namespace.
-// IDs start from 1 (or ServerStringIDBase + 1 for ServerString).
+// On a Generator created by NewGenerator, IDs start from 1 (or ServerStringIDBase + 1 for ServerString); New panics if ns is outside the valid namespace range.
 func (g *Generator) New(ns Namespace) uint32 {
 	if ns >= namespaceMax {
 		panic("invalid namespace")
@@ -76,6 +76,7 @@ func (g *Generator) New(ns Namespace) uint32 {
 }
 
 // Set sets the current value of the ID counter for the given namespace.
+// The next New call for ns returns value + 1, and Set panics if ns is outside the valid namespace range.
 func (g *Generator) Set(ns Namespace, value uint32) {
 	if ns >= namespaceMax {
 		panic("invalid namespace")

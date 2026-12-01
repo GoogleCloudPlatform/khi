@@ -106,3 +106,47 @@ func TestGenerator(t *testing.T) {
 		}
 	})
 }
+
+// TestGeneratorInvalidNamespace verifies that New and Set panic when given an out-of-range namespace.
+func TestGeneratorInvalidNamespace(t *testing.T) {
+	testCases := []struct {
+		name      string
+		call      func(gen *Generator)
+		wantPanic string
+	}{
+		// Panics with invalid namespace when New receives namespaceMax.
+		{
+			name: "New at namespaceMax",
+			call: func(gen *Generator) {
+				gen.New(namespaceMax)
+			},
+			wantPanic: "invalid namespace",
+		},
+		// Panics with invalid namespace when Set receives namespaceMax.
+		{
+			name: "Set at namespaceMax",
+			call: func(gen *Generator) {
+				gen.Set(namespaceMax, 1)
+			},
+			wantPanic: "invalid namespace",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gen := NewGenerator()
+
+			var got any
+			func() {
+				defer func() {
+					got = recover()
+				}()
+				tc.call(gen)
+			}()
+
+			if got != tc.wantPanic {
+				t.Errorf("panic = %v, want %q", got, tc.wantPanic)
+			}
+		})
+	}
+}
