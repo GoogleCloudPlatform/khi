@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package flag provides helper functions to parse command-line arguments and environment variables.
+// It mirrors the standard library flag package while supporting environment variables as a fallback and dumping resolved flag values.
+// Package-level helpers operate on shared global state and are not safe for concurrent use.
 package flag
 
 import (
@@ -24,16 +27,14 @@ import (
 	"strings"
 )
 
-// This package provides helper functions to parse command line arguments and environment variables.
-// It provides functions similar to the standard `flag` package, but with added functionality to handle environment variables as a fallback.  The package also provides a mechanism to dump all parsed flag values.
-
-var flagParsed bool = false
-var flagParsers []FlagParser = []FlagParser{}
-var flagValueDumper []FlagValueDumper = []FlagValueDumper{}
-
-var envFalsyValues map[string]struct{} = map[string]struct{}{
-	"false": {},
-}
+var (
+	flagParsed       bool
+	flagParsers      []FlagParser
+	flagValueDumpers []FlagValueDumper
+	envFalsyValues   = map[string]struct{}{
+		"false": {},
+	}
+)
 
 // FlagParser parses a registered flag value from command-line arguments or environment variables.
 type FlagParser func() error
@@ -42,11 +43,11 @@ type FlagParser func() error
 type FlagValueDumper func() string
 
 // Parse parses command-line flags and resolves any fallback environment variables.
+// It runs registered parsers in registration order, stops on the first error, and sets Parsed to true only when all parsers succeed.
 func Parse() error {
 	flag.Parse()
 	for _, parser := range flagParsers {
-		err := parser()
-		if err != nil {
+		if err := parser(); err != nil {
 			return err
 		}
 	}
@@ -54,25 +55,27 @@ func Parse() error {
 	return nil
 }
 
-// Parsed reports whether Parse has been called.
+// Parsed reports whether Parse has completed without error since startup or the last Reset.
 func Parsed() bool {
 	return flagParsed
 }
 
-// Reset clears all registered flag parsers and value dumpers.
+// Reset clears all registered flag parsers and value dumpers and resets parsed state.
+// It does not reset stdlib flag.CommandLine.
 func Reset() {
 	flagParsed = false
-	flagParsers = []FlagParser{}
-	flagValueDumper = []FlagValueDumper{}
+	flagParsers = nil
+	flagValueDumpers = nil
 }
 
 // DumpAll logs all registered flag names and their resolved values.
 func DumpAll(ctx context.Context) {
-	setting := ""
-	for _, dumper := range flagValueDumper {
-		setting += dumper() + "\n"
+	var builder strings.Builder
+	for _, dumper := range flagValueDumpers {
+		builder.WriteString(dumper())
+		builder.WriteByte('\n')
 	}
-	slog.InfoContext(ctx, setting)
+	slog.InfoContext(ctx, builder.String())
 }
 
 // PrintDefaults prints usage defaults for all registered command-line flags.
@@ -80,146 +83,96 @@ func PrintDefaults() {
 	flag.PrintDefaults()
 }
 
-// String is a similar to flag.String but it also parse value from specified environment variable when the parameter was not provided explicitly on command line argument.
-// Environment variables are ignored when the given envKey is an empty string.
+// String defines a string flag with the specified name, default value, and usage string, falling back to envKey when omitted on the command line.
+// Environment variables are ignored when envKey is empty.
 func String(name string, value string, usage string, envKey string) *string {
-	result := value
-	resultPtr := &result
-	if envKey != "" {
-		usage = fmt.Sprintf("%s [environment variable key: \"%s\"]", usage, envKey)
-	}
-	fromCmdArgs := flag.String(name, value, usage)
-	flagParsers = append(flagParsers, func() error {
-		providedFromCmdArgs, err := isProvidedFromCommandlineArgs(name)
-		if err != nil {
-			return err
-		}
-		if providedFromCmdArgs {
-			*resultPtr = *fromCmdArgs
-		} else if isProvidedFromEnvironmentVariable(envKey) {
-			*resultPtr = os.Getenv(envKey)
-		}
-		return nil
+	cmdValue := flag.String(name, value, formatUsageWithEnvKey(usage, envKey))
+	return registerFlag(name, value, envKey, cmdValue, func(envValue string) (string, error) {
+		return envValue, nil
 	})
-	flagValueDumper = append(flagValueDumper, func() string {
-		return fmt.Sprintf("%s: %v", name, *resultPtr)
-	})
-	return resultPtr
 }
 
-// Bool is a similar to flag.Bool but it also parse value from specified environment variable when the parameter was not provided explicitly on command line argument.
-// Environment variables are ignored when the given envKey is an empty string.
+// Bool defines a bool flag with the specified name, default value, and usage string, falling back to envKey when omitted on the command line.
+// Environment variables are ignored when envKey is empty; when set, case-insensitive "false" evaluates to false and any other value (including "") evaluates to true.
 func Bool(name string, value bool, usage string, envKey string) *bool {
-	result := value
-	resultPtr := &result
-	if envKey != "" {
-		usage = fmt.Sprintf("%s [environment variable key: \"%s\"]", usage, envKey)
-	}
-	fromCmdArgs := flag.Bool(name, value, usage)
-	flagParsers = append(flagParsers, func() error {
-		providedFromCmdArgs, err := isProvidedFromCommandlineArgs(name)
-		if err != nil {
-			return err
+	cmdValue := flag.Bool(name, value, formatUsageWithEnvKey(usage, envKey))
+	return registerFlag(name, value, envKey, cmdValue, func(envValue string) (bool, error) {
+		if _, found := envFalsyValues[strings.ToLower(envValue)]; found {
+			return false, nil
 		}
-		if providedFromCmdArgs {
-			*resultPtr = *fromCmdArgs
-		} else if isProvidedFromEnvironmentVariable(envKey) {
-			value := os.Getenv(envKey)
-			if _, found := envFalsyValues[strings.ToLower(value)]; found {
-				*resultPtr = false
-			} else {
-				*resultPtr = true
-			}
-		}
-		return nil
+		return true, nil
 	})
-	flagValueDumper = append(flagValueDumper, func() string {
-		return fmt.Sprintf("%s: %v", name, *resultPtr)
-	})
-	return resultPtr
 }
 
-// Int is a similar to flag.Int but it also parse value from specified environment variable when the parameter was not provided explicitly on command line argument.
-// Environment variables are ignored when the given envKey is an empty string.
+// Int defines an int flag with the specified name, default value, and usage string, falling back to envKey when omitted on the command line.
+// Environment variables are ignored when envKey is empty.
 func Int(name string, value int, usage string, envKey string) *int {
-	result := value
-	resultPtr := &result
-	if envKey != "" {
-		usage = fmt.Sprintf("%s [environment variable key: \"%s\"]", usage, envKey)
-	}
-	fromCmdArgs := flag.Int(name, value, usage)
-	flagParsers = append(flagParsers, func() error {
-		providedFromCmdArgs, err := isProvidedFromCommandlineArgs(name)
+	cmdValue := flag.Int(name, value, formatUsageWithEnvKey(usage, envKey))
+	return registerFlag(name, value, envKey, cmdValue, func(envValue string) (int, error) {
+		intEnv, err := strconv.Atoi(envValue)
 		if err != nil {
-			return err
+			return 0, fmt.Errorf("failed to parse int environment variable %q for flag %q: %w", envKey, name, err)
 		}
-		if providedFromCmdArgs {
-			*resultPtr = *fromCmdArgs
-		} else if isProvidedFromEnvironmentVariable(envKey) {
-			envValue := os.Getenv(envKey)
-			intEnv, err := strconv.ParseInt(envValue, 10, 64)
-			if err != nil {
-				return err
-			}
-			*resultPtr = int(intEnv)
-		}
-		return nil
+		return intEnv, nil
 	})
-	flagValueDumper = append(flagValueDumper, func() string {
-		return fmt.Sprintf("%s: %v", name, *resultPtr)
-	})
-	return resultPtr
 }
 
-// Float64 is similar to flag.Float64 but it also parses value from specified environment variable when the parameter was not provided explicitly on command line argument.
-// Environment variables are ignored when the given envKey is an empty string.
+// Float64 defines a float64 flag with the specified name, default value, and usage string, falling back to envKey when omitted on the command line.
+// Environment variables are ignored when envKey is empty.
 func Float64(name string, value float64, usage string, envKey string) *float64 {
-	result := value
-	resultPtr := &result
-	if envKey != "" {
-		usage = fmt.Sprintf("%s [environment variable key: \"%s\"]", usage, envKey)
-	}
-	fromCmdArgs := flag.Float64(name, value, usage)
-	flagParsers = append(flagParsers, func() error {
-		providedFromCmdArgs, err := isProvidedFromCommandlineArgs(name)
+	cmdValue := flag.Float64(name, value, formatUsageWithEnvKey(usage, envKey))
+	return registerFlag(name, value, envKey, cmdValue, func(envValue string) (float64, error) {
+		floatEnv, err := strconv.ParseFloat(envValue, 64)
 		if err != nil {
-			return err
+			return 0, fmt.Errorf("failed to parse float64 environment variable %q for flag %q: %w", envKey, name, err)
 		}
-		if providedFromCmdArgs {
-			*resultPtr = *fromCmdArgs
-		} else if isProvidedFromEnvironmentVariable(envKey) {
-			envValue := os.Getenv(envKey)
-			floatEnv, err := strconv.ParseFloat(envValue, 64)
+		return floatEnv, nil
+	})
+}
+
+func registerFlag[T any](name string, defaultValue T, envKey string, cmdValue *T, parseEnv func(string) (T, error)) *T {
+	result := defaultValue
+	resultPtr := &result
+	flagParsers = append(flagParsers, func() error {
+		if isProvidedFromCommandLineArgs(name) {
+			*resultPtr = *cmdValue
+			return nil
+		}
+		if envValue, found := lookupEnvValue(envKey); found {
+			parsedValue, err := parseEnv(envValue)
 			if err != nil {
 				return err
 			}
-			*resultPtr = floatEnv
+			*resultPtr = parsedValue
 		}
 		return nil
 	})
-	flagValueDumper = append(flagValueDumper, func() string {
+	flagValueDumpers = append(flagValueDumpers, func() string {
 		return fmt.Sprintf("%s: %v", name, *resultPtr)
 	})
 	return resultPtr
 }
 
-func isProvidedFromCommandlineArgs(key string) (bool, error) {
-	if !flag.Parsed() {
-		return false, fmt.Errorf("command line arguments are not yet parsed")
+func formatUsageWithEnvKey(usage string, envKey string) string {
+	if envKey == "" {
+		return usage
 	}
+	return fmt.Sprintf("%s [environment variable key: \"%s\"]", usage, envKey)
+}
+
+func isProvidedFromCommandLineArgs(flagName string) bool {
 	found := false
 	flag.Visit(func(f *flag.Flag) {
-		if f.Name == key {
+		if f.Name == flagName {
 			found = true
 		}
 	})
-	return found, nil
+	return found
 }
 
-func isProvidedFromEnvironmentVariable(key string) bool {
-	if key == "" {
-		return false
+func lookupEnvValue(envKey string) (string, bool) {
+	if envKey == "" {
+		return "", false
 	}
-	_, found := os.LookupEnv(key)
-	return found
+	return os.LookupEnv(envKey)
 }
