@@ -120,7 +120,7 @@ func TestGetValue(t *testing.T) {
 	// Returns an error wrapping khierrors.ErrNotFound and a nil value when an untyped nil interface is stored.
 	t.Run("untyped nil interface value", func(t *testing.T) {
 		var nilReader io.Reader
-		ctx := khictx.WithValue(context.Background(), readerKey, nilReader)
+		ctx := context.WithValue(context.Background(), readerKey, nilReader)
 
 		got, err := khictx.GetValue(ctx, readerKey)
 
@@ -136,7 +136,7 @@ func TestGetValue(t *testing.T) {
 	})
 }
 
-// TestWithValue verifies context storage and nil-pointer error logging for concrete and interface keys.
+// TestWithValue verifies context storage and nil-value error logging for concrete and interface keys.
 func TestWithValue(t *testing.T) {
 	stringKey := typedmap.NewTypedKey[string]("string-key")
 	pointerKey := typedmap.NewTypedKey[*string]("pointer-key")
@@ -219,6 +219,38 @@ func TestWithValue(t *testing.T) {
 		}
 		if got != typedNil {
 			t.Errorf("GetValue() = %v, want %v", got, typedNil)
+		}
+		logs := handler.logs()
+		if len(logs) != 1 {
+			t.Fatalf("WithValue() logged %d records, want 1: %+v", len(logs), logs)
+		}
+		if logs[0].level != slog.LevelError {
+			t.Errorf("WithValue() log level = %v, want %v", logs[0].level, slog.LevelError)
+		}
+		if !strings.Contains(logs[0].message, "reader-key") || !strings.Contains(logs[0].message, "io.Reader") {
+			t.Errorf("WithValue() log message = %q, want substrings %q and %q", logs[0].message, "reader-key", "io.Reader")
+		}
+		if strings.Contains(logs[0].message, "<nil>") {
+			t.Errorf("WithValue() log message = %q, must not contain %q", logs[0].message, "<nil>")
+		}
+	})
+
+	// Logs an error naming the interface type when storing an untyped nil interface value and leaves GetValue returning khierrors.ErrNotFound.
+	t.Run("untyped nil interface value", func(t *testing.T) {
+		handler := installRecordingLogger(t)
+		var nilReader io.Reader
+
+		ctx := khictx.WithValue(context.Background(), readerKey, nilReader)
+
+		got, err := khictx.GetValue(ctx, readerKey)
+		if err == nil {
+			t.Fatal("GetValue() error = nil, want non-nil")
+		}
+		if !errors.Is(err, khierrors.ErrNotFound) {
+			t.Errorf("GetValue() error = %v, want errors.Is(_, khierrors.ErrNotFound)", err)
+		}
+		if got != nil {
+			t.Errorf("GetValue() = %v, want nil", got)
 		}
 		logs := handler.logs()
 		if len(logs) != 1 {

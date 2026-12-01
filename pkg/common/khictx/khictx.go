@@ -41,11 +41,11 @@ func GetValue[T any](ctx context.Context, key typedmap.TypedKey[T]) (T, error) {
 }
 
 // WithValue returns a new context with the provided value stored under the given key.
-// Logs an error when a nil pointer value is stored, though the value is still stored in the context.
+// Logs an error when a nil interface or nil pointer value is stored, though the value is still stored in the context (a nil interface causes GetValue to return khierrors.ErrNotFound).
 func WithValue[T any](ctx context.Context, key typedmap.TypedKey[T], value T) context.Context {
 	reflectedValue := reflect.ValueOf(value)
-	if reflectedValue.Kind() == reflect.Pointer && reflectedValue.IsNil() {
-		slog.ErrorContext(ctx, fmt.Sprintf("WithValue got a nil pointer value for key %s of type %s. Assigning a nil value on context is discouraged.", key.Key(), reflect.TypeFor[T]().String()))
+	if !reflectedValue.IsValid() || (reflectedValue.Kind() == reflect.Pointer && reflectedValue.IsNil()) {
+		slog.ErrorContext(ctx, fmt.Sprintf("WithValue got a nil value for key %s of type %s. Assigning a nil value on context is discouraged.", key.Key(), reflect.TypeFor[T]().String()))
 	}
 	return context.WithValue(ctx, key, value)
 }
