@@ -20,21 +20,30 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// TestBasicGrouper verifies that Group partitions elements into slices keyed by GroupingFunc while preserving order.
 func TestBasicGrouper(t *testing.T) {
 	type inputStruct struct {
 		Key   string
 		Value int
 	}
 	testCases := []struct {
-		name     string
-		input    []inputStruct
-		expected map[string][]inputStruct
+		name  string
+		input []inputStruct
+		want  map[string][]inputStruct
 	}{
+		// Empty slice input returns an initialized empty map.
 		{
-			name:     "empty input",
-			input:    []inputStruct{},
-			expected: map[string][]inputStruct{},
+			name:  "empty input",
+			input: []inputStruct{},
+			want:  map[string][]inputStruct{},
 		},
+		// Nil slice input returns an initialized empty map rather than nil.
+		{
+			name:  "nil input",
+			input: nil,
+			want:  map[string][]inputStruct{},
+		},
+		// Multiple elements sharing one key are grouped together in input order.
 		{
 			name: "single group",
 			input: []inputStruct{
@@ -47,7 +56,7 @@ func TestBasicGrouper(t *testing.T) {
 					Value: 2,
 				},
 			},
-			expected: map[string][]inputStruct{
+			want: map[string][]inputStruct{
 				"groupA": {
 					{
 						Key:   "groupA",
@@ -60,6 +69,7 @@ func TestBasicGrouper(t *testing.T) {
 				},
 			},
 		},
+		// Interleaved elements with distinct keys are partitioned into separate ordered slices.
 		{
 			name: "multiple groups",
 			input: []inputStruct{
@@ -76,7 +86,7 @@ func TestBasicGrouper(t *testing.T) {
 					Value: 3,
 				},
 			},
-			expected: map[string][]inputStruct{
+			want: map[string][]inputStruct{
 				"groupA": {
 					{
 						Key:   "groupA",
@@ -95,15 +105,53 @@ func TestBasicGrouper(t *testing.T) {
 				},
 			},
 		},
+		// Interleaved elements with a zero-value empty string key preserve insertion order alongside non-empty keys.
+		{
+			name: "empty string key",
+			input: []inputStruct{
+				{
+					Key:   "",
+					Value: 1,
+				},
+				{
+					Key:   "groupA",
+					Value: 2,
+				},
+				{
+					Key:   "",
+					Value: 3,
+				},
+			},
+			want: map[string][]inputStruct{
+				"": {
+					{
+						Key:   "",
+						Value: 1,
+					},
+					{
+						Key:   "",
+						Value: 3,
+					},
+				},
+				"groupA": {
+					{
+						Key:   "groupA",
+						Value: 2,
+					},
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			grouper := NewBasicGrouper(func(input inputStruct) string {
+			basicGrouper := NewBasicGrouper(func(input inputStruct) string {
 				return input.Key
 			})
-			actual := grouper.Group(tc.input)
-			if diff := cmp.Diff(tc.expected, actual); diff != "" {
+
+			got := basicGrouper.Group(tc.input)
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("Group() mismatch (-want +got):\n%s", diff)
 			}
 		})

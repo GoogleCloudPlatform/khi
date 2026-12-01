@@ -30,12 +30,9 @@ func NewBasicGrouper[T any, K comparable](groupingFunction func(input T) K) *Bas
 // Group partitions input elements into slices keyed by GroupingFunc.
 func (b *BasicGrouper[T, K]) Group(input []T) map[K][]T {
 	result := map[K][]T{}
-	for _, v := range input {
-		key := b.GroupingFunc(v)
-		if _, found := result[key]; !found {
-			result[key] = []T{}
-		}
-		result[key] = append(result[key], v)
+	for _, element := range input {
+		key := b.GroupingFunc(element)
+		result[key] = append(result[key], element)
 	}
 	return result
 }
