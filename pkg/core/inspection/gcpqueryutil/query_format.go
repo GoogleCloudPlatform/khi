@@ -33,31 +33,37 @@ timestamp <%s "%s"`, startTime.Format(format), endEqual, endTime.Format(format))
 
 // ToLowerForStringArray converts all strings in a slice to lowercase.
 func ToLowerForStringArray(source []string) []string {
-	result := []string{}
-	for _, s := range source {
-		result = append(result, strings.ToLower(s))
+	result := make([]string, 0, len(source))
+	for _, element := range source {
+		result = append(result, strings.ToLower(element))
 	}
 	return result
 }
 
 // WrapDoubleQuoteForStringArray wraps each string in a slice with double quotes.
 func WrapDoubleQuoteForStringArray(source []string) []string {
-	result := []string{}
-	for _, s := range source {
-		result = append(result, fmt.Sprintf(`"%s"`, s))
+	result := make([]string, 0, len(source))
+	for _, element := range source {
+		result = append(result, fmt.Sprintf(`"%s"`, element))
 	}
 	return result
 }
 
-// SplitToChildGroups divides the given array into multiple child arrays,
-// with each child array not exceeding the given maxCount.
+// SplitToChildGroups divides input into non-aliasing child slices of at most maxCount elements each.
+// It returns an empty slice when input is empty or maxCount is non-positive.
 func SplitToChildGroups[T any](input []T, maxCount int) [][]T {
-	result := make([][]T, 0)
-	for i, value := range input {
-		if i/maxCount == len(result) {
-			result = append(result, make([]T, 0))
-		}
-		result[i/maxCount] = append(result[i/maxCount], value)
+	if maxCount <= 0 || len(input) == 0 {
+		return [][]T{}
+	}
+	groupCount := (len(input)-1)/maxCount + 1
+	result := make([][]T, 0, groupCount)
+	for i := 0; i < len(input); {
+		size := min(maxCount, len(input)-i)
+		end := i + size
+		group := make([]T, size)
+		copy(group, input[i:end])
+		result = append(result, group)
+		i = end
 	}
 	return result
 }
