@@ -15,70 +15,75 @@
 package idgenerator
 
 import (
-	"sync"
+	"strings"
 	"testing"
 )
 
+// TestFixedLengthIDGenerator_Generate verifies that generated IDs match the expected length and consist solely of characters from the default charset.
 func TestFixedLengthIDGenerator_Generate(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name   string
-		length int
+	testCases := []struct {
+		name    string
+		length  int
+		wantLen int
 	}{
+		// Generates an empty ID when length is zero.
 		{
-			name:   "Test with length 10",
-			length: 10,
+			name:    "zero length",
+			length:  0,
+			wantLen: 0,
 		},
+		// Generates a 10-character alphanumeric ID.
 		{
-			name:   "Test with length 32",
-			length: 32,
+			name:    "length 10",
+			length:  10,
+			wantLen: 10,
+		},
+		// Generates a 32-character alphanumeric ID.
+		{
+			name:    "length 32",
+			length:  32,
+			wantLen: 32,
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			g := NewFixedLengthIDGenerator(tt.length)
-			id := g.Generate()
-			if len(id) != tt.length {
-				t.Errorf("Generate() length = %v, want %v", len(id), tt.length)
+			generator := NewFixedLengthIDGenerator(tc.length)
+
+			got := generator.Generate()
+
+			if len(got) != tc.wantLen {
+				t.Errorf("Generate() length = %d, want %d", len(got), tc.wantLen)
+			}
+			for i := range len(got) {
+				if strings.IndexByte(defaultCharset, got[i]) < 0 {
+					t.Errorf("Generate() returned unexpected byte %q at index %d in %q", got[i], i, got)
+				}
 			}
 		})
 	}
 }
 
+// TestFixedLengthIDGenerator_Generate_Concurrent verifies concurrent ID generation produces the expected count of unique IDs without data races.
 func TestFixedLengthIDGenerator_Generate_Concurrent(t *testing.T) {
 	t.Parallel()
-	g := NewFixedLengthIDGenerator(16)
+	generator := NewFixedLengthIDGenerator(16)
 	numGoroutines := 100
 	idsPerGoroutine := 100
-
-	var wg sync.WaitGroup
-	wg.Add(numGoroutines)
-
-	generatedIDs := make(map[string]bool)
-	var mu sync.Mutex
-
-	// Probability colliding generated IDs are low enough. (3.54*E-27 %) Duplicated IDs indicate problems on its logic.
-	for i := 0; i < numGoroutines; i++ {
-		go func() {
-			defer wg.Done()
-			for j := 0; j < idsPerGoroutine; j++ {
-				id := g.Generate()
-				mu.Lock()
-				if _, exists := generatedIDs[id]; exists {
-					t.Errorf("Duplicate ID generated: %s", id)
-				}
-				generatedIDs[id] = true
-				mu.Unlock()
-			}
-		}()
+	if testing.Short() {
+		numGoroutines, idsPerGoroutine = 10, 20
 	}
-
-	wg.Wait()
-
 	expectedNumIDs := numGoroutines * idsPerGoroutine
+
+	// Collision probability for 10,000 random 16-character alphanumeric IDs (62^16 space) is ~1.05e-19% by the birthday bound, so duplicates indicate a generation flaw.
+	generatedIDs, duplicates := collectConcurrentIDs(generator, numGoroutines, idsPerGoroutine)
+
+	if len(duplicates) > 0 {
+		t.Errorf("unexpected duplicate IDs generated: %v", duplicates)
+	}
 	if len(generatedIDs) != expectedNumIDs {
-		t.Errorf("Expected %d unique IDs, but got %d", expectedNumIDs, len(generatedIDs))
+		t.Errorf("expected %d unique IDs, got %d", expectedNumIDs, len(generatedIDs))
 	}
 }

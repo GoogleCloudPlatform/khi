@@ -25,12 +25,12 @@ type prefixIDGenerator struct {
 	counter uint64
 }
 
-// NewPrefixIDGenerator creates a new PrefixIDGenerator.
+// NewPrefixIDGenerator returns a concurrency-safe IDGenerator that produces sequential IDs with the given prefix.
 func NewPrefixIDGenerator(prefix string) IDGenerator {
 	return &prefixIDGenerator{prefix: prefix}
 }
 
-// Generate returns a new unique ID.
+// Generate returns the next sequential ID by appending an atomically incremented 1-based counter to the configured prefix.
 func (g *prefixIDGenerator) Generate() string {
 	id := atomic.AddUint64(&g.counter, 1)
 	return fmt.Sprintf("%s%d", g.prefix, id)

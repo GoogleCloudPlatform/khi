@@ -28,7 +28,8 @@ type fixedLengthIDGenerator struct {
 	charset string
 }
 
-// NewFixedLengthIDGenerator creates a new FixedLengthIDGenerator.
+// NewFixedLengthIDGenerator returns a concurrency-safe IDGenerator that generates random alphanumeric IDs of the given length.
+// The length must be non-negative; passing a negative length causes Generate to panic when allocating the ID buffer.
 func NewFixedLengthIDGenerator(length int) IDGenerator {
 	return &fixedLengthIDGenerator{
 		length:  length,
@@ -36,11 +37,11 @@ func NewFixedLengthIDGenerator(length int) IDGenerator {
 	}
 }
 
-// Generate returns a new unique ID.
+// Generate returns a random fixed-length ID sampled from the configured ASCII alphanumeric charset.
 func (g *fixedLengthIDGenerator) Generate() string {
-	b := make([]byte, g.length)
-	for i := range b {
-		b[i] = g.charset[rand.N(len(g.charset))]
+	idBytes := make([]byte, g.length)
+	for i := range idBytes {
+		idBytes[i] = g.charset[rand.N(len(g.charset))]
 	}
-	return string(b)
+	return string(idBytes)
 }

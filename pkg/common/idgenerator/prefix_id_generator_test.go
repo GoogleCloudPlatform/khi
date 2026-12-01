@@ -16,81 +16,74 @@ package idgenerator
 
 import (
 	"fmt"
-	"sync"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
+// TestPrefixIDGenerator_Generate verifies that sequential IDs are generated with and without a prefix.
 func TestPrefixIDGenerator_Generate(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
+	testCases := []struct {
 		name   string
 		prefix string
 		want   []string
 	}{
+		// Appends 1-based sequential numbers to the configured prefix.
 		{
-			name:   "Test with prefix",
+			name:   "with prefix",
 			prefix: "test-",
 			want:   []string{"test-1", "test-2", "test-3"},
 		},
+		// Produces plain 1-based sequential numbers when the prefix is empty.
 		{
-			name:   "Test with empty prefix",
+			name:   "empty prefix",
 			prefix: "",
 			want:   []string{"1", "2", "3"},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			g := NewPrefixIDGenerator(tt.prefix)
-			for _, want := range tt.want {
-				if got := g.Generate(); got != want {
-					t.Errorf("Generate() = %v, want %v", got, want)
-				}
+			generator := NewPrefixIDGenerator(tc.prefix)
+			got := make([]string, len(tc.want))
+
+			for i := range got {
+				got[i] = generator.Generate()
+			}
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("Generate() sequence mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
+// TestPrefixIDGenerator_Generate_Concurrent verifies concurrent ID generation produces a contiguous sequence of unique prefixed IDs.
 func TestPrefixIDGenerator_Generate_Concurrent(t *testing.T) {
 	t.Parallel()
-	g := NewPrefixIDGenerator("concurrent-")
+	generator := NewPrefixIDGenerator("concurrent-")
 	numGoroutines := 100
 	idsPerGoroutine := 100
-
-	var wg sync.WaitGroup
-	wg.Add(numGoroutines)
-
-	generatedIDs := make(map[string]bool)
-	var mu sync.Mutex
-
-	for i := 0; i < numGoroutines; i++ {
-		go func() {
-			defer wg.Done()
-			for j := 0; j < idsPerGoroutine; j++ {
-				id := g.Generate()
-				mu.Lock()
-				if _, exists := generatedIDs[id]; exists {
-					t.Errorf("Duplicate ID generated: %s", id)
-				}
-				generatedIDs[id] = true
-				mu.Unlock()
-			}
-		}()
+	if testing.Short() {
+		numGoroutines, idsPerGoroutine = 10, 20
 	}
-
-	wg.Wait()
-
 	expectedNumIDs := numGoroutines * idsPerGoroutine
-	if len(generatedIDs) != expectedNumIDs {
-		t.Errorf("Expected %d unique IDs, but got %d", expectedNumIDs, len(generatedIDs))
-	}
 
-	// Check if all numbers from 1 to expectedNumIDs are present
+	generatedIDs, duplicates := collectConcurrentIDs(generator, numGoroutines, idsPerGoroutine)
+
+	if len(duplicates) > 0 {
+		t.Errorf("unexpected duplicate IDs generated: %v", duplicates)
+	}
+	if len(generatedIDs) != expectedNumIDs {
+		t.Errorf("expected %d unique IDs, got %d", expectedNumIDs, len(generatedIDs))
+	}
+	// Verify every sequential ID from 1 to expectedNumIDs is present.
 	for i := 1; i <= expectedNumIDs; i++ {
 		expectedID := fmt.Sprintf("concurrent-%d", i)
-		if !generatedIDs[expectedID] {
-			t.Errorf("Expected ID %s was not generated", expectedID)
+		if _, exists := generatedIDs[expectedID]; !exists {
+			t.Errorf("expected ID %s was not generated", expectedID)
 		}
 	}
 }
