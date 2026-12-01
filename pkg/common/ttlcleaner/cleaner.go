@@ -33,10 +33,9 @@ type ExpirableTarget[K comparable] interface {
 type TTLCleaner[K comparable] struct {
 	target   ExpirableTarget[K]
 	interval time.Duration
-	stopChan chan struct{}
-	wg       sync.WaitGroup
-	running  bool
 	mu       sync.Mutex
+	stopChan chan struct{}
+	doneChan chan struct{}
 }
 
 // NewTTLCleaner creates a new TTLCleaner instance for the given target and sweep interval.
@@ -44,49 +43,35 @@ func NewTTLCleaner[K comparable](target ExpirableTarget[K], interval time.Durati
 	return &TTLCleaner[K]{
 		target:   target,
 		interval: interval,
-		stopChan: make(chan struct{}),
 	}
 }
 
 // Start launches the background goroutine that periodically performs cleanup.
+// Calling Start when already running is a no-op, calling Start after Stop restarts cleanup, and a non-positive interval panics synchronously.
 func (c *TTLCleaner[K]) Start() {
-	c.mu.Lock()
-	if c.running {
-		c.mu.Unlock()
-		return
-	}
-	c.running = true
-	c.mu.Unlock()
-
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-		ticker := time.NewTicker(c.interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-c.stopChan:
-				return
-			case now := <-ticker.C:
-				c.Sweep(now)
-			}
+	for {
+		prevDone := c.tryStart()
+		if prevDone == nil {
+			return
 		}
-	}()
+		<-prevDone
+	}
 }
 
 // Stop stops the background cleanup goroutine and waits for it to exit.
+// Calling Stop before Start or concurrently from multiple callers is safe, and all callers wait until any in-flight sweep exits.
 func (c *TTLCleaner[K]) Stop() {
 	c.mu.Lock()
-	if !c.running {
-		c.mu.Unlock()
-		return
+	if c.stopChan != nil {
+		close(c.stopChan)
+		c.stopChan = nil
 	}
-	c.running = false
-	close(c.stopChan)
+	doneChan := c.doneChan
 	c.mu.Unlock()
 
-	c.wg.Wait()
+	if doneChan != nil {
+		<-doneChan
+	}
 }
 
 // Sweep checks all active entries in the target, evicts those expired before now, and returns evicted keys.
@@ -103,4 +88,51 @@ func (c *TTLCleaner[K]) Sweep(now time.Time) []K {
 		}
 	}
 	return evictedKeys
+}
+
+func (c *TTLCleaner[K]) tryStart() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.stopChan != nil {
+		return nil
+	}
+	if c.doneChan != nil {
+		select {
+		case <-c.doneChan:
+		default:
+			return c.doneChan
+		}
+	}
+
+	// Construct the ticker before mutating state so a non-positive interval panics synchronously without leaving the cleaner partially started.
+	ticker := time.NewTicker(c.interval)
+	stopChan := make(chan struct{})
+	doneChan := make(chan struct{})
+	c.stopChan = stopChan
+	c.doneChan = doneChan
+
+	go c.run(ticker, stopChan, doneChan)
+	return nil
+}
+
+func (c *TTLCleaner[K]) run(ticker *time.Ticker, stopChan <-chan struct{}, doneChan chan<- struct{}) {
+	// Close doneChan after ticker.Stop runs so waiting Start or Stop callers never observe an active ticker after return.
+	defer close(doneChan)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-stopChan:
+			return
+		default:
+		}
+
+		select {
+		case <-stopChan:
+			return
+		case now := <-ticker.C:
+			c.Sweep(now)
+		}
+	}
 }
