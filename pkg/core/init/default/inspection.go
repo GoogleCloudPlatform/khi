@@ -19,7 +19,6 @@ import (
 
 	"go.opentelemetry.io/otel"
 
-	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/legacy"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/options"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coreinit "github.com/GoogleCloudPlatform/khi/pkg/core/init"
@@ -76,12 +75,6 @@ var InspectionTaskServerInitializer = &coreinit.Initializer{
 			inspectionServer.AddRunContextOption(coreinspection.RunContextOptionArrayElementFromValue(
 				gcpcommon.APIClientFactoryOptionsContextKey,
 				options.QuotaProject(*authParams.QuotaProjectID),
-			))
-		}
-		if *authParams.AccessToken != "" {
-			inspectionServer.AddRunContextOption(coreinspection.RunContextOptionArrayElementFromValue(
-				gcpcommon.APIClientFactoryOptionsContextKey,
-				options.TokenSource(legacy.NewRawTokenTokenSource(*authParams.AccessToken)),
 			))
 		}
 		if *debugParams.CloudTrace {
