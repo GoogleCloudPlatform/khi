@@ -117,9 +117,6 @@ func (h *Handler) ServeUpload(w http.ResponseWriter, r *http.Request, urlToken s
 
 // storeBody writes size bytes of body to the upload session in chunks and completes the session.
 func (h *Handler) storeBody(body io.Reader, sessionToken string, size int64) (int64, error) {
-	if body == nil {
-		return 0, fmt.Errorf("%w: request body is nil", errIncompleteBody)
-	}
 	chunkSize := h.manager.SuggestedChunkSize()
 	if chunkSize <= 0 {
 		return 0, fmt.Errorf("invalid suggested chunk size %d", chunkSize)

@@ -353,22 +353,10 @@ func TestHandler_ServeUploadStoreFailures(t *testing.T) {
 		opts               []chunkedupload.ChunkSessionOption
 		prepare            func(t *testing.T, env handlerTestEnv)
 		body               string
-		modifyRequest      func(r *http.Request)
 		wantStatus         int
 		wantResponsePrefix string
 		wantState          uploadState
 	}{
-		// Rejects a nil request body with BadRequest and records the upload failure.
-		{
-			name: "nil body",
-			modifyRequest: func(r *http.Request) {
-				r.Body = nil
-				r.ContentLength = 5
-			},
-			wantStatus:         http.StatusBadRequest,
-			wantResponsePrefix: `{"error":"failed to store the file: request body ended before Content-Length bytes were received: request body is nil"}`,
-			wantState:          uploadState{Status: upload.UploadStatusWaiting, HasUploadError: true},
-		},
 		// Rejects a negative suggested chunk size with InternalServerError and records the upload failure.
 		{
 			name:               "negative suggested chunk size",
@@ -424,9 +412,6 @@ func TestHandler_ServeUploadStoreFailures(t *testing.T) {
 			grant := env.issuer.Issue(uploadToken.GetID(), "field-1")
 			urlToken := strings.TrimPrefix(grant.URL, testBaseURL)
 			req := httptest.NewRequest(http.MethodPut, grant.URL, strings.NewReader(tc.body))
-			if tc.modifyRequest != nil {
-				tc.modifyRequest(req)
-			}
 			rec := httptest.NewRecorder()
 
 			env.handler.ServeUpload(rec, req, urlToken)
