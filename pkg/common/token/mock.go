@@ -17,12 +17,11 @@ package token
 import (
 	"context"
 	"errors"
-	"fmt"
 )
 
 var (
-	_ TokenResolver = &SpyTokenResolver{}
-	_ TokenResolver = &MockErrorTokenResolver{}
+	_ TokenResolver = (*SpyTokenResolver)(nil)
+	_ TokenResolver = (*MockErrorTokenResolver)(nil)
 )
 
 // SpyTokenResolver is a mock TokenResolver that returns predefined tokens in sequence.
@@ -47,7 +46,7 @@ func (m *SpyTokenResolver) Resolve(ctx context.Context) (*Token, error) {
 		m.callCount++
 		return m.tokenResponse[m.callCount-1], nil
 	}
-	return nil, fmt.Errorf("no expected token response supplied")
+	return nil, errors.New("no expected token response supplied")
 }
 
 // NewMockErrorTokenResolver creates a MockErrorTokenResolver.

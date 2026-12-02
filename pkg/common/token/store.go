@@ -17,14 +17,13 @@ package token
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 )
 
 var (
-	_ TokenStore = &BasicTokenStore{}
+	_ TokenStore = (*BasicTokenStore)(nil)
 
 	errTokenRefreshAborted = errors.New("token refresh aborted")
 )
@@ -35,15 +34,15 @@ type TokenStore interface {
 	GetType() string
 	// GetToken returns the current token. It can come from cache or newly resolved from TokenResolver.
 	GetToken(ctx context.Context) (*Token, error)
-	// IsTokenValidityAssured returns true if this token is assured to be valid now.
-	// When a permission error happens, refresher may attempt to refresh tokens. The refresh is only needed when the token can be expired(when we don't know the expiration time) or the token is actually expired.
+	// IsTokenValidityAssured reports whether the cached token is assured to be valid now.
+	// Refreshers skip stores whose validity is assured and only refresh tokens that are expired or lack an expiration time.
 	IsTokenValidityAssured(ctx context.Context) bool
 	// RefreshToken refreshes the token returned from GetToken().
 	RefreshToken(ctx context.Context) error
 }
 
-// BasicTokenStore provides feature to refresh token and return cached token.
-// BasicTokenStore caches the latest resolved token and coalesces concurrent refreshes.
+// BasicTokenStore manages caching and refreshing of tokens from a TokenResolver.
+// It caches the latest resolved token and coalesces concurrent refreshes.
 type BasicTokenStore struct {
 	tokenType string
 	resolver  TokenResolver
@@ -88,7 +87,7 @@ func (b *BasicTokenStore) IsTokenValidityAssured(ctx context.Context) bool {
 }
 
 // RefreshToken implements TokenStore.
-// Concurrent RefreshToken calls share a single in-flight resolver call and wait until it completes or ctx is canceled.
+// Concurrent RefreshToken calls share a single in-flight resolver call using the initiating caller's context and wait until it completes or ctx is canceled.
 func (b *BasicTokenStore) RefreshToken(ctx context.Context) error {
 	_, err := b.resolveToken(ctx, false)
 	return err
@@ -134,16 +133,16 @@ func (b *BasicTokenStore) resolveToken(ctx context.Context, onlyIfMissing bool) 
 }
 
 func (b *BasicTokenStore) resolveAndStoreToken(ctx context.Context) (*Token, error) {
-	slog.DebugContext(ctx, fmt.Sprintf("Current token for %s is expired. Refreshing a new token", b.tokenType))
-	token, err := b.resolver.Resolve(ctx)
+	slog.DebugContext(ctx, "Resolving a new token", slog.String("tokenType", b.tokenType))
+	tok, err := b.resolver.Resolve(ctx)
 	b.tokenLock.Lock()
 	defer b.tokenLock.Unlock()
 	if err != nil {
 		b.lastToken = nil
 		return nil, err
 	}
-	b.lastToken = token
-	return token, nil
+	b.lastToken = tok
+	return tok, nil
 }
 
 func waitForRefreshFlight(ctx context.Context, flight *refreshFlight) (*Token, error) {

@@ -466,3 +466,49 @@ func TestBasicTokenStore_ISValidityAssured(t *testing.T) {
 		})
 	}
 }
+
+// TestBasicTokenStore_RefreshTokenClearsCachedTokenOnError verifies that a failed refresh clears the cached token so subsequent GetToken calls re-resolve.
+func TestBasicTokenStore_RefreshTokenClearsCachedTokenOnError(t *testing.T) {
+	wantErr := errors.New("refresh failed")
+	futureExpiry := time.Date(3000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	var calls int
+	store := NewBasicTokenStore("foo", &funcTokenResolver{
+		resolve: func(context.Context) (*Token, error) {
+			calls++
+			switch calls {
+			case 1:
+				return NewWithExpiry("initial", futureExpiry), nil
+			case 2:
+				return nil, wantErr
+			default:
+				return New("recovered"), nil
+			}
+		},
+	})
+
+	tok, err := store.GetToken(context.Background())
+	if err != nil || tok.RawToken != "initial" {
+		t.Fatalf("initial GetToken() = (%v, %v), want (initial, nil)", tok, err)
+	}
+	if !store.IsTokenValidityAssured(context.Background()) {
+		t.Fatal("IsTokenValidityAssured() = false after valid token, want true")
+	}
+
+	if err := store.RefreshToken(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("RefreshToken() error = %v, want %v", err, wantErr)
+	}
+	if store.IsTokenValidityAssured(context.Background()) {
+		t.Error("IsTokenValidityAssured() = true after failed refresh, want false")
+	}
+
+	tok, err = store.GetToken(context.Background())
+	if err != nil {
+		t.Fatalf("recovery GetToken() unexpected error: %v", err)
+	}
+	if tok.RawToken != "recovered" {
+		t.Errorf("recovery GetToken().RawToken = %q, want %q", tok.RawToken, "recovered")
+	}
+	if calls != 3 {
+		t.Errorf("resolver calls = %d, want 3", calls)
+	}
+}
