@@ -17,6 +17,7 @@ package advisorycheck
 import (
 	"go/ast"
 	"go/token"
+	"maps"
 
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/rule"
 )
@@ -39,6 +40,12 @@ type countedLineBaselines struct {
 	baseFuncCounts   map[string]int
 	movedBaseCounts  map[string]int
 	targetFuncCounts map[string]int
+}
+
+type keyedDiffEntry[K comparable, T any] struct {
+	line  int
+	key   K
+	value T
 }
 
 func detectGoTestSkips(
@@ -211,6 +218,65 @@ func selectExcessLineSubjects(all []lineSubject, inScope []lineSubject, excess i
 		}
 	}
 	return selected
+}
+
+func selectKeyedDiffExcess[K comparable, T any](
+	entries []keyedDiffEntry[K, T],
+	changedLines map[int]struct{},
+	baseCredit map[K]int,
+) ([]T, map[K]int) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	remainingCredit, excess, targetCounts := computeKeyedDiffBudgets(entries, changedLines, baseCredit)
+	emitted := make(map[K]int, len(excess))
+	var selected []T
+	for _, entry := range entries {
+		if !isLineInScope(entry.line, changedLines) {
+			continue
+		}
+		if remainingCredit[entry.key] > 0 {
+			remainingCredit[entry.key]--
+			continue
+		}
+		emitted[entry.key]++
+		selected = append(selected, entry.value)
+	}
+	// If Git LCS diff aligned a newly added occurrence as unchanged context, emit remaining excess per key.
+	for _, entry := range entries {
+		if isLineInScope(entry.line, changedLines) || emitted[entry.key] >= excess[entry.key] {
+			continue
+		}
+		emitted[entry.key]++
+		selected = append(selected, entry.value)
+	}
+	return selected, targetCounts
+}
+
+func computeKeyedDiffBudgets[K comparable, T any](
+	entries []keyedDiffEntry[K, T],
+	changedLines map[int]struct{},
+	baseCredit map[K]int,
+) (map[K]int, map[K]int, map[K]int) {
+	credit := make(map[K]int, len(baseCredit))
+	maps.Copy(credit, baseCredit)
+	targetCounts := make(map[K]int, len(entries))
+	for _, entry := range entries {
+		targetCounts[entry.key]++
+	}
+	excess := make(map[K]int, len(targetCounts))
+	for key, cnt := range targetCounts {
+		if cnt > credit[key] {
+			excess[key] = cnt - credit[key]
+		}
+	}
+	// Consume baseline credit with untouched lines first so adding a duplicate occurrence on a changed line cannot reuse untouched credit.
+	for _, entry := range entries {
+		if !isLineInScope(entry.line, changedLines) && credit[entry.key] > 0 {
+			credit[entry.key]--
+		}
+	}
+	return credit, excess, targetCounts
 }
 
 func collectRemainingBaseCreditCounts(

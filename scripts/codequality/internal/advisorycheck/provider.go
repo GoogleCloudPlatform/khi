@@ -43,6 +43,7 @@ const (
 	checkOrphanTestFile          = "orphan_test_file"
 	checkClosureSliceIndirection = "closure_slice_indirection"
 	checkTestTRunUnwrapped       = "test_trun_unwrapped"
+	checkParamNilCheckAdded      = "param_nil_check_added"
 )
 
 // Provider evaluates fast, offline differential anti-Goodhart advisory signals across Go and TypeScript changes.

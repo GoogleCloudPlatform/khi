@@ -63,26 +63,20 @@ func inspectFuncDiscardCalls(
 	if len(occurrences) == 0 {
 		return nil
 	}
-	remainingCredit, excessBySig := computeDiscardBudgets(occurrences, in.changedLines, baseDiscards, movedDiscards)
-	emittedBySig := make(map[string]int, len(excessBySig))
-	var items []rule.QAItem
-	for _, occ := range occurrences {
-		if !isLineInScope(occ.line, in.changedLines) {
-			continue
-		}
-		if remainingCredit[occ.sig] > 0 {
-			remainingCredit[occ.sig]--
-			continue
-		}
-		emittedBySig[occ.sig]++
-		items = append(items, makeDiscardWeakenedItem(in.relPath, occ.line, fd.Name.Name, occ.sig))
+	credit := make(map[string]int, len(baseDiscards)+len(movedDiscards))
+	for sig, n := range baseDiscards {
+		credit[sig] += n
 	}
-	// If Git LCS diff aligned a newly transferred discard as unchanged context, emit remaining excess per signature.
+	for sig, n := range movedDiscards {
+		credit[sig] += n
+	}
+	entries := make([]keyedDiffEntry[string, discardOccurrence], 0, len(occurrences))
 	for _, occ := range occurrences {
-		if isLineInScope(occ.line, in.changedLines) || emittedBySig[occ.sig] >= excessBySig[occ.sig] {
-			continue
-		}
-		emittedBySig[occ.sig]++
+		entries = append(entries, keyedDiffEntry[string, discardOccurrence]{line: occ.line, key: occ.sig, value: occ})
+	}
+	selected, _ := selectKeyedDiffExcess(entries, in.changedLines, credit)
+	var items []rule.QAItem
+	for _, occ := range selected {
 		items = append(items, makeDiscardWeakenedItem(in.relPath, occ.line, fd.Name.Name, occ.sig))
 	}
 	return items
@@ -105,38 +99,6 @@ func collectFuncDiscardOccurrences(fset *token.FileSet, fd *ast.FuncDecl) []disc
 		out = append(out, discardOccurrence{line: fset.Position(pos).Line, sig: sig})
 	}
 	return out
-}
-
-func computeDiscardBudgets(
-	occurrences []discardOccurrence,
-	changedLines map[int]struct{},
-	baseDiscards map[string]int,
-	movedDiscards map[string]int,
-) (map[string]int, map[string]int) {
-	credit := make(map[string]int, len(baseDiscards)+len(movedDiscards))
-	for sig, n := range baseDiscards {
-		credit[sig] += n
-	}
-	for sig, n := range movedDiscards {
-		credit[sig] += n
-	}
-	targetCounts := make(map[string]int, len(occurrences))
-	for _, occ := range occurrences {
-		targetCounts[occ.sig]++
-	}
-	excess := make(map[string]int, len(targetCounts))
-	for sig, cnt := range targetCounts {
-		if cnt > credit[sig] {
-			excess[sig] = cnt - credit[sig]
-		}
-	}
-	// Consume baseline credit with untouched occurrences first so adding a duplicate discard on a changed line cannot reuse untouched credit.
-	for _, occ := range occurrences {
-		if !isLineInScope(occ.line, changedLines) && credit[occ.sig] > 0 {
-			credit[occ.sig]--
-		}
-	}
-	return credit, excess
 }
 
 func collectRemainingBaseDiscards(file *ast.File, movedOutTests map[string]movedGoTestBase) map[string]map[string]int {
