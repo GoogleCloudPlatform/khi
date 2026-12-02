@@ -15,6 +15,7 @@
 package sparsebitset
 
 import (
+	"math"
 	"slices"
 
 	"github.com/RoaringBitmap/roaring/v2"
@@ -22,12 +23,18 @@ import (
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 )
 
-// Encode encodes a slice of uint32 IDs into a compact SparseBitset.
+const (
+	bitsPerBlock = 32
+	// maxBlockIndex is the largest block index whose base ID fits in uint32 without overflow.
+	maxBlockIndex = math.MaxUint32 / bitsPerBlock
+)
+
+// Encode encodes a slice of uint32 IDs into a SparseBitset with sorted block indices and non-zero masks.
 func Encode(ids []uint32) *apiv1.SparseBitset {
 	blockMap := make(map[uint32]uint32)
 	for _, id := range ids {
-		blockIdx := id / 32
-		bitOffset := id % 32
+		blockIdx := id / bitsPerBlock
+		bitOffset := id % bitsPerBlock
 		blockMap[blockIdx] |= (1 << bitOffset)
 	}
 
@@ -48,11 +55,11 @@ func Encode(ids []uint32) *apiv1.SparseBitset {
 	}
 }
 
-// EncodeFilterResult encodes matched entity IDs against totalCount sequential 1-indexed IDs into a FilterResultMode and SparseBitset.
-// It automatically selects either INCLUDE or EXCLUDE mode to minimize payload size.
+// EncodeFilterResult encodes matched IDs against totalCount sequential 1-indexed IDs into a FilterResultMode and SparseBitset.
+// It selects INCLUDE or EXCLUDE mode to minimize encoded ID count and treats totalCount <= 0 or nil matchedIDs as INCLUDE with an empty bitset.
 func EncodeFilterResult(totalCount int, matchedIDs *roaring.Bitmap) (apiv1.FilterResultMode, *apiv1.SparseBitset) {
-	if matchedIDs == nil {
-		matchedIDs = roaring.NewBitmap()
+	if totalCount <= 0 || matchedIDs == nil {
+		return apiv1.FilterResultMode_FILTER_RESULT_MODE_INCLUDE, Encode(nil)
 	}
 	matchedCount := int(matchedIDs.GetCardinality())
 
@@ -74,22 +81,26 @@ func EncodeFilterResult(totalCount int, matchedIDs *roaring.Bitmap) (apiv1.Filte
 }
 
 // Decode decodes a SparseBitset into a roaring.Bitmap of IDs.
+// It returns an empty bitmap for nil input, stops at the shorter of Indices and Masks, and skips blocks whose base ID overflows uint32.
 func Decode(bitset *apiv1.SparseBitset) *roaring.Bitmap {
-	bm := roaring.NewBitmap()
+	bitmap := roaring.NewBitmap()
 	if bitset == nil {
-		return bm
+		return bitmap
 	}
 	for i, blockIdx := range bitset.Indices {
 		if i >= len(bitset.Masks) {
 			break
 		}
+		if blockIdx > maxBlockIndex {
+			continue
+		}
 		mask := bitset.Masks[i]
-		base := blockIdx * 32
-		for bit := uint32(0); bit < 32; bit++ {
+		base := blockIdx * bitsPerBlock
+		for bit := uint32(0); bit < bitsPerBlock; bit++ {
 			if (mask & (1 << bit)) != 0 {
-				bm.Add(base + bit)
+				bitmap.Add(base + bit)
 			}
 		}
 	}
-	return bm
+	return bitmap
 }
