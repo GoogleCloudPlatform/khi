@@ -15,6 +15,9 @@
 package typedmap
 
 import (
+	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -431,78 +434,86 @@ func TestGetOrSetFuncIsThreadSafe(t *testing.T) {
 	waitAttempts.Wait()
 }
 
+// TestTypedMap_Merge verifies combining readable maps with overwrite, nil-skip, and input-immutability guarantees.
 func TestTypedMap_Merge(t *testing.T) {
 	key1 := NewTypedKey[string]("key1")
 	key2 := NewTypedKey[string]("key2")
+	key3 := NewTypedKey[string]("key3")
+	key4 := NewTypedKey[string]("key4")
 
-	tests := []struct {
-		name      string
-		mapsSetup func() []ReadableTypedMap
-		verifyKey TypedKey[string]
-		wantVal   string
+	testCases := []struct {
+		name         string
+		mapsSetup    func() (*TypedMap, []ReadableTypedMap)
+		want         map[string]string
+		wantFirstMap map[string]string
 	}{
+		// Combines multi-key TypedMap inputs without mutating the source maps.
 		{
 			name: "Merge TypedMap into TypedMap",
-			mapsSetup: func() []ReadableTypedMap {
+			mapsSetup: func() (*TypedMap, []ReadableTypedMap) {
 				tm1 := NewTypedMap()
 				Set(tm1, key1, "value1")
+				Set(tm1, key3, "value3")
 				tm2 := NewTypedMap()
 				Set(tm2, key2, "value2")
-				return []ReadableTypedMap{tm1, tm2}
+				Set(tm2, key4, "value4")
+				return tm1, []ReadableTypedMap{tm1, tm2}
 			},
-			verifyKey: key2,
-			wantVal:   "value2",
+			want:         map[string]string{"key1": "value1", "key2": "value2", "key3": "value3", "key4": "value4"},
+			wantFirstMap: map[string]string{"key1": "value1", "key3": "value3"},
 		},
+		// Combines a TypedMap and a ReadonlyTypedMap into a new ReadonlyTypedMap.
 		{
 			name: "Merge ReadonlyTypedMap into TypedMap",
-			mapsSetup: func() []ReadableTypedMap {
+			mapsSetup: func() (*TypedMap, []ReadableTypedMap) {
 				tm1 := NewTypedMap()
 				Set(tm1, key1, "value1")
 				tm2 := NewTypedMap()
 				Set(tm2, key2, "value2")
-				return []ReadableTypedMap{tm1, tm2.AsReadonly()}
+				return tm1, []ReadableTypedMap{tm1, tm2.AsReadonly()}
 			},
-			verifyKey: key2,
-			wantVal:   "value2",
+			want:         map[string]string{"key1": "value1", "key2": "value2"},
+			wantFirstMap: map[string]string{"key1": "value1"},
 		},
+		// Overwrites earlier entries with values from later maps while preserving original inputs.
 		{
 			name: "Merge overwrites existing keys",
-			mapsSetup: func() []ReadableTypedMap {
+			mapsSetup: func() (*TypedMap, []ReadableTypedMap) {
 				tm1 := NewTypedMap()
 				Set(tm1, key1, "value1")
 				tm2 := NewTypedMap()
 				Set(tm2, key1, "value2")
-				return []ReadableTypedMap{tm1, tm2}
+				return tm1, []ReadableTypedMap{tm1, tm2}
 			},
-			verifyKey: key1,
-			wantVal:   "value2",
+			want:         map[string]string{"key1": "value2"},
+			wantFirstMap: map[string]string{"key1": "value1"},
+		},
+		// Skips nil ReadableTypedMap entries without panicking or dropping surrounding maps.
+		{
+			name: "Merge skips nil maps",
+			mapsSetup: func() (*TypedMap, []ReadableTypedMap) {
+				tm1 := NewTypedMap()
+				Set(tm1, key1, "value1")
+				tm2 := NewTypedMap()
+				Set(tm2, key2, "value2")
+				return tm1, []ReadableTypedMap{tm1, nil, tm2}
+			},
+			want:         map[string]string{"key1": "value1", "key2": "value2"},
+			wantFirstMap: map[string]string{"key1": "value1"},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			maps := tt.mapsSetup()
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			firstMap, maps := tc.mapsSetup()
 
 			merged := Merge(maps...)
 
-			got, ok := Get(merged, tt.verifyKey)
-			if !ok {
-				t.Fatalf("expected key to exist in merged map")
+			if diff := cmp.Diff(tc.want, ToStringMap(merged)); diff != "" {
+				t.Errorf("Merge() mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantVal, got); diff != "" {
-				t.Errorf("Value mismatch (-want +got):\n%s", diff)
-			}
-
-			// Verify immutability of the first map
-			if len(maps) > 0 {
-				if first, ok := maps[0].(*TypedMap); ok {
-					if tt.verifyKey == key2 {
-						_, ok1 := Get(first, key2)
-						if ok1 {
-							t.Errorf("expected original first map not to be modified (key2 found)")
-						}
-					}
-				}
+			if diff := cmp.Diff(tc.wantFirstMap, ToStringMap(firstMap)); diff != "" {
+				t.Errorf("Merge() mutated first input map (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -556,5 +567,363 @@ func TestToStringMap(t *testing.T) {
 				t.Errorf("ToStringMap() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestTypedKey verifies Key returns the underlying string identifier including empty strings.
+func TestTypedKey(t *testing.T) {
+	testCases := []struct {
+		name string
+		key  TypedKey[string]
+		want string
+	}{
+		// Returns the configured non-empty identifier.
+		{name: "non-empty key", key: NewTypedKey[string]("example-key"), want: "example-key"},
+		// Preserves an empty string identifier without modification.
+		{name: "empty key", key: NewTypedKey[string](""), want: ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.key.Key()
+
+			if got != tc.want {
+				t.Errorf("TypedKey.Key() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDelete verifies removing entries by key regardless of existence or key type parameter.
+func TestDelete(t *testing.T) {
+	testCases := []struct {
+		name        string
+		initialKeys []string
+		delete      func(tm *TypedMap)
+		want        map[string]string
+	}{
+		// Removes an existing entry while leaving sibling entries untouched.
+		{name: "delete existing key", initialKeys: []string{"k1", "k2"}, delete: func(tm *TypedMap) { Delete(tm, NewTypedKey[string]("k1")) }, want: map[string]string{"k2": "k2"}},
+		// Leaves existing entries intact when deleting a key that is not present.
+		{name: "delete non-existent key", initialKeys: []string{"k1"}, delete: func(tm *TypedMap) { Delete(tm, NewTypedKey[string]("missing")) }, want: map[string]string{"k1": "k1"}},
+		// Removes the entry even when Delete uses a different type parameter for the same key string.
+		{name: "delete with differently typed key", initialKeys: []string{"shared"}, delete: func(tm *TypedMap) { Delete(tm, NewTypedKey[int]("shared")) }, want: map[string]string{}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tm := NewTypedMap()
+			for _, k := range tc.initialKeys {
+				Set(tm, NewTypedKey[string](k), k)
+			}
+
+			tc.delete(tm)
+
+			if diff := cmp.Diff(tc.want, ToStringMap(tm)); diff != "" {
+				t.Errorf("ToStringMap() after Delete mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestGetNilValues verifies Get handles untyped nil interface values, typed nil pointers, and non-nil interface values.
+func TestGetNilValues(t *testing.T) {
+	testCases := []struct {
+		name    string
+		setup   func(tm *TypedMap)
+		read    func(tm *TypedMap) (any, bool)
+		wantVal any
+		wantOk  bool
+	}{
+		// Retrieves untyped nil stored under an any key without panicking.
+		{name: "untyped nil via any key", setup: func(tm *TypedMap) { Set(tm, NewTypedKey[any]("any-nil"), nil) }, read: func(tm *TypedMap) (any, bool) { return Get(tm, NewTypedKey[any]("any-nil")) }, wantVal: nil, wantOk: true},
+		// Retrieves untyped nil stored under an error interface key without panicking.
+		{name: "untyped nil via error key", setup: func(tm *TypedMap) { Set(tm, NewTypedKey[error]("err-nil"), nil) }, read: func(tm *TypedMap) (any, bool) { return Get(tm, NewTypedKey[error]("err-nil")) }, wantVal: nil, wantOk: true},
+		// Retrieves a typed nil pointer stored under a pointer key with its concrete pointer type preserved.
+		{name: "typed nil pointer via pointer key", setup: func(tm *TypedMap) { Set(tm, StructPtrKey, nil) }, read: func(tm *TypedMap) (any, bool) { return Get(tm, StructPtrKey) }, wantVal: (*Person)(nil), wantOk: true},
+		// Retrieves a non-nil concrete value stored under an any key.
+		{name: "non-nil string via any key", setup: func(tm *TypedMap) { Set(tm, NewTypedKey[any]("any-str"), "hello") }, read: func(tm *TypedMap) (any, bool) { return Get(tm, NewTypedKey[any]("any-str")) }, wantVal: "hello", wantOk: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tm := NewTypedMap()
+			tc.setup(tm)
+
+			got, ok := tc.read(tm)
+
+			if ok != tc.wantOk {
+				t.Errorf("Get() ok = %v, want %v", ok, tc.wantOk)
+			}
+			if diff := cmp.Diff(tc.wantVal, got); diff != "" {
+				t.Errorf("Get() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestGetTypeMismatchPanic verifies Get panics with the expected target and actual type names on incompatible stored values.
+func TestGetTypeMismatchPanic(t *testing.T) {
+	testCases := []struct {
+		name            string
+		setup           func(tm *TypedMap)
+		read            func(tm *TypedMap)
+		wantPanicSubstr string
+	}{
+		// Rejects reading an untyped nil entry as a concrete int.
+		{name: "untyped nil read as int", setup: func(tm *TypedMap) { Set(tm, NewTypedKey[any]("k"), nil) }, read: func(tm *TypedMap) { Get(tm, NewTypedKey[int]("k")) }, wantPanicSubstr: "to be convertible to int, but got <nil>"},
+		// Rejects reading an untyped nil entry as a pointer to Person.
+		{name: "untyped nil read as struct pointer", setup: func(tm *TypedMap) { Set(tm, NewTypedKey[any]("k"), nil) }, read: func(tm *TypedMap) { Get(tm, NewTypedKey[*Person]("k")) }, wantPanicSubstr: "to be convertible to *typedmap.Person, but got <nil>"},
+		// Rejects reading a stored string as an error interface.
+		{name: "string read as error interface", setup: func(tm *TypedMap) { Set(tm, NewTypedKey[string]("k"), "not-an-error") }, read: func(tm *TypedMap) { Get(tm, NewTypedKey[error]("k")) }, wantPanicSubstr: "to be convertible to error, but got string"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tm := NewTypedMap()
+			tc.setup(tm)
+
+			var recovered any
+			func() {
+				defer func() { recovered = recover() }()
+				tc.read(tm)
+			}()
+
+			if recovered == nil {
+				t.Fatalf("Get() did not panic, want panic containing %q", tc.wantPanicSubstr)
+			}
+			msg, ok := recovered.(string)
+			if !ok || !strings.Contains(msg, tc.wantPanicSubstr) {
+				t.Errorf("Get() panic = %v, want string containing %q", recovered, tc.wantPanicSubstr)
+			}
+		})
+	}
+}
+
+// TestGetOrSetFunc verifies generator invocation, caching, and nil interface value handling.
+func TestGetOrSetFunc(t *testing.T) {
+	testCases := []struct {
+		name         string
+		setup        func(tm *TypedMap)
+		act          func(tm *TypedMap, genCalls *atomic.Int32) []any
+		want         []any
+		wantGenCalls int32
+	}{
+		// Invokes genFunc once and stores its result when the key is missing.
+		{
+			name:  "missing key calls generator",
+			setup: func(tm *TypedMap) {},
+			act: func(tm *TypedMap, genCalls *atomic.Int32) []any {
+				got := GetOrSetFunc(tm, StringKey, func() string { genCalls.Add(1); return "generated" })
+				stored, ok := Get(tm, StringKey)
+				return []any{got, stored, ok}
+			},
+			want:         []any{"generated", "generated", true},
+			wantGenCalls: 1,
+		},
+		// Returns the existing value without invoking genFunc when the key is present.
+		{
+			name:  "existing key skips generator",
+			setup: func(tm *TypedMap) { Set(tm, StringKey, "existing") },
+			act: func(tm *TypedMap, genCalls *atomic.Int32) []any {
+				got := GetOrSetFunc(tm, StringKey, func() string { genCalls.Add(1); return "generated" })
+				stored, ok := Get(tm, StringKey)
+				return []any{got, stored, ok}
+			},
+			want:         []any{"existing", "existing", true},
+			wantGenCalls: 0,
+		},
+		// Caches a nil error returned by genFunc so a subsequent call does not rerun genFunc.
+		{
+			name:  "nil error result is cached",
+			setup: func(tm *TypedMap) {},
+			act: func(tm *TypedMap, genCalls *atomic.Int32) []any {
+				errKey := NewTypedKey[error]("err-key")
+				first := GetOrSetFunc(tm, errKey, func() error { genCalls.Add(1); return nil })
+				second := GetOrSetFunc(tm, errKey, func() error { genCalls.Add(1); return errors.New("unexpected") })
+				stored, ok := Get(tm, errKey)
+				return []any{first, second, stored, ok}
+			},
+			want:         []any{nil, nil, nil, true},
+			wantGenCalls: 1,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tm := NewTypedMap()
+			tc.setup(tm)
+			var genCalls atomic.Int32
+
+			got := tc.act(tm, &genCalls)
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("GetOrSetFunc() mismatch (-want +got):\n%s", diff)
+			}
+			if genCalls.Load() != tc.wantGenCalls {
+				t.Errorf("genFunc call count = %d, want %d", genCalls.Load(), tc.wantGenCalls)
+			}
+		})
+	}
+}
+
+// TestGetOrSetFuncReleasesLockOnPanic verifies a panicking generator leaves no entry and unlocks the key.
+func TestGetOrSetFuncReleasesLockOnPanic(t *testing.T) {
+	tm := NewTypedMap()
+	key := NewTypedKey[string]("panic-key")
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		GetOrSetFunc(tm, key, func() string { panic("boom") })
+	}()
+	_, foundAfterPanic := Get(tm, key)
+	gotAfterRecovery := GetOrSetFunc(tm, key, func() string { return "recovered-value" })
+	gotStored, foundStored := Get(tm, key)
+
+	if recovered != "boom" {
+		t.Errorf("recovered panic = %v, want %q", recovered, "boom")
+	}
+	if foundAfterPanic {
+		t.Errorf("Get() after panicking GetOrSetFunc found = true, want false")
+	}
+	if gotAfterRecovery != "recovered-value" {
+		t.Errorf("GetOrSetFunc() after panic = %q, want %q", gotAfterRecovery, "recovered-value")
+	}
+	if !foundStored || gotStored != "recovered-value" {
+		t.Errorf("Get() after recovery = (%q, %v), want (%q, true)", gotStored, foundStored, "recovered-value")
+	}
+}
+
+// TestReadonlyTypedMapLiveView verifies ReadonlyTypedMap reflects subsequent source mutations.
+func TestReadonlyTypedMapLiveView(t *testing.T) {
+	testCases := []struct {
+		name   string
+		setup  func(tm *TypedMap)
+		mutate func(tm *TypedMap)
+		want   map[string]string
+	}{
+		// Shows newly added entries created in the source map after AsReadonly.
+		{
+			name:   "reflects subsequent set",
+			setup:  func(tm *TypedMap) {},
+			mutate: func(tm *TypedMap) { Set(tm, StringKey, "added") },
+			want:   map[string]string{"string-key": "added"},
+		},
+		// Shows updated values overwritten in the source map after AsReadonly.
+		{
+			name:   "reflects subsequent overwrite",
+			setup:  func(tm *TypedMap) { Set(tm, StringKey, "initial") },
+			mutate: func(tm *TypedMap) { Set(tm, StringKey, "updated") },
+			want:   map[string]string{"string-key": "updated"},
+		},
+		// Stops exposing entries deleted from the source map after AsReadonly.
+		{
+			name:   "reflects subsequent delete",
+			setup:  func(tm *TypedMap) { Set(tm, StringKey, "initial"); Set(tm, NewTypedKey[string]("other"), "kept") },
+			mutate: func(tm *TypedMap) { Delete(tm, StringKey) },
+			want:   map[string]string{"other": "kept"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tm := NewTypedMap()
+			tc.setup(tm)
+			ro := tm.AsReadonly()
+
+			tc.mutate(tm)
+
+			if diff := cmp.Diff(tc.want, ToStringMap(ro)); diff != "" {
+				t.Errorf("ToStringMap(ro) mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestPerKeyLockIndependence verifies holding one key's write lock does not block reads or writes on other keys.
+func TestPerKeyLockIndependence(t *testing.T) {
+	tm := NewTypedMap()
+	key1, key2, key3 := NewTypedKey[string]("key1"), NewTypedKey[string]("key2"), NewTypedKey[string]("key3")
+	entered, release, doneKey1 := make(chan struct{}), make(chan struct{}), make(chan string, 1)
+
+	go func() {
+		doneKey1 <- GetOrSetFunc(tm, key1, func() string {
+			close(entered)
+			<-release
+			return "v1"
+		})
+	}()
+	<-entered
+
+	gotKey1BeforeRelease, foundKey1BeforeRelease := Get(tm, key1)
+	Set(tm, key2, "v2")
+	gotKey2, foundKey2 := Get(tm, key2)
+	gotKey3 := GetOrSetFunc(tm, key3, func() string { return "v3" })
+	Delete(tm, key2)
+	_, foundKey2AfterDelete := Get(tm, key2)
+	close(release)
+	gotKey1 := <-doneKey1
+	gotKey1AfterRelease, foundKey1AfterRelease := Get(tm, key1)
+
+	if foundKey1BeforeRelease || gotKey1BeforeRelease != "" {
+		t.Errorf("Get(key1) before release = (%q, %v), want (%q, false)", gotKey1BeforeRelease, foundKey1BeforeRelease, "")
+	}
+	if !foundKey2 || gotKey2 != "v2" {
+		t.Errorf("Get(key2) = (%q, %v), want (%q, true)", gotKey2, foundKey2, "v2")
+	}
+	if gotKey3 != "v3" {
+		t.Errorf("GetOrSetFunc(key3) = %q, want %q", gotKey3, "v3")
+	}
+	if foundKey2AfterDelete {
+		t.Errorf("Get(key2) after Delete found = true, want false")
+	}
+	if gotKey1 != "v1" || !foundKey1AfterRelease || gotKey1AfterRelease != "v1" {
+		t.Errorf("key1 after release = (%q, %q, %v), want (%q, %q, true)", gotKey1, gotKey1AfterRelease, foundKey1AfterRelease, "v1", "v1")
+	}
+}
+
+// TestSameKeyConcurrentOperations verifies concurrent reads, writes, and deletes on one hot key remain race-free.
+func TestSameKeyConcurrentOperations(t *testing.T) {
+	workers, iterations := 32, 100
+	if testing.Short() {
+		workers, iterations = 8, 20
+	}
+	tm := NewTypedMap()
+	sharedKey := NewTypedKey[string]("hot-key")
+	errCh := make(chan string, workers*iterations*4)
+	var wg sync.WaitGroup
+
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			exerciseConcurrentSharedKey(tm, sharedKey, iterations, errCh)
+		}()
+	}
+	wg.Wait()
+
+	if len(errCh) > 0 {
+		t.Errorf("unexpected concurrent value: %s", <-errCh)
+	}
+}
+
+func exerciseConcurrentSharedKey(tm *TypedMap, sharedKey TypedKey[string], iterations int, errCh chan<- string) {
+	allowedValues := map[string]bool{"from-set": true, "from-gen": true}
+	for range iterations {
+		Set(tm, sharedKey, "from-set")
+		if got, ok := Get(tm, sharedKey); ok && !allowedValues[got] {
+			errCh <- fmt.Sprintf("Get() = %q", got)
+		}
+		if got := GetOrSetFunc(tm, sharedKey, func() string { return "from-gen" }); !allowedValues[got] {
+			errCh <- fmt.Sprintf("GetOrSetFunc() = %q", got)
+		}
+		if keys := tm.Keys(); len(keys) > 1 {
+			errCh <- fmt.Sprintf("Keys() = %v", keys)
+		}
+		if got, ok := Get(tm.Clone(), sharedKey); ok && !allowedValues[got] {
+			errCh <- fmt.Sprintf("Clone Get() = %q", got)
+		}
+		Delete(tm, sharedKey)
 	}
 }

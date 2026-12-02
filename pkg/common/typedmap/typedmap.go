@@ -16,7 +16,13 @@ package typedmap
 
 import (
 	"fmt"
+	"reflect"
 	"sync"
+)
+
+var (
+	_ ReadableTypedMap = (*TypedMap)(nil)
+	_ ReadableTypedMap = (*ReadonlyTypedMap)(nil)
 )
 
 // TypedKey represents a key with associated type information.
@@ -29,10 +35,10 @@ type TypedKey[T any] struct {
 // Both TypedMap and ReadonlyTypedMap implement this interface.
 type ReadableTypedMap interface {
 	// load retrieves a value by its string key.
-	load(key string) (interface{}, bool)
+	load(key string) (any, bool)
 	// rangeAll iterates over all key-value pairs in the map.
-	// This is an internal method to support Merge operations without exposing internal iteration to external packages.
-	rangeAll(f func(k, v interface{}) bool)
+	// This unexported method supports package-level operations such as Merge and ToStringMap without exposing raw untyped iteration to external packages.
+	rangeAll(f func(key, value any) bool)
 }
 
 // TypedMap is a thread-safe map with type-safe operations.
@@ -41,7 +47,8 @@ type TypedMap struct {
 	lockers   sync.Map
 }
 
-// ReadonlyTypedMap is a read-only view of a TypedMap.
+// ReadonlyTypedMap provides a live read-only view of a TypedMap.
+// Subsequent mutations to the source TypedMap are visible through this view.
 type ReadonlyTypedMap struct {
 	source *TypedMap
 }
@@ -61,18 +68,18 @@ func NewTypedMap() *TypedMap {
 	return &TypedMap{}
 }
 
-// AsReadonly returns a read-only view of this map.
+// AsReadonly returns a live read-only view of this map that reflects subsequent mutations.
 func (m *TypedMap) AsReadonly() *ReadonlyTypedMap {
 	return &ReadonlyTypedMap{
 		source: m,
 	}
 }
 
-// Clone creates a new TypedMap with the same contents.
+// Clone creates a new TypedMap containing a shallow copy of all entries.
 func (m *TypedMap) Clone() *TypedMap {
 	cloned := NewTypedMap()
 
-	m.container.Range(func(key, value interface{}) bool {
+	m.container.Range(func(key, value any) bool {
 		cloned.container.Store(key, value)
 		return true
 	})
@@ -83,7 +90,7 @@ func (m *TypedMap) Clone() *TypedMap {
 // Keys returns all keys in the map as a slice of strings.
 func (m *TypedMap) Keys() []string {
 	var keys []string
-	m.container.Range(func(key, value interface{}) bool {
+	m.container.Range(func(key, value any) bool {
 		if strKey, ok := key.(string); ok {
 			keys = append(keys, strKey)
 		}
@@ -92,16 +99,17 @@ func (m *TypedMap) Keys() []string {
 	return keys
 }
 
-// load implements ReadableTypedMap interface.
-func (m *TypedMap) load(key string) (interface{}, bool) {
+// load implements ReadableTypedMap.
+func (m *TypedMap) load(key string) (any, bool) {
 	return m.container.Load(key)
 }
 
-func (m *TypedMap) rangeAll(f func(k, v interface{}) bool) {
+func (m *TypedMap) rangeAll(f func(key, value any) bool) {
 	m.container.Range(f)
 }
 
-// lockKey acquire the lock for the specified key and return a release function.
+// lockKey acquires the lock for key and returns a release function.
+// Per-key locking serializes mutating operations on the same key while allowing reads and writes to distinct keys to proceed concurrently.
 func (m *TypedMap) lockKey(key string) func() {
 	mutexAny, _ := m.lockers.LoadOrStore(key, &sync.Mutex{})
 	mutex := mutexAny.(*sync.Mutex)
@@ -111,7 +119,7 @@ func (m *TypedMap) lockKey(key string) func() {
 	}
 }
 
-// Clone creates a new ReadonlyTypedMap with the same contents.
+// Clone creates a new ReadonlyTypedMap backed by a shallow copy of the source map's entries.
 func (m *ReadonlyTypedMap) Clone() *ReadonlyTypedMap {
 	cloned := m.source.Clone()
 	return cloned.AsReadonly()
@@ -122,77 +130,84 @@ func (m *ReadonlyTypedMap) Keys() []string {
 	return m.source.Keys()
 }
 
-func (m *ReadonlyTypedMap) load(key string) (interface{}, bool) {
+func (m *ReadonlyTypedMap) load(key string) (any, bool) {
 	return m.source.load(key)
 }
 
-func (m *ReadonlyTypedMap) rangeAll(f func(k, v interface{}) bool) {
+func (m *ReadonlyTypedMap) rangeAll(f func(key, value any) bool) {
 	m.source.rangeAll(f)
 }
 
-// Merge imports all key-value pairs from multiple ReadableTypedMaps into a new ReadonlyTypedMap.
+// Merge combines all key-value pairs from maps into a new ReadonlyTypedMap.
+// Later maps overwrite earlier entries with the same key, nil maps are skipped, and input maps are not modified.
 func Merge(maps ...ReadableTypedMap) *ReadonlyTypedMap {
 	merged := NewTypedMap()
 	for _, m := range maps {
 		if m == nil {
 			continue
 		}
-		m.rangeAll(func(k, v interface{}) bool {
-			merged.container.Store(k, v)
+		m.rangeAll(func(key, value any) bool {
+			merged.container.Store(key, value)
 			return true
 		})
 	}
 	return merged.AsReadonly()
 }
 
-// Get retrieves a value in a type-safe way.
-// Works with both TypedMap and ReadonlyTypedMap.
+// Get retrieves a value in a type-safe way from a TypedMap or ReadonlyTypedMap.
+// It panics if a stored value for key cannot be asserted to type T.
 func Get[T any](m ReadableTypedMap, key TypedKey[T]) (T, bool) {
 	var zero T
-	v, ok := m.load(key.key)
-	if !ok {
+	rawValue, found := m.load(key.key)
+	if !found {
 		return zero, false
 	}
 
-	// Type assertion
-	typed, ok := v.(T)
-	if !ok {
-		panic(fmt.Sprintf("expected map value at %s is convertible to %T, but got %T.\nThis error rarely happens unless users forcibly casting the key types or a bug in KHI.\n Please report a bug. https://github.com/GoogleCloudPlatform/khi/issues", key.key, *new(T), v))
+	if rawValue == nil && any(zero) == nil {
+		// An untyped nil stored via an interface TypedKey fails rawValue.(T) even when T is an interface.
+		// Only interface types have a nil zero value when boxed into any.
+		return zero, true
 	}
 
-	return typed, true
+	typedValue, ok := rawValue.(T)
+	if !ok {
+		panic(fmt.Sprintf(`expected map value at %s to be convertible to %s, but got %T.
+This error rarely happens unless key types are forcibly cast or there is a bug in KHI.
+Please report a bug: https://github.com/GoogleCloudPlatform/khi/issues`, key.key, reflect.TypeFor[T](), rawValue))
+	}
+
+	return typedValue, true
 }
 
-// GetOrDefault retrieves a value or returns the default if not found.
-// Works with both TypedMap and ReadonlyTypedMap.
+// GetOrDefault retrieves a value or returns defaultValue if not found.
+// It works with both TypedMap and ReadonlyTypedMap.
 func GetOrDefault[T any](m ReadableTypedMap, key TypedKey[T], defaultValue T) T {
-	v, ok := Get(m, key)
+	value, ok := Get(m, key)
 	if !ok {
 		return defaultValue
 	}
-	return v
+	return value
 }
 
-// GetOrSetFunc retrieves a value and set the value with the result of the given function if not found.
+// GetOrSetFunc retrieves a value or sets it with the result of genFunc if not found.
+// Because genFunc executes while holding the per-key lock, it must not call mutating operations on the same key in m.
 func GetOrSetFunc[T any](m *TypedMap, key TypedKey[T], genFunc func() T) T {
 	defer m.lockKey(key.key)()
-	v, found := Get(m, key)
+	value, found := Get(m, key)
 	if !found {
-		v = genFunc()
-		m.container.Store(key.key, v)
+		value = genFunc()
+		m.container.Store(key.key, value)
 	}
-	return v
+	return value
 }
 
-// Set stores a value.
-// The key's type parameter must match the value's type.
+// Set stores value under key, overwriting any existing value for the same key.
 func Set[T any](m *TypedMap, key TypedKey[T], value T) {
 	defer m.lockKey(key.key)()
 	m.container.Store(key.key, value)
 }
 
-// Delete removes the value associated with the given key.
-// The key's type parameter indicates which type of value to delete.
+// Delete removes the entry associated with key regardless of its stored value type.
 func Delete[T any](m *TypedMap, key TypedKey[T]) {
 	defer m.lockKey(key.key)()
 	m.container.Delete(key.key)
@@ -201,9 +216,9 @@ func Delete[T any](m *TypedMap, key TypedKey[T]) {
 // ToStringMap converts all key-value pairs in the map to a string map using fmt.Sprint.
 func ToStringMap(m ReadableTypedMap) map[string]string {
 	result := make(map[string]string)
-	m.rangeAll(func(k, v interface{}) bool {
-		if strKey, ok := k.(string); ok {
-			result[strKey] = fmt.Sprint(v)
+	m.rangeAll(func(key, value any) bool {
+		if strKey, ok := key.(string); ok {
+			result[strKey] = fmt.Sprint(value)
 		}
 		return true
 	})
