@@ -22,7 +22,7 @@ import (
 // ErrNoValidTokenResolved is returned when no resolver produces a valid token.
 var ErrNoValidTokenResolved = errors.New("no valid token returned")
 
-var _ TokenResolver = &MultiTokenResolver{}
+var _ TokenResolver = (*MultiTokenResolver)(nil)
 
 // MultiTokenResolver tries multiple TokenResolvers in order until one succeeds.
 type MultiTokenResolver struct {
@@ -37,17 +37,24 @@ func NewMultiTokenResolver(resolvers ...TokenResolver) *MultiTokenResolver {
 }
 
 // Resolve implements TokenResolver.
+// It returns early with ctx.Err() if ctx is canceled before starting or after a resolver fails.
 func (m *MultiTokenResolver) Resolve(ctx context.Context) (*Token, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	resultErrors := []error{
 		ErrNoValidTokenResolved,
 	}
 	for _, resolver := range m.resolvers {
-		token, err := resolver.Resolve(ctx)
+		resolvedToken, err := resolver.Resolve(ctx)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			resultErrors = append(resultErrors, err)
 			continue
 		}
-		return token, nil
+		return resolvedToken, nil
 	}
 	return nil, errors.Join(resultErrors...)
 }

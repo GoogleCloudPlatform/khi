@@ -16,8 +16,10 @@ package token
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 )
 
 var _ TokenRefresher = (*MultiTokenStoreRefresher)(nil)
@@ -28,9 +30,10 @@ type TokenRefresher interface {
 	Refresh(ctx context.Context) error
 }
 
-// MultiTokenStoreRefresher implements the TokenRefresher to refresh tokens in multiple stores.
-// This rotate the next token store to be refreshed but it will ignore if the token is assured to be alive from the expiry time.
+// MultiTokenStoreRefresher implements TokenRefresher by rotating refresh attempts across multiple stores.
+// It skips stores whose current token validity is assured and coordinates index rotation safely across concurrent calls.
 type MultiTokenStoreRefresher struct {
+	mu                      sync.Mutex
 	tokenStores             []TokenStore
 	nextStoreIndexToRefresh int
 }
@@ -43,19 +46,54 @@ func NewMultiTokenStoreRefresher(tokenStores ...TokenStore) *MultiTokenStoreRefr
 }
 
 // Refresh implements TokenRefresher.
+// It rotates across stores starting from the next unvisited index, skipping stores whose token validity is assured,
+// and returns early with ctx.Err() if ctx is canceled before entry or after a failed refresh.
 func (m *MultiTokenStoreRefresher) Refresh(ctx context.Context) error {
-	for i := 0; i < len(m.tokenStores); i++ {
-		store := m.tokenStores[m.nextStoreIndexToRefresh]
-		m.nextStoreIndexToRefresh = (m.nextStoreIndexToRefresh + 1) % len(m.tokenStores)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(m.tokenStores) == 0 {
+		return errors.New("no token store available to refresh")
+	}
+
+	start := m.claimStartIndex()
+	var refreshErrs []error
+	for offset := range len(m.tokenStores) {
+		idx := (start + offset) % len(m.tokenStores)
+		if idx != start {
+			m.advanceNextIndex(idx)
+		}
+		store := m.tokenStores[idx]
 		if store.IsTokenValidityAssured(ctx) {
-			slog.DebugContext(ctx, fmt.Sprintf("Token for %s shouldn't be expired yet. ignoring token refresh.", store.GetType()))
+			slog.DebugContext(ctx, "Token is still valid; skipping refresh", slog.String("tokenType", store.GetType()))
 			continue
 		}
 		err := store.RefreshToken(ctx)
 		if err == nil {
 			return nil
 		}
-		slog.DebugContext(ctx, fmt.Sprintf("token store %s couldn't refresh the new token. Skipping refresh this token store", m.tokenStores[i].GetType()))
+		slog.DebugContext(ctx, "Failed to refresh token store; skipping", slog.String("tokenType", store.GetType()), slog.Any("error", err))
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		refreshErrs = append(refreshErrs, err)
 	}
-	return fmt.Errorf("there were no token store to refresh its token")
+	if len(refreshErrs) > 0 {
+		return fmt.Errorf("failed to refresh any token store: %w", errors.Join(refreshErrs...))
+	}
+	return errors.New("no token store available to refresh")
+}
+
+func (m *MultiTokenStoreRefresher) claimStartIndex() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	start := m.nextStoreIndexToRefresh
+	m.nextStoreIndexToRefresh = (start + 1) % len(m.tokenStores)
+	return start
+}
+
+func (m *MultiTokenStoreRefresher) advanceNextIndex(visited int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextStoreIndexToRefresh = (visited + 1) % len(m.tokenStores)
 }
