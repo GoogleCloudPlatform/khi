@@ -45,6 +45,15 @@ describe('StyleOverrideLayoutComponent', () => {
     component = fixture.componentInstance;
   });
 
+  /**
+   * Selects a tab by clicking its header so MatTabGroup marks its own view for check under OnPush.
+   */
+  function selectTab(index: number): void {
+    const tabHeaders = fixture.debugElement.queryAll(By.css('.mat-mdc-tab'));
+    (tabHeaders[index].nativeElement as HTMLElement).click();
+    fixture.detectChanges();
+  }
+
   it('should create', () => {
     fixture.componentRef.setInput('revisionStates', []);
     fixture.componentRef.setInput('timelineTypes', []);
@@ -102,11 +111,7 @@ describe('StyleOverrideLayoutComponent', () => {
     );
 
     // Select and detect changes for Timeline Types tab
-    const tabGroup = fixture.debugElement.query(
-      By.css('mat-tab-group'),
-    ).componentInstance;
-    tabGroup.selectedIndex = 1;
-    fixture.detectChanges();
+    selectTab(1);
 
     const timelineTypeList = fixture.debugElement.query(
       By.directive(TimelineTypeOverrideListComponent),
@@ -117,8 +122,7 @@ describe('StyleOverrideLayoutComponent', () => {
     );
 
     // Select and detect changes for Log Types tab
-    tabGroup.selectedIndex = 2;
-    fixture.detectChanges();
+    selectTab(2);
 
     const logTypeList = fixture.debugElement.query(
       By.directive(LogTypeOverrideListComponent),
@@ -162,11 +166,7 @@ describe('StyleOverrideLayoutComponent', () => {
     fixture.componentRef.setInput('logTypes', []);
     fixture.detectChanges();
 
-    const tabGroup = fixture.debugElement.query(
-      By.css('mat-tab-group'),
-    ).componentInstance;
-    tabGroup.selectedIndex = 1;
-    fixture.detectChanges();
+    selectTab(1);
 
     let propertyChangeEmitted: TimelineTypeOverrideEvent | undefined;
     component.timelineTypePropertyChange.subscribe(
@@ -198,11 +198,7 @@ describe('StyleOverrideLayoutComponent', () => {
     fixture.componentRef.setInput('logTypes', []);
     fixture.detectChanges();
 
-    const tabGroup = fixture.debugElement.query(
-      By.css('mat-tab-group'),
-    ).componentInstance;
-    tabGroup.selectedIndex = 2;
-    fixture.detectChanges();
+    selectTab(2);
 
     let propertyChangeEmitted: LogTypeOverrideEvent | undefined;
     component.logTypePropertyChange.subscribe(

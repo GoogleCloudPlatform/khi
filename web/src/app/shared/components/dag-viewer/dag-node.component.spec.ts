@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DagNodeComponent } from 'src/app/shared/components/dag-viewer/dag-node.component';
 import { ProvidedTagInfo } from 'src/app/generated/api/v1/inspection_task_graph_pb';
@@ -32,20 +32,20 @@ import {
     <svg>
       <g
         khi-dag-node
-        [node]="node"
-        [isSelected]="isSelected"
-        [isHighlighted]="isHighlighted"
-        [isDimmed]="isDimmed"
+        [node]="node()"
+        [isSelected]="isSelected()"
+        [isHighlighted]="isHighlighted()"
+        [isDimmed]="isDimmed()"
         (selectNode)="onSelectNode($event)"
       ></g>
     </svg>
   `,
 })
 class TestHostComponent {
-  node: DagPositionedNode = mockNode;
-  isSelected = false;
-  isHighlighted = false;
-  isDimmed = false;
+  readonly node = signal<DagPositionedNode>(mockNode);
+  readonly isSelected = signal(false);
+  readonly isHighlighted = signal(false);
+  readonly isDimmed = signal(false);
   emittedNode?: DagPositionedNode;
 
   onSelectNode(node: DagPositionedNode): void {
@@ -86,7 +86,7 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders node texts and positions correctly', () => {
-    hostComponent.node = mockNode;
+    hostComponent.node.set(mockNode);
     fixture.detectChanges();
 
     const group = fixture.nativeElement.querySelector('.dag-node-group');
@@ -119,11 +119,11 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders task without domain correctly', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       id: 'simple-task#abc',
       referenceId: 'simple-task',
-    };
+    });
     fixture.detectChanges();
 
     const domainText = fixture.nativeElement.querySelector('.node-domain-text');
@@ -135,11 +135,11 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders feature and input form task badges when enabled', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       isFeature: true,
       isFormTask: true,
-    };
+    });
     fixture.detectChanges();
 
     const group = fixture.nativeElement.querySelector('.dag-node-group');
@@ -155,11 +155,11 @@ describe('DagNodeComponent', () => {
   });
 
   it('positions input badge correctly when node is form task but not a feature', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       isFeature: false,
       isFormTask: true,
-    };
+    });
     fixture.detectChanges();
 
     const featureBadge = fixture.nativeElement.querySelector('.feature-badge');
@@ -171,14 +171,14 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders feature gate badge and updates title when feature gate label is present', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       isFeature: true,
       isFormTask: true,
       labels: {
         [FEATURE_GATE_TASK_REF_LABEL_KEY]: 'khi.feature.network-mode',
       },
-    };
+    });
     fixture.detectChanges();
 
     const gateBadge = fixture.nativeElement.querySelector(
@@ -202,10 +202,10 @@ describe('DagNodeComponent', () => {
   });
 
   it('omits feature gate badge when label is not set', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       labels: {},
-    };
+    });
     fixture.detectChanges();
 
     const gateBadge = fixture.nativeElement.querySelector(
@@ -218,11 +218,11 @@ describe('DagNodeComponent', () => {
   });
 
   it('truncates long task names with ellipsis based on node width', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       referenceId:
         'khi.google.com/a-very-long-task-name-exceeding-card-width-limit-that-keeps-going-on-and-on',
-    };
+    });
     fixture.detectChanges();
 
     const taskText = fixture.nativeElement.querySelector('.node-task-text');
@@ -232,7 +232,7 @@ describe('DagNodeComponent', () => {
   });
 
   it('emits selectNode when clicked', () => {
-    hostComponent.node = mockNode;
+    hostComponent.node.set(mockNode);
     fixture.detectChanges();
 
     const group = fixture.nativeElement.querySelector(
@@ -244,10 +244,10 @@ describe('DagNodeComponent', () => {
   });
 
   it('applies selected, highlighted, and dimmed CSS classes based on inputs', () => {
-    hostComponent.node = mockNode;
-    hostComponent.isSelected = true;
-    hostComponent.isHighlighted = true;
-    hostComponent.isDimmed = true;
+    hostComponent.node.set(mockNode);
+    hostComponent.isSelected.set(true);
+    hostComponent.isHighlighted.set(true);
+    hostComponent.isDimmed.set(true);
     fixture.detectChanges();
 
     const group = fixture.nativeElement.querySelector('.dag-node-group');
@@ -257,7 +257,7 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders provided tag badges in alphabetical order with output types', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       providedTags: [
         {
@@ -279,7 +279,7 @@ describe('DagNodeComponent', () => {
           priority: 0,
         },
       ] as unknown as readonly ProvidedTagInfo[],
-    };
+    });
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
@@ -298,7 +298,7 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders overflow counter badge when tag badges exceed row width', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       providedTags: [
         {
@@ -332,7 +332,7 @@ describe('DagNodeComponent', () => {
           priority: 0,
         },
       ] as unknown as readonly ProvidedTagInfo[],
-    };
+    });
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
@@ -349,12 +349,12 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders svg title with description when description label is present', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       labels: {
         [TASK_DESCRIPTION_LABEL_KEY]: 'Parses logs into timeline events.',
       },
-    };
+    });
     fixture.detectChanges();
 
     const titleEl = fixture.nativeElement.querySelector('title');
@@ -397,7 +397,7 @@ describe('DagNodeComponent', () => {
 
   runPhaseCases.forEach((testCase) => {
     it(`exposes the run phase as a host attribute: ${testCase.name}`, () => {
-      hostComponent.node = { ...mockNode, runPhase: testCase.runPhase };
+      hostComponent.node.set({ ...mockNode, runPhase: testCase.runPhase });
       fixture.detectChanges();
 
       const group = fixture.nativeElement.querySelector('.dag-node-group');
@@ -408,11 +408,11 @@ describe('DagNodeComponent', () => {
   });
 
   it('renders the formatted run duration when the duration is known', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       runPhase: DagNodeRunPhase.DONE,
       runDurationMs: 4321,
-    };
+    });
     fixture.detectChanges();
 
     const durationText = fixture.nativeElement.querySelector(
@@ -423,11 +423,11 @@ describe('DagNodeComponent', () => {
   });
 
   it('omits the run duration when the duration is unknown', () => {
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       runPhase: DagNodeRunPhase.WAITING,
       runDurationMs: 0,
-    };
+    });
     fixture.detectChanges();
 
     expect(
@@ -438,12 +438,12 @@ describe('DagNodeComponent', () => {
   it('truncates output type earlier when run duration is displayed to avoid overlap', () => {
     const fiftyCharOutputType =
       'pkg/model/history/resourceinfo/TimelineResourceMap';
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       outputType: fiftyCharOutputType,
       runPhase: DagNodeRunPhase.NONE,
       runDurationMs: 0,
-    };
+    });
     fixture.detectChanges();
 
     const outputTextWithoutDuration = fixture.nativeElement
@@ -451,12 +451,12 @@ describe('DagNodeComponent', () => {
       .textContent.trim();
     expect(outputTextWithoutDuration).toBe(fiftyCharOutputType);
 
-    hostComponent.node = {
+    hostComponent.node.set({
       ...mockNode,
       outputType: fiftyCharOutputType,
       runPhase: DagNodeRunPhase.DONE,
       runDurationMs: 12345,
-    };
+    });
     fixture.detectChanges();
 
     const outputTextWithDuration = fixture.nativeElement
