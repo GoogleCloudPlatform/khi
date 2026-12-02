@@ -20,6 +20,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// TestExtractInlineCodeSpans verifies inline code span extraction across fences, line endings, escapes, and spacing rules.
 func TestExtractInlineCodeSpans(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -57,11 +58,47 @@ func TestExtractInlineCodeSpans(t *testing.T) {
 			markdown:  "Unmatched `backtick on line 1\nEmpty `   ` span on line 2.\nEscaped \\`not-a-span\\` and \\\\`valid-after-double-backslash` on line 3.",
 			wantSpans: []InlineCodeSpan{{Text: "valid-after-double-backslash", Line: 3}},
 		},
+		// Normalizes CRLF and CR line endings to LF and ignores lines shorter than 3 bytes or with fewer than 3 leading backticks as fence openers so inline code spans on normalized lines 2 and 4 are extracted.
+		{
+			name:     "normalizes CRLF and CR line endings, ignores short or fewer-than-3-backtick lines as fence openers, and extracts inline spans",
+			markdown: "a\r\n`on-line-2`\r\r`on-line-4`",
+			wantSpans: []InlineCodeSpan{
+				{Text: "on-line-2", Line: 2},
+				{Text: "on-line-4", Line: 4},
+			},
+		},
+		// Enforces minimum closing fence length and skips blank lines inside bare fenced code blocks.
+		{
+			name:     "handles bare fences, empty lines inside fences, and closing fences shorter than opener",
+			markdown: "```\n\n`inside-bare`\n```\n````\n```not-close\n```\n`inside-four`\n````\n`after-fences`",
+			wantSpans: []InlineCodeSpan{
+				{Text: "after-fences", Line: 10},
+			},
+		},
+		// Allows inline code spans on lines starting with triple backticks when the info string contains backticks, while allowing backticks in tilde fence info strings.
+		{
+			name:     "treats backtick-fence line with backticks in info string as inline span, unlike tilde fence",
+			markdown: "```inline-not-fence```\n~~~`tilde-info`\n`inside-tilde`\n~~~\n`after-tilde`",
+			wantSpans: []InlineCodeSpan{
+				{Text: "inline-not-fence", Line: 1},
+				{Text: "after-tilde", Line: 5},
+			},
+		},
+		// Ignores an escaped backtick at column zero and preserves single-sided spaces inside inline code spans.
+		{
+			name:     "ignores column-zero escaped backtick and preserves asymmetric spaces",
+			markdown: "\\`escaped-at-col-zero`\n` leading` and `trailing `",
+			wantSpans: []InlineCodeSpan{
+				{Text: " leading", Line: 2},
+				{Text: "trailing ", Line: 2},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ExtractInlineCodeSpans(tc.markdown)
+
 			if diff := cmp.Diff(tc.wantSpans, got); diff != "" {
 				t.Errorf("ExtractInlineCodeSpans() mismatch (-want +got):\n%s", diff)
 			}

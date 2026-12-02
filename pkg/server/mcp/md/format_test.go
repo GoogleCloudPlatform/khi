@@ -14,8 +14,13 @@
 
 package md
 
-import "testing"
+import (
+	"testing"
 
+	"github.com/google/go-cmp/cmp"
+)
+
+// TestCode verifies inline code formatting and backtick fence sizing.
 func TestCode(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -52,11 +57,18 @@ func TestCode(t *testing.T) {
 			input: "foo``bar",
 			want:  "```foo``bar```",
 		},
+		// Uses double backticks when single backticks appear non-consecutively in the string.
+		{
+			name:  "separated single backticks",
+			input: "a`b`c",
+			want:  "``a`b`c``",
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := Code(tc.input)
+
 			if got != tc.want {
 				t.Errorf("Code(%q) = %q, want %q", tc.input, got, tc.want)
 			}
@@ -64,6 +76,7 @@ func TestCode(t *testing.T) {
 	}
 }
 
+// TestCell verifies GFM table cell escaping for pipes and line endings.
 func TestCell(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -75,10 +88,12 @@ func TestCell(t *testing.T) {
 			input: "column|value",
 			want:  `column\|value`,
 		},
+		// Normalizes a bare LF line break into a single space for table cells.
 		{
-			name:  "replaces LF with space",
-			input: "line1\nline2",
-			want:  "line1 line2",
+			name: "replaces LF with space",
+			input: `line1
+line2`,
+			want: "line1 line2",
 		},
 		{
 			name:  "replaces CRLF with space",
@@ -95,6 +110,7 @@ func TestCell(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := Cell(tc.input)
+
 			if got != tc.want {
 				t.Errorf("Cell(%q) = %q, want %q", tc.input, got, tc.want)
 			}
@@ -102,6 +118,7 @@ func TestCell(t *testing.T) {
 	}
 }
 
+// TestFence verifies fenced code block wrapping, trailing newline trimming, and fence length sizing.
 func TestFence(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -138,8 +155,9 @@ func TestFence(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := Fence(tc.lang, tc.body)
-			if got != tc.wantBody {
-				t.Errorf("Fence(%q, %q) = %q, want %q", tc.lang, tc.body, got, tc.wantBody)
+
+			if diff := cmp.Diff(tc.wantBody, got); diff != "" {
+				t.Errorf("Fence(%q, %q) mismatch (-want +got):\n%s", tc.lang, tc.body, diff)
 			}
 		})
 	}
