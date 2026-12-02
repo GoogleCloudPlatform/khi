@@ -33,18 +33,18 @@ timestamp <%s "%s"`, startTime.Format(format), endEqual, endTime.Format(format))
 
 // ToLowerForStringArray converts all strings in a slice to lowercase.
 func ToLowerForStringArray(source []string) []string {
-	result := make([]string, 0, len(source))
-	for _, element := range source {
-		result = append(result, strings.ToLower(element))
+	result := make([]string, len(source))
+	for i, element := range source {
+		result[i] = strings.ToLower(element)
 	}
 	return result
 }
 
 // WrapDoubleQuoteForStringArray wraps each string in a slice with double quotes.
 func WrapDoubleQuoteForStringArray(source []string) []string {
-	result := make([]string, 0, len(source))
-	for _, element := range source {
-		result = append(result, fmt.Sprintf(`"%s"`, element))
+	result := make([]string, len(source))
+	for i, element := range source {
+		result[i] = fmt.Sprintf(`"%s"`, element)
 	}
 	return result
 }

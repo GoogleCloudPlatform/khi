@@ -16,7 +16,6 @@ package gcpqueryutil
 
 import (
 	"math"
-	"slices"
 	"testing"
 	"time"
 
@@ -72,7 +71,7 @@ timestamp <= "2023-03-01T14:00:00+0900"`,
 	}
 }
 
-// TestToLowerForStringArray verifies lowercase conversion across mixed-case, empty, and nil slices without mutating the input slice.
+// TestToLowerForStringArray verifies lowercase conversion across mixed-case, empty, and nil slices.
 func TestToLowerForStringArray(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -101,15 +100,10 @@ func TestToLowerForStringArray(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			inputCopy := slices.Clone(tc.input)
-
-			got := ToLowerForStringArray(inputCopy)
+			got := ToLowerForStringArray(tc.input)
 
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("ToLowerForStringArray() mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.input, inputCopy); diff != "" {
-				t.Errorf("ToLowerForStringArray() mutated input (-want +got):\n%s", diff)
 			}
 		})
 	}

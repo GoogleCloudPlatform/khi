@@ -165,6 +165,6 @@ func subtractAndSortKeys(base, exclude map[string]struct{}) []string {
 			result = append(result, key)
 		}
 	}
-	slices.SortFunc(result, strings.Compare)
+	slices.Sort(result)
 	return result
 }
