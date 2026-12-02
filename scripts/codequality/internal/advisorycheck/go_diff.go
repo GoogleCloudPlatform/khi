@@ -177,6 +177,11 @@ func analyzeChangedGoFile(in goFileInput) []rule.QAItem {
 	items = append(items, detectGoCommentSuppressions(targetFset, targetFile, baseFset, baseFile, in)...)
 	items = append(items, detectGoClosureSliceIndirection(targetFset, targetFile, baseFile, in)...)
 	if !gotestutil.IsTargetGoTestFile(in.relPath) {
+		var baseNilCounts map[string]map[paramNilKey]int
+		if baseFile != nil {
+			baseNilCounts = collectFileParamNilCounts(baseFset, baseFile)
+		}
+		items = append(items, detectGoParamNilChecks(targetFset, targetFile, baseNilCounts, in)...)
 		return items
 	}
 
