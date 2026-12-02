@@ -16,6 +16,7 @@ package index
 
 import (
 	"fmt"
+	"html"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 )
@@ -25,13 +26,13 @@ var (
 	_ IndexTagGenerator = (*ServerBaseMetaTagGenerator)(nil)
 )
 
-// BaseTagGenerator generates the <base> tag on index.html.
-// This allow backend to change the base path of api requests from frontend to allow KHI placed under specified path.
+// BaseTagGenerator generates the <base> tag in index.html for relative frontend assets and routes.
+// It reads parameters.Server.FrontendResourceBasePath (defaulting to "/" when nil) so KHI can be served under a sub-path.
 type BaseTagGenerator struct {
 }
 
-// ServerBaseMetaTagGenerator generates a <meta> tag and that specify the base path for API client used in frontend.
-// The path should be usually same as the base tag generated with BaseTagGenerator, but this can be different especially when Angular dev server needs to host the frontend files whereas Golang server works on another port.
+// ServerBaseMetaTagGenerator generates a <meta> tag specifying the API base path for the frontend client.
+// It reads parameters.Server.BasePath (defaulting to "" when nil), which usually matches BaseTagGenerator but can differ when the Angular dev server and Go backend run on separate origins.
 type ServerBaseMetaTagGenerator struct {
 }
 
@@ -41,7 +42,7 @@ func (b *BaseTagGenerator) GenerateTags() []string {
 	if parameters.Server.FrontendResourceBasePath != nil {
 		basePath = *parameters.Server.FrontendResourceBasePath
 	}
-	return []string{fmt.Sprintf(`<base href="%s">`, basePath)}
+	return []string{fmt.Sprintf(`<base href="%s">`, html.EscapeString(basePath))}
 }
 
 // GenerateTags implements IndexTagGenerator.
@@ -50,6 +51,5 @@ func (s *ServerBaseMetaTagGenerator) GenerateTags() []string {
 	if parameters.Server.BasePath != nil {
 		basePath = *parameters.Server.BasePath
 	}
-	return []string{fmt.Sprintf(`<meta id="server-base-path" content="%s">`, basePath)}
-
+	return []string{fmt.Sprintf(`<meta id="server-base-path" content="%s">`, html.EscapeString(basePath))}
 }

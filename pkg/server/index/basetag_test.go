@@ -17,71 +17,105 @@ package index
 import (
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil"
 )
 
+// TestBaseTagGenerator verifies that BaseTagGenerator formats and escapes the <base> tag from FrontendResourceBasePath.
 func TestBaseTagGenerator(t *testing.T) {
 	testCases := []struct {
-		name       string
-		before     func()
-		after      func()
-		wantResult string
+		name     string
+		basePath *string
+		want     []string
 	}{
+		// Uses the configured FrontendResourceBasePath directly in the <base> href attribute.
 		{
-			name: "With frontend resource base path env",
-			before: func() {
-				parameters.Server.FrontendResourceBasePath = testutil.P("/foo/bar/")
-			},
-			after: func() {
-				parameters.Server.FrontendResourceBasePath = nil
-			},
-			wantResult: `<base href="/foo/bar/">`,
+			name:     "With frontend resource base path env",
+			basePath: testutil.P("/foo/bar/"),
+			want:     []string{`<base href="/foo/bar/">`},
+		},
+		// Defaults to "/" when FrontendResourceBasePath is nil.
+		{
+			name:     "With nil frontend resource base path",
+			basePath: nil,
+			want:     []string{`<base href="/">`},
+		},
+		// Preserves an explicit empty FrontendResourceBasePath as an empty href attribute.
+		{
+			name:     "With empty frontend resource base path",
+			basePath: testutil.P(""),
+			want:     []string{`<base href="">`},
+		},
+		// Escapes HTML attribute special characters to prevent attribute breakout.
+		{
+			name:     "Escapes HTML special characters",
+			basePath: testutil.P(`/foo/"<>&'bar/`),
+			want:     []string{`<base href="/foo/&#34;&lt;&gt;&amp;&#39;bar/">`},
 		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.before()
-			defer tc.after()
+			prevBasePath := parameters.Server.FrontendResourceBasePath
+			t.Cleanup(func() {
+				parameters.Server.FrontendResourceBasePath = prevBasePath
+			})
+			parameters.Server.FrontendResourceBasePath = tc.basePath
+
 			got := (&BaseTagGenerator{}).GenerateTags()
-			if len(got) != 1 {
-				t.Errorf("len(GenerateTags())=%d, want 1", len(got))
-			}
-			if got[0] != tc.wantResult {
-				t.Errorf("GenerateTags()[0]=%s, want %s", got, tc.wantResult)
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("GenerateTags() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
+// TestServerBaseMetaTagGenerator verifies that ServerBaseMetaTagGenerator formats and escapes the server-base-path <meta> tag from BasePath.
 func TestServerBaseMetaTagGenerator(t *testing.T) {
 	testCases := []struct {
-		name       string
-		before     func()
-		after      func()
-		wantResult string
+		name     string
+		basePath *string
+		want     []string
 	}{
+		// Uses the configured BasePath directly in the <meta> content attribute.
 		{
-			name: "With server base path env",
-			before: func() {
-				parameters.Server.BasePath = testutil.P("/foo/bar/")
-			},
-			after: func() {
-				parameters.Server.BasePath = nil
-			},
-			wantResult: `<meta id="server-base-path" content="/foo/bar/">`,
+			name:     "With server base path env",
+			basePath: testutil.P("/foo/bar/"),
+			want:     []string{`<meta id="server-base-path" content="/foo/bar/">`},
+		},
+		// Defaults to "" when BasePath is nil.
+		{
+			name:     "With nil server base path",
+			basePath: nil,
+			want:     []string{`<meta id="server-base-path" content="">`},
+		},
+		// Preserves an explicit empty BasePath as an empty content attribute.
+		{
+			name:     "With empty server base path",
+			basePath: testutil.P(""),
+			want:     []string{`<meta id="server-base-path" content="">`},
+		},
+		// Escapes HTML attribute special characters to prevent attribute breakout.
+		{
+			name:     "Escapes HTML special characters",
+			basePath: testutil.P(`/foo/"<>&'bar/`),
+			want:     []string{`<meta id="server-base-path" content="/foo/&#34;&lt;&gt;&amp;&#39;bar/">`},
 		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.before()
-			defer tc.after()
+			prevBasePath := parameters.Server.BasePath
+			t.Cleanup(func() {
+				parameters.Server.BasePath = prevBasePath
+			})
+			parameters.Server.BasePath = tc.basePath
+
 			got := (&ServerBaseMetaTagGenerator{}).GenerateTags()
-			if len(got) != 1 {
-				t.Errorf("len(GenerateTags())=%d, want 1", len(got))
-			}
-			if got[0] != tc.wantResult {
-				t.Errorf("GenerateTags()[0]=%s, want %s", got, tc.wantResult)
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("GenerateTags() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
