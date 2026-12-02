@@ -97,7 +97,7 @@ func Parse(fsys fs.FS, pattern string, extraFuncs ...template.FuncMap) (*Set, er
 	}
 	parsed, err := tmpl.ParseFS(fsys, pattern)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse markdown templates %q: %w", pattern, err)
 	}
 	return &Set{tmpl: parsed}, nil
 }
@@ -115,7 +115,7 @@ func MustParse(fsys fs.FS, pattern string, extraFuncs ...template.FuncMap) *Set 
 func (s *Set) Render(templateName string, data any) (string, error) {
 	var buf bytes.Buffer
 	if err := s.tmpl.ExecuteTemplate(&buf, templateName, data); err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to render markdown template %q: %w", templateName, err)
 	}
 	return strings.TrimRight(buf.String(), "\r\n"), nil
 }
@@ -167,18 +167,16 @@ func FormatError(code string, bullets ...string) string {
 	if len(bullets) == 0 {
 		return "Error: " + code
 	}
-	var sb strings.Builder
-	sb.WriteString("Error: ")
-	sb.WriteString(code)
-	sb.WriteString("\n\n")
-	for i, bullet := range bullets {
-		sb.WriteString("- ")
-		sb.WriteString(bullet)
-		if i < len(bullets)-1 {
-			sb.WriteString("\n")
-		}
+	var builder strings.Builder
+	builder.WriteString("Error: ")
+	builder.WriteString(code)
+	builder.WriteByte('\n')
+	for _, bullet := range bullets {
+		builder.WriteByte('\n')
+		builder.WriteString("- ")
+		builder.WriteString(bullet)
 	}
-	return sb.String()
+	return builder.String()
 }
 
 // ErrorResult formats an error and wraps it into an MCP CallToolResult with IsError set to true.
@@ -239,8 +237,7 @@ func DecodePageToken(token string) (int, error) {
 	return payload.Offset, nil
 }
 
-// NormalizePageSize uses defaultPageSize when pageSize is nonpositive,
-// then caps the result at maxPageSize if maxPageSize is positive.
+// NormalizePageSize defaults nonpositive pageSize to defaultPageSize and caps it at maxPageSize when positive.
 func NormalizePageSize(pageSize int, defaultPageSize int, maxPageSize int) int {
 	if pageSize <= 0 {
 		pageSize = defaultPageSize
@@ -264,9 +261,10 @@ func Paginate[T any](items []T, pageSize, defaultPageSize, maxPageSize int, page
 	if startOffset > total {
 		startOffset = total
 	}
-	endOffset := startOffset + pageSize
-	if endOffset > total {
-		endOffset = total
+	// Compare against remaining items to avoid signed integer overflow when maxPageSize disables capping.
+	endOffset := total
+	if pageSize < total-startOffset {
+		endOffset = startOffset + pageSize
 	}
 	sliced := items[startOffset:endOffset]
 	var start, end int
