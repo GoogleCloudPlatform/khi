@@ -54,7 +54,7 @@ type ImportSession = chunkedupload.ChunkSession
 type FinalizedImport struct {
 	// InspectionID is the assigned identifier of the imported inspection.
 	InspectionID string
-	// InspectionName is the display name extracted from the imported KHI header.
+	// InspectionName is the unique display name assigned after registration.
 	InspectionName string
 	// FileSize is the final size of the persisted KHI file in bytes.
 	FileSize int64
@@ -114,9 +114,7 @@ func (m *ImportSessionManager) WriteChunk(token string, offset int64, data []byt
 // CompleteSession finalizes the session, validates the uploaded .khi file, moves it to the permanent destination,
 // and registers the imported inspection in the InspectionTaskServer.
 func (m *ImportSessionManager) CompleteSession(token string) (*FinalizedImport, error) {
-	inspectionID := m.idGenerator.Generate()
-
-	// Finalize chunks without moving yet to validate metadata
+	// Finalize chunks without moving yet to validate metadata.
 	tempFilePath, err := m.chunkManager.FinalizeSession(token, "")
 	if err != nil {
 		return nil, err
@@ -125,16 +123,17 @@ func (m *ImportSessionManager) CompleteSession(token string) (*FinalizedImport, 
 	// Validate KHI file structure and extract metadata.
 	header, metadataMap, err := ValidateAndExtractMetadata(tempFilePath)
 	if err != nil {
-		os.Remove(tempFilePath)
+		_ = os.Remove(tempFilePath)
 		return nil, fmt.Errorf("failed to validate KHI file: %w", err)
 	}
 
+	inspectionID := m.idGenerator.Generate()
 	destinationDir := filepath.Dir(tempFilePath)
 	destinationPath := filepath.Join(destinationDir, inspectionID+".khi")
 
 	// Move file from temporary location to destination path.
 	if err := os.Rename(tempFilePath, destinationPath); err != nil {
-		os.Remove(tempFilePath)
+		_ = os.Remove(tempFilePath)
 		return nil, fmt.Errorf("failed to persist inspection file: %w", err)
 	}
 
@@ -145,6 +144,7 @@ func (m *ImportSessionManager) CompleteSession(token string) (*FinalizedImport, 
 	store := inspectioncore.NewFileSystemInspectionResultRepository(destinationPath)
 	fileSize, err := store.GetInspectionResultSizeInBytes()
 	if err != nil {
+		_ = os.Remove(destinationPath)
 		return nil, fmt.Errorf("failed to obtain final inspection file size: %w", err)
 	}
 	header.FileSize = fileSize
