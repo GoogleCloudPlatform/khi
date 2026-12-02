@@ -136,17 +136,12 @@ func TestGeneratorInvalidNamespace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			gen := NewGenerator()
 
-			var got any
-			func() {
-				defer func() {
-					got = recover()
-				}()
-				tc.call(gen)
+			defer func() {
+				if got := recover(); got != tc.wantPanic {
+					t.Errorf("panic = %v, want %q", got, tc.wantPanic)
+				}
 			}()
-
-			if got != tc.wantPanic {
-				t.Errorf("panic = %v, want %q", got, tc.wantPanic)
-			}
+			tc.call(gen)
 		})
 	}
 }
