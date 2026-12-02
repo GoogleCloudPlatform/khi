@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -228,7 +228,7 @@ describe('McpTimelineRenderSmartComponent', () => {
     await TestBed.configureTestingModule({
       imports: [McpTimelineRenderSmartComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         {
           provide: ActivatedRoute,
@@ -764,7 +764,7 @@ describe('McpTimelineRenderSmartComponent', () => {
     await TestBed.configureTestingModule({
       imports: [McpTimelineRenderSmartComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         {
           provide: ActivatedRoute,
@@ -867,7 +867,7 @@ describe('McpTimelineRenderSmartComponent', () => {
     await TestBed.configureTestingModule({
       imports: [McpTimelineRenderSmartComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         {
           provide: ActivatedRoute,
@@ -950,7 +950,7 @@ describe('McpTimelineRenderSmartComponent', () => {
     await TestBed.configureTestingModule({
       imports: [McpTimelineRenderSmartComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         {
           provide: ActivatedRoute,

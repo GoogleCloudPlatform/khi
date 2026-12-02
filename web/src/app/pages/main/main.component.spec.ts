@@ -31,7 +31,7 @@ import {
   WindowConnectorService,
 } from 'src/app/services/frame-connection/window-connector.service';
 import { InMemoryWindowConnectionProvider } from 'src/app/services/frame-connection/window-connection-provider.service';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { LayoutService } from 'src/app/services/layout/layout.service';
 import { POPUP_MANAGER } from 'src/app/services/popup/popup-manager';
 import { MockPopupManager } from 'src/app/services/popup/mock';
@@ -121,7 +121,7 @@ describe('AppComponent', () => {
             inspections: signal<readonly InspectionListItem[]>([]),
           },
         },
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         DiffPageDataSourceServer,
         GraphPageDataSourceServer,
         MenuManager,

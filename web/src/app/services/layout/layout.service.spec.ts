@@ -116,11 +116,11 @@ describe('LayoutService', () => {
           hostComponent.viewContainerRef,
         );
       spyOn(hostComponent.viewContainerRef, 'createComponent').and.callFake(
-        (componentType: unknown) => {
-          if (componentType === TimelineSmartComponent) {
+        <C>(componentType: Type<C>) => {
+          if (componentType === (TimelineSmartComponent as unknown)) {
             timelineCreatedCount++;
           }
-          return originalCreateComponent(componentType as Type<unknown>);
+          return originalCreateComponent(componentType);
         },
       );
 
@@ -156,11 +156,11 @@ describe('LayoutService', () => {
           hostComponent.viewContainerRef,
         );
       spyOn(hostComponent.viewContainerRef, 'createComponent').and.callFake(
-        (componentType: unknown) => {
-          if (componentType === LogSmartComponent) {
+        <C>(componentType: Type<C>) => {
+          if (componentType === (LogSmartComponent as unknown)) {
             logCreatedCount++;
           }
-          return originalCreateComponent(componentType as Type<unknown>);
+          return originalCreateComponent(componentType);
         },
       );
 
@@ -193,9 +193,9 @@ describe('LayoutService', () => {
           hostComponent.viewContainerRef,
         );
       spyOn(hostComponent.viewContainerRef, 'createComponent').and.callFake(
-        (componentType: unknown) => {
-          const ref = originalCreateComponent(componentType as Type<unknown>);
-          if (componentType === TimelineSmartComponent) {
+        <C>(componentType: Type<C>) => {
+          const ref = originalCreateComponent(componentType);
+          if (componentType === (TimelineSmartComponent as unknown)) {
             createdRefs.push(ref);
             spyOn(ref, 'destroy').and.callThrough();
           }
@@ -243,8 +243,8 @@ describe('LayoutService', () => {
           hostComponent.viewContainerRef,
         );
       spyOn(hostComponent.viewContainerRef, 'createComponent').and.callFake(
-        (componentType: unknown) => {
-          const ref = originalCreateComponent(componentType as Type<unknown>);
+        <C>(componentType: Type<C>) => {
+          const ref = originalCreateComponent(componentType);
           createdRefs.push(ref);
           spyOn(ref, 'destroy').and.callThrough();
           return ref;
@@ -336,11 +336,11 @@ describe('LayoutService', () => {
           hostComponent.viewContainerRef,
         );
       spyOn(hostComponent.viewContainerRef, 'createComponent').and.callFake(
-        (componentType: unknown) => {
-          if (componentType === MaskSmartComponent) {
+        <C>(componentType: Type<C>) => {
+          if (componentType === (MaskSmartComponent as unknown)) {
             maskCreatedCount++;
           }
-          return originalCreateComponent(componentType as Type<unknown>);
+          return originalCreateComponent(componentType);
         },
       );
 

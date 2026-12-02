@@ -30,7 +30,7 @@ import { RootComponent } from './app/root.component';
 import { environment } from './environments/environment';
 import { provideRouter } from '@angular/router';
 import { KHIRoutes } from './app/app.route';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHighlightOptions } from 'ngx-highlightjs';
 import { TitleStrategy } from '@angular/router';
 import { KHITitleStrategy } from './app/services/title-strategy.service';
@@ -85,7 +85,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(KHIRoutes),
     provideAnimations(),
     { provide: EXTENSION_STORE, useValue: new ExtensionStore() },
-    provideHttpClient(),
+    provideHttpClient(withXhr()),
     provideHighlightOptions({
       coreLibraryLoader: () => import('highlight.js/lib/core'),
       lineNumbersLoader: () => import('ngx-highlightjs/line-numbers'),

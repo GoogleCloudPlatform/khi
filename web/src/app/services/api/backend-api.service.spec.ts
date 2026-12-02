@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -90,7 +90,7 @@ describe('BackendAPIImpl testing', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         BackendAPIImpl,
         ViewStateService,
@@ -459,7 +459,7 @@ describe('InspectionTaskClient testing', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     });
 
     backendAPISpy = jasmine.createSpyObj<BackendAPI>('BackendAPI', [
