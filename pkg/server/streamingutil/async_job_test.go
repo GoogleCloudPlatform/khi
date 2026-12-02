@@ -318,6 +318,54 @@ func TestAsyncJobManager_Cancel_UnknownJob(t *testing.T) {
 	}
 }
 
+// TestAsyncJobManager_ProgressAfterCancel verifies onProgress returns context.Canceled and skips updating progress once a job is canceled.
+func TestAsyncJobManager_ProgressAfterCancel(t *testing.T) {
+	var initialProgressErr, canceledProgressErr, pollErr error
+	var cancelOK bool
+	var finalStatus *PollStatus[string, int]
+
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		defer manager.Close()
+
+		status, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+			initialProgressErr = onProgress("before-cancel")
+			<-ctx.Done()
+			canceledProgressErr = onProgress("after-cancel")
+			return 0, canceledProgressErr
+		})
+		if err != nil {
+			t.Fatalf("initial Poll() unexpected error: %v", err)
+		}
+
+		cancelOK = manager.Cancel(status.JobID)
+		synctest.Wait()
+		finalStatus, pollErr = manager.Poll(context.Background(), status.JobID, 5*time.Millisecond, nil)
+	})
+
+	if initialProgressErr != nil {
+		t.Fatalf("initial onProgress() unexpected error: %v", initialProgressErr)
+	}
+	if !cancelOK {
+		t.Fatalf("Cancel() = false, want true")
+	}
+	if !errors.Is(canceledProgressErr, context.Canceled) {
+		t.Errorf("canceled onProgress() error = %v, want context.Canceled", canceledProgressErr)
+	}
+	if pollErr != nil {
+		t.Fatalf("final Poll() unexpected error: %v", pollErr)
+	}
+	want := &PollStatus[string, int]{
+		IsDone:      true,
+		Progress:    "before-cancel",
+		HasProgress: true,
+		Err:         context.Canceled,
+	}
+	if diff := cmp.Diff(want, finalStatus, cmpopts.IgnoreFields(PollStatus[string, int]{}, "JobID"), cmpopts.EquateErrors()); diff != "" {
+		t.Errorf("final Poll() status mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestAsyncJobManager_Poll_SupersedesActiveJob verifies starting a new job cancels the active job.
 func TestAsyncJobManager_Poll_SupersedesActiveJob(t *testing.T) {
 	var first, second *PollStatus[string, int]

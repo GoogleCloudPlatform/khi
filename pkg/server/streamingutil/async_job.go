@@ -231,6 +231,9 @@ func (m *AsyncJobManager[P, R]) runJob(
 	defer cancel()
 
 	result, err := runner(jobCtx, func(progress P) error {
+		if err := jobCtx.Err(); err != nil {
+			return err
+		}
 		job.mu.Lock()
 		job.latestProgress = progress
 		job.hasProgress = true
