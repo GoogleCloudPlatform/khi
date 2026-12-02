@@ -300,35 +300,35 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 			DimUnlistedRows: &dim,
 			Markers: []MarkerAnnotation{
 				{
-					Anchor: Anchor{TimelineID: 10, RevisionIndex: &revIdx, RevisionEdge: RevisionEdgeStart},
+					Anchor: Anchor{TimelineID: "10", RevisionIndex: &revIdx, RevisionEdge: RevisionEdgeStart},
 					Label:  "Revision transition",
 				},
 			},
 			Spans: []SpanAnnotation{
 				{
-					Start:          Anchor{TimelineID: 10, Time: &start},
-					End:            Anchor{TimelineID: 10, Time: &end},
+					Start:          Anchor{TimelineID: "10", Time: &start},
+					End:            Anchor{TimelineID: "10", Time: &end},
 					Label:          "Outage",
-					TimelineIDs:    []uint32{10, 20},
+					TimelineIDs:    []string{"10", "20"},
 					IncludeSubtree: &includeSubtree,
 				},
 			},
 			RowHighlights: []RowHighlight{
 				{
 					RoleLabel:      "VICTIM",
-					TimelineIDs:    []uint32{10},
+					TimelineIDs:    []string{"10"},
 					IncludeSubtree: &includeSubtree,
 				},
 			},
 			DiffExcerpts: []DiffExcerpt{
 				{
-					Revision: RevisionRef{TimelineID: 10, RevisionIndex: 2},
+					Revision: RevisionRef{TimelineID: "10", RevisionIndex: 2},
 					Paths:    []string{"$.spec.containers[0].image"},
 				},
 			},
 			ManifestExcerpts: []ManifestExcerpt{
 				{
-					TimelineID:    10,
+					TimelineID:    "10",
 					RevisionIndex: &revIdx,
 					Time:          &start,
 					Paths:         []string{"$.spec.replicas"},
@@ -336,20 +336,20 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 			},
 			LogExcerpts: []LogExcerpt{
 				{
-					LogID:   42,
+					LogID:   "42",
 					Windows: []SliceWindow{{Query: "OOM"}},
 				},
 			},
 			Connectors: []ConnectorAnnotation{
 				{
-					From:  Anchor{TimelineID: 10, Time: &start},
-					To:    Anchor{TimelineID: 20, Time: &end},
+					From:  Anchor{TimelineID: "10", Time: &start},
+					To:    Anchor{TimelineID: "20", Time: &end},
 					Label: "Caused",
 				},
 			},
 			Callouts: []CalloutAnnotation{
 				{
-					Anchor: Anchor{TimelineID: 10, Time: &start},
+					Anchor: Anchor{TimelineID: "10", Time: &start},
 					Label:  "Note",
 				},
 			},
@@ -377,35 +377,35 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 			DimUnlistedRows: &wantDim,
 			Markers: []MarkerAnnotation{
 				{
-					Anchor: Anchor{TimelineID: 10, RevisionIndex: &wantRevIdx, RevisionEdge: RevisionEdgeStart},
+					Anchor: Anchor{TimelineID: "10", RevisionIndex: &wantRevIdx, RevisionEdge: RevisionEdgeStart},
 					Label:  "Revision transition",
 				},
 			},
 			Spans: []SpanAnnotation{
 				{
-					Start:          Anchor{TimelineID: 10, Time: &wantStart},
-					End:            Anchor{TimelineID: 10, Time: &wantEnd},
+					Start:          Anchor{TimelineID: "10", Time: &wantStart},
+					End:            Anchor{TimelineID: "10", Time: &wantEnd},
 					Label:          "Outage",
-					TimelineIDs:    []uint32{10, 20},
+					TimelineIDs:    []string{"10", "20"},
 					IncludeSubtree: &wantSubtree,
 				},
 			},
 			RowHighlights: []RowHighlight{
 				{
 					RoleLabel:      "VICTIM",
-					TimelineIDs:    []uint32{10},
+					TimelineIDs:    []string{"10"},
 					IncludeSubtree: &wantSubtree,
 				},
 			},
 			DiffExcerpts: []DiffExcerpt{
 				{
-					Revision: RevisionRef{TimelineID: 10, RevisionIndex: 2},
+					Revision: RevisionRef{TimelineID: "10", RevisionIndex: 2},
 					Paths:    []string{"$.spec.containers[0].image"},
 				},
 			},
 			ManifestExcerpts: []ManifestExcerpt{
 				{
-					TimelineID:    10,
+					TimelineID:    "10",
 					RevisionIndex: &wantRevIdx,
 					Time:          &wantStart,
 					Paths:         []string{"$.spec.replicas"},
@@ -413,20 +413,20 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 			},
 			LogExcerpts: []LogExcerpt{
 				{
-					LogID:   42,
+					LogID:   "42",
 					Windows: []SliceWindow{{Query: "OOM"}},
 				},
 			},
 			Connectors: []ConnectorAnnotation{
 				{
-					From:  Anchor{TimelineID: 10, Time: &wantStart},
-					To:    Anchor{TimelineID: 20, Time: &wantEnd},
+					From:  Anchor{TimelineID: "10", Time: &wantStart},
+					To:    Anchor{TimelineID: "20", Time: &wantEnd},
 					Label: "Caused",
 				},
 			},
 			Callouts: []CalloutAnnotation{
 				{
-					Anchor: Anchor{TimelineID: 10, Time: &wantStart},
+					Anchor: Anchor{TimelineID: "10", Time: &wantStart},
 					Label:  "Note",
 				},
 			},
@@ -443,9 +443,9 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 	*cloned.Annotations.Markers[0].Anchor.RevisionIndex = 99
 	*cloned.Annotations.Spans[0].Start.Time = wantStart.Add(time.Minute)
 	*cloned.Annotations.Spans[0].End.Time = wantEnd.Add(time.Minute)
-	cloned.Annotations.Spans[0].TimelineIDs[0] = 99
+	cloned.Annotations.Spans[0].TimelineIDs[0] = "99"
 	*cloned.Annotations.Spans[0].IncludeSubtree = false
-	cloned.Annotations.RowHighlights[0].TimelineIDs[0] = 99
+	cloned.Annotations.RowHighlights[0].TimelineIDs[0] = "99"
 	*cloned.Annotations.RowHighlights[0].IncludeSubtree = false
 	cloned.Annotations.DiffExcerpts[0].Paths[0] = "$.mutated"
 	*cloned.Annotations.ManifestExcerpts[0].RevisionIndex = 77
@@ -458,5 +458,85 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 
 	if diff := cmp.Diff(wantOrig, orig); diff != "" {
 		t.Errorf("orig mutated after Clone() edits (-want +got):\n%s", diff)
+	}
+}
+
+// Verifies rowHighlights with an empty paletteId default to the built-in default palette while keeping explicit highlights unchanged.
+func TestAssignInheritedPaletteIDs_RowHighlightDefaultPalette(t *testing.T) {
+	reg, errRes := buildPaletteRegistry([]PaletteEntry{{ID: "trigger", Color: "amber"}})
+	if errRes != nil {
+		t.Fatalf("buildPaletteRegistry() unexpected error = %+v", errRes)
+	}
+	overlay := &Overlay{
+		RowHighlights: []ResolvedRowHighlight{
+			{ID: "row-highlight-1", RoleLabel: "DEFAULT", TimelineIDs: []uint32{10}},
+			{ID: "row-highlight-2", RoleLabel: "TRIGGER", TimelineIDs: []uint32{20}, PaletteID: "trigger"},
+		},
+	}
+
+	assignInheritedPaletteIDs(overlay, reg)
+
+	wantHighlights := []ResolvedRowHighlight{
+		{ID: "row-highlight-1", RoleLabel: "DEFAULT", TimelineIDs: []uint32{10}, PaletteID: "default"},
+		{ID: "row-highlight-2", RoleLabel: "TRIGGER", TimelineIDs: []uint32{20}, PaletteID: "trigger"},
+	}
+	wantPalette := []ResolvedPaletteColors{
+		{ID: "trigger", Main: "#b45309", OnMain: "#fafafa", Soft: "rgba(180, 83, 9, 0.13)", Surface: "#f8eee6"},
+		{ID: "default", Main: "#1976d2", OnMain: "#fafafa", Soft: "rgba(25, 118, 210, 0.13)", Surface: "#e8f1fb"},
+	}
+	if diff := cmp.Diff(wantHighlights, overlay.RowHighlights); diff != "" {
+		t.Errorf("RowHighlights mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantPalette, overlay.Palette); diff != "" {
+		t.Errorf("Palette mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// Verifies spans and connectors inherit the narrowest (and later on ties) enclosing row highlight palette and fall back to default otherwise.
+func TestAssignInheritedPaletteIDs_SpansAndConnectors(t *testing.T) {
+	reg, errRes := buildPaletteRegistry([]PaletteEntry{
+		{ID: "trigger", Color: "amber"},
+		{ID: "victim", Color: "red"},
+		{ID: "control", Color: "green"},
+	})
+	if errRes != nil {
+		t.Fatalf("buildPaletteRegistry() unexpected error = %+v", errRes)
+	}
+	overlay := &Overlay{
+		RowHighlights: []ResolvedRowHighlight{
+			{ID: "row-highlight-1", RoleLabel: "TRIGGER", TimelineIDs: []uint32{10, 11}, PaletteID: "trigger"},
+			{ID: "row-highlight-broad", RoleLabel: "CONTROL", TimelineIDs: []uint32{10, 11, 12}, PaletteID: "control"},
+			{ID: "row-highlight-tie-1", RoleLabel: "TRIGGER", TimelineIDs: []uint32{20}, PaletteID: "trigger"},
+			{ID: "row-highlight-2", RoleLabel: "VICTIM", TimelineIDs: []uint32{20}, PaletteID: "victim"},
+		},
+		Spans: []ResolvedSpan{
+			{ID: "span-shared", TimelineIDs: []uint32{10, 11}},
+			{ID: "span-mixed", TimelineIDs: []uint32{10, 20}},
+			{ID: "span-unhighlighted", TimelineIDs: []uint32{30}},
+		},
+		Connectors: []ResolvedConnector{
+			{ID: "conn-from-trigger", FromTimelineID: 10, ToTimelineID: 30},
+			{ID: "conn-to-victim", FromTimelineID: 30, ToTimelineID: 20},
+			{ID: "conn-default", FromTimelineID: 30, ToTimelineID: 31},
+		},
+	}
+
+	assignInheritedPaletteIDs(overlay, reg)
+
+	wantSpans := []ResolvedSpan{
+		{ID: "span-shared", TimelineIDs: []uint32{10, 11}, PaletteID: "trigger"},
+		{ID: "span-mixed", TimelineIDs: []uint32{10, 20}, PaletteID: "default"},
+		{ID: "span-unhighlighted", TimelineIDs: []uint32{30}, PaletteID: "default"},
+	}
+	wantConnectors := []ResolvedConnector{
+		{ID: "conn-from-trigger", FromTimelineID: 10, ToTimelineID: 30, PaletteID: "trigger"},
+		{ID: "conn-to-victim", FromTimelineID: 30, ToTimelineID: 20, PaletteID: "victim"},
+		{ID: "conn-default", FromTimelineID: 30, ToTimelineID: 31, PaletteID: "default"},
+	}
+	if diff := cmp.Diff(wantSpans, overlay.Spans); diff != "" {
+		t.Errorf("Spans mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantConnectors, overlay.Connectors); diff != "" {
+		t.Errorf("Connectors mismatch (-want +got):\n%s", diff)
 	}
 }

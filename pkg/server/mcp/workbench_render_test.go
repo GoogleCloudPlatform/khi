@@ -46,11 +46,31 @@ func TestRenderTimelines_Golden(t *testing.T) {
 		ViewStartTime:   startTime,
 		ViewEndTime:     endTime,
 		OverlaySummary:  "1 marker [1], 1 deck excerpt [E1]",
-		SceneID:         "scn_abcdef1234567890",
-		ParentSceneID:   "scn_parent00000000",
-		ImageURL:        "http://127.0.0.1:8080/api/v1/mcp-assets/ABCDEF.png",
-		InteractiveURL:  "http://127.0.0.1:8080/render/mcp-timeline?sceneId=scn_abcdef1234567890",
-		ExpiresAt:       time.Date(2026, 9, 24, 2, 30, 0, 0, time.UTC),
+		Evidence: []resolvedEvidenceRow{
+			{
+				Badge:      "1",
+				Kind:       "marker",
+				UTCTime:    "2026-09-24T01:15:00Z",
+				Resource:   "pod · default/web-1",
+				KHIPointer: "timelineId=42 / logId=1089",
+				InsertID:   "evt-oom-1",
+				Label:      "Container OOMKilled",
+			},
+			{
+				Badge:      "E1",
+				Kind:       "diff",
+				UTCTime:    "2026-09-24T01:20:00Z",
+				Resource:   "node · gke-node-1",
+				KHIPointer: "timelineId=12 / logId=512 / revisionIndex=3",
+				InsertID:   "audit-node-3",
+				Label:      "Patch · Condition False — Node Ready flipped to False",
+			},
+		},
+		SceneID:        "scn_abcdef1234567890",
+		ParentSceneID:  "scn_parent00000000",
+		ImageURL:       "http://127.0.0.1:8080/api/v1/mcp-assets/ABCDEF.png",
+		InteractiveURL: "http://127.0.0.1:8080/render/mcp-timeline?sceneId=scn_abcdef1234567890",
+		ExpiresAt:      time.Date(2026, 9, 24, 2, 30, 0, 0, time.UTC),
 		Applied: workbench.AppliedFilter{
 			TimelineQuery:               `timelineType == "Pod"`,
 			LogQuery:                    `severity >= WARNING`,
@@ -318,6 +338,44 @@ func TestWorkbenchHandler_HandleRenderTimelines(t *testing.T) {
 					"Use a timeline ID from `search_timelines` or `search_logs`."),
 			},
 		},
+		// Returns NO_TIMELINES_MATCHED without issuing assets or scenes when zero timelines are rendered.
+		{
+			name: "zero rendered timelines returns NO_TIMELINES_MATCHED",
+			renderer: &fakeTimelineImageRenderer{
+				result: &TimelineRenderResult{
+					RenderedCount:   0,
+					TotalMatched:    0,
+					HasMore:         false,
+					ViewStartTimeMs: startMs,
+					ViewEndTimeMs:   endMs,
+				},
+			},
+			input: RenderTimelinesInput{InspectionID: inspectionID},
+			want: renderTestOutcome{
+				Result: wantErrorResult(
+					"NO_TIMELINES_MATCHED",
+					"No timelines matched the requested filter or timelineIds (rendered 0 timelines).",
+					"Verify `filter.timelineQuery`, `filter.logQuery`, `filter.startTime`/`filter.endTime`, and `timelineIds` with `search_timelines` before retrying `render_timelines`.",
+				),
+				Request: &TimelineRenderRequest{
+					InspectionID: inspectionID,
+					MaxNodes:     defaultRenderMaxNodes,
+				},
+			},
+		},
+		// Returns INSPECTION_NOT_FOUND when the requested inspection does not exist.
+		{
+			name:     "unknown inspection returns INSPECTION_NOT_FOUND",
+			renderer: &fakeTimelineImageRenderer{},
+			input:    RenderTimelinesInput{InspectionID: "missing-inspection-id"},
+			want: renderTestOutcome{
+				Result: wantErrorResult(
+					"INSPECTION_NOT_FOUND",
+					"Inspection `missing-inspection-id` not found.",
+					"Read `khi://inspections` to see existing inspections.",
+				),
+			},
+		},
 		{
 			name: "renderer failure returns RENDER_FAILED",
 			renderer: &fakeTimelineImageRenderer{
@@ -480,6 +538,10 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 		t.Fatalf("failed to locate fixture IDs: nodeReadyTimelineID=%d appTimelineID=%d oomLogID=%d", nodeReadyTimelineID, appTimelineID, oomLogID)
 	}
 
+	nodeReadyTimelineIDStr := formatID(nodeReadyTimelineID)
+	appTimelineIDStr := formatID(appTimelineID)
+	oomLogIDStr := formatID(oomLogID)
+
 	// Step 1: Create initial annotated parent scene.
 	dimUnlisted := true
 	parentRes, _, err := handler.handleRenderTimelines(ctx, nil, RenderTimelinesInput{
@@ -502,7 +564,7 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 			DimUnlistedRows: &dimUnlisted,
 			Markers: []scene.MarkerAnnotation{
 				{
-					Anchor: scene.Anchor{TimelineID: appTimelineID, LogID: oomLogID},
+					Anchor: scene.Anchor{TimelineID: appTimelineIDStr, LogID: oomLogIDStr},
 					Label:  "OOMKilled container app",
 				},
 			},
@@ -524,7 +586,7 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 			DiffExcerpts: []scene.DiffExcerpt{
 				{
 					Revision: scene.RevisionRef{
-						TimelineID:    nodeReadyTimelineID,
+						TimelineID:    nodeReadyTimelineIDStr,
 						RevisionIndex: 1,
 					},
 					Paths: []string{"$.spec.principal", "$.status.summary"},
@@ -533,8 +595,8 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 			},
 			LogExcerpts: []scene.LogExcerpt{
 				{
-					LogID:      oomLogID,
-					TimelineID: appTimelineID,
+					LogID:      oomLogIDStr,
+					TimelineID: appTimelineIDStr,
 					Note:       "Container OOM termination event",
 				},
 			},
@@ -618,7 +680,7 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 		Annotations: &scene.Annotations{
 			DiffExcerpts: []scene.DiffExcerpt{
 				{
-					Revision: scene.RevisionRef{TimelineID: nodeReadyTimelineID, RevisionIndex: 1},
+					Revision: scene.RevisionRef{TimelineID: nodeReadyTimelineIDStr, RevisionIndex: 1},
 				},
 			},
 		},
@@ -635,7 +697,7 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 		Annotations: &scene.Annotations{
 			DiffExcerpts: []scene.DiffExcerpt{
 				{
-					Revision: scene.RevisionRef{TimelineID: nodeReadyTimelineID, RevisionIndex: 1},
+					Revision: scene.RevisionRef{TimelineID: nodeReadyTimelineIDStr, RevisionIndex: 1},
 					Paths:    []string{"$.status.nonExistentFieldXYZ"},
 				},
 			},
@@ -677,13 +739,13 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 		Annotations: &scene.Annotations{
 			Markers: []scene.MarkerAnnotation{
 				{
-					Anchor: scene.Anchor{TimelineID: appTimelineID, LogID: oomLogID},
+					Anchor: scene.Anchor{TimelineID: appTimelineIDStr, LogID: oomLogIDStr},
 					Label:  "App OOM event",
 				},
 			},
 			ManifestExcerpts: []scene.ManifestExcerpt{
 				{
-					TimelineID:    nodeReadyTimelineID,
+					TimelineID:    nodeReadyTimelineIDStr,
 					RevisionIndex: &revZero,
 					Paths:         []string{"$.status.summary"},
 					Note:          "Steady node condition active entering zoomed window",
@@ -691,8 +753,8 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 			},
 			LogExcerpts: []scene.LogExcerpt{
 				{
-					LogID:      oomLogID,
-					TimelineID: appTimelineID,
+					LogID:      oomLogIDStr,
+					TimelineID: appTimelineIDStr,
 					Note:       "OOM event log card",
 				},
 			},

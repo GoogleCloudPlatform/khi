@@ -59,6 +59,12 @@ type revAnchorKey struct {
 	revIndex   int
 }
 
+type scopedRowHighlight struct {
+	paletteID string
+	rowSet    map[uint32]bool
+	rowCount  int
+}
+
 type rgbColor struct {
 	r uint8
 	g uint8
@@ -211,40 +217,9 @@ func contrastRatio(l1, l2 float64) float64 {
 }
 
 func assignInheritedPaletteIDs(overlay *Overlay, reg *paletteRegistry) {
-	type scopedHighlight struct {
-		paletteID string
-		rowSet    map[uint32]bool
-		rowCount  int
-	}
-	var explicitHighlights []scopedHighlight
-	for _, rh := range overlay.RowHighlights {
-		if rh.PaletteID == "" {
-			continue
-		}
-		rowSet := make(map[uint32]bool, len(rh.TimelineIDs))
-		for _, tid := range rh.TimelineIDs {
-			rowSet[tid] = true
-		}
-		explicitHighlights = append(explicitHighlights, scopedHighlight{
-			paletteID: rh.PaletteID,
-			rowSet:    rowSet,
-			rowCount:  len(rh.TimelineIDs),
-		})
-	}
-
+	explicitHighlights := collectExplicitRowHighlights(overlay.RowHighlights)
 	enclosingRowPalette := func(timelineID uint32) string {
-		if timelineID == 0 {
-			return ""
-		}
-		bestID := ""
-		bestCount := math.MaxInt
-		for _, h := range explicitHighlights {
-			if h.rowSet[timelineID] && h.rowCount <= bestCount {
-				bestID = h.paletteID
-				bestCount = h.rowCount
-			}
-		}
-		return bestID
+		return findEnclosingRowPalette(explicitHighlights, timelineID)
 	}
 
 	byRev := make(map[revAnchorKey]string)
@@ -344,37 +319,82 @@ func assignInheritedPaletteIDs(overlay *Overlay, reg *paletteRegistry) {
 		ca.PaletteID = defaultPaletteID
 	}
 
-	for i := range overlay.Spans {
-		sp := &overlay.Spans[i]
+	assignSpanPaletteIDs(overlay.Spans, enclosingRowPalette)
+	assignConnectorPaletteIDs(overlay.Connectors, enclosingRowPalette)
+	assignRowHighlightDefaultPalettes(overlay.RowHighlights)
+	overlay.Palette = buildResolvedOverlayPalette(overlay, reg)
+}
+
+func collectExplicitRowHighlights(highlights []ResolvedRowHighlight) []scopedRowHighlight {
+	var explicit []scopedRowHighlight
+	for _, rh := range highlights {
+		if rh.PaletteID == "" {
+			continue
+		}
+		rowSet := make(map[uint32]bool, len(rh.TimelineIDs))
+		for _, tid := range rh.TimelineIDs {
+			rowSet[tid] = true
+		}
+		explicit = append(explicit, scopedRowHighlight{
+			paletteID: rh.PaletteID,
+			rowSet:    rowSet,
+			rowCount:  len(rh.TimelineIDs),
+		})
+	}
+	return explicit
+}
+
+func findEnclosingRowPalette(explicitHighlights []scopedRowHighlight, timelineID uint32) string {
+	if timelineID == 0 {
+		return ""
+	}
+	bestID := ""
+	bestCount := math.MaxInt
+	for _, h := range explicitHighlights {
+		if h.rowSet[timelineID] && h.rowCount <= bestCount {
+			bestID = h.paletteID
+			bestCount = h.rowCount
+		}
+	}
+	return bestID
+}
+
+func assignSpanPaletteIDs(spans []ResolvedSpan, enclosingRowPalette func(uint32) string) {
+	for i := range spans {
+		sp := &spans[i]
 		if sp.PaletteID != "" {
 			continue
 		}
-		if len(sp.TimelineIDs) > 0 {
-			shared := ""
-			consistent := true
-			for _, tid := range sp.TimelineIDs {
-				pid := enclosingRowPalette(tid)
-				if pid == "" {
-					consistent = false
-					break
-				}
-				if shared == "" {
-					shared = pid
-				} else if shared != pid {
-					consistent = false
-					break
-				}
-			}
-			if consistent && shared != "" {
-				sp.PaletteID = shared
-				continue
-			}
+		if shared := sharedEnclosingPalette(sp.TimelineIDs, enclosingRowPalette); shared != "" {
+			sp.PaletteID = shared
+			continue
 		}
 		sp.PaletteID = defaultPaletteID
 	}
+}
 
-	for i := range overlay.Connectors {
-		conn := &overlay.Connectors[i]
+func sharedEnclosingPalette(timelineIDs []uint32, enclosingRowPalette func(uint32) string) string {
+	if len(timelineIDs) == 0 {
+		return ""
+	}
+	shared := ""
+	for _, tid := range timelineIDs {
+		pid := enclosingRowPalette(tid)
+		if pid == "" {
+			return ""
+		}
+		if shared == "" {
+			shared = pid
+		} else if shared != pid {
+			return ""
+		}
+	}
+	return shared
+}
+
+func assignConnectorPaletteIDs(connectors []ResolvedConnector, enclosingRowPalette func(uint32) string) {
+	for i := range connectors {
+		conn := &connectors[i]
 		if conn.PaletteID != "" {
 			continue
 		}
@@ -388,7 +408,17 @@ func assignInheritedPaletteIDs(overlay *Overlay, reg *paletteRegistry) {
 		}
 		conn.PaletteID = defaultPaletteID
 	}
+}
 
+func assignRowHighlightDefaultPalettes(highlights []ResolvedRowHighlight) {
+	for i := range highlights {
+		if highlights[i].PaletteID == "" {
+			highlights[i].PaletteID = defaultPaletteID
+		}
+	}
+}
+
+func buildResolvedOverlayPalette(overlay *Overlay, reg *paletteRegistry) []ResolvedPaletteColors {
 	used := make(map[string]bool)
 	for _, m := range overlay.Markers {
 		used[m.PaletteID] = true
@@ -420,5 +450,5 @@ func assignInheritedPaletteIDs(overlay *Overlay, reg *paletteRegistry) {
 			resolvedPalette = append(resolvedPalette, derivePaletteColors(defaultReferencePaletteID, mustParseHexColor(presetPaletteColors["purple"])))
 		}
 	}
-	overlay.Palette = resolvedPalette
+	return resolvedPalette
 }

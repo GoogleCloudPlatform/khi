@@ -37,7 +37,7 @@ func TestResolveMarkerAnchors_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Annotations: &Annotations{
-					Markers: []MarkerAnnotation{{Label: "   ", Anchor: Anchor{LogID: fx.oomEventLogID}}},
+					Markers: []MarkerAnnotation{{Label: "   ", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
 				},
 			},
 			wantCode:   "INVALID_ARGUMENT",
@@ -48,7 +48,7 @@ func TestResolveMarkerAnchors_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Annotations: &Annotations{
-					Markers: []MarkerAnnotation{{Label: strings.Repeat("a", maxAnnotationRunes+1), Anchor: Anchor{LogID: fx.oomEventLogID}}},
+					Markers: []MarkerAnnotation{{Label: strings.Repeat("a", maxAnnotationRunes+1), Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
 				},
 			},
 			wantCode:   "INVALID_ARGUMENT",
@@ -59,7 +59,7 @@ func TestResolveMarkerAnchors_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Annotations: &Annotations{
-					Markers: []MarkerAnnotation{{Label: "ok", Style: "dashed", Anchor: Anchor{LogID: fx.oomEventLogID}}},
+					Markers: []MarkerAnnotation{{Label: "ok", Style: "dashed", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
 				},
 			},
 			wantCode:   "INVALID_ARGUMENT",
@@ -70,7 +70,7 @@ func TestResolveMarkerAnchors_Errors(t *testing.T) {
 			spec: Spec{
 				InspectionID: fx.inspectionID,
 				Annotations: &Annotations{
-					Markers: []MarkerAnnotation{{Label: "bad palette", PaletteID: "missing", Anchor: Anchor{LogID: fx.oomEventLogID}}},
+					Markers: []MarkerAnnotation{{Label: "bad palette", PaletteID: "missing", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
 				},
 			},
 			wantCode: "UNKNOWN_PALETTE_ID",

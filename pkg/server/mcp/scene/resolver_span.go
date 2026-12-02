@@ -75,7 +75,14 @@ func (rc *sceneContext) resolveSingleSpan(
 	var scopedIDs []uint32
 	if s.TimelineQuery != "" || len(s.TimelineIDs) > 0 {
 		includeSubtree := s.IncludeSubtree == nil || *s.IncludeSubtree
-		scopedIDs, errRes, err = resolveScopedTimelineIDs(ctx, rc.wb, rc.inspectionID, fieldPath, s.TimelineQuery, s.TimelineIDs, includeSubtree, rc.autoInclude)
+		scopedIDs, errRes, err = resolveScopedTimelineIDs(ctx, rc.wb, scopedTimelineOptions{
+			inspectionID:           rc.inspectionID,
+			fieldPath:              fieldPath,
+			query:                  s.TimelineQuery,
+			timelineExclusionQuery: rc.spec.Filter.TimelineExclusionQuery,
+			timelineIDs:            s.TimelineIDs,
+			includeSubtree:         includeSubtree,
+		}, rc.autoInclude)
 		if err != nil || errRes != nil {
 			return ResolvedSpan{}, errRes, err
 		}

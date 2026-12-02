@@ -355,6 +355,11 @@ func TestResolveAnchor(t *testing.T) {
 	rawFilter := workbench.Filter{}
 
 	revZero := 0
+	revOne := 1
+	nodeRev1Bounds, err := fx.wb.ResolveRevisionBounds(fx.nodeTid, 1)
+	if err != nil {
+		t.Fatalf("wb.ResolveRevisionBounds(nodeTid, 1) error = %v", err)
+	}
 	fallbackTime := fx.baseTime.Add(5 * time.Minute)
 	oomTime := fx.baseTime.Add(25 * time.Minute)
 	nodeRev0Time := fx.baseTime.Add(10 * time.Minute)
@@ -373,7 +378,7 @@ func TestResolveAnchor(t *testing.T) {
 	}{
 		{
 			name:   "resolves log anchor with auto-selected leaf timeline",
-			anchor: Anchor{LogID: fx.oomLogID},
+			anchor: Anchor{LogID: idStr(fx.oomLogID)},
 			want: resolvedAnchorPoint{
 				time:       oomTime,
 				timelineID: fx.appTid,
@@ -383,7 +388,7 @@ func TestResolveAnchor(t *testing.T) {
 		{
 			name: "resolves revision anchor start edge",
 			anchor: Anchor{
-				TimelineID:    fx.nodeTid,
+				TimelineID:    idStr(fx.nodeTid),
 				RevisionIndex: &revZero,
 				RevisionEdge:  RevisionEdgeStart,
 			},
@@ -397,7 +402,7 @@ func TestResolveAnchor(t *testing.T) {
 		{
 			name: "resolves revision anchor end edge",
 			anchor: Anchor{
-				TimelineID:    fx.nodeTid,
+				TimelineID:    idStr(fx.nodeTid),
 				RevisionIndex: &revZero,
 				RevisionEdge:  RevisionEdgeEnd,
 			},
@@ -411,8 +416,8 @@ func TestResolveAnchor(t *testing.T) {
 		{
 			name: "prefers logId over revisionIndex and time when multiple fields are set",
 			anchor: Anchor{
-				TimelineID:    fx.nodeTid,
-				LogID:         fx.oomLogID,
+				TimelineID:    idStr(fx.nodeTid),
+				LogID:         idStr(fx.oomLogID),
 				RevisionIndex: &revZero,
 				Time:          &fallbackTime,
 			},
@@ -425,7 +430,7 @@ func TestResolveAnchor(t *testing.T) {
 		{
 			name: "prefers revisionIndex over time when both are set",
 			anchor: Anchor{
-				TimelineID:    fx.nodeTid,
+				TimelineID:    idStr(fx.nodeTid),
 				RevisionIndex: &revZero,
 				Time:          &fallbackTime,
 			},
@@ -445,6 +450,76 @@ func TestResolveAnchor(t *testing.T) {
 			name:    "returns INVALID_ANCHOR when only zero time is set",
 			anchor:  Anchor{Time: &time.Time{}},
 			wantErr: invalidAnchorErr,
+		},
+		// Rejects non-numeric logId string with INVALID_ARGUMENT.
+		{
+			name:   "returns INVALID_ARGUMENT when logId is non-numeric",
+			anchor: Anchor{LogID: "not-a-number"},
+			wantErr: strings.Join([]string{
+				"Error: INVALID_ARGUMENT",
+				"",
+				"- `test.logId` must be a positive integer ID string, got `not-a-number`.",
+			}, "\n"),
+		},
+		// Rejects zero timelineId string with INVALID_ARGUMENT.
+		{
+			name:   "returns INVALID_ARGUMENT when timelineId is zero",
+			anchor: Anchor{TimelineID: "0", Time: &fallbackTime},
+			wantErr: strings.Join([]string{
+				"Error: INVALID_ARGUMENT",
+				"",
+				"- `test.timelineId` must be a positive integer ID string, got `0`.",
+			}, "\n"),
+		},
+		// Rejects log anchor referencing an unknown timelineId with TIMELINE_NOT_FOUND.
+		{
+			name:   "returns TIMELINE_NOT_FOUND when log anchor specifies unknown timelineId",
+			anchor: Anchor{LogID: idStr(fx.oomLogID), TimelineID: "999999"},
+			wantErr: strings.Join([]string{
+				"Error: TIMELINE_NOT_FOUND",
+				"",
+				"- No timeline with ID 999999 exists in inspection `" + fx.inspectionID + "`.",
+				"- Use a timeline ID from `search_timelines` or `search_logs`.",
+			}, "\n"),
+		},
+		// Rejects revisionIndex anchor without timelineId with INVALID_ANCHOR.
+		{
+			name:   "returns INVALID_ANCHOR when revisionIndex omits timelineId",
+			anchor: Anchor{RevisionIndex: &revZero},
+			wantErr: strings.Join([]string{
+				"Error: INVALID_ANCHOR",
+				"",
+				"- `test.timelineId` is required when specifying `revisionIndex`.",
+			}, "\n"),
+		},
+		// Rejects revision anchor specifying an unsupported revisionEdge with INVALID_ANCHOR.
+		{
+			name: "returns INVALID_ANCHOR when revisionEdge is unsupported",
+			anchor: Anchor{
+				TimelineID:    idStr(fx.nodeTid),
+				RevisionIndex: &revZero,
+				RevisionEdge:  "middle",
+			},
+			wantErr: strings.Join([]string{
+				"Error: INVALID_ANCHOR",
+				"",
+				"- Unsupported `test.revisionEdge` `middle` (use `start` or `end`).",
+			}, "\n"),
+		},
+		// Falls back to applied filter end time for end-edge anchors on the latest revision.
+		{
+			name: "resolves last revision end edge to applied end time",
+			anchor: Anchor{
+				TimelineID:    idStr(fx.nodeTid),
+				RevisionIndex: &revOne,
+				RevisionEdge:  RevisionEdgeEnd,
+			},
+			want: resolvedAnchorPoint{
+				time:          applied.EndTime,
+				timelineID:    fx.nodeTid,
+				logID:         nodeRev1Bounds.Revision.LogID,
+				revisionIndex: &revOne,
+			},
 		},
 	}
 
@@ -475,22 +550,173 @@ func TestResolveAnchor(t *testing.T) {
 			}
 		})
 	}
+
+	// Keeps the latest revision timestamp when applied.EndTime is non-zero and not after bounds.Revision.Time.
+	t.Run("keeps last revision time when applied end time is earlier", func(t *testing.T) {
+		earlierApplied := applied
+		earlierApplied.EndTime = fx.baseTime.Add(5 * time.Minute)
+		got, errRes, err := resolveRevisionAnchor(fx.wb, revisionAnchorParams{
+			inspectionID:     fx.inspectionID,
+			applied:          earlierApplied,
+			fieldPath:        "test",
+			anchor:           Anchor{TimelineID: idStr(fx.nodeTid), RevisionIndex: &revOne, RevisionEdge: RevisionEdgeEnd},
+			anchorTimelineID: fx.nodeTid,
+		})
+		if err != nil || errRes != nil {
+			t.Fatalf("resolveRevisionAnchor() failed: err=%v errRes=%+v", err, errRes)
+		}
+		if !got.time.Equal(nodeRev1Time) {
+			t.Errorf("resolveRevisionAnchor() time = %v, want %v", got.time, nodeRev1Time)
+		}
+	})
 }
 
+// Verifies scoped timeline resolution styles descendants when includeSubtree is true without adding unrequested or excluded descendants to autoInclude.
 func TestResolveScopedTimelineIDs(t *testing.T) {
 	fx := setupAnchorFixture(t)
 	ctx := context.Background()
-	autoInclude := roaring.NewBitmap()
 
-	ids, errRes, err := resolveScopedTimelineIDs(ctx, fx.wb, fx.inspectionID, "test", `name == "pod-1"`, nil, true, autoInclude)
-	if err != nil || errRes != nil {
-		t.Fatalf("unexpected error: err=%v, errRes=%+v", err, errRes)
+	type scopedOutcome struct {
+		MatchedIDs  []uint32
+		AutoInclude []uint32
 	}
-	want := []uint32{fx.podTid, fx.appTid}
-	if diff := cmp.Diff(want, ids); diff != "" {
-		t.Errorf("resolveScopedTimelineIDs() mismatch (-want +got):\n%s", diff)
+
+	testCases := []struct {
+		name        string
+		opts        scopedTimelineOptions
+		want        scopedOutcome
+		wantErrCode string
+	}{
+		// Styles only the directly matched pod-1 row when includeSubtree is false.
+		{
+			name: "timelineQuery without includeSubtree does not include descendants",
+			opts: scopedTimelineOptions{
+				inspectionID:   fx.inspectionID,
+				fieldPath:      "annotations.rowHighlights[0]",
+				query:          `name == "pod-1"`,
+				includeSubtree: false,
+			},
+			want: scopedOutcome{
+				MatchedIDs:  []uint32{fx.podTid},
+				AutoInclude: []uint32{fx.podTid},
+			},
+		},
+		// Styles pod-1 and descendant app via timelineQuery while auto-including only the matched root pod-1.
+		{
+			name: "timelineQuery with includeSubtree styles descendants without auto-including them",
+			opts: scopedTimelineOptions{
+				inspectionID:   fx.inspectionID,
+				fieldPath:      "annotations.rowHighlights[0]",
+				query:          `name == "pod-1"`,
+				includeSubtree: true,
+			},
+			want: scopedOutcome{
+				MatchedIDs:  []uint32{fx.podTid, fx.appTid},
+				AutoInclude: []uint32{fx.podTid},
+			},
+		},
+		// Auto-includes only the root pod-1 when timelineQuery matches both parent pod-1 and child app.
+		{
+			name: "timelineQuery matching both parent and child keeps only root in autoInclude",
+			opts: scopedTimelineOptions{
+				inspectionID:   fx.inspectionID,
+				fieldPath:      "annotations.rowHighlights[0]",
+				query:          `path["resource"] == "pod-1"`,
+				includeSubtree: true,
+			},
+			want: scopedOutcome{
+				MatchedIDs:  []uint32{fx.podTid, fx.appTid},
+				AutoInclude: []uint32{fx.podTid},
+			},
+		},
+		// Styles pod-1 and descendant app via path["resource"] query without auto-including descendant app even when excluded by timelineExclusionQuery.
+		{
+			name: "timelineQuery matching resource subtree respects timelineExclusionQuery and avoids resurrecting excluded child",
+			opts: scopedTimelineOptions{
+				inspectionID:           fx.inspectionID,
+				fieldPath:              "annotations.rowHighlights[0]",
+				query:                  `path["resource"] == "pod-1"`,
+				timelineExclusionQuery: `name == "app"`,
+				includeSubtree:         true,
+			},
+			want: scopedOutcome{
+				MatchedIDs:  []uint32{fx.podTid, fx.appTid},
+				AutoInclude: []uint32{fx.podTid},
+			},
+		},
+		// Omits excluded root and descendants from autoInclude when timelineExclusionQuery excludes the matched root itself.
+		{
+			name: "timelineExclusionQuery matching root suppresses autoInclude entirely",
+			opts: scopedTimelineOptions{
+				inspectionID:           fx.inspectionID,
+				fieldPath:              "annotations.rowHighlights[0]",
+				query:                  `path["resource"] == "pod-1"`,
+				timelineExclusionQuery: `name == "pod-1"`,
+				includeSubtree:         true,
+			},
+			want: scopedOutcome{
+				MatchedIDs:  []uint32{fx.podTid, fx.appTid},
+				AutoInclude: []uint32{},
+			},
+		},
+		// Styles pod-1 and descendant app via explicit timelineIds while auto-including only explicitly targeted pod-1.
+		{
+			name: "explicit timelineIds with includeSubtree does not auto-include unrequested descendants",
+			opts: scopedTimelineOptions{
+				inspectionID:   fx.inspectionID,
+				fieldPath:      "annotations.rowHighlights[0]",
+				timelineIDs:    []string{idStr(fx.podTid)},
+				includeSubtree: true,
+			},
+			want: scopedOutcome{
+				MatchedIDs:  []uint32{fx.podTid, fx.appTid},
+				AutoInclude: []uint32{fx.podTid},
+			},
+		},
+		// Rejects non-numeric string entries in scoped timelineIds with INVALID_ARGUMENT.
+		{
+			name: "invalid string ID in timelineIds returns INVALID_ARGUMENT",
+			opts: scopedTimelineOptions{
+				inspectionID: fx.inspectionID,
+				fieldPath:    "annotations.rowHighlights[0]",
+				timelineIDs:  []string{"bad-id"},
+			},
+			wantErrCode: "INVALID_ARGUMENT",
+		},
 	}
-	if !autoInclude.Contains(fx.podTid) || !autoInclude.Contains(fx.appTid) {
-		t.Errorf("autoInclude missing ids: %v", autoInclude.ToArray())
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			autoInclude := roaring.NewBitmap()
+			ids, errRes, err := resolveScopedTimelineIDs(ctx, fx.wb, tc.opts, autoInclude)
+			if err != nil {
+				t.Fatalf("resolveScopedTimelineIDs() unexpected error = %v", err)
+			}
+			if tc.wantErrCode != "" {
+				assertToolErrorCode(t, errRes, tc.wantErrCode)
+				return
+			}
+			if errRes != nil {
+				t.Fatalf("resolveScopedTimelineIDs() unexpected tool error = %+v", errRes)
+			}
+			got := scopedOutcome{
+				MatchedIDs:  ids,
+				AutoInclude: autoInclude.ToArray(),
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("resolveScopedTimelineIDs() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func assertToolErrorCode(t *testing.T, errRes *mcpsdk.CallToolResult, wantCode string) {
+	t.Helper()
+	if errRes == nil || !errRes.IsError || len(errRes.Content) == 0 {
+		t.Fatalf("errRes = %+v, want %s", errRes, wantCode)
+	}
+	txt := errRes.Content[0].(*mcpsdk.TextContent).Text
+	if !strings.HasPrefix(txt, "Error: "+wantCode) {
+		t.Errorf("error text = %q, want prefix Error: %s", txt, wantCode)
 	}
 }

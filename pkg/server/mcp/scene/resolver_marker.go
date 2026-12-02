@@ -72,8 +72,17 @@ func (rc *sceneContext) resolveMarker(index int, m MarkerAnnotation) (pendingMar
 	if err != nil || errRes != nil {
 		return pendingMarker{}, errRes, err
 	}
+	var resourcePath string
 	if pt.timelineID != 0 {
 		rc.autoInclude.Add(pt.timelineID)
+		if idx := rc.wb.SearchIndex(); idx != nil {
+			segments, _ := idx.TimelineSegments(pt.timelineID)
+			resourcePath = compactResourcePath(segments)
+		}
+	}
+	var insertID string
+	if pt.logID != 0 {
+		_, insertID = resolveCloudLoggingMetadata(rc.wb, pt.logID, pt.time)
 	}
 	return pendingMarker{
 		itemIndex:     index,
@@ -86,7 +95,9 @@ func (rc *sceneContext) resolveMarker(index int, m MarkerAnnotation) (pendingMar
 			TimeMs:        pt.time.UnixMilli(),
 			TimeLabel:     formatShiftedClock(pt.time, rc.spec.TimezoneShiftHours),
 			TimelineID:    pt.timelineID,
+			ResourcePath:  resourcePath,
 			LogID:         pt.logID,
+			InsertID:      insertID,
 			RevisionIndex: pt.revisionIndex,
 		},
 	}, nil, nil
