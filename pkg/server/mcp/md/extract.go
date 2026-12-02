@@ -18,13 +18,13 @@ import "strings"
 
 // InlineCodeSpan represents a single inline code span extracted from a Markdown document.
 type InlineCodeSpan struct {
-	// Text is the unescaped content inside the inline backticks.
+	// Text is the raw content inside the inline backticks after symmetric single-space stripping.
 	Text string
 	// Line is the 1-based line number where the inline code span starts.
 	Line int
 }
 
-// ExtractInlineCodeSpans extracts non-empty CommonMark inline code spans from a Markdown document while skipping fenced code blocks.
+// ExtractInlineCodeSpans extracts single-line, non-whitespace CommonMark inline code spans from a Markdown document while skipping fenced code blocks.
 func ExtractInlineCodeSpans(markdown string) []InlineCodeSpan {
 	normalized := strings.ReplaceAll(markdown, "\r\n", "\n")
 	normalized = strings.ReplaceAll(normalized, "\r", "\n")
@@ -57,16 +57,16 @@ func ExtractInlineCodeSpans(markdown string) []InlineCodeSpan {
 	return spans
 }
 
-// stripBlockquoteAndIndent removes leading blockquote markers ('>') and whitespace from a line so fence markers inside blockquotes or lists are recognized.
+// stripBlockquoteAndIndent removes leading spaces, tabs, and '>' blockquote markers from a line so fence markers inside blockquotes or indented blocks are recognized.
 func stripBlockquoteAndIndent(line string) string {
-	s := line
+	remaining := line
 	for {
-		s = strings.TrimLeft(s, " \t")
-		if strings.HasPrefix(s, ">") {
-			s = s[1:]
+		remaining = strings.TrimLeft(remaining, " \t")
+		if strings.HasPrefix(remaining, ">") {
+			remaining = remaining[1:]
 			continue
 		}
-		return s
+		return remaining
 	}
 }
 
