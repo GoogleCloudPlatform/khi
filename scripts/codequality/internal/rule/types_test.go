@@ -69,8 +69,8 @@ func TestMutantOperatorMethods(t *testing.T) {
 
 func TestLookupRuleSpecAndThresholds(t *testing.T) {
 	specs := AllRuleSpecs()
-	if len(specs) != 18 {
-		t.Fatalf("len(AllRuleSpecs()) = %d, want 18", len(specs))
+	if len(specs) != 19 {
+		t.Fatalf("len(AllRuleSpecs()) = %d, want 19", len(specs))
 	}
 
 	th := DefaultThresholds()
@@ -121,6 +121,15 @@ func TestLookupRuleSpecAndThresholds(t *testing.T) {
 			wantLimit: 15,
 			checkCat:  CategoryProtocol,
 			wantAllow: true,
+		},
+		// Returns zero limit and disallows suppression categories for aaa_phase_comment.
+		{
+			name:      "default aaa_phase_comment limit is 0 with no allowed categories",
+			id:        RuleAAAPhaseComment,
+			wantFound: true,
+			wantLimit: 0,
+			checkCat:  CategoryProtocol,
+			wantAllow: false,
 		},
 		{
 			name:      "custom override takes precedence over spec default",

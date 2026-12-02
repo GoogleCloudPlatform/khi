@@ -375,7 +375,6 @@ func TestAnalyzeAndBuildFindings(t *testing.T) {
 
 // TestAnalyzeDoesNotFlagSamePathAcrossDistinctTestFuncs verifies that a separate top-level Test* function executing the same differential polarity does not subsume another dedicated unit test as SAME PATH.
 func TestAnalyzeDoesNotFlagSamePathAcrossDistinctTestFuncs(t *testing.T) {
-	// Arrange.
 	changed := []ChangedTestFunc{
 		{
 			File:              "pkg/runner/runner_test.go",
@@ -409,10 +408,8 @@ func TestAnalyzeDoesNotFlagSamePathAcrossDistinctTestFuncs(t *testing.T) {
 		},
 	}
 
-	// Act.
 	got := Analyze(input)
 
-	// Assert.
 	if len(got) != 0 {
 		t.Errorf("Analyze() = %+v, want empty (cross-TestFunc SAME PATH must not fire)", got)
 	}
@@ -447,7 +444,6 @@ func TestAnalyzeDoesNotFlagEqualKillPairs(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			sharedPol := map[string]struct{}{"1:T": {}, "2:F": {}}
 			ranBoth := map[string]struct{}{tc.order[0]: {}, tc.order[1]: {}}
 			input := AnalyzeInput{
@@ -469,10 +465,8 @@ func TestAnalyzeDoesNotFlagEqualKillPairs(t *testing.T) {
 				},
 			}
 
-			// Act.
 			got := Analyze(input)
 
-			// Assert.
 			if len(got) != 0 {
 				t.Errorf("Analyze() = %+v, want empty for equal-kill pair", got)
 			}
@@ -571,13 +565,11 @@ func TestAnalyzeDeterministicDominatorAcrossLeafOrder(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			reversedOrder := make([]string, len(tc.forwardOrder))
 			for i, leaf := range tc.forwardOrder {
 				reversedOrder[len(tc.forwardOrder)-1-i] = leaf
 			}
 
-			// Act.
 			gotForward := Analyze(AnalyzeInput{
 				ChangedFuncs: tc.changed, LeafOrder: tc.forwardOrder, PolarityByLeaf: tc.polarityByLeaf, MutantRuns: tc.mutantRuns,
 			})
@@ -585,7 +577,6 @@ func TestAnalyzeDeterministicDominatorAcrossLeafOrder(t *testing.T) {
 				ChangedFuncs: tc.changed, LeafOrder: reversedOrder, PolarityByLeaf: tc.polarityByLeaf, MutantRuns: tc.mutantRuns,
 			})
 
-			// Assert.
 			if diff := cmp.Diff(tc.want, gotForward); diff != "" {
 				t.Errorf("Analyze(forward) mismatch (-want +got):\n%s", diff)
 			}
@@ -718,7 +709,6 @@ func TestAnalyzeIgnoresAbortedMutantRuns(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			input := AnalyzeInput{
 				ChangedFuncs: []ChangedTestFunc{{
 					File:     "pkg/svc/svc_test.go",
@@ -732,10 +722,8 @@ func TestAnalyzeIgnoresAbortedMutantRuns(t *testing.T) {
 				MutantRuns:     tc.mutantRuns,
 			}
 
-			// Act.
 			got := Analyze(input)
 
-			// Assert.
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("Analyze() mismatch (-want +got):\n%s", diff)
 			}
@@ -745,7 +733,6 @@ func TestAnalyzeIgnoresAbortedMutantRuns(t *testing.T) {
 
 // TestAnalyzeIgnoresParentPanicAfterChildFail verifies that a parent panic after a child failure produces Aborted=true via ParseVerboseTestOutput and does not induce false SAME PATH dominance against unexecuted siblings.
 func TestAnalyzeIgnoresParentPanicAfterChildFail(t *testing.T) {
-	// Arrange.
 	panickedRun := ParseVerboseTestOutput([]byte(`=== RUN   TestParent
 === RUN   TestParent/a
 --- FAIL: TestParent/a (0.00s)
@@ -777,10 +764,8 @@ panic: setup for b crashed
 		},
 	}
 
-	// Act.
 	got := Analyze(input)
 
-	// Assert.
 	if !panickedRun.Aborted {
 		t.Fatalf("ParseVerboseTestOutput() Aborted = false, want true")
 	}

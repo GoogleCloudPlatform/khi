@@ -85,7 +85,6 @@ func TestSecond(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			fset := token.NewFileSet()
 			file, err := parser.ParseFile(fset, "svc_test.go", []byte(tc.src), 0)
 			if err != nil {
@@ -93,7 +92,6 @@ func TestSecond(t *testing.T) {
 			}
 			idx := newTestFileIndex(file)
 
-			// Act.
 			summaries := collectGoTestFuncSummaries(fset, file)
 			gotElems := make(map[string]int, len(summaries))
 			gotDirect := make(map[string]int, len(summaries))
@@ -102,7 +100,6 @@ func TestSecond(t *testing.T) {
 				gotDirect[summary.name] = countTableElements(idx, summary.decl)
 			}
 
-			// Assert.
 			if idx.localStructs["leaked"] != tc.wantLeakedKey {
 				t.Errorf("idx.localStructs[\"leaked\"] = %v, want %v", idx.localStructs["leaked"], tc.wantLeakedKey)
 			}
@@ -223,7 +220,6 @@ func TestTBHelperLoop(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			repoRoot := t.TempDir()
 			writeRepoFiles(t, repoRoot, map[string]string{
 				"pkg/svc/svc.go":      "package svc\n",
@@ -240,13 +236,11 @@ func TestTBHelperLoop(t *testing.T) {
 				},
 			}
 
-			// Act.
 			items, _, err := NewProvider().Evaluate(context.Background(), req)
 			if err != nil {
 				t.Fatalf("Evaluate() unexpected error: %v", err)
 			}
 
-			// Assert.
 			assertAdvisorySnapshots(t, items, tc.want)
 			if tc.wantEvidence != nil && len(items) > 0 {
 				if diff := cmp.Diff(tc.wantEvidence, items[0].Evidence); diff != "" {

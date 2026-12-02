@@ -14,6 +14,8 @@
 
 package tscheck
 
+import "bytes"
+
 const (
 	tsModeCode tsScanMode = iota
 	tsModeLineComment
@@ -25,13 +27,28 @@ const (
 
 type tsScanMode int
 
+type tsScannedComment struct {
+	line          int
+	text          string
+	braceDepth    int
+	isLine        bool
+	hasCodeBefore bool
+}
+
 type tsTokenScanner struct {
-	src      []byte
-	numLines int
-	mode     tsScanMode
-	line     int
-	pos      int
-	hasToken []bool
+	src            []byte
+	numLines       int
+	mode           tsScanMode
+	line           int
+	pos            int
+	braceDepth     int
+	lineHasCode    bool
+	commentStart   int
+	commentLine    int
+	commentDepth   int
+	commentHasCode bool
+	hasToken       []bool
+	comments       []tsScannedComment
 }
 
 func classifyExecutableTSLines(src []byte, numLines int) []bool {
@@ -46,6 +63,19 @@ func classifyExecutableTSLines(src []byte, numLines int) []bool {
 	return sc.hasToken
 }
 
+func scanTSComments(src []byte) []tsScannedComment {
+	numLines := bytes.Count(src, []byte{'\n'}) + 1
+	sc := &tsTokenScanner{
+		src:      src,
+		numLines: numLines,
+		mode:     tsModeCode,
+		line:     1,
+		hasToken: make([]bool, numLines+1),
+	}
+	sc.scanAll()
+	return sc.comments
+}
+
 func (s *tsTokenScanner) scanAll() {
 	for s.pos < len(s.src) && s.line <= s.numLines {
 		ch := s.src[s.pos]
@@ -57,12 +87,19 @@ func (s *tsTokenScanner) scanAll() {
 		s.stepNonNewline(ch)
 		s.pos++
 	}
+	if s.mode == tsModeLineComment {
+		s.recordComment(s.pos, true)
+	}
 }
 
 func (s *tsTokenScanner) onNewline() {
-	if s.mode == tsModeLineComment || s.mode == tsModeSingleQuote || s.mode == tsModeDoubleQuote {
+	if s.mode == tsModeLineComment {
+		s.recordComment(s.pos, true)
+		s.mode = tsModeCode
+	} else if s.mode == tsModeSingleQuote || s.mode == tsModeDoubleQuote {
 		s.mode = tsModeCode
 	}
+	s.lineHasCode = false
 	s.line++
 }
 
@@ -71,6 +108,7 @@ func (s *tsTokenScanner) stepNonNewline(ch byte) {
 	case tsModeLineComment:
 	case tsModeBlockComment:
 		if ch == '*' && s.peekNext() == '/' {
+			s.recordComment(s.pos+2, false)
 			s.mode = tsModeCode
 			s.pos++
 		}
@@ -113,14 +151,10 @@ func (s *tsTokenScanner) scanCodeChar(ch byte) {
 		return
 	}
 	if ch == '/' && (s.peekNext() == '/' || s.peekNext() == '*') {
-		if s.peekNext() == '/' {
-			s.mode = tsModeLineComment
-		} else {
-			s.mode = tsModeBlockComment
-		}
-		s.pos++
+		s.startComment(s.peekNext() == '/')
 		return
 	}
+	s.lineHasCode = true
 	switch ch {
 	case '\'':
 		s.mode = tsModeSingleQuote
@@ -131,10 +165,40 @@ func (s *tsTokenScanner) scanCodeChar(ch byte) {
 	case '`':
 		s.mode = tsModeTemplate
 		s.hasToken[s.line] = true
-	case '}', ')', ']', ';', ',':
+	case '{':
+		s.braceDepth++
+		s.hasToken[s.line] = true
+	case '}':
+		if s.braceDepth > 0 {
+			s.braceDepth--
+		}
+	case ')', ']', ';', ',':
 	default:
 		s.hasToken[s.line] = true
 	}
+}
+
+func (s *tsTokenScanner) startComment(isLine bool) {
+	s.commentStart = s.pos
+	s.commentLine = s.line
+	s.commentDepth = s.braceDepth
+	s.commentHasCode = s.lineHasCode
+	if isLine {
+		s.mode = tsModeLineComment
+	} else {
+		s.mode = tsModeBlockComment
+	}
+	s.pos++
+}
+
+func (s *tsTokenScanner) recordComment(end int, isLine bool) {
+	s.comments = append(s.comments, tsScannedComment{
+		line:          s.commentLine,
+		text:          string(s.src[s.commentStart:end]),
+		braceDepth:    s.commentDepth,
+		isLine:        isLine,
+		hasCodeBefore: s.commentHasCode,
+	})
 }
 
 func (s *tsTokenScanner) peekNext() byte {

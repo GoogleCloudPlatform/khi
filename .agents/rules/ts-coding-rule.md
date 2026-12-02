@@ -36,7 +36,7 @@ When developing or modifying TypeScript code in KHI, adhere to these rules along
 ## TypeScript Unit Testing Practices (`*.spec.ts`)
 
 1. **Mandatory Spec Explanation Comments**: Place a concise `// ... .` comment immediately above **every** `it(...)` block explaining the scenario/preconditions and expected behavior, and ensure setup, trigger, and `expect(...)` genuinely verify it.
-2. **Linear Arrange, Act, Assert (AAA)**: Separate Arrange, Act, and Assert with blank lines (add `// Arrange.`, `// Act.`, `// Assert.` when multi-block). Test **one behavior per spec**; never chain multiple `Act -> Assert` sequences or compute expected values with `if`/`else` or `for` inside `it(...)`.
+2. **Linear Arrange, Act, Assert (AAA)**: Separate Arrange, Act, and Assert phases with blank lines only; do NOT write literal `// Arrange`, `// Act`, or `// Assert` phase-label comments (enforced by `aaa_phase_comment` in `make qa-fast-must`; write substantive comments only when explaining non-obvious setup or invariants). Test **one behavior per spec**; never chain multiple `Act -> Assert` sequences or compute expected values with `if`/`else` or `for` inside `it(...)`.
 3. **Testing Callbacks and Subscriptions**: Never place `expect(...)` or `fail(...)` inside callbacks, `.subscribe(...)` handlers, or event listeners—if the callback never fires, the spec passes silently. Record emissions in Arrange (or use `jasmine.createSpy(...)`), trigger in Act, and assert **outside** after Act.
 
 ```ts

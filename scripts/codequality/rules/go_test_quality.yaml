@@ -74,7 +74,9 @@ questions:
     instructions: |
       Evaluate whether unit test "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) follows a clean,
       linear Arrange -> Act -> Assert structure (within each t.Run subtest body for table-driven tests,
-      or across the function body for standalone tests). Note that t.Fatal/t.Fatalf precondition checks
+      or across the function body for standalone tests). Separate the three phases with blank lines only;
+      do NOT write standalone // Arrange, // Act, or // Assert phase-label comments (substantive comments
+      explaining non-obvious setup or invariants are fine). Note that t.Fatal/t.Fatalf precondition checks
       on fixture/temp-file setup in Arrange are valid setup checks, not behavioral assertions.
 
       Example GOOD (single linear Arrange -> Act -> Assert):
@@ -100,8 +102,9 @@ questions:
     options:
       aligned:
         description: >-
-          Each test or subtest body follows a single linear Arrange -> Act -> Assert sequence
-          with clear separation, minimal setup, and straight-line assertions without computing expected values dynamically.
+          Each test or subtest body follows a single linear Arrange -> Act -> Assert sequence separated
+          by blank lines without standalone // Arrange, // Act, or // Assert phase-label comments,
+          with minimal setup and straight-line assertions without computing expected values dynamically.
       interleaved_multiple_behaviors:
         description: >-
           Chains multiple sequential Act -> Assert -> Act -> Assert cycles testing independent behaviors
@@ -112,10 +115,12 @@ questions:
       blurred_phases_or_test_logic:
         description: >-
           Mixes behavioral t.Error/t.Errorf assertions into Arrange before Act, obscures the Act call,
+          uses redundant standalone // Arrange, // Act, or // Assert phase-label comments instead of blank lines,
           or computes expected values dynamically using branching/looping logic inside the test body.
         fix_hint: >-
           Restructure "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) into linear Arrange, Act, and Assert phases
-          (separated by blank lines or // Arrange., // Act., // Assert. comments) with literal expected values.
+          separated by blank lines only (remove any standalone // Arrange, // Act, or // Assert phase-label comments)
+          with literal expected values.
     pass:
       expected_choice: aligned
       min_probability: 0.50

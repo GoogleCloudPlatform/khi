@@ -208,7 +208,7 @@ func (s *evalSession) evaluateTestFile(relPath string) error {
 	s.markEvaluatedLines(relPath, fm.PkgLine, changed)
 	s.checkCatchAllFilename(relPath)
 	s.checkFileSize(fm, rule.RuleTestFileCodeLines)
-	evaluateFileStyleIssues(s, fm, fileStyleRules)
+	evaluateFileStyleIssues(s, fm, testFileStyleRules)
 
 	for _, fn := range fm.Funcs {
 		if !OverlapsLines(fn.StartLine, fn.EndLine, changed) {

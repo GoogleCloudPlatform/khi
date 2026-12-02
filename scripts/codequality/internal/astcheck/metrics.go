@@ -127,6 +127,9 @@ func AnalyzeFile(relPath string, src []byte) (*FileMetrics, error) {
 	fileMask := excludeHeaderAndImports(fset, file, codeMask)
 	directives, dirErrs := rule.ParseDirectives(cleanPath, fset, file, src)
 	styleIssues := analyzeFileStyleIssues(fset, file)
+	if isTest {
+		styleIssues = append(styleIssues, detectAAAPhaseComments(fset, file)...)
+	}
 
 	out := &FileMetrics{
 		File:            cleanPath,
