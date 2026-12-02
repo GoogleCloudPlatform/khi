@@ -87,7 +87,7 @@ func TestEncode(t *testing.T) {
 	}
 }
 
-// TestEncodeFilterResult verifies mode selection, range clamping, and bitset encoding for filter results.
+// TestEncodeFilterResult verifies mode selection, empty/nil handling, and bitset encoding for filter results.
 func TestEncodeFilterResult(t *testing.T) {
 	testCases := []struct {
 		name       string
@@ -212,39 +212,6 @@ func TestEncodeFilterResult(t *testing.T) {
 			wantBitset: &apiv1.SparseBitset{
 				Indices: []uint32{0},
 				Masks:   []uint32{(1 << 3) | (1 << 4)},
-			},
-		},
-		// Drops out-of-range IDs below 1 or above totalCount when encoding in INCLUDE mode.
-		{
-			name:       "out-of-range IDs ignored in INCLUDE mode",
-			totalCount: 4,
-			matchedIDs: roaring.BitmapOf(0, 2, 5, 6),
-			wantMode:   apiv1.FilterResultMode_FILTER_RESULT_MODE_INCLUDE,
-			wantBitset: &apiv1.SparseBitset{
-				Indices: []uint32{0},
-				Masks:   []uint32{1 << 2},
-			},
-		},
-		// Drops out-of-range IDs when computing in-range cardinality and excluded IDs in EXCLUDE mode.
-		{
-			name:       "out-of-range IDs ignored in EXCLUDE mode",
-			totalCount: 4,
-			matchedIDs: roaring.BitmapOf(0, 1, 2, 3, 5),
-			wantMode:   apiv1.FilterResultMode_FILTER_RESULT_MODE_EXCLUDE,
-			wantBitset: &apiv1.SparseBitset{
-				Indices: []uint32{0},
-				Masks:   []uint32{1 << 4},
-			},
-		},
-		// Caps totalCount at math.MaxUint32 without overflowing range cardinality or upper-bound checks.
-		{
-			name:       "totalCount above max uint32 clamps to uint32 domain",
-			totalCount: math.MaxInt,
-			matchedIDs: roaring.BitmapOf(1, math.MaxUint32),
-			wantMode:   apiv1.FilterResultMode_FILTER_RESULT_MODE_INCLUDE,
-			wantBitset: &apiv1.SparseBitset{
-				Indices: []uint32{0, math.MaxUint32 / 32},
-				Masks:   []uint32{1 << 1, 1 << 31},
 			},
 		},
 	}

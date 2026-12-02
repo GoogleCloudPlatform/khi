@@ -55,31 +55,24 @@ func Encode(ids []uint32) *apiv1.SparseBitset {
 	}
 }
 
-// EncodeFilterResult encodes matched IDs in the 1-indexed [1, totalCount] domain into a FilterResultMode and SparseBitset.
-// It selects INCLUDE or EXCLUDE mode to minimize encoded ID count, ignores out-of-range IDs, treats totalCount <= 0 or nil matchedIDs as INCLUDE empty, and caps totalCount at math.MaxUint32.
+// EncodeFilterResult encodes matched IDs against totalCount sequential 1-indexed IDs into a FilterResultMode and SparseBitset.
+// It selects INCLUDE or EXCLUDE mode to minimize encoded ID count and treats totalCount <= 0 or nil matchedIDs as INCLUDE with an empty bitset.
 func EncodeFilterResult(totalCount int, matchedIDs *roaring.Bitmap) (apiv1.FilterResultMode, *apiv1.SparseBitset) {
 	if totalCount <= 0 || matchedIDs == nil {
 		return apiv1.FilterResultMode_FILTER_RESULT_MODE_INCLUDE, Encode(nil)
 	}
-	effectiveTotal := min(uint64(totalCount), math.MaxUint32)
-	inRangeCount := matchedIDs.CardinalityInRange(1, effectiveTotal+1)
+	matchedCount := int(matchedIDs.GetCardinality())
 
-	if inRangeCount <= effectiveTotal/2 {
-		includedIDs := make([]uint32, 0, inRangeCount)
-		iter := matchedIDs.Iterator()
-		iter.AdvanceIfNeeded(1)
-		for iter.HasNext() {
-			id := iter.Next()
-			if uint64(id) > effectiveTotal {
-				break
-			}
-			includedIDs = append(includedIDs, id)
-		}
-		return apiv1.FilterResultMode_FILTER_RESULT_MODE_INCLUDE, Encode(includedIDs)
+	if matchedCount <= totalCount/2 {
+		return apiv1.FilterResultMode_FILTER_RESULT_MODE_INCLUDE, Encode(matchedIDs.ToArray())
 	}
 
-	excludedIDs := make([]uint32, 0, effectiveTotal-inRangeCount)
-	for id := uint64(1); id <= effectiveTotal; id++ {
+	excludedCount := totalCount - matchedCount
+	if excludedCount < 0 {
+		excludedCount = 0
+	}
+	excludedIDs := make([]uint32, 0, excludedCount)
+	for id := 1; id <= totalCount; id++ {
 		if !matchedIDs.Contains(uint32(id)) {
 			excludedIDs = append(excludedIDs, uint32(id))
 		}
