@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	// StatusPending indicates the task is queued but has not yet started.
+	// StatusPending indicates the zero-value unstarted state; AsyncTaskManager transitions tasks directly to StatusRunning.
 	StatusPending TaskStatus = iota
 
 	// StatusRunning indicates the task is currently executing in the background.
@@ -52,10 +52,10 @@ type AsyncTaskResult[T any] struct {
 type AsyncTaskManager[K comparable, T any] struct {
 	mu       sync.Mutex
 	cache    map[string]map[K]AsyncTaskResult[T]
-	inFlight map[string]*taskFlight[K, T]
+	inFlight map[string]*taskFlight[K]
 }
 
-type taskFlight[K comparable, T any] struct {
+type taskFlight[K comparable] struct {
 	inputKey K
 	cancel   context.CancelFunc
 	done     chan struct{}
@@ -65,7 +65,7 @@ type taskFlight[K comparable, T any] struct {
 func NewAsyncTaskManager[K comparable, T any]() *AsyncTaskManager[K, T] {
 	return &AsyncTaskManager[K, T]{
 		cache:    make(map[string]map[K]AsyncTaskResult[T]),
-		inFlight: make(map[string]*taskFlight[K, T]),
+		inFlight: make(map[string]*taskFlight[K]),
 	}
 }
 
@@ -79,75 +79,8 @@ func (m *AsyncTaskManager[K, T]) DoAsyncOrGet(
 	inputKey K,
 	worker func(ctx context.Context) (T, error),
 ) AsyncTaskResult[T] {
-	m.mu.Lock()
-
-	// 1. Check cache for slotKey and inputKey
-	if slotCache, ok := m.cache[slotKey]; ok {
-		if res, exists := slotCache[inputKey]; exists {
-			m.mu.Unlock()
-			return res
-		}
-	}
-
-	// 2. Check in-flight task for slotKey
-	if flight, exists := m.inFlight[slotKey]; exists {
-		if flight.inputKey == inputKey {
-			m.mu.Unlock()
-			return AsyncTaskResult[T]{Status: StatusRunning}
-		}
-		// Input key changed: cancel outdated in-flight task
-		flight.cancel()
-		delete(m.inFlight, slotKey)
-	}
-
-	// 3. Start a new background task
-	callCtx, callCancel := context.WithCancel(context.Background())
-	flight := &taskFlight[K, T]{
-		inputKey: inputKey,
-		cancel:   callCancel,
-		done:     make(chan struct{}),
-	}
-	m.inFlight[slotKey] = flight
-	m.mu.Unlock()
-
-	go func() {
-		defer close(flight.done)
-		val, err := worker(callCtx)
-
-		m.mu.Lock()
-		defer m.mu.Unlock()
-
-		// Verify this flight is still the active one for this slotKey and inputKey
-		current, exists := m.inFlight[slotKey]
-		if !exists || current != flight {
-			return
-		}
-
-		delete(m.inFlight, slotKey)
-
-		// Do not cache if the worker was canceled
-		if callCtx.Err() != nil {
-			return
-		}
-
-		if m.cache[slotKey] == nil {
-			m.cache[slotKey] = make(map[K]AsyncTaskResult[T])
-		}
-
-		if err != nil {
-			m.cache[slotKey][inputKey] = AsyncTaskResult[T]{
-				Status: StatusFailed,
-				Error:  err,
-			}
-		} else {
-			m.cache[slotKey][inputKey] = AsyncTaskResult[T]{
-				Status: StatusCompleted,
-				Value:  val,
-			}
-		}
-	}()
-
-	return AsyncTaskResult[T]{Status: StatusRunning}
+	result, _ := m.acquireOrStart(slotKey, inputKey, worker)
+	return result
 }
 
 // DoSyncOrGet queries the cached result or executes/waits for the task synchronously.
@@ -159,27 +92,19 @@ func (m *AsyncTaskManager[K, T]) DoSyncOrGet(
 	inputKey K,
 	worker func(ctx context.Context) (T, error),
 ) (T, error) {
-	if err := ctx.Err(); err != nil {
-		var zero T
-		return zero, err
-	}
 	for {
-		res := m.DoAsyncOrGet(slotKey, inputKey, worker)
-		if res.Status == StatusCompleted {
-			return res.Value, nil
-		}
-		if res.Status == StatusFailed {
-			return res.Value, res.Error
+		if err := ctx.Err(); err != nil {
+			var zero T
+			return zero, err
 		}
 
-		m.mu.Lock()
-		flight, exists := m.inFlight[slotKey]
-		if !exists || flight.inputKey != inputKey {
-			m.mu.Unlock()
-			continue
+		result, doneCh := m.acquireOrStart(slotKey, inputKey, worker)
+		if result.Status == StatusCompleted {
+			return result.Value, nil
 		}
-		doneCh := flight.done
-		m.mu.Unlock()
+		if result.Status == StatusFailed {
+			return result.Value, result.Error
+		}
 
 		select {
 		case <-doneCh:
@@ -196,10 +121,7 @@ func (m *AsyncTaskManager[K, T]) Cancel(slotKey string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if flight, exists := m.inFlight[slotKey]; exists {
-		flight.cancel()
-		delete(m.inFlight, slotKey)
-	}
+	m.cancelInFlightLocked(slotKey)
 }
 
 // Reset cancels any in-flight task and clears all cached results for slotKey.
@@ -207,10 +129,7 @@ func (m *AsyncTaskManager[K, T]) Reset(slotKey string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if flight, exists := m.inFlight[slotKey]; exists {
-		flight.cancel()
-		delete(m.inFlight, slotKey)
-	}
+	m.cancelInFlightLocked(slotKey)
 	delete(m.cache, slotKey)
 }
 
@@ -222,6 +141,106 @@ func (m *AsyncTaskManager[K, T]) Close() {
 	for _, flight := range m.inFlight {
 		flight.cancel()
 	}
-	m.inFlight = make(map[string]*taskFlight[K, T])
+	m.inFlight = make(map[string]*taskFlight[K])
 	m.cache = make(map[string]map[K]AsyncTaskResult[T])
+}
+
+// acquireOrStart returns a cached result or active/newly-started flight done channel for slotKey and inputKey.
+func (m *AsyncTaskManager[K, T]) acquireOrStart(
+	slotKey string,
+	inputKey K,
+	worker func(ctx context.Context) (T, error),
+) (AsyncTaskResult[T], <-chan struct{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cached, exists := m.cache[slotKey][inputKey]; exists {
+		return cached, nil
+	}
+
+	if flight, exists := m.inFlight[slotKey]; exists {
+		if flight.inputKey == inputKey {
+			return AsyncTaskResult[T]{Status: StatusRunning}, flight.done
+		}
+		// Cancel the outdated in-flight task before replacing it with the new inputKey.
+		m.cancelInFlightLocked(slotKey)
+	}
+
+	workerCtx, cancel := context.WithCancel(context.Background())
+	flight := &taskFlight[K]{
+		inputKey: inputKey,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+	}
+	m.inFlight[slotKey] = flight
+
+	go m.runFlight(slotKey, flight, workerCtx, worker)
+
+	return AsyncTaskResult[T]{Status: StatusRunning}, flight.done
+}
+
+// runFlight executes worker and records completion while ensuring context cleanup before signaling waiters.
+func (m *AsyncTaskManager[K, T]) runFlight(
+	slotKey string,
+	flight *taskFlight[K],
+	workerCtx context.Context,
+	worker func(ctx context.Context) (T, error),
+) {
+	// Register close(done) first and cancel() second so cancel releases context resources after
+	// completeFlight finishes caching, and waiters wake up only after m.cache is populated.
+	defer close(flight.done)
+	defer flight.cancel()
+
+	resultValue, err := worker(workerCtx)
+	m.completeFlight(slotKey, flight, workerCtx, resultValue, err)
+}
+
+// completeFlight stores the worker result for flight if it is still active and uncanceled.
+func (m *AsyncTaskManager[K, T]) completeFlight(
+	slotKey string,
+	flight *taskFlight[K],
+	workerCtx context.Context,
+	resultValue T,
+	err error,
+) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// Verify this flight is still active; canceled or superseded flights were already removed.
+	current, exists := m.inFlight[slotKey]
+	if !exists || current != flight {
+		return
+	}
+
+	delete(m.inFlight, slotKey)
+
+	// Do not cache if the worker context was canceled.
+	if workerCtx.Err() != nil {
+		return
+	}
+
+	if m.cache[slotKey] == nil {
+		m.cache[slotKey] = make(map[K]AsyncTaskResult[T])
+	}
+
+	if err != nil {
+		m.cache[slotKey][flight.inputKey] = AsyncTaskResult[T]{
+			Status: StatusFailed,
+			Error:  err,
+		}
+		return
+	}
+
+	m.cache[slotKey][flight.inputKey] = AsyncTaskResult[T]{
+		Status: StatusCompleted,
+		Value:  resultValue,
+	}
+}
+
+// cancelInFlightLocked cancels and removes the active flight for slotKey; callers must hold m.mu.
+func (m *AsyncTaskManager[K, T]) cancelInFlightLocked(slotKey string) {
+	if flight, exists := m.inFlight[slotKey]; exists {
+		flight.cancel()
+		delete(m.inFlight, slotKey)
+	}
 }
