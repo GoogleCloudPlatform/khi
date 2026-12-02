@@ -64,4 +64,5 @@ type ChunkSession struct {
 	// ExpiresAt is the timestamp after which an inactive session is eligible for eviction.
 	ExpiresAt time.Time
 	mu        sync.Mutex
+	closed    bool
 }
