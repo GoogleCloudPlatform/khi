@@ -25,25 +25,37 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// ProgressCallback receives streaming progress percentage (in [0.0, 1.0] or a mapped range) and a message.
+// ProgressCallback receives a progress value (in [0.0, 1.0] or a mapped range) and a status message.
+//
+// ParallelChunkMap invokes ProgressCallback sequentially and ignores any error it returns.
 type ProgressCallback func(progressPercentage float64, message string) error
 
 // ProgressOptions defines configuration for progress reporting in parallel operations.
 type ProgressOptions struct {
 	// Interval is the interval between periodic progress updates. Defaults to 1s if <= 0.
 	Interval time.Duration
-	// MessageFmt is the template for progress messages (e.g. "Processing (%d/%d)...").
+	// MessageFmt is the template for progress messages, formatted with (processed, total) when it contains exactly two unescaped %d verbs and no other format verbs, and emitted verbatim otherwise.
 	MessageFmt string
-	// MinProgress is the starting progress percentage for this step (e.g. 0.0).
+	// MinProgress is the starting progress value for this step (for example, 0.0).
 	MinProgress float64
-	// MaxProgress is the ending progress percentage for this step (e.g. 1.0).
+	// MaxProgress is the ending progress value for this step (for example, 1.0); defaults to max(1.0, MinProgress) if <= MinProgress.
 	MaxProgress float64
-	// NumWorkers overrides the number of parallel workers. Defaults to GOMAXPROCS if <= 0.
+	// NumWorkers overrides the number of parallel workers; defaults to GOMAXPROCS if <= 0 and clamps to the item count.
 	NumWorkers int
 }
 
-// ParallelChunkMap partitions the given slice into chunks across worker goroutines,
-// executes workerFunc concurrently with errorgroup, and periodically reports progress.
+type progressFormatter struct {
+	totalItems     int64
+	minProgress    float64
+	maxProgress    float64
+	messageFmt     string
+	hasTwoIntVerbs bool
+}
+
+// ParallelChunkMap partitions items into contiguous chunks and executes workerFunc concurrently across workers.
+//
+// It returns ctx.Err() immediately if ctx is already canceled, or (nil, nil) if items is empty.
+// Results preserve worker chunk order, and when onProgress is non-nil a final update is emitted sequentially after all workers finish or fail.
 func ParallelChunkMap[T any, R any](
 	ctx context.Context,
 	items []T,
@@ -58,117 +70,120 @@ func ParallelChunkMap[T any, R any](
 		return nil, nil
 	}
 
-	numWorkers := opts.NumWorkers
-	if numWorkers <= 0 {
-		numWorkers = runtime.GOMAXPROCS(0)
-	}
-	if numWorkers > len(items) {
-		numWorkers = len(items)
-	}
-	if numWorkers < 1 {
-		numWorkers = 1
-	}
-
-	interval := opts.Interval
-	if interval <= 0 {
-		interval = time.Second
-	}
-
-	minProg := opts.MinProgress
-	maxProg := opts.MaxProgress
-	if maxProg <= minProg {
-		maxProg = 1.0
-	}
-
-	totalItems := int64(len(items))
+	numWorkers, chunkSize := resolveChunkLayout(len(items), opts.NumWorkers)
 	var processedCount atomic.Int64
-
-	formatProgress := func(done int64) (float64, string) {
-		fraction := float64(done) / float64(totalItems)
-		if fraction > 1.0 {
-			fraction = 1.0
-		}
-		pct := minProg + fraction*(maxProg-minProg)
-		var msg string
-		if opts.MessageFmt != "" {
-			if strings.Count(opts.MessageFmt, "%d") >= 2 {
-				msg = fmt.Sprintf(opts.MessageFmt, done, totalItems)
-			} else {
-				msg = opts.MessageFmt
-			}
-		}
-		return pct, msg
-	}
-
-	var stopReporter func()
-	if onProgress != nil {
-		stopCh := make(chan struct{})
-		doneCh := make(chan struct{})
-
-		go func() {
-			defer close(doneCh)
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-
-			for {
-				select {
-				case <-stopCh:
-					return
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					pct, msg := formatProgress(processedCount.Load())
-					_ = onProgress(pct, msg)
-				}
-			}
-		}()
-
-		stopReporter = func() {
-			close(stopCh)
-			<-doneCh
-			pct, msg := formatProgress(processedCount.Load())
-			_ = onProgress(pct, msg)
-		}
-	} else {
-		stopReporter = func() {}
-	}
-
-	chunkSize := (len(items) + numWorkers - 1) / numWorkers
-	if actualWorkers := (len(items) + chunkSize - 1) / chunkSize; actualWorkers < numWorkers {
-		numWorkers = actualWorkers
-	}
+	stopReporter := startProgressReporter(ctx, int64(len(items)), &processedCount, onProgress, opts)
 	results := make([]R, numWorkers)
 
-	g, gCtx := errgroup.WithContext(ctx)
-	for w := 0; w < numWorkers; w++ {
-		workerIdx := w
+	group, groupCtx := errgroup.WithContext(ctx)
+	for workerIdx := range numWorkers {
 		start := workerIdx * chunkSize
-		end := start + chunkSize
-		if end > len(items) {
-			end = len(items)
-		}
+		end := start + min(chunkSize, len(items)-start)
 		if start >= end {
 			continue
 		}
 
 		chunk := items[start:end]
-		g.Go(func() error {
-			res, err := workerFunc(gCtx, workerIdx, chunk, func(n int) {
-				processedCount.Add(int64(n))
+		group.Go(func() error {
+			chunkResult, err := workerFunc(groupCtx, workerIdx, chunk, func(delta int) {
+				processedCount.Add(int64(delta))
 			})
 			if err != nil {
 				return err
 			}
-			results[workerIdx] = res
+			results[workerIdx] = chunkResult
 			return nil
 		})
 	}
 
-	if err := g.Wait(); err != nil {
+	if err := group.Wait(); err != nil {
 		stopReporter()
 		return nil, err
 	}
 	stopReporter()
 
 	return results, nil
+}
+
+func newProgressFormatter(totalItems int64, opts ProgressOptions) progressFormatter {
+	minProgress := opts.MinProgress
+	maxProgress := opts.MaxProgress
+	if maxProgress <= minProgress {
+		maxProgress = max(1.0, minProgress)
+	}
+	stripped := strings.ReplaceAll(opts.MessageFmt, "%%", "")
+	hasTwoIntVerbs := strings.Count(stripped, "%") == 2 && strings.Count(stripped, "%d") == 2
+	return progressFormatter{
+		totalItems:     totalItems,
+		minProgress:    minProgress,
+		maxProgress:    maxProgress,
+		messageFmt:     opts.MessageFmt,
+		hasTwoIntVerbs: hasTwoIntVerbs,
+	}
+}
+
+func (f progressFormatter) format(processed int64) (float64, string) {
+	fraction := min(max(float64(processed)/float64(f.totalItems), 0.0), 1.0)
+	progress := f.minProgress + fraction*(f.maxProgress-f.minProgress)
+	if f.hasTwoIntVerbs {
+		return progress, fmt.Sprintf(f.messageFmt, processed, f.totalItems)
+	}
+	return progress, f.messageFmt
+}
+
+func resolveChunkLayout(itemCount, requestedWorkers int) (numWorkers, chunkSize int) {
+	numWorkers = requestedWorkers
+	if numWorkers <= 0 {
+		numWorkers = runtime.GOMAXPROCS(0)
+	}
+	numWorkers = max(1, min(numWorkers, itemCount))
+	chunkSize = 1 + (itemCount-1)/numWorkers
+	actualWorkers := 1 + (itemCount-1)/chunkSize
+	return min(numWorkers, actualWorkers), chunkSize
+}
+
+func startProgressReporter(
+	ctx context.Context,
+	totalItems int64,
+	processedCount *atomic.Int64,
+	onProgress ProgressCallback,
+	opts ProgressOptions,
+) func() {
+	if onProgress == nil {
+		return func() {}
+	}
+
+	interval := opts.Interval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	formatter := newProgressFormatter(totalItems, opts)
+	stopCh := make(chan struct{})
+	doneCh := make(chan struct{})
+
+	go func() {
+		defer close(doneCh)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				progress, message := formatter.format(processedCount.Load())
+				_ = onProgress(progress, message)
+			}
+		}
+	}()
+
+	return func() {
+		close(stopCh)
+		// Wait for the ticker goroutine to exit before the final call so onProgress is never invoked concurrently.
+		<-doneCh
+		progress, message := formatter.format(processedCount.Load())
+		_ = onProgress(progress, message)
+	}
 }

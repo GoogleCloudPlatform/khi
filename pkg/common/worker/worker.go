@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package worker provides bounded goroutine pools and parallel chunk processing utilities.
 package worker
 
 import (
@@ -20,14 +21,17 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/errorreport"
 )
 
-// Pool enables running a goroutine with max parallel count limit.
+// Pool executes functions concurrently in goroutines up to a configured concurrency limit.
 type Pool struct {
 	semaphore chan struct{}
 	waitGroup *sync.WaitGroup
 }
 
-// NewPool creates a Pool allowing up to maxParallelCount concurrent goroutines.
+// NewPool creates a Pool allowing up to maxParallelCount concurrent goroutines, clamping values below 1 to 1.
 func NewPool(maxParallelCount int) *Pool {
+	if maxParallelCount < 1 {
+		maxParallelCount = 1
+	}
 	return &Pool{
 		semaphore: make(chan struct{}, maxParallelCount),
 		waitGroup: &sync.WaitGroup{},
@@ -35,20 +39,22 @@ func NewPool(maxParallelCount int) *Pool {
 }
 
 // Run schedules f to execute in the pool, blocking if maxParallelCount goroutines are already running.
-func (t *Pool) Run(f func()) {
-	t.waitGroup.Add(1)
-	t.semaphore <- struct{}{}
+//
+// The pool slot and WaitGroup counter are released before errorreport.CheckAndReportPanic reports and re-panics.
+func (p *Pool) Run(f func()) {
+	p.waitGroup.Add(1)
+	p.semaphore <- struct{}{}
 	go func() {
 		defer errorreport.CheckAndReportPanic()
 		defer func() {
-			<-t.semaphore
-			t.waitGroup.Done()
+			<-p.semaphore
+			p.waitGroup.Done()
 		}()
 		f()
 	}()
 }
 
 // Wait blocks until all goroutines started via Run have completed.
-func (t *Pool) Wait() {
-	t.waitGroup.Wait()
+func (p *Pool) Wait() {
+	p.waitGroup.Wait()
 }
