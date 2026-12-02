@@ -93,8 +93,18 @@ func NewChunkSessionManager(uploadDir string, opts ...ChunkSessionOption) *Chunk
 
 // Close stops the background cleaner and cleans up active sessions.
 func (m *ChunkSessionManager) Close() {
+	// Stop the cleaner before locking m.mu because Sweep calls Expirations and Evict under m.mu.
 	if m.cleaner != nil {
 		m.cleaner.Stop()
+	}
+
+	m.mu.Lock()
+	sessions := m.sessions
+	m.sessions = make(map[string]*ChunkSession)
+	m.mu.Unlock()
+
+	for _, session := range sessions {
+		discardSession(session)
 	}
 }
 
@@ -131,6 +141,12 @@ func (m *ChunkSessionManager) StartSession(fileName string, totalSize int64) (*C
 	}
 
 	m.mu.Lock()
+	if _, exists := m.sessions[token]; exists {
+		m.mu.Unlock()
+		tempFile.Close()
+		os.Remove(tempFile.Name())
+		return nil, fmt.Errorf("chunk upload session token collision: %q", token)
+	}
 	m.sessions[token] = session
 	m.mu.Unlock()
 
@@ -149,6 +165,10 @@ func (m *ChunkSessionManager) WriteChunk(token string, offset int64, data []byte
 
 	session.mu.Lock()
 	defer session.mu.Unlock()
+
+	if session.closed {
+		return 0, ErrSessionNotFound
+	}
 
 	if int64(len(data)) > m.maxChunkSize {
 		return 0, ErrChunkSizeTooLarge
@@ -183,19 +203,15 @@ func (m *ChunkSessionManager) WriteChunk(token string, offset int64, data []byte
 // FinalizeSession validates chunk completeness, closes the temporary file, moves it to destinationPath (if provided),
 // and removes the session from the manager. If destinationPath is empty, it closes the file and returns the temp file path.
 func (m *ChunkSessionManager) FinalizeSession(token string, destinationPath string) (string, error) {
-	m.mu.Lock()
-	session, exists := m.sessions[token]
-	if exists {
-		delete(m.sessions, token)
-	}
-	m.mu.Unlock()
-
+	session, exists := m.removeSession(token)
 	if !exists {
 		return "", ErrSessionNotFound
 	}
 
 	session.mu.Lock()
 	defer session.mu.Unlock()
+
+	session.closed = true
 
 	if err := ValidateReceivedRanges(session.ReceivedRanges, session.TotalSize); err != nil {
 		session.TempFile.Close()
@@ -225,22 +241,12 @@ func (m *ChunkSessionManager) FinalizeSession(token string, destinationPath stri
 
 // AbortSession closes and deletes the temporary file and removes the session from the manager.
 func (m *ChunkSessionManager) AbortSession(token string) error {
-	m.mu.Lock()
-	session, exists := m.sessions[token]
-	if exists {
-		delete(m.sessions, token)
-	}
-	m.mu.Unlock()
-
+	session, exists := m.removeSession(token)
 	if !exists {
 		return ErrSessionNotFound
 	}
 
-	session.mu.Lock()
-	defer session.mu.Unlock()
-
-	session.TempFile.Close()
-	os.Remove(session.TempFilePath)
+	discardSession(session)
 	return nil
 }
 
@@ -261,4 +267,23 @@ func (m *ChunkSessionManager) Expirations() map[string]time.Time {
 // Evict implements ttlcleaner.ExpirableTarget.
 func (m *ChunkSessionManager) Evict(token string) error {
 	return m.AbortSession(token)
+}
+
+func (m *ChunkSessionManager) removeSession(token string) (*ChunkSession, bool) {
+	m.mu.Lock()
+	session, exists := m.sessions[token]
+	if exists {
+		delete(m.sessions, token)
+	}
+	m.mu.Unlock()
+	return session, exists
+}
+
+func discardSession(session *ChunkSession) {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+
+	session.closed = true
+	session.TempFile.Close()
+	os.Remove(session.TempFilePath)
 }
