@@ -50,54 +50,20 @@ func ValidateAndExtractMetadata(filePath string) (*inspectionmetadata.HeaderMeta
 		if err != nil {
 			return nil, nil, err
 		}
-
-		for _, item := range metadataChunk.Metadata {
-			if pbHeader := item.GetHeader(); pbHeader != nil {
-				extractedHeader = &inspectionmetadata.HeaderMetadata{
-					InspectionType:         pbHeader.GetInspectionType(),
-					InspectionName:         pbHeader.GetInspectionName(),
-					InspectionTypeIconPath: pbHeader.GetInspectionTypeIconPath(),
-					StartTimeUnixSeconds:   pbHeader.GetStartTimeUnixSeconds(),
-					EndTimeUnixSeconds:     pbHeader.GetEndTimeUnixSeconds(),
-					InspectTimeUnixSeconds: pbHeader.GetInspectTimeUnixSeconds(),
-					SuggestedFileName:      pbHeader.GetSuggestedFilename(),
-					FileSize:               int(pbHeader.GetFileSize()),
-				}
-				typedmap.Set(metadataMap, inspectionmetadata.HeaderMetadataKey, extractedHeader)
-			}
-			if pbQuery := item.GetQuery(); pbQuery != nil {
-				queryMetadata := inspectionmetadata.NewQueryMetadata()
-				for _, q := range pbQuery.GetQueries() {
-					queryMetadata.SetQuery(q.GetId(), q.GetName(), q.GetQuery())
-				}
-				typedmap.Set(metadataMap, inspectionmetadata.QueryMetadataKey, queryMetadata)
-			}
-			if pbVocab := item.GetFilterVocabulary(); pbVocab != nil {
-				timelineTypes := make([]inspectionmetadata.TimelineTypeVocabulary, len(pbVocab.GetTimelineTypes()))
-				for i, tt := range pbVocab.GetTimelineTypes() {
-					timelineTypes[i] = inspectionmetadata.TimelineTypeVocabulary{
-						Label:        tt.GetLabel(),
-						NameCount:    int(tt.GetNameCount()),
-						ExampleNames: tt.GetExampleNames(),
-					}
-				}
-				vocabMetadata := inspectionmetadata.NewFilterVocabularyMetadata()
-				vocabMetadata.Set(inspectionmetadata.FilterVocabulary{
-					TimelineTypes: timelineTypes,
-					LogTypes:      pbVocab.GetLogTypes(),
-				})
-				typedmap.Set(metadataMap, inspectionmetadata.FilterVocabularyMetadataKey, vocabMetadata)
-			}
+		if header := applyMetadataChunk(metadataChunk, metadataMap); header != nil {
+			extractedHeader = header
 		}
 	}
 
 	if extractedHeader == nil {
-		return nil, nil, fmt.Errorf("header metadata not found in KHI file")
+		return nil, nil, errors.New("header metadata not found in KHI file")
 	}
 
 	// Initialize default progress and error metadata for imported inspections.
 	progress := inspectionmetadata.NewProgress()
-	progress.MarkDone()
+	if err := progress.MarkDone(); err != nil {
+		return nil, nil, fmt.Errorf("failed to mark imported progress done: %w", err)
+	}
 	typedmap.Set(metadataMap, inspectionmetadata.ProgressMetadataKey, progress)
 
 	errorMetadata := inspectionmetadata.NewErrorMessageSetMetadata()
@@ -106,29 +72,99 @@ func ValidateAndExtractMetadata(filePath string) (*inspectionmetadata.HeaderMeta
 	return extractedHeader, metadataMap.AsReadonly(), nil
 }
 
+// applyMetadataChunk applies all items from a metadata chunk to metadataMap and returns the latest header metadata if present.
+func applyMetadataChunk(metadataChunk *pb.MetadataChunk, metadataMap *typedmap.TypedMap) *inspectionmetadata.HeaderMetadata {
+	var extractedHeader *inspectionmetadata.HeaderMetadata
+	for _, item := range metadataChunk.GetMetadata() {
+		if header := applyMetadataItem(item, metadataMap); header != nil {
+			extractedHeader = header
+		}
+	}
+	return extractedHeader
+}
+
+// applyMetadataItem extracts one protobuf metadata item into metadataMap and returns the header metadata when present.
+func applyMetadataItem(item *pb.MetadataItem, metadataMap *typedmap.TypedMap) *inspectionmetadata.HeaderMetadata {
+	var extractedHeader *inspectionmetadata.HeaderMetadata
+	if pbHeader := item.GetHeader(); pbHeader != nil {
+		extractedHeader = &inspectionmetadata.HeaderMetadata{
+			InspectionType:         pbHeader.GetInspectionType(),
+			InspectionName:         pbHeader.GetInspectionName(),
+			InspectionTypeIconPath: pbHeader.GetInspectionTypeIconPath(),
+			StartTimeUnixSeconds:   pbHeader.GetStartTimeUnixSeconds(),
+			EndTimeUnixSeconds:     pbHeader.GetEndTimeUnixSeconds(),
+			InspectTimeUnixSeconds: pbHeader.GetInspectTimeUnixSeconds(),
+			SuggestedFileName:      pbHeader.GetSuggestedFilename(),
+			FileSize:               int(pbHeader.GetFileSize()),
+		}
+		typedmap.Set(metadataMap, inspectionmetadata.HeaderMetadataKey, extractedHeader)
+	}
+	if pbQuery := item.GetQuery(); pbQuery != nil {
+		// Merge queries across multiple MetadataItem_Query entries or MetadataChunks instead of overwriting earlier queries.
+		queryMetadata, found := typedmap.Get(metadataMap, inspectionmetadata.QueryMetadataKey)
+		if !found {
+			queryMetadata = inspectionmetadata.NewQueryMetadata()
+			typedmap.Set(metadataMap, inspectionmetadata.QueryMetadataKey, queryMetadata)
+		}
+		for _, query := range pbQuery.GetQueries() {
+			queryMetadata.SetQuery(query.GetId(), query.GetName(), query.GetQuery())
+		}
+	}
+	if pbVocab := item.GetFilterVocabulary(); pbVocab != nil {
+		timelineTypes := make([]inspectionmetadata.TimelineTypeVocabulary, len(pbVocab.GetTimelineTypes()))
+		for i, timelineType := range pbVocab.GetTimelineTypes() {
+			timelineTypes[i] = inspectionmetadata.TimelineTypeVocabulary{
+				Label:        timelineType.GetLabel(),
+				NameCount:    int(timelineType.GetNameCount()),
+				ExampleNames: timelineType.GetExampleNames(),
+			}
+		}
+		vocabMetadata := inspectionmetadata.NewFilterVocabularyMetadata()
+		vocabMetadata.Set(inspectionmetadata.FilterVocabulary{
+			TimelineTypes: timelineTypes,
+			LogTypes:      pbVocab.GetLogTypes(),
+		})
+		typedmap.Set(metadataMap, inspectionmetadata.FilterVocabularyMetadataKey, vocabMetadata)
+	}
+	return extractedHeader
+}
+
 // metadataChunks iterates over all MetadataChunk messages from the KHI reader.
 func metadataChunks(khiReader *khifilev6.Reader) iter.Seq2[*pb.MetadataChunk, error] {
 	return func(yield func(*pb.MetadataChunk, error) bool) {
 		for {
-			chunk, err := khiReader.NextChunk()
+			metadataChunk, err := nextMetadataChunk(khiReader)
 			if errors.Is(err, io.EOF) {
 				return
 			}
 			if err != nil {
-				yield(nil, fmt.Errorf("failed to read chunk from KHI file: %w", err))
+				yield(nil, err)
 				return
 			}
-
-			if chunk.Type == khifilev6.ChunkTypeMetadata {
-				var metadataChunk pb.MetadataChunk
-				if err := proto.Unmarshal(chunk.Data, &metadataChunk); err != nil {
-					yield(nil, fmt.Errorf("failed to unmarshal metadata chunk: %w", err))
-					return
-				}
-				if !yield(&metadataChunk, nil) {
-					return
-				}
+			if !yield(metadataChunk, nil) {
+				return
 			}
 		}
+	}
+}
+
+// nextMetadataChunk reads chunks sequentially until the next metadata chunk, EOF, or a read/unmarshal error.
+func nextMetadataChunk(khiReader *khifilev6.Reader) (*pb.MetadataChunk, error) {
+	for {
+		chunk, err := khiReader.NextChunk()
+		if errors.Is(err, io.EOF) {
+			return nil, io.EOF
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to read chunk from KHI file: %w", err)
+		}
+		if chunk.Type != khifilev6.ChunkTypeMetadata {
+			continue
+		}
+		var metadataChunk pb.MetadataChunk
+		if err := proto.Unmarshal(chunk.Data, &metadataChunk); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal metadata chunk: %w", err)
+		}
+		return &metadataChunk, nil
 	}
 }
