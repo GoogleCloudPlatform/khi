@@ -30,6 +30,7 @@ import (
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/summary"
+	"github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1/apiv1connect"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/uploadurl"
 )
@@ -41,11 +42,12 @@ var _ DomainHandler = (*InspectionHandler)(nil)
 
 // InspectionHandler exposes inspection types, inspection listing, inspection summaries, and inspection lifecycle tools over MCP.
 type InspectionHandler struct {
-	server          *coreinspection.InspectionTaskServer
-	uploadURLIssuer *uploadurl.Issuer
-	templates       *mdtemplate.Set
-	summaryCache    map[string]string
-	cacheMu         sync.Mutex
+	server                  *coreinspection.InspectionTaskServer
+	uploadURLIssuer         *uploadurl.Issuer
+	accessTokenEndpointPath string
+	templates               *mdtemplate.Set
+	summaryCache            map[string]string
+	cacheMu                 sync.Mutex
 }
 
 type inspectionTypeRow struct {
@@ -87,12 +89,14 @@ type inspectionSummaryData struct {
 
 // NewInspectionHandler creates a new InspectionHandler using the provided InspectionTaskServer.
 // uploadURLIssuer issues the URLs that agents upload files for file form fields to.
-func NewInspectionHandler(server *coreinspection.InspectionTaskServer, uploadURLIssuer *uploadurl.Issuer) *InspectionHandler {
+// basePath is the normalized HTTP base path prefix (empty or leading slash without trailing slash) used to build AccessTokenService guidance paths.
+func NewInspectionHandler(server *coreinspection.InspectionTaskServer, uploadURLIssuer *uploadurl.Issuer, basePath string) *InspectionHandler {
 	return &InspectionHandler{
-		server:          server,
-		uploadURLIssuer: uploadURLIssuer,
-		templates:       mdtemplate.MustParse(templateFS, "templates/*.md.tmpl"),
-		summaryCache:    make(map[string]string),
+		server:                  server,
+		uploadURLIssuer:         uploadURLIssuer,
+		accessTokenEndpointPath: strings.TrimSuffix(basePath, "/") + apiv1connect.AccessTokenServiceUpdateAccessTokenProcedure,
+		templates:               mdtemplate.MustParse(templateFS, "templates/*.md.tmpl"),
+		summaryCache:            make(map[string]string),
 	}
 }
 

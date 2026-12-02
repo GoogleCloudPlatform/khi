@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/oauth"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/ratelimit"
 )
@@ -66,6 +67,20 @@ func TokenSourceForProject(projectID string, source oauth2.TokenSource) googlecl
 func OAuth(server *oauth.OAuthServer) googlecloud.ClientFactoryOption {
 	return fromClientFactoryOptionsModifier(func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
 		opts = append(opts, option.WithTokenSource(server.TokenSource()))
+		return opts, nil
+	})
+}
+
+// AccessTokenOverride returns a googlecloud.ClientFactoryOption that injects the store's TokenSource
+// only while a runtime override token is active, preserving native ADC behavior when unset.
+func AccessTokenOverride(store *accesstoken.Store) googlecloud.ClientFactoryOption {
+	return fromClientFactoryOptionsModifier(func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+		if store == nil {
+			return opts, nil
+		}
+		if _, overridden, _ := store.Snapshot(); overridden {
+			opts = append(opts, option.WithTokenSource(store.TokenSource()))
+		}
 		return opts, nil
 	})
 }

@@ -32,6 +32,7 @@ var OAuthInitializer = &coreinit.Initializer{
 		InitializerIDGinServer,
 		InitializerIDInspectionTaskServer,
 		InitializerIDParameterParse,
+		InitializerIDAccessToken,
 	},
 	Before: []coreinit.InitializerID{
 		InitializerIDServerRunner,
@@ -43,8 +44,9 @@ var OAuthInitializer = &coreinit.Initializer{
 		}
 		engine := coreinit.MustGet(ctx, GinEngineKey)
 		taskServer := coreinit.MustGet(ctx, InspectionTaskServerKey)
+		overrideStore, _ := coreinit.Get(ctx, AccessTokenStoreKey)
 
-		oauthServer := oauth.NewOAuthServer(engine, authParams.GetOAuthConfig(), *authParams.OAuthRedirectTargetServingPath, *authParams.OAuthStateSuffix)
+		oauthServer := oauth.NewOAuthServer(engine, authParams.GetOAuthConfig(), *authParams.OAuthRedirectTargetServingPath, *authParams.OAuthStateSuffix, overrideStore)
 		taskServer.AddRunContextOption(
 			coreinspection.RunContextOptionArrayElementFromValue(gcpcommon.APIClientFactoryOptionsContextKey, options.OAuth(oauthServer)),
 		)

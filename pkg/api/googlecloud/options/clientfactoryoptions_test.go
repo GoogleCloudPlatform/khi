@@ -22,6 +22,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/oauth"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/ratelimit"
 )
@@ -215,7 +216,7 @@ func TestOAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	conf := &oauth2.Config{}
-	server := oauth.NewOAuthServer(engine, conf, "/callback", "-suffix")
+	server := oauth.NewOAuthServer(engine, conf, "/callback", "-suffix", nil)
 	optionFunc := OAuth(server)
 	container := googlecloud.Project("any-project")
 	clientFactory := googlecloud.ClientFactory{}
@@ -234,6 +235,76 @@ func TestOAuth(t *testing.T) {
 	}
 	if len(opts) != 1 {
 		t.Errorf("Expected 1 option to be added, but got %d", len(opts))
+	}
+}
+
+// TestAccessTokenOverride verifies that AccessTokenOverride injects a TokenSource option only while an override token is active.
+func TestAccessTokenOverride(t *testing.T) {
+	testCases := []struct {
+		name      string
+		makeStore func(t *testing.T) *accesstoken.Store
+		wantCount int
+	}{
+		// Adds no client options when the override store is nil.
+		{
+			name: "nil store",
+			makeStore: func(t *testing.T) *accesstoken.Store {
+				return nil
+			},
+			wantCount: 0,
+		},
+		// Adds no client options when no override token is set so native ADC remains active.
+		{
+			name: "inactive override store",
+			makeStore: func(t *testing.T) *accesstoken.Store {
+				return accesstoken.NewStore()
+			},
+			wantCount: 0,
+		},
+		// Adds a TokenSource client option when an override token is active.
+		{
+			name: "active override store",
+			makeStore: func(t *testing.T) *accesstoken.Store {
+				store := accesstoken.NewStore()
+				if err := store.Update("override-token"); err != nil {
+					t.Fatalf("store.Update() unexpected error: %v", err)
+				}
+				return store
+			},
+			wantCount: 1,
+		},
+		// Adds no client options after an active override is cleared.
+		{
+			name: "cleared override store",
+			makeStore: func(t *testing.T) *accesstoken.Store {
+				store := accesstoken.NewStore()
+				if err := store.Update("override-token"); err != nil {
+					t.Fatalf("store.Update() unexpected error: %v", err)
+				}
+				store.Clear()
+				return store
+			},
+			wantCount: 0,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := tc.makeStore(t)
+			factory := googlecloud.ClientFactory{}
+			if err := AccessTokenOverride(store)(&factory); err != nil {
+				t.Fatalf("AccessTokenOverride() unexpected error: %v", err)
+			}
+
+			opts, err := factory.ClientOptions[0](nil, googlecloud.Project("any-project"))
+
+			if err != nil {
+				t.Fatalf("client option modifier unexpected error: %v", err)
+			}
+			if len(opts) != tc.wantCount {
+				t.Errorf("len(opts) = %d, want %d", len(opts), tc.wantCount)
+			}
+		})
 	}
 }
 

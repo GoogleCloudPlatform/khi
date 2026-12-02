@@ -17,6 +17,7 @@ package oauth
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -26,12 +27,19 @@ import (
 	"golang.org/x/oauth2"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 )
 
 var (
+	// ErrAuthTimeout indicates that waiting for an interactive OAuth callback exceeded the configured timeout.
+	ErrAuthTimeout = errors.New("timed out waiting for authentication")
+
+	errOverriddenByAccessToken = errors.New("oauth authentication interrupted by runtime access token override")
+
 	_ oauth2.TokenSource = (*oauthTokenSource)(nil)
+	_ oauth2.TokenSource = (*overridableTokenSource)(nil)
 	_ popup.PopupForm    = (*oauthTokenPopup)(nil)
 	_ tokenExchanger     = (*defaultTokenExchanger)(nil)
 )
@@ -55,12 +63,19 @@ type OAuthServer struct {
 	tokenResolutionError           chan error
 	tokenExchanger                 tokenExchanger
 
-	tokenSource oauth2.TokenSource
+	tokenSource   oauth2.TokenSource
+	overrideStore *accesstoken.Store
 }
 
 // oauthTokenSource is an implementation of oauth2.TokenSource that requests tokens from the OAuthServer.
 type oauthTokenSource struct {
 	server *OAuthServer
+}
+
+// overridableTokenSource checks the runtime override store before delegating to the cached OAuth token source.
+type overridableTokenSource struct {
+	override *accesstoken.Store
+	fallback oauth2.TokenSource
 }
 
 type oauthTokenPopup struct {
@@ -77,8 +92,8 @@ type defaultTokenExchanger struct {
 	oauthConfig *oauth2.Config
 }
 
-// NewOAuthServer creates and initializes a new OAuthServer.
-func NewOAuthServer(engine *gin.Engine, oauthConfig *oauth2.Config, oauthRedirectTargetServingPath string, oauthStateCodeSuffix string) *OAuthServer {
+// NewOAuthServer creates and initializes a new OAuthServer with an optional runtime access token override store.
+func NewOAuthServer(engine *gin.Engine, oauthConfig *oauth2.Config, oauthRedirectTargetServingPath string, oauthStateCodeSuffix string, overrideStore *accesstoken.Store) *OAuthServer {
 	server := &OAuthServer{
 		engine:                         engine,
 		oauthConfig:                    oauthConfig,
@@ -89,11 +104,20 @@ func NewOAuthServer(engine *gin.Engine, oauthConfig *oauth2.Config, oauthRedirec
 		resolvedToken:                  make(chan *oauth2.Token),
 		tokenResolutionError:           make(chan error),
 		tokenExchanger:                 &defaultTokenExchanger{oauthConfig: oauthConfig},
+		overrideStore:                  overrideStore,
 	}
 	server.configureServer()
-	server.tokenSource = oauth2.ReuseTokenSource(nil, &oauthTokenSource{
+	oauthTS := oauth2.ReuseTokenSource(nil, &oauthTokenSource{
 		server: server,
 	})
+	if overrideStore != nil {
+		server.tokenSource = &overridableTokenSource{
+			override: overrideStore,
+			fallback: oauthTS,
+		}
+	} else {
+		server.tokenSource = oauthTS
+	}
 	return server
 }
 
@@ -137,9 +161,18 @@ func (s *OAuthServer) configureServer() {
 	})
 }
 
-// requestToken initiates an OAuth authentication flow and waits for a token to be resolved. It generates a state code, stores it, and then waits for either a resolved token or an error.
+// requestToken initiates an OAuth authentication flow and waits for a token to be resolved. It generates a state code, stores it, and then waits for either a resolved token, an error, or a runtime access token override.
 // This method is called by the internal oauthTokenSource when a new token is needed.
 func (s *OAuthServer) requestToken() (*oauth2.Token, error) {
+	var updatedCh <-chan struct{}
+	if s.overrideStore != nil {
+		var overridden bool
+		_, overridden, updatedCh = s.overrideStore.Snapshot()
+		if overridden {
+			return nil, errOverriddenByAccessToken
+		}
+	}
+
 	state, err := s.generateStateCode()
 	if err != nil {
 		return nil, err
@@ -148,27 +181,58 @@ func (s *OAuthServer) requestToken() (*oauth2.Token, error) {
 	s.oauthStateCodesMutex.Lock()
 	s.oauthStateCodes[state] = struct{}{}
 	s.oauthStateCodesMutex.Unlock()
-
-	redirectPopup := newoauthTokenPopup(s.oauthConfig.AuthCodeURL(state))
-	go func() {
-		_, err := popup.Instance.ShowPopup(redirectPopup) // This method blocks the current goroutine. Needs to be called in another goroutine.
-		if err != nil {
-			s.tokenResolutionError <- err
-		}
-	}()
 	defer func() {
-		if cp := popup.Instance.GetCurrentPopup(); cp != nil {
-			_ = popup.Instance.DismissActivePopup(cp.GetId())
-		}
+		s.oauthStateCodesMutex.Lock()
+		delete(s.oauthStateCodes, state)
+		s.oauthStateCodesMutex.Unlock()
 	}()
+
+	dismissPopup := s.showAndTrackPopup(s.oauthConfig.AuthCodeURL(state))
+	defer dismissPopup()
+
+	timer := time.NewTimer(s.oauthRedirectTimeout)
+	defer timer.Stop()
 
 	select {
 	case token := <-s.resolvedToken:
 		return token, nil
 	case err := <-s.tokenResolutionError:
 		return nil, fmt.Errorf("authentication error: %w", err)
-	case <-time.After(s.oauthRedirectTimeout):
-		return nil, fmt.Errorf("timed out waiting for authentication")
+	case <-updatedCh:
+		return nil, errOverriddenByAccessToken
+	case <-timer.C:
+		return nil, ErrAuthTimeout
+	}
+}
+
+// showAndTrackPopup displays the OAuth login popup, waits until PopupManager registers it, and returns a cleanup function that dismisses it and waits for ShowPopup to exit.
+func (s *OAuthServer) showAndTrackPopup(authURL string) func() {
+	events, unsubscribe := popup.Instance.Subscribe()
+	<-events
+
+	popupDone := make(chan struct{})
+	go func() {
+		defer close(popupDone)
+		if _, err := popup.Instance.ShowPopup(newoauthTokenPopup(authURL)); err != nil {
+			select {
+			case s.tokenResolutionError <- err:
+			default:
+			}
+		}
+	}()
+
+	var popupID string
+	for ev := range events {
+		if ev.Type == popup.PopupEventTypeOpened && ev.Form != nil && ev.Form.GetOauthLogin().GetAuthUrl() == authURL {
+			popupID = ev.Form.GetId()
+			break
+		}
+	}
+	unsubscribe()
+
+	return func() {
+		_ = popup.Instance.DismissActivePopup(popupID)
+		<-popupDone
 	}
 }
 
@@ -186,6 +250,21 @@ func (s *OAuthServer) generateStateCode() (string, error) {
 // Token implements oauth2.TokenSource.
 func (o *oauthTokenSource) Token() (*oauth2.Token, error) {
 	return o.server.requestToken()
+}
+
+// Token returns the active runtime override token when set, otherwise delegates to the OAuth fallback and retries if interrupted by an override.
+func (o *overridableTokenSource) Token() (*oauth2.Token, error) {
+	for {
+		tok, overridden, _ := o.override.Snapshot()
+		if overridden {
+			return tok, nil
+		}
+		tok, err := o.fallback.Token()
+		if errors.Is(err, errOverriddenByAccessToken) {
+			continue
+		}
+		return tok, err
+	}
 }
 
 func newoauthTokenPopup(redirectTarget string) *oauthTokenPopup {
