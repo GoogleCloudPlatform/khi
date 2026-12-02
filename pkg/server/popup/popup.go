@@ -46,7 +46,7 @@ var popupIDGenerator = idgenerator.NewPrefixIDGenerator("popup-")
 
 // PopupForm is a polymorphic interface for backend popup implementations.
 type PopupForm interface {
-	// BuildProtoForm constructs the proto message for this popup with the given ID.
+	// BuildProtoForm constructs a non-nil proto message for this popup with the given ID.
 	BuildProtoForm(id string) *apiv1.PopupForm
 	// Validate handles answer validation for this popup.
 	Validate(ctx context.Context, req *apiv1.ValidatePopupAnswerRequest) (*apiv1.ValidatePopupAnswerResponse, error)
@@ -117,21 +117,14 @@ func (p *PopupManager) Subscribe() (<-chan PopupEvent, func()) {
 	return events, unsubscribe
 }
 
-// ShowPopup displays the popup on the frontend and blocks until it is answered or dismissed.
+// ShowPopup displays the non-nil form on the frontend and blocks until it is answered or dismissed.
 // Concurrent calls are serialized; it returns the resolved result from Answer or an empty string when dismissed via DismissActivePopup.
 func (p *PopupManager) ShowPopup(form PopupForm) (string, error) {
-	if form == nil {
-		return "", errors.New("popup form must not be nil")
-	}
-
 	p.showPopupMu.Lock()
 	defer p.showPopupMu.Unlock()
 
 	id := popupIDGenerator.Generate()
 	protoForm := form.BuildProtoForm(id)
-	if protoForm == nil {
-		return "", errors.New("popup form returned nil proto")
-	}
 
 	// Per-call buffered waiter prevents stale results from leaking across popups.
 	waiter := make(chan string, 1)

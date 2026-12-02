@@ -34,7 +34,6 @@ var _ PopupForm = (*testPopupForm)(nil)
 
 type testPopupForm struct {
 	title          string
-	nilProto       bool
 	answerErr      error
 	failNextAnswer atomic.Bool
 	onBuild        func(id string)
@@ -433,50 +432,6 @@ func TestPopupManager_NoCurrentPopup(t *testing.T) {
 	}
 }
 
-// TestPopupManager_ShowPopupInvalidForm verifies that ShowPopup rejects nil forms and nil protos without wedging subsequent popups.
-func TestPopupManager_ShowPopupInvalidForm(t *testing.T) {
-	t.Parallel()
-	testCases := []struct {
-		name string
-		form PopupForm
-	}{
-		// Rejects a nil PopupForm before acquiring or holding the popup slot.
-		{
-			name: "nil form",
-			form: nil,
-		},
-		// Rejects a PopupForm whose BuildProtoForm returns nil without publishing active state.
-		{
-			name: "nil proto",
-			form: &testPopupForm{nilProto: true},
-		},
-	}
-
-	for _, tc := range testCases {
-		// Calls ShowPopup with an invalid form, asserts error and idle state, then verifies a valid popup still succeeds.
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			pm := NewPopupManager()
-
-			got, err := pm.ShowPopup(tc.form)
-
-			if err == nil {
-				t.Fatal("ShowPopup() error = nil, want non-nil error")
-			}
-			if got != "" {
-				t.Errorf("ShowPopup() value = %q, want empty", got)
-			}
-			if active := pm.GetCurrentPopup(); active != nil {
-				t.Errorf("GetCurrentPopup() = %v, want nil", active)
-			}
-
-			// Confirm showPopupMu was released and a subsequent valid popup completes normally.
-			activeForm, resultCh := startPopup(t, pm, &testPopupForm{})
-			answerAndAwaitPopup(t, pm, activeForm.Id, "recovered", resultCh)
-		})
-	}
-}
-
 // TestPopupManager_DismissActivePopupMismatch verifies that DismissActivePopup rejects mismatched IDs without clearing the active popup.
 func TestPopupManager_DismissActivePopupMismatch(t *testing.T) {
 	t.Parallel()
@@ -662,9 +617,6 @@ func TestPopupManager_ConcurrentShowPopupMutualExclusion(t *testing.T) {
 func (f *testPopupForm) BuildProtoForm(id string) *apiv1.PopupForm {
 	if f.onBuild != nil {
 		f.onBuild(id)
-	}
-	if f.nilProto {
-		return nil
 	}
 	title := f.title
 	if title == "" {
