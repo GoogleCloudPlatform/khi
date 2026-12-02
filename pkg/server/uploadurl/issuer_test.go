@@ -17,6 +17,7 @@ package uploadurl
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,5 +149,105 @@ func TestIssuer_IssueSweepsExpiredTokens(t *testing.T) {
 				t.Errorf("claim() of first URL token error = %v, want %v", err, tc.wantClaimErr)
 			}
 		})
+	}
+}
+
+// TestIssuer_ConcurrentClaim verifies that concurrent claims on a single URL token succeed exactly once.
+func TestIssuer_ConcurrentClaim(t *testing.T) {
+	const workers = 16
+	issuer := NewIssuer(testBaseURL, 1024, time.Hour)
+	grant := issuer.Issue("upload-token-1", "field-1")
+	urlToken := strings.TrimPrefix(grant.URL, testBaseURL)
+	targets := make([]grantTarget, workers)
+	errs := make([]error, workers)
+	ready := make(chan struct{})
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			ready <- struct{}{}
+			<-start
+			targets[idx], errs[idx] = issuer.claim(urlToken)
+		}(i)
+	}
+	for range workers {
+		<-ready
+	}
+
+	close(start)
+	wg.Wait()
+
+	wantTarget := grantTarget{uploadTokenID: "upload-token-1", fieldID: "field-1", expiresAt: grant.ExpiresAt}
+	var successCount, unknownCount int
+	for i := range workers {
+		if errs[i] == nil {
+			successCount++
+			if diff := cmp.Diff(wantTarget, targets[i], cmp.AllowUnexported(grantTarget{})); diff != "" {
+				t.Errorf("claim() target[%d] mismatch (-want +got):\n%s", i, diff)
+			}
+			continue
+		}
+		if !errors.Is(errs[i], ErrUnknownURL) {
+			t.Errorf("claim() error[%d] = %v, want %v", i, errs[i], ErrUnknownURL)
+		}
+		unknownCount++
+	}
+	if successCount != 1 {
+		t.Errorf("successCount = %d, want 1", successCount)
+	}
+	if unknownCount != workers-1 {
+		t.Errorf("unknownCount = %d, want %d", unknownCount, workers-1)
+	}
+}
+
+// TestIssuer_ConcurrentIssueAndClaim verifies race-free concurrent issuance and claiming with distinct URLs.
+func TestIssuer_ConcurrentIssueAndClaim(t *testing.T) {
+	workers, iterations := 8, 50
+	if testing.Short() {
+		workers, iterations = 4, 10
+	}
+	total := workers * iterations
+	issuer := NewIssuer(testBaseURL, 1024, time.Hour)
+	urls := make([]string, total)
+	errs := make([]error, total)
+	ready := make(chan struct{})
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func(workerIdx int) {
+			defer wg.Done()
+			ready <- struct{}{}
+			<-start
+			for i := range iterations {
+				slot := workerIdx*iterations + i
+				grant := issuer.Issue("upload-token-1", "field-1")
+				urls[slot] = grant.URL
+				urlToken := strings.TrimPrefix(grant.URL, testBaseURL)
+				_, errs[slot] = issuer.claim(urlToken)
+			}
+		}(w)
+	}
+	for range workers {
+		<-ready
+	}
+
+	close(start)
+	wg.Wait()
+
+	seen := make(map[string]struct{}, total)
+	for i := range total {
+		if errs[i] != nil {
+			t.Errorf("claim() error[%d] = %v, want nil", i, errs[i])
+		}
+		if !strings.HasPrefix(urls[i], testBaseURL) {
+			t.Errorf("Issue() URL[%d] = %q, want prefix %q", i, urls[i], testBaseURL)
+		}
+		if _, dup := seen[urls[i]]; dup {
+			t.Errorf("Issue() produced duplicate URL %q", urls[i])
+		}
+		seen[urls[i]] = struct{}{}
 	}
 }
