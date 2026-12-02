@@ -31,6 +31,8 @@ import (
 	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
@@ -39,6 +41,14 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
 )
+
+type evidenceManifestFixture struct {
+	handler      *WorkbenchHandler
+	inspectionID string
+	podID        string
+	revLogID     string
+	evtLogID     string
+}
 
 // Verifies buildResolvedEvidenceRows orders markers and excerpts chronologically with pointers, insertIds, and formatted labels.
 func TestBuildResolvedEvidenceRows(t *testing.T) {
@@ -560,96 +570,72 @@ func TestCompareResolvedEvidenceRows(t *testing.T) {
 	}
 }
 
-// Verifies handleRenderTimelines resolves revision and log insertIds into the Markdown evidence manifest table.
+// TestWorkbenchHandler_HandleRenderTimelines_ResolvedEvidenceManifest verifies handleRenderTimelines resolves revision and log insertIds into the Markdown evidence manifest table and clamps expiry to scene TTL.
 func TestWorkbenchHandler_HandleRenderTimelines_ResolvedEvidenceManifest(t *testing.T) {
 	baseTime := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
-	populateTaskID := taskid.NewDefaultImplementationID[struct{}]("populate-render-evidence-manifest")
-	populateTask := inspectiontaskbase.DefineInspectionTask(
-		populateTaskID,
-		func(_ *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[struct{}] {
-			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (struct{}, error) {
-				if taskMode == inspectioncore.TaskModeDryRun {
-					return struct{}{}, nil
-				}
-				metadataSet := khictx.MustGetValue(ctx, inspectionmetadata.MapContextKey)
-				if header, found := typedmap.Get(metadataSet, inspectionmetadata.HeaderMetadataKey); found && header != nil {
-					header.StartTimeUnixSeconds = baseTime.Unix()
-					header.EndTimeUnixSeconds = baseTime.Add(1 * time.Hour).Unix()
-				}
-				idGen := khictx.MustGetValue(ctx, inspectioncore.IDGenerator)
-				builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
-				tlAcc := builder.TimelineAccumulator
-				podPath := tlAcc.GetPath(nil,
-					khifilev6.PathSegment{Name: "core/v1", Type: inspectioncore.TimelineTypeAPIVersion},
-					khifilev6.PathSegment{Name: "pod", Type: inspectioncore.TimelineTypeKind},
-					khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
-					khifilev6.PathSegment{Name: "web-1", Type: inspectioncore.TimelineTypeResource},
-				)
+	fx := setupEvidenceManifestFixture(t, baseTime)
+	beforeRender := time.Now().UTC().Truncate(time.Second)
+	revZero := 0
 
-				auditBody, err := structured.FromYAML(`insertId: audit-rev-001
-spec:
-  image: v2
-`)
-				if err != nil {
-					return struct{}{}, err
-				}
-				revTS := baseTime.Add(10 * time.Minute)
-				revLog := log.NewLogWithTimestamp(idGen, structured.NewNodeReader(auditBody), revTS)
-				revLogCS, err := khifilev6.NewLogChangeSet(revLog)
-				if err != nil {
-					return struct{}{}, err
-				}
-				revLogCS.SetTimestamp(revTS)
-				revLogCS.SetSeverity(inspectioncore.SeverityInfo)
-				revLogCS.SetLogType(k8saudit.LogTypeAudit)
-				revLogCS.SetSummary("Pod spec updated")
-				if err := revLogCS.Flush(builder.LogAccumulator); err != nil {
-					return struct{}{}, err
-				}
-				revTLCS := khifilev6.NewTimelineChangeSet(revLog)
-				defer revTLCS.Release()
-				revTLCS.AddRevision(podPath, &khifilev6.StagingRevision{
-					ChangedTime:  revTS,
-					ResourceBody: auditBody,
-					Principal:    "ci-bot",
-					VerbType:     k8saudit.VerbPatch,
-					StateType:    k8saudit.RevisionStateK8sResourceExisting,
-				})
-				if err := revTLCS.Flush(tlAcc, builder.LogAccumulator); err != nil {
-					return struct{}{}, err
-				}
-
-				evtBody, err := structured.FromYAML(`insertId: evt-crash-002
-message: OOMKilled
-`)
-				if err != nil {
-					return struct{}{}, err
-				}
-				evtTS := baseTime.Add(15 * time.Minute)
-				evtLog := log.NewLogWithTimestamp(idGen, structured.NewNodeReader(evtBody), evtTS)
-				evtLogCS, err := khifilev6.NewLogChangeSet(evtLog)
-				if err != nil {
-					return struct{}{}, err
-				}
-				evtLogCS.SetTimestamp(evtTS)
-				evtLogCS.SetSeverity(inspectioncore.SeverityError)
-				evtLogCS.SetLogType(k8saudit.LogTypeEvent)
-				evtLogCS.SetSummary("Container OOMKilled")
-				if err := evtLogCS.Flush(builder.LogAccumulator); err != nil {
-					return struct{}{}, err
-				}
-				evtTLCS := khifilev6.NewTimelineChangeSet(evtLog)
-				defer evtTLCS.Release()
-				evtTLCS.AddEvent(podPath)
-				return struct{}{}, evtTLCS.Flush(tlAcc, builder.LogAccumulator)
-			}
+	res, _, err := fx.handler.handleRenderTimelines(context.Background(), nil, RenderTimelinesInput{
+		InspectionID: fx.inspectionID,
+		TimelineIDs:  []string{fx.podID},
+		Annotations: &scene.Annotations{
+			Markers: []scene.MarkerAnnotation{
+				{
+					Anchor: scene.Anchor{TimelineID: fx.podID, RevisionIndex: &revZero},
+					Label:  "Spec patched",
+				},
+			},
+			DiffExcerpts: []scene.DiffExcerpt{
+				{
+					Revision: scene.RevisionRef{TimelineID: fx.podID, RevisionIndex: 0},
+					Paths:    []string{"$.spec.image"},
+					Note:     "Image bumped to v2",
+				},
+			},
+			LogExcerpts: []scene.LogExcerpt{
+				{
+					LogID:      fx.evtLogID,
+					TimelineID: fx.podID,
+					Note:       "OOM termination",
+				},
+			},
 		},
-		coretask.ProvidesTag(inspectiontaskbase.TagTimelineMapper),
-		coretask.WithLabelValue(inspectioncore.LabelKeyInspectionDefaultFeatureFlag, true),
-		coretask.WithLabelValue(inspectioncore.LabelKeyInspectionFeatureFlag, true),
-	)
+	})
 
-	srv, inspectionID := inspectionserver.NewServerWithInspection(t, populateTask)
+	if err != nil || res.IsError {
+		t.Fatalf("handleRenderTimelines() failed: err=%v res=%+v", err, res)
+	}
+	gotText := res.Content[1].(*mcpsdk.TextContent).Text
+	_, afterHeading, ok := strings.Cut(gotText, "## Resolved evidence")
+	if !ok {
+		t.Fatalf("render_timelines output missing ## Resolved evidence section:\n%s", gotText)
+	}
+	tableBlock, _, _ := strings.Cut(afterHeading, "## Applied filter")
+	gotTable := strings.TrimSpace(tableBlock)
+	wantTable := strings.Join([]string{
+		"| Badge | Kind | UTC Time | Resource | KHI Pointer (timelineId / logId / revisionIndex) | Cloud Logging insertId | Label |",
+		"| --- | --- | --- | --- | --- | --- | --- |",
+		"| E1 | diff | 2026-10-01T09:10:00Z | pod · default/web-1 | timelineId=" + fx.podID + " / logId=" + fx.revLogID + " / revisionIndex=0 | `audit-rev-001` | Patch · Resource exists — Image bumped to v2 |",
+		"| E2 | log | 2026-10-01T09:15:00Z | pod · default/web-1 | timelineId=" + fx.podID + " / logId=" + fx.evtLogID + " | `evt-crash-002` | k8s event · ERROR — OOM termination |",
+	}, "\n")
+	if diff := cmp.Diff(wantTable, gotTable); diff != "" {
+		t.Errorf("resolved evidence table mismatch (-want +got):\n%s", diff)
+	}
+	_, _, _, expiresAtStr := extractRenderedSceneMetadata(t, gotText)
+	expiresAt, parseErr := time.Parse(time.RFC3339, expiresAtStr)
+	if parseErr != nil {
+		t.Fatalf("Expires at %q failed RFC3339 parse: %v", expiresAtStr, parseErr)
+	}
+	if expiresAt.After(beforeRender.Add(10 * time.Minute)) {
+		t.Errorf("Expires at = %v, want clamped to shorter 5m scene TTL (<= %v)", expiresAt, beforeRender.Add(10*time.Minute))
+	}
+}
+
+func setupEvidenceManifestFixture(t *testing.T, baseTime time.Time) evidenceManifestFixture {
+	t.Helper()
+	srv, inspectionID := inspectionserver.NewServerWithInspection(t, newEvidenceManifestPopulateTask(baseTime))
 	indexMgr := workbench.NewInspectionIndexManager(srv, t.TempDir())
 	mgr := workbench.NewWorkbenchManager(srv, indexMgr, 5)
 	t.Cleanup(indexMgr.Wait)
@@ -665,17 +651,15 @@ message: OOMKilled
 		},
 	}
 	handler := NewWorkbenchHandler(mgr, renderer, NewAssetStore(testAssetBaseURL, DefaultAssetTTL), scene.NewStore(5*time.Minute), testServerBaseURL)
-	beforeRender := time.Now().UTC().Truncate(time.Second)
-	ctx := context.Background()
 
-	wb, toolRes, err := handler.acquireWorkbench(ctx, inspectionID)
+	wb, toolRes, err := handler.acquireWorkbench(context.Background(), inspectionID)
 	if err != nil || toolRes != nil {
 		t.Fatalf("acquireWorkbench() failed: err=%v toolRes=%v", err, toolRes)
 	}
 	var podID uint32
-	for id, tl := range wb.SearchIndex().TimelineMap {
+	for tlID, tl := range wb.SearchIndex().TimelineMap {
 		if tl != nil && tl.Name == "web-1" {
-			podID = id
+			podID = tlID
 			break
 		}
 	}
@@ -690,61 +674,107 @@ message: OOMKilled
 	if err != nil {
 		t.Fatalf("ResolveRevisionBounds() failed: %v", err)
 	}
+	return evidenceManifestFixture{
+		handler:      handler,
+		inspectionID: inspectionID,
+		podID:        strconv.FormatUint(uint64(podID), 10),
+		revLogID:     strconv.FormatUint(uint64(revBounds.Revision.LogID), 10),
+		evtLogID:     strconv.FormatUint(uint64(evtLogID), 10),
+	}
+}
 
-	revZero := 0
-	podIDStr := strconv.FormatUint(uint64(podID), 10)
-	evtLogIDStr := strconv.FormatUint(uint64(evtLogID), 10)
-	revLogIDStr := strconv.FormatUint(uint64(revBounds.Revision.LogID), 10)
-
-	res, _, err := handler.handleRenderTimelines(ctx, nil, RenderTimelinesInput{
-		InspectionID: inspectionID,
-		TimelineIDs:  []string{podIDStr},
-		Annotations: &scene.Annotations{
-			Markers: []scene.MarkerAnnotation{
-				{
-					Anchor: scene.Anchor{TimelineID: podIDStr, RevisionIndex: &revZero},
-					Label:  "Spec patched",
-				},
-			},
-			DiffExcerpts: []scene.DiffExcerpt{
-				{
-					Revision: scene.RevisionRef{TimelineID: podIDStr, RevisionIndex: 0},
-					Paths:    []string{"$.spec.image"},
-					Note:     "Image bumped to v2",
-				},
-			},
-			LogExcerpts: []scene.LogExcerpt{
-				{
-					LogID:      evtLogIDStr,
-					TimelineID: podIDStr,
-					Note:       "OOM termination",
-				},
-			},
+func newEvidenceManifestPopulateTask(baseTime time.Time) coretask.UntypedTask {
+	populateTaskID := taskid.NewDefaultImplementationID[struct{}]("populate-render-evidence-manifest")
+	return inspectiontaskbase.DefineInspectionTask(
+		populateTaskID,
+		func(_ *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[struct{}] {
+			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (struct{}, error) {
+				if taskMode == inspectioncore.TaskModeDryRun {
+					return struct{}{}, nil
+				}
+				return struct{}{}, populateEvidenceManifestInspection(ctx, baseTime)
+			}
 		},
+		coretask.ProvidesTag(inspectiontaskbase.TagTimelineMapper),
+		coretask.WithLabelValue(inspectioncore.LabelKeyInspectionDefaultFeatureFlag, true),
+		coretask.WithLabelValue(inspectioncore.LabelKeyInspectionFeatureFlag, true),
+	)
+}
+
+func populateEvidenceManifestInspection(ctx context.Context, baseTime time.Time) error {
+	metadataSet := khictx.MustGetValue(ctx, inspectionmetadata.MapContextKey)
+	if header, found := typedmap.Get(metadataSet, inspectionmetadata.HeaderMetadataKey); found && header != nil {
+		header.StartTimeUnixSeconds = baseTime.Unix()
+		header.EndTimeUnixSeconds = baseTime.Add(1 * time.Hour).Unix()
+	}
+	idGen := khictx.MustGetValue(ctx, inspectioncore.IDGenerator)
+	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
+	tlAcc := builder.TimelineAccumulator
+	podPath := tlAcc.GetPath(nil,
+		khifilev6.PathSegment{Name: "core/v1", Type: inspectioncore.TimelineTypeAPIVersion},
+		khifilev6.PathSegment{Name: "pod", Type: inspectioncore.TimelineTypeKind},
+		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
+		khifilev6.PathSegment{Name: "web-1", Type: inspectioncore.TimelineTypeResource},
+	)
+
+	revTS := baseTime.Add(10 * time.Minute)
+	revLog, auditBody, err := flushEvidenceFixtureLog(builder, idGen, revTS, `insertId: audit-rev-001
+spec:
+  image: v2
+`, inspectioncore.SeverityInfo, k8saudit.LogTypeAudit, "Pod spec updated")
+	if err != nil {
+		return err
+	}
+	revTLCS := khifilev6.NewTimelineChangeSet(revLog)
+	defer revTLCS.Release()
+	revTLCS.AddRevision(podPath, &khifilev6.StagingRevision{
+		ChangedTime:  revTS,
+		ResourceBody: auditBody,
+		Principal:    "ci-bot",
+		VerbType:     k8saudit.VerbPatch,
+		StateType:    k8saudit.RevisionStateK8sResourceExisting,
 	})
-	if err != nil || res.IsError {
-		t.Fatalf("handleRenderTimelines() failed: err=%v res=%+v", err, res)
+	if err := revTLCS.Flush(tlAcc, builder.LogAccumulator); err != nil {
+		return err
 	}
-	gotText := res.Content[1].(*mcpsdk.TextContent).Text
-	wantSubstrs := []string{
-		"## Resolved evidence",
-		"| E1 | diff | 2026-10-01T09:10:00Z | pod · default/web-1 | timelineId=" + podIDStr + " / logId=" + revLogIDStr + " / revisionIndex=0 | `audit-rev-001` | Patch · Resource exists — Image bumped to v2 |",
-		"| E2 | log | 2026-10-01T09:15:00Z | pod · default/web-1 | timelineId=" + podIDStr + " / logId=" + evtLogIDStr + " | `evt-crash-002` | k8s event · ERROR — OOM termination |",
+
+	evtTS := baseTime.Add(15 * time.Minute)
+	evtLog, _, err := flushEvidenceFixtureLog(builder, idGen, evtTS, `insertId: evt-crash-002
+message: OOMKilled
+`, inspectioncore.SeverityError, k8saudit.LogTypeEvent, "Container OOMKilled")
+	if err != nil {
+		return err
 	}
-	for _, want := range wantSubstrs {
-		if !strings.Contains(gotText, want) {
-			t.Errorf("render_timelines output missing %q\nfull output:\n%s", want, gotText)
-		}
+	evtTLCS := khifilev6.NewTimelineChangeSet(evtLog)
+	defer evtTLCS.Release()
+	evtTLCS.AddEvent(podPath)
+	return evtTLCS.Flush(tlAcc, builder.LogAccumulator)
+}
+
+func flushEvidenceFixtureLog(
+	builder *khifilev6.Builder,
+	idGen *id.Generator,
+	ts time.Time,
+	yamlBody string,
+	severity *pb.Severity,
+	logType *pb.LogType,
+	summary string,
+) (*log.Log, structured.Node, error) {
+	body, err := structured.FromYAML(yamlBody)
+	if err != nil {
+		return nil, nil, err
 	}
-	if strings.Contains(gotText, "| E1 | marker |") {
-		t.Errorf("render_timelines output should deduplicate co-anchored marker+excerpt row for E1\nfull output:\n%s", gotText)
+	entry := log.NewLogWithTimestamp(idGen, structured.NewNodeReader(body), ts)
+	logCS, err := khifilev6.NewLogChangeSet(entry)
+	if err != nil {
+		return nil, nil, err
 	}
-	_, _, _, expiresAtStr := extractRenderedSceneMetadata(t, gotText)
-	expiresAt, parseErr := time.Parse(time.RFC3339, expiresAtStr)
-	if parseErr != nil {
-		t.Fatalf("Expires at %q failed RFC3339 parse: %v", expiresAtStr, parseErr)
+	logCS.SetTimestamp(ts)
+	logCS.SetSeverity(severity)
+	logCS.SetLogType(logType)
+	logCS.SetSummary(summary)
+	if err := logCS.Flush(builder.LogAccumulator); err != nil {
+		return nil, nil, err
 	}
-	if expiresAt.After(beforeRender.Add(10 * time.Minute)) {
-		t.Errorf("Expires at = %v, want clamped to shorter 5m scene TTL (<= %v)", expiresAt, beforeRender.Add(10*time.Minute))
-	}
+	return entry, body, nil
 }
