@@ -22,6 +22,8 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
+const yamlBlockIndent = "  "
+
 // FormatAppliedFilter formats an AppliedFilter struct into a markdown explanation with a YAML block.
 func FormatAppliedFilter(f workbench.AppliedFilter) string {
 	startTime := `""`
@@ -41,9 +43,10 @@ func FormatAppliedFilter(f workbench.AppliedFilter) string {
 	fmt.Fprintf(&yamlBody, "endTime: %s\n", endTime)
 	fmt.Fprintf(&yamlBody, "excludeTimelinesWithoutLogs: %t", f.ExcludeTimelinesWithoutLogs)
 
-	return "## Applied filter\n" +
-		"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-		md.Fence("yaml", yamlBody.String())
+	return `## Applied filter
+Enter these values in the KHI Web UI filter to see the same data.
+
+` + md.Fence("yaml", yamlBody.String())
 }
 
 // yamlBlock formats s as a YAML literal block scalar indented by two spaces so that query text such as `!has(x)` or `a: b` stays verbatim except for trailing newlines.
@@ -58,5 +61,5 @@ func yamlBlock(s string) string {
 	if body := strings.TrimLeft(s, "\n"); strings.HasPrefix(body, " ") || strings.HasPrefix(body, "\t") {
 		header = "|2-"
 	}
-	return header + "\n  " + strings.ReplaceAll(s, "\n", "\n  ")
+	return header + "\n" + yamlBlockIndent + strings.ReplaceAll(s, "\n", "\n"+yamlBlockIndent)
 }

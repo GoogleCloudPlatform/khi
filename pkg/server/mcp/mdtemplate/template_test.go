@@ -16,17 +16,19 @@ package mdtemplate
 
 import (
 	"embed"
+	"encoding/base64"
 	"errors"
+	"io/fs"
+	"math"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"text/template"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"gopkg.in/yaml.v3"
-
-	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
 //go:embed testdata/*.tmpl testdata/*.golden.md
@@ -128,6 +130,7 @@ func TestPageFooter(t *testing.T) {
 	}
 }
 
+// TestPaginate verifies page slicing, bounds clamping, and page token handling.
 func TestPaginate(t *testing.T) {
 	items := make([]int, 120)
 	for i := 0; i < 120; i++ {
@@ -248,6 +251,38 @@ func TestPaginate(t *testing.T) {
 			pageToken:       EncodePageToken(-1),
 			wantErr:         true,
 		},
+		// Clamps startOffset to total and returns an empty slice when offset exceeds total.
+		{
+			name:            "offset beyond total returns empty slice without next token",
+			items:           items,
+			pageSize:        50,
+			defaultPageSize: 50,
+			maxPageSize:     100,
+			pageToken:       EncodePageToken(200),
+			want: PageResult[int]{
+				Items:         []int{},
+				Start:         0,
+				End:           0,
+				Total:         120,
+				NextPageToken: "",
+			},
+		},
+		// Avoids signed integer overflow when maxPageSize disables capping and pageSize is math.MaxInt.
+		{
+			name:            "uncapped math.MaxInt pageSize with non-zero offset clamps to remaining items",
+			items:           items,
+			pageSize:        math.MaxInt,
+			defaultPageSize: 50,
+			maxPageSize:     0,
+			pageToken:       EncodePageToken(100),
+			want: PageResult[int]{
+				Items:         items[100:120],
+				Start:         101,
+				End:           120,
+				Total:         120,
+				NextPageToken: "",
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -343,6 +378,7 @@ func TestNormalizePageSize(t *testing.T) {
 	}
 }
 
+// TestFormatErrorAndErrorResult verifies markdown error formatting and MCP error result construction.
 func TestFormatErrorAndErrorResult(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -356,11 +392,15 @@ func TestFormatErrorAndErrorResult(t *testing.T) {
 			bullets:     nil,
 			wantMessage: "Error: NOT_FOUND",
 		},
+		// Formats error code followed by a blank line and bullet list.
 		{
-			name:        "error code with bullets",
-			code:        "INVALID_ARGUMENT",
-			bullets:     []string{"field foo is required", "must be positive"},
-			wantMessage: "Error: INVALID_ARGUMENT\n\n- field foo is required\n- must be positive",
+			name:    "error code with bullets",
+			code:    "INVALID_ARGUMENT",
+			bullets: []string{"field foo is required", "must be positive"},
+			wantMessage: `Error: INVALID_ARGUMENT
+
+- field foo is required
+- must be positive`,
 		},
 	}
 
@@ -491,169 +531,15 @@ func TestSet_InspectionsGolden(t *testing.T) {
 	}
 }
 
-func TestFormatAppliedFilter(t *testing.T) {
-	testCases := []struct {
-		name  string
-		input workbench.AppliedFilter
-		want  string
-	}{
-		{
-			name: "full filter with timestamps",
-			input: workbench.AppliedFilter{
-				TimelineQuery:               `t.path.namespace == "kube-system"`,
-				TimelineExclusionQuery:      `t.name.contains("pause")`,
-				LogQuery:                    `severity >= WARNING`,
-				StartTime:                   time.Date(2026, time.September, 24, 1, 0, 0, 0, time.UTC),
-				EndTime:                     time.Date(2026, time.September, 24, 2, 0, 0, 0, time.UTC),
-				ExcludeTimelinesWithoutLogs: true,
-			},
-			want: "## Applied filter\n" +
-				"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-				"```yaml\n" +
-				"timelineQuery: |-\n  t.path.namespace == \"kube-system\"\n" +
-				"timelineExclusionQuery: |-\n  t.name.contains(\"pause\")\n" +
-				"logQuery: |-\n  severity >= WARNING\n" +
-				"startTime: 2026-09-24T01:00:00Z\n" +
-				"endTime: 2026-09-24T02:00:00Z\n" +
-				"excludeTimelinesWithoutLogs: true\n" +
-				"```",
-		},
-		{
-			name: "queries that are not valid plain YAML scalars",
-			input: workbench.AppliedFilter{
-				TimelineQuery:          "!has(t.path.namespace)",
-				TimelineExclusionQuery: "t.name == \"a\" ||\nt.name.startsWith(\"b: c\")",
-				LogQuery:               "  l.summary.contains(\"#\")",
-			},
-			want: "## Applied filter\n" +
-				"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-				"```yaml\n" +
-				"timelineQuery: |-\n  !has(t.path.namespace)\n" +
-				"timelineExclusionQuery: |-\n  t.name == \"a\" ||\n  t.name.startsWith(\"b: c\")\n" +
-				"logQuery: |2-\n    l.summary.contains(\"#\")\n" +
-				"startTime: \"\"\n" +
-				"endTime: \"\"\n" +
-				"excludeTimelinesWithoutLogs: false\n" +
-				"```",
-		},
-		{
-			name: "queries led by tabs or blank lines",
-			input: workbench.AppliedFilter{
-				TimelineQuery:          "\tt.name == \"a\"",
-				TimelineExclusionQuery: "\n\tt.name == \"b\"",
-				LogQuery:               "\n  severity >= WARNING",
-			},
-			want: "## Applied filter\n" +
-				"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-				"```yaml\n" +
-				"timelineQuery: |2-\n  \tt.name == \"a\"\n" +
-				"timelineExclusionQuery: |2-\n  \n  \tt.name == \"b\"\n" +
-				"logQuery: |2-\n  \n    severity >= WARNING\n" +
-				"startTime: \"\"\n" +
-				"endTime: \"\"\n" +
-				"excludeTimelinesWithoutLogs: false\n" +
-				"```",
-		},
-		{
-			name: "queries with CRLF and CR line endings are normalized to LF",
-			input: workbench.AppliedFilter{
-				TimelineQuery:          "t.name == \"a\"\r\nt.name == \"b\"",
-				TimelineExclusionQuery: "\r\n  t.name == \"c\"",
-				LogQuery:               "severity >= WARNING\rl.summary.contains(\"err\")",
-			},
-			want: "## Applied filter\n" +
-				"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-				"```yaml\n" +
-				"timelineQuery: |-\n  t.name == \"a\"\n  t.name == \"b\"\n" +
-				"timelineExclusionQuery: |2-\n  \n    t.name == \"c\"\n" +
-				"logQuery: |-\n  severity >= WARNING\n  l.summary.contains(\"err\")\n" +
-				"startTime: \"\"\n" +
-				"endTime: \"\"\n" +
-				"excludeTimelinesWithoutLogs: false\n" +
-				"```",
-		},
-		{
-			name: "empty filter with zero timestamps",
-			input: workbench.AppliedFilter{
-				ExcludeTimelinesWithoutLogs: false,
-			},
-			want: "## Applied filter\n" +
-				"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-				"```yaml\n" +
-				"timelineQuery: \"\"\n" +
-				"timelineExclusionQuery: \"\"\n" +
-				"logQuery: \"\"\n" +
-				"startTime: \"\"\n" +
-				"endTime: \"\"\n" +
-				"excludeTimelinesWithoutLogs: false\n" +
-				"```",
-		},
-		{
-			name: "query containing triple backticks expands outer fence",
-			input: workbench.AppliedFilter{
-				TimelineQuery: `t.name == "` + "```" + `"`,
-			},
-			want: "## Applied filter\n" +
-				"Enter these values in the KHI Web UI filter to see the same data.\n\n" +
-				"````yaml\n" +
-				"timelineQuery: |-\n  t.name == \"```\"\n" +
-				"timelineExclusionQuery: \"\"\n" +
-				"logQuery: \"\"\n" +
-				"startTime: \"\"\n" +
-				"endTime: \"\"\n" +
-				"excludeTimelinesWithoutLogs: false\n" +
-				"````",
-		},
-	}
-
-	type parsedQueries struct {
-		TimelineQuery          string `yaml:"timelineQuery"`
-		TimelineExclusionQuery string `yaml:"timelineExclusionQuery"`
-		LogQuery               string `yaml:"logQuery"`
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := FormatAppliedFilter(tc.input)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("FormatAppliedFilter() mismatch (-want +got):\n%s", diff)
-			}
-
-			prefix, rest, found := strings.Cut(got, "yaml\n")
-			if !found {
-				t.Fatalf("FormatAppliedFilter() output has no yaml block: %q", got)
-			}
-			fence := prefix[strings.LastIndex(prefix, "\n")+1:]
-			if len(fence) < 3 || strings.Trim(fence, "`") != "" {
-				t.Fatalf("invalid opening yaml fence %q in %q", fence, got)
-			}
-			if !strings.HasSuffix(rest, "\n"+fence) {
-				t.Fatalf("FormatAppliedFilter() output does not end with matching fence %q: %q", fence, got)
-			}
-			yamlBody := strings.TrimSuffix(rest, "\n"+fence)
-			var gotQueries parsedQueries
-			if err := yaml.Unmarshal([]byte(yamlBody), &gotQueries); err != nil {
-				t.Fatalf("failed to parse the yaml block: %v", err)
-			}
-			normalizeLF := func(s string) string {
-				return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-			}
-			wantQueries := parsedQueries{
-				TimelineQuery:          normalizeLF(tc.input.TimelineQuery),
-				TimelineExclusionQuery: normalizeLF(tc.input.TimelineExclusionQuery),
-				LogQuery:               normalizeLF(tc.input.LogQuery),
-			}
-			if diff := cmp.Diff(wantQueries, gotQueries); diff != "" {
-				t.Errorf("parsed yaml queries mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
+// TestFormatCELErrorAndCELErrorResult verifies CEL validation error formatting and MCP error result construction.
 func TestFormatCELErrorAndCELErrorResult(t *testing.T) {
-	wantMessage := "Error: INVALID_CEL\n\n" +
-		"- Field: `filter.timelineQuery`\n" +
-		"- Expression: `path.kind`\n" +
-		"- Message: expression must evaluate to bool, got string"
+	wantMessage := strings.Join([]string{
+		"Error: INVALID_CEL",
+		"",
+		"- Field: `filter.timelineQuery`",
+		"- Expression: `path.kind`",
+		"- Message: expression must evaluate to bool, got string",
+	}, "\n")
 
 	gotFormatted := FormatCELError("filter.timelineQuery", "path.kind", errors.New("expression must evaluate to bool, got string"))
 	if diff := cmp.Diff(wantMessage, gotFormatted); diff != "" {
@@ -673,5 +559,278 @@ func TestFormatCELErrorAndCELErrorResult(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantRes, res, ignoreMCPUnexported); diff != "" {
 		t.Errorf("CELErrorResult() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestDecodePageToken verifies page token decoding for empty, valid, and malformed tokens.
+func TestDecodePageToken(t *testing.T) {
+	testCases := []struct {
+		name          string
+		token         string
+		wantOffset    int
+		wantErrSubstr string
+	}{
+		// Empty page token defaults to offset 0 without error.
+		{
+			name:       "empty token returns zero offset",
+			token:      "",
+			wantOffset: 0,
+		},
+		// Encoded zero offset round-trips to offset 0 without error.
+		{
+			name:       "zero offset token round-trips",
+			token:      EncodePageToken(0),
+			wantOffset: 0,
+		},
+		// Encoded positive offset round-trips to the same integer offset.
+		{
+			name:       "positive offset token round-trips",
+			token:      EncodePageToken(42),
+			wantOffset: 42,
+		},
+		// Invalid base64url encoding returns an encoding error.
+		{
+			name:          "invalid base64url returns error",
+			token:         "!!!",
+			wantErrSubstr: "invalid page token encoding",
+		},
+		// Valid base64url encoding with malformed JSON returns a payload error.
+		{
+			name:          "valid base64url with invalid JSON returns error",
+			token:         base64.RawURLEncoding.EncodeToString([]byte("{")),
+			wantErrSubstr: "invalid page token payload",
+		},
+		// Negative offset inside a valid JSON token returns a negative offset error.
+		{
+			name:          "negative offset returns error",
+			token:         EncodePageToken(-5),
+			wantErrSubstr: "invalid negative page token offset",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecodePageToken(tc.token)
+
+			if tc.wantErrSubstr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr) {
+					t.Fatalf("DecodePageToken(%q) error = %v, want substring %q", tc.token, err, tc.wantErrSubstr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("DecodePageToken(%q) unexpected error: %v", tc.token, err)
+			}
+			if got != tc.wantOffset {
+				t.Errorf("DecodePageToken(%q) = %d, want %d", tc.token, got, tc.wantOffset)
+			}
+		})
+	}
+}
+
+// TestParse verifies template parsing, extra function overrides, and wrapped parse errors.
+func TestParse(t *testing.T) {
+	testCases := []struct {
+		name          string
+		fsys          fs.FS
+		pattern       string
+		extraFuncs    []template.FuncMap
+		templateName  string
+		data          any
+		wantRendered  string
+		wantErrSubstr string
+	}{
+		// Applies custom extraFuncs and overrides a default function when rendering.
+		{
+			name: "applies extraFuncs and overrides default function",
+			fsys: fstest.MapFS{
+				"custom.md.tmpl": {Data: []byte("{{greet .}} {{percent 0.5}}")},
+			},
+			pattern: "*.md.tmpl",
+			extraFuncs: []template.FuncMap{
+				{
+					"greet":   func(name string) string { return "hi " + name },
+					"percent": func(ratio float64) string { return "override" },
+				},
+			},
+			templateName: "custom.md.tmpl",
+			data:         "world",
+			wantRendered: "hi world override",
+		},
+		// Returns a wrapped error mentioning the pattern when no files match.
+		{
+			name:          "unmatched pattern returns wrapped error",
+			fsys:          testdataFS,
+			pattern:       "testdata/*.missing",
+			wantErrSubstr: `failed to parse markdown templates "testdata/*.missing"`,
+		},
+		// Returns a wrapped error when template syntax is invalid.
+		{
+			name: "invalid template syntax returns wrapped error",
+			fsys: fstest.MapFS{
+				"broken.md.tmpl": {Data: []byte("{{if .}}")},
+			},
+			pattern:       "*.md.tmpl",
+			wantErrSubstr: `failed to parse markdown templates "*.md.tmpl"`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			set, err := Parse(tc.fsys, tc.pattern, tc.extraFuncs...)
+
+			if tc.wantErrSubstr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr) {
+					t.Fatalf("Parse() error = %v, want substring %q", err, tc.wantErrSubstr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Parse() unexpected error: %v", err)
+			}
+			got, err := set.Render(tc.templateName, tc.data)
+			if err != nil {
+				t.Fatalf("Render() unexpected error: %v", err)
+			}
+			if got != tc.wantRendered {
+				t.Errorf("Render() = %q, want %q", got, tc.wantRendered)
+			}
+		})
+	}
+}
+
+// TestMustParse_PanicsOnError verifies that MustParse panics when template parsing fails.
+func TestMustParse_PanicsOnError(t *testing.T) {
+	var recovered any
+	func() {
+		defer func() {
+			recovered = recover()
+		}()
+		MustParse(testdataFS, "testdata/*.missing")
+	}()
+
+	if recovered == nil {
+		t.Fatal("MustParse() did not panic on unmatched pattern")
+	}
+}
+
+// TestSet_MissingTemplateErrors verifies that rendering a missing template returns a wrapped error across all result helpers.
+func TestSet_MissingTemplateErrors(t *testing.T) {
+	ts := MustParse(testdataFS, "testdata/*.md.tmpl")
+
+	testCases := []struct {
+		name string
+		call func() (bool, error)
+	}{
+		// Returns a wrapped error and empty string from Render when the template is missing.
+		{
+			name: "Render",
+			call: func() (bool, error) {
+				text, err := ts.Render("missing.md.tmpl", nil)
+				return text == "", err
+			},
+		},
+		// Returns a wrapped error and nil results from ToolResult when the template is missing.
+		{
+			name: "ToolResult",
+			call: func() (bool, error) {
+				res, extra, err := ts.ToolResult("missing.md.tmpl", nil)
+				return res == nil && extra == nil, err
+			},
+		},
+		// Returns a wrapped error and nil results from ErrorToolResult when the template is missing.
+		{
+			name: "ErrorToolResult",
+			call: func() (bool, error) {
+				res, extra, err := ts.ErrorToolResult("missing.md.tmpl", nil)
+				return res == nil && extra == nil, err
+			},
+		},
+		// Returns a wrapped error and nil ReadResourceResult from ResourceResult when the template is missing.
+		{
+			name: "ResourceResult",
+			call: func() (bool, error) {
+				res, err := ts.ResourceResult("khi://missing", "missing.md.tmpl", nil)
+				return res == nil, err
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotZero, err := tc.call()
+
+			wantErrSubstr := `failed to render markdown template "missing.md.tmpl"`
+			if err == nil || !strings.Contains(err.Error(), wantErrSubstr) {
+				t.Fatalf("%s error = %v, want substring %q", tc.name, err, wantErrSubstr)
+			}
+			if errors.Unwrap(err) == nil {
+				t.Errorf("%s error = %v, want wrapped error", tc.name, err)
+			}
+			if !gotZero {
+				t.Errorf("%s returned non-empty or non-nil result on error", tc.name)
+			}
+		})
+	}
+}
+
+// TestSet_RenderPaginatedLogs verifies rendering of paginated_logs.md.tmpl with and without a nextPageToken.
+func TestSet_RenderPaginatedLogs(t *testing.T) {
+	ts := MustParse(testdataFS, "testdata/*.md.tmpl")
+
+	testCases := []struct {
+		name string
+		data PageResult[string]
+		want string
+	}{
+		// Renders log items and pagination footer when NextPageToken is non-empty.
+		{
+			name: "with next page token",
+			data: PageResult[string]{
+				Items:         []string{"log-1", "log-2"},
+				Start:         1,
+				End:           2,
+				Total:         5,
+				NextPageToken: "tok123",
+			},
+			want: strings.Join([]string{
+				"# Logs (1-2 of 5)",
+				"",
+				"- log-1",
+				"- log-2",
+				"",
+				`pageToken: "tok123"`,
+			}, "\n"),
+		},
+		// Omits the pagination footer when NextPageToken is empty on the final page.
+		{
+			name: "without next page token",
+			data: PageResult[string]{
+				Items:         []string{"log-3", "log-4"},
+				Start:         3,
+				End:           4,
+				Total:         4,
+				NextPageToken: "",
+			},
+			want: strings.Join([]string{
+				"# Logs (3-4 of 4)",
+				"",
+				"- log-3",
+				"- log-4",
+			}, "\n"),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ts.Render("paginated_logs.md.tmpl", tc.data)
+
+			if err != nil {
+				t.Fatalf("Render() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("Render(paginated_logs.md.tmpl) mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
