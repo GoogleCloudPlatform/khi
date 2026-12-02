@@ -243,12 +243,8 @@ func executeCheckStages(ctx context.Context, req checkStagesRequest) ([]*rule.Re
 		}
 		reports = append(reports, goRep)
 	}
-	if shouldRunTS(req.flags, req.speed, req.filter, req.diffRes) {
-		tsRep, err := executeTSPipeline(ctx, penv, req.filter)
-		if err != nil {
-			return nil, err
-		}
-		reports = append(reports, tsRep)
+	if err := appendTSReports(ctx, req, penv, &reports); err != nil {
+		return nil, err
 	}
 	if req.speed.IncludesFast() && req.filter.IncludesAdvisory() {
 		decRep, err := decSession.evaluate(ctx, req.repoRoot, req.diffRes)

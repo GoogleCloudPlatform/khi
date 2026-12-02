@@ -89,6 +89,13 @@ const hiddenInsideSlashStarSlash = 1;
 				true, true, false, false,
 			},
 		},
+		// Marks a line containing only an opening brace as executable.
+		{
+			name:     "standalone opening brace is executable",
+			src:      "{\n",
+			numLines: 1,
+			want:     []bool{false, true},
+		},
 	}
 
 	for _, tc := range testCases {

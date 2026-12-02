@@ -69,7 +69,9 @@ questions:
     type: choice
     instructions: |
       Evaluate whether Jasmine spec {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) follows a clean,
-      linear Arrange -> Act -> Assert structure inside its it(...) body.
+      linear Arrange -> Act -> Assert structure inside its it(...) body. Separate the three phases with
+      blank lines only; do NOT write standalone // Arrange, // Act, or // Assert phase-label comments
+      (substantive comments explaining non-obvious setup or invariants are fine).
       Note that an initial fixture.detectChanges() in Arrange to mount the component before triggering
       the action under test is valid setup, not a behavioral Act phase.
 
@@ -95,8 +97,9 @@ questions:
     options:
       aligned:
         description: >-
-          The spec body follows a single linear Arrange -> Act -> Assert sequence with clear separation,
-          minimal setup, and literal expect(...) assertions without computing expected values dynamically.
+          The spec body follows a single linear Arrange -> Act -> Assert sequence separated by blank lines
+          without standalone // Arrange, // Act, or // Assert phase-label comments, with minimal setup and
+          literal expect(...) assertions without computing expected values dynamically.
       interleaved_multiple_behaviors:
         description: >-
           Chains multiple sequential Act -> expect -> Act -> expect cycles testing independent behaviors
@@ -107,10 +110,12 @@ questions:
       blurred_phases_or_test_logic:
         description: >-
           Mixes behavioral expect(...) assertions into Arrange before Act, obscures the Act trigger,
+          uses redundant standalone // Arrange, // Act, or // Assert phase-label comments instead of blank lines,
           or computes expected values dynamically using if/else branching or for loops inside the spec body.
         fix_hint: >-
           Restructure {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) into linear Arrange, Act, and Assert phases
-          (separated by blank lines or // Arrange., // Act., // Assert. comments) with literal expected values.
+          separated by blank lines only (remove any standalone // Arrange, // Act, or // Assert phase-label comments)
+          with literal expected values.
     pass:
       expected_choice: aligned
       min_probability: 0.50

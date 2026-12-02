@@ -52,6 +52,8 @@ const (
 	RuleMultilineStringEscape RuleID = "multiline_string_escape"
 	// RuleDeferUnlockBeforeLock forbids deferring Unlock or RUnlock before acquiring the corresponding Lock or RLock in the same block.
 	RuleDeferUnlockBeforeLock RuleID = "defer_unlock_before_lock"
+	// RuleAAAPhaseComment forbids standalone Arrange, Act, or Assert phase-label comments inside test functions or blocks.
+	RuleAAAPhaseComment RuleID = "aaa_phase_comment"
 	// RuleFuncUncoveredLines bounds uncovered substantive executable lines in touched production functions.
 	RuleFuncUncoveredLines RuleID = "func_uncovered_lines"
 	// RuleFuncSurvivingMutants bounds surviving mutants in touched production functions.
@@ -256,6 +258,15 @@ var ruleSpecs = []RuleSpec{
 		AllowedCategories: nil,
 		Why:               "Deferring Unlock/RUnlock before Lock/RLock panics on early return and leaves a mutex unlocked if panic occurs before Lock.",
 		Fix:               "Acquire `Lock()`/`RLock()` first and immediately place `defer Unlock()`/`RUnlock()` on the next statement.",
+	},
+	{
+		ID:                RuleAAAPhaseComment,
+		Stage:             StageAST,
+		Label:             "Standalone AAA phase comment",
+		DefaultLimit:      0,
+		AllowedCategories: nil,
+		Why:               "Standalone // Arrange, // Act, and // Assert phase labels add noise because blank lines already separate test phases.",
+		Fix:               "Remove the standalone phase-label comment and separate test phases with blank lines (keep comments only for non-obvious setup or invariants).",
 	},
 	{
 		ID:                RuleFuncUncoveredLines,
