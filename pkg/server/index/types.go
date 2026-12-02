@@ -14,25 +14,42 @@
 
 package index
 
-var indexTagGenerators []IndexTagGenerator = make([]IndexTagGenerator, 0)
+import (
+	"slices"
+	"sync"
+)
 
-// IndexTagGenerator generates list of tags to be injected in the index.html.
+var (
+	indexTagGeneratorsMu sync.RWMutex
+	indexTagGenerators   []IndexTagGenerator
+)
+
+// IndexTagGenerator generates a list of HTML tags to be injected into index.html.
 type IndexTagGenerator interface {
-	// GenerateTags returns the tags injected in the header.
+	// GenerateTags returns the HTML tags to inject into the document header.
 	GenerateTags() []string
 }
 
 // AddTagGenerator registers an IndexTagGenerator to include its tags in index.html.
+// It panics if generator is nil.
 func AddTagGenerator(generator IndexTagGenerator) {
+	if generator == nil {
+		panic("index: tag generator must not be nil")
+	}
+	indexTagGeneratorsMu.Lock()
+	defer indexTagGeneratorsMu.Unlock()
 	indexTagGenerators = append(indexTagGenerators, generator)
 }
 
-// GenerateTags collects and returns all HTML header tags produced by registered tag generators.
+// GenerateTags collects and returns all HTML header tags produced by registered tag generators in registration order.
 func GenerateTags() []string {
-	result := make([]string, 0)
-	for _, generator := range indexTagGenerators {
+	indexTagGeneratorsMu.RLock()
+	generators := slices.Clone(indexTagGenerators)
+	indexTagGeneratorsMu.RUnlock()
+
+	result := make([]string, 0, len(generators))
+	for _, generator := range generators {
 		result = append(result, generator.GenerateTags()...)
 	}
 	return result
-
 }
