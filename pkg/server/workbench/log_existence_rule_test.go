@@ -31,8 +31,33 @@ func setupValidateReportTestWorkbench(t *testing.T) *Workbench {
 	wb := NewWorkbench("wb-validate", "insp-validate")
 	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
 
-	log1YAML := "insertId: abc123valid\nresource:\n  labels:\n    namespace_name: default\n    pod_name: frontend-pod-7f8b9c\nmetadata:\n  labels:\n    app: nginx\nstatus:\n  exitCode: 137\ntimestamp: \"2026-10-01T10:15:00Z\"\n"
-	log2YAML := "insertId: xyz987valid\nkind: Pod\nmessage: Container crashed with OOMKilled\n"
+	log1YAML := `insertId: abc123valid
+resource:
+  labels:
+    namespace_name: default
+    pod_name: frontend-pod-7f8b9c
+metadata:
+  id: 9
+  labels:
+    app: nginx
+    az_key: Az09z
+    app.kubernetes.io/name: store-web
+spec:
+  containers:
+    - name: web
+      resources:
+        limits:
+          memory: 512Mi
+status:
+  exitCode: 137
+  Az09z: ok
+  zA90: ok
+timestamp: "2026-10-01T10:15:00Z"
+`
+	log2YAML := `insertId: xyz987valid
+kind: Pod
+message: Container crashed with OOMKilled
+`
 
 	logs := []cel.LogData{
 		{
@@ -83,6 +108,205 @@ func TestLogExistenceRule(t *testing.T) {
 				"```",
 			}, "\n"),
 			want: nil,
+		},
+		// Passes when wildcard globs actually match log summary or YAML body tokens, and rejects unmatched/reversed/invalid globs.
+		{
+			name: "verifies wildcard globs against inspection logs",
+			report: strings.Join([]string{
+				"1. Grounded globs `frontend-pod-*`, `frontend-*-7f8b9c`, `*-pool-1`, `node-**`, `Az*z`, `abc123*`, `app.kubernetes.io/*`, `2026-10-01T10:15:*`, and `ok*` matched logs.",
+				"2. Ungrounded globs `hallucinated-pod-*`, `7f8b9c*frontend`, `Container *OOMKilled`, `frontend-pod-*-ghost`, bare `*`, short `a*`, and invalid `foo*(bar)`.",
+			}, "\n"),
+			want: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "*",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "7f8b9c*frontend",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "Container *OOMKilled",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "a*",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "foo*(bar)",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "frontend-pod-*-ghost",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "hallucinated-pod-*",
+					Message: "Not found in inspection logs.",
+				},
+			},
+		},
+		// Verifies dotted YAML field paths by checking each key against actual serialized YAML keys in inspection logs.
+		{
+			name: "verifies dotted YAML field paths against inspection log keys",
+			report: strings.Join([]string{
+				"1. Grounded paths `status.exitCode`, `metadata.id`, `$.metadata.labels.app`, `resource.labels.pod_name`, `spec.containers[9].resources.limits.memory`, `spec.containers[*].resources.limits.memory`, `status.Az09z`, and `status.zA90`.",
+				"2. Unmatched field `spec.containers[0].hallucinatedField`, value-as-key `metadata.nginx`, fake IP `10.23.45.67`, and fake host `fake-svc.default.svc.cluster.local`.",
+				"3. Malformed paths `spec..containers`, `spec.foo$bar`, `spec.containers[abc].name`, `spec.containers[0]x.name`, `spec.containers[].name`, `spec.[0].name`, `[0].exitCode`, `$.status`, `a.exitCode`, `a/b`, and spaced `Pod / frontend-pod-7f8b9c`.",
+			}, "\n"),
+			want: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "10.23.45.67",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "fake-svc.default.svc.cluster.local",
+					Message: "Not found in inspection logs (unmatched components: `fake-svc`, `default`, `svc`, `cluster`, `local`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "metadata.nginx",
+					Message: "Not found in inspection logs (unmatched component: `nginx`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "spec.containers[0].hallucinatedField",
+					Message: "Not found in inspection logs (unmatched component: `hallucinatedField`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "$.status",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "Pod / frontend-pod-7f8b9c",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "[0].exitCode",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "a.exitCode",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "a/b",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec..containers",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.[0].name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.containers[0]x.name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.containers[].name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.containers[abc].name",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    3,
+					Target:  "spec.foo$bar",
+					Message: "Not found in inspection logs.",
+				},
+			},
+		},
+		// Does not blindly exempt KHI internal IDs, URLs, pointer expressions, time ranges, or Kubernetes kinds absent from logs.
+		{
+			name: "does not blindly exempt synthetic IDs, URLs, pointers, time ranges, or absent kinds",
+			report: strings.Join([]string{
+				"1. Internal IDs `insp-validate`, `scn_abc123`, `timelineId=42`, URL `http://127.0.0.1:8080/api/v1/mcp-assets/abc.png`.",
+				"2. Absent kind `VerticalPodAutoscaler` and time range `07:15:00Z–07:20:00Z`.",
+			}, "\n"),
+			want: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "http://127.0.0.1:8080/api/v1/mcp-assets/abc.png",
+					Message: "Not found in inspection logs (unmatched components: `http:`, `127.0.0.1:8080`, `api`, `v1`, `mcp-assets`, `abc.png`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "insp-validate",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "scn_abc123",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "timelineId=42",
+					Message: "Not found in inspection logs (unmatched components: `timelineId`, `42`).",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "07:15:00Z–07:20:00Z",
+					Message: "Not found in inspection logs.",
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "VerticalPodAutoscaler",
+					Message: "Not found in inspection logs.",
+				},
+			},
 		},
 		{
 			name: "flags hallucinated insertId, pod name, and unmatched composite components",
