@@ -109,10 +109,10 @@ func (r *ResourceLeaseHistory[H]) TouchResourceLease(resourceIdentifier string, 
 }
 
 // GetResourceLeaseHolderAt returns the lease entry active for resourceIdentifier at the given time.
-func (r *ResourceLeaseHistory[H]) GetResourceLeaseHolderAt(resourceIdentifier string, time time.Time) (*lease[H], error) {
+func (r *ResourceLeaseHistory[H]) GetResourceLeaseHolderAt(resourceIdentifier string, at time.Time) (*lease[H], error) {
 	leaseHolderMap := r.leaseHolders.AcquireShardReadonly(resourceIdentifier)
 	defer r.leaseHolders.ReleaseShardReadonly(resourceIdentifier)
-	entry, _, err := r.getResourceLeaseHolderAtWithIndex(leaseHolderMap, resourceIdentifier, time)
+	entry, _, err := r.getResourceLeaseHolderAtWithIndex(leaseHolderMap, resourceIdentifier, at)
 	return entry, err
 }
 
