@@ -16,7 +16,7 @@ package resourcelease
 
 import (
 	"errors"
-	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common"
@@ -41,8 +41,10 @@ type ResourceLeaseHistory[H LeaseHolder] struct {
 }
 
 type lease[H LeaseHolder] struct {
+	// StartAt records the timestamp when Holder began holding the lease.
 	StartAt time.Time
-	Holder  H
+	// Holder identifies the entity holding the lease starting at StartAt.
+	Holder H
 }
 
 // NewResourceLeaseHistory creates a new empty ResourceLeaseHistory.
@@ -50,6 +52,30 @@ func NewResourceLeaseHistory[H LeaseHolder]() *ResourceLeaseHistory[H] {
 	return &ResourceLeaseHistory[H]{
 		leaseHolders: common.NewShardingMap[[]*lease[H]](common.NewSuffixShardingProvider(128, 4)),
 	}
+}
+
+// MergeResourceLeaseHistories merges multiple ResourceLeaseHistory instances into one.
+func MergeResourceLeaseHistories[H LeaseHolder](histories ...*ResourceLeaseHistory[H]) *ResourceLeaseHistory[H] {
+	leasesByID := map[string][]*lease[H]{}
+	for _, h := range histories {
+		if h == nil {
+			continue
+		}
+		for _, identifier := range h.GetAllIdentifiers() {
+			leasesByID[identifier] = appendResourceLeases(leasesByID[identifier], h, identifier)
+		}
+	}
+
+	history := NewResourceLeaseHistory[H]()
+	for identifier, leases := range leasesByID {
+		slices.SortStableFunc(leases, func(a, b *lease[H]) int {
+			return a.StartAt.Compare(b.StartAt)
+		})
+		for _, entry := range leases {
+			history.TouchResourceLease(identifier, entry.StartAt, entry.Holder)
+		}
+	}
+	return history
 }
 
 // TouchResourceLease records that holder held the lease on resourceIdentifier at holdsAtLeastAt.
@@ -61,54 +87,33 @@ func (r *ResourceLeaseHistory[H]) TouchResourceLease(resourceIdentifier string, 
 		Holder:  holder,
 		StartAt: holdsAtLeastAt,
 	}
-	if errors.Is(NoResourceFound, err) {
+	if errors.Is(err, NoResourceFound) {
 		leaseHolderMap[resourceIdentifier] = []*lease[H]{
 			newLease,
 		}
 		return
 	}
-	if errors.Is(NoResourceLeaseHolderFoundAtTheTime, err) {
-		prevLeaseSeries := leaseHolderMap[resourceIdentifier]
-		next := prevLeaseSeries[0]
-		newLease := lease[H]{
-			Holder:  holder,
-			StartAt: holdsAtLeastAt,
-		}
-		current := []*lease[H]{&newLease}
-
-		if holder.Equals(next.Holder) {
-			current = append(current, prevLeaseSeries[1:]...)
-		} else {
-			current = append(current, prevLeaseSeries...)
-		}
-		leaseHolderMap[resourceIdentifier] = current
+	if errors.Is(err, NoResourceLeaseHolderFoundAtTheTime) {
+		leaseHolderMap[resourceIdentifier] = insertLease(leaseHolderMap[resourceIdentifier], 0, newLease)
 		return
 	}
-	if lastLease == nil {
-		slog.Info("last lease was nil!")
-	}
 	if holder.Equals(lastLease.Holder) {
-		// No change at the holder,ignore it.
 		return
 	}
 	previous := leaseHolderMap[resourceIdentifier]
 	if len(previous)-1 == index {
-		leaseHolderMap[resourceIdentifier] = append(leaseHolderMap[resourceIdentifier], newLease)
+		leaseHolderMap[resourceIdentifier] = append(previous, newLease)
 		return
 	}
-	current := []*lease[H]{}
-	current = append(current, previous[:index+1]...)
-	current = append(current, newLease)
-	current = append(current, previous[index+1:]...)
-	leaseHolderMap[resourceIdentifier] = current
+	leaseHolderMap[resourceIdentifier] = insertLease(previous, index+1, newLease)
 }
 
 // GetResourceLeaseHolderAt returns the lease entry active for resourceIdentifier at the given time.
 func (r *ResourceLeaseHistory[H]) GetResourceLeaseHolderAt(resourceIdentifier string, time time.Time) (*lease[H], error) {
-	leaseHolderMap := r.leaseHolders.AcquireShard(resourceIdentifier)
-	defer r.leaseHolders.ReleaseShard(resourceIdentifier)
-	lease, _, err := r.getResourceLeaseHolderAtWithIndex(leaseHolderMap, resourceIdentifier, time)
-	return lease, err
+	leaseHolderMap := r.leaseHolders.AcquireShardReadonly(resourceIdentifier)
+	defer r.leaseHolders.ReleaseShardReadonly(resourceIdentifier)
+	entry, _, err := r.getResourceLeaseHolderAtWithIndex(leaseHolderMap, resourceIdentifier, time)
+	return entry, err
 }
 
 // GetAllIdentifiers returns all resource identifiers tracked in the history.
@@ -116,45 +121,46 @@ func (r *ResourceLeaseHistory[H]) GetAllIdentifiers() []string {
 	return r.leaseHolders.AllKeys()
 }
 
-func (r *ResourceLeaseHistory[H]) getResourceLeaseHolderAtWithIndex(leaseHolderMap map[string][]*lease[H], resourceIdentifier string, time time.Time) (*lease[H], int, error) {
-	if leases, found := leaseHolderMap[resourceIdentifier]; !found {
+func (r *ResourceLeaseHistory[H]) getResourceLeaseHolderAtWithIndex(leaseHolderMap map[string][]*lease[H], resourceIdentifier string, at time.Time) (*lease[H], int, error) {
+	leases, found := leaseHolderMap[resourceIdentifier]
+	if !found {
 		return nil, 0, NoResourceFound
-	} else {
-		if time.Sub(leases[len(leases)-1].StartAt) >= 0 {
-			return leases[len(leases)-1], len(leases) - 1, nil
-		}
-		if time.Sub(leases[0].StartAt) < 0 {
-			return nil, 0, NoResourceLeaseHolderFoundAtTheTime
-		}
-		var min = 0
-		var max = len(leases) - 1
-		for {
-			if max-min == 1 {
-				break
-			}
-			mid := (max + min) / 2
-			if time.Sub(leases[mid].StartAt) >= 0 {
-				min = mid
-			} else {
-				max = mid
-			}
-		}
-		return leases[min], min, nil
 	}
+	lastIndex := len(leases) - 1
+	if !at.Before(leases[lastIndex].StartAt) {
+		return leases[lastIndex], lastIndex, nil
+	}
+	if at.Before(leases[0].StartAt) {
+		return nil, 0, NoResourceLeaseHolderFoundAtTheTime
+	}
+	low := 0
+	high := lastIndex
+	for high-low > 1 {
+		mid := low + (high-low)/2
+		if !at.Before(leases[mid].StartAt) {
+			low = mid
+		} else {
+			high = mid
+		}
+	}
+	return leases[low], low, nil
 }
 
-// MergeResourceLeaseHistories merges multiple ResourceLeaseHistory instances into one.
-func MergeResourceLeaseHistories[H LeaseHolder](histories ...*ResourceLeaseHistory[H]) *ResourceLeaseHistory[H] {
-	history := NewResourceLeaseHistory[H]()
-	for _, h := range histories {
-		for _, identifier := range h.GetAllIdentifiers() {
-			shard := h.leaseHolders.AcquireShardReadonly(identifier)
-			leases := shard[identifier]
-			for _, lease := range leases {
-				history.TouchResourceLease(identifier, lease.StartAt, lease.Holder)
-			}
-			h.leaseHolders.ReleaseShardReadonly(identifier)
-		}
+func insertLease[H LeaseHolder](leases []*lease[H], insertIndex int, newLease *lease[H]) []*lease[H] {
+	tail := leases[insertIndex:]
+	if len(tail) > 0 && newLease.Holder.Equals(tail[0].Holder) {
+		tail = tail[1:]
 	}
-	return history
+	// Allocate a new slice without mutating existing *lease[H] entries because concurrent readers may still hold them.
+	updated := make([]*lease[H], 0, insertIndex+1+len(tail))
+	updated = append(updated, leases[:insertIndex]...)
+	updated = append(updated, newLease)
+	updated = append(updated, tail...)
+	return updated
+}
+
+func appendResourceLeases[H LeaseHolder](dst []*lease[H], src *ResourceLeaseHistory[H], resourceIdentifier string) []*lease[H] {
+	shard := src.leaseHolders.AcquireShardReadonly(resourceIdentifier)
+	defer src.leaseHolders.ReleaseShardReadonly(resourceIdentifier)
+	return append(dst, shard[resourceIdentifier]...)
 }
