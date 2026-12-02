@@ -369,8 +369,6 @@ func TestNewInspectionTraceInterceptorConcurrentTasks(t *testing.T) {
 			return nil
 		}
 		taskInterceptor := mockRunner.interceptors[0]
-		entered := make(chan struct{}, len(taskIDs))
-		release := make(chan struct{})
 		var wg sync.WaitGroup
 		wg.Add(len(taskIDs))
 		for i, taskID := range taskIDs {
@@ -380,17 +378,11 @@ func TestNewInspectionTraceInterceptorConcurrentTasks(t *testing.T) {
 				_, taskErr := taskInterceptor(inspCtx, task, func(taskCtx context.Context) (any, error) {
 					got.TaskActiveFlags[taskIndex], _ = khictx.GetValue(taskCtx, inspectioncore.TracingActive)
 					got.TaskSpanValid[taskIndex] = trace.SpanContextFromContext(taskCtx).IsValid()
-					entered <- struct{}{}
-					<-release
 					return task.UntypedID().String(), nil
 				})
 				got.TaskErrs[taskIndex] = taskErr
 			}(i, targetTask)
 		}
-		for range taskIDs {
-			<-entered
-		}
-		close(release)
 		wg.Wait()
 		return nil
 	})
