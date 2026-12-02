@@ -71,7 +71,7 @@
         <div class="date-label-divider"></div>
       </div>
     }
-    @for (label of viewModel().timeLabels; let index = $index; track index) {
+    @for (label of displayedTimeLabels(); let index = $index; track index) {
       <div class="time-container" [style.--offset-x.px]="label.offsetLeftInPx">
         <p class="time-label">
           {{ label.label }}

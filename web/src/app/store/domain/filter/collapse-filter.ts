@@ -54,6 +54,9 @@ export class CollapseTimelineFilter implements LogTimelineFilter {
    * Clears all collapsed timeline IDs to expand all timelines.
    */
   public expandAll(): void {
+    if (this._collapsedTimelineIds.size === 0) {
+      return;
+    }
     this.setCollapsedTimelineIds(new Set());
   }
 

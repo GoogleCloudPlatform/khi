@@ -49,7 +49,7 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
   padding-left: calc(
     #{$base-padding} + (var(--timeline-layer) - 1) * #{$indent-unit}
   );
-  padding-right: 8px;
+  padding-right: var(--timeline-right-padding, 8px);
   font-weight: 400;
   border-left: 5px dashed transparent;
 
@@ -57,6 +57,12 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
     'toggle icon label menu' 1fr
     / var(--icon-size) var(--icon-size) 1fr auto;
   gap: 0 4px;
+
+  &.static-export {
+    grid-template:
+      'toggle icon label' 1fr
+      / var(--icon-size) var(--icon-size) 1fr;
+  }
 
   .tree-guide {
     position: absolute;

@@ -98,6 +98,21 @@ export class TimelineRulerComponent implements AfterViewInit {
   pixelsPerNs = input<number>(1e-6);
 
   /**
+   * Clamps edge time labels inside the visible viewport bounds during headless static PNG capture so edge timestamps never clip.
+   */
+  readonly staticExport = input<boolean>(false);
+
+  /**
+   * Inclusive visible viewport left-edge timestamp in nanoseconds, used for static-export edge clamping.
+   */
+  readonly viewportLeftTimeNs = input<bigint>(0n);
+
+  /**
+   * Visible chart viewport width in CSS pixels, used for static-export edge clamping.
+   */
+  readonly viewportWidthPx = input<number>(0);
+
+  /**
    * Currently active time range filter window in nanoseconds, if any.
    */
   readonly activeTimeRangeNs = input<TimeRangeNs | null>(null);
@@ -173,12 +188,91 @@ export class TimelineRulerComponent implements AfterViewInit {
     const viewModel = this.viewModel();
     const visibleDurationNs =
       viewModel.tickTimeNs * BigInt(viewModel.histogramBuckets.length);
-    return calculateDateLabels(
+    const labels = calculateDateLabels(
       this.leftEdgeTime(),
       visibleDurationNs,
       this.pixelsPerNs(),
       this.timezoneShift(),
     );
+    if (!this.staticExport() || this.viewportWidthPx() <= 0) {
+      return labels;
+    }
+    const visibleStartPx =
+      Number(this.viewportLeftTimeNs() - this.leftEdgeTime()) *
+      this.pixelsPerNs();
+    const visibleEndPx = visibleStartPx + this.viewportWidthPx();
+    const dateHalfWidthPx = 88;
+    return labels.filter(
+      (label) =>
+        label.offsetX >= visibleStartPx + dateHalfWidthPx &&
+        label.offsetX <= visibleEndPx - dateHalfWidthPx,
+    );
+  });
+
+  /**
+   * Returns ruler time labels, clamping leftmost and rightmost edge labels inside the visible viewport in staticExport mode so digits never clip.
+   */
+  protected readonly displayedTimeLabels = computed(() => {
+    const rawLabels = this.viewModel().timeLabels;
+    if (
+      !this.staticExport() ||
+      this.viewportWidthPx() <= 0 ||
+      rawLabels.length === 0
+    ) {
+      return rawLabels;
+    }
+    const visibleStartPx =
+      Number(this.viewportLeftTimeNs() - this.leftEdgeTime()) *
+      this.pixelsPerNs();
+    const visibleEndPx = visibleStartPx + this.viewportWidthPx();
+    const edgeMarginPx = 6;
+    const minNeighborGapPx = 10;
+
+    const inViewport = rawLabels
+      .filter(
+        (label) =>
+          label.offsetLeftInPx >= visibleStartPx - 1 &&
+          label.offsetLeftInPx <= visibleEndPx + 1,
+      )
+      .map((label) => {
+        const halfWidthPx = Math.ceil(label.label.length * 3.8 + 6);
+        const minCenterPx = visibleStartPx + halfWidthPx + edgeMarginPx;
+        const maxCenterPx = visibleEndPx - halfWidthPx - edgeMarginPx;
+        const clampedOffsetPx =
+          minCenterPx <= maxCenterPx
+            ? Math.min(maxCenterPx, Math.max(minCenterPx, label.offsetLeftInPx))
+            : (visibleStartPx + visibleEndPx) / 2;
+        return {
+          label: label.label,
+          offsetLeftInPx: Math.round(clampedOffsetPx * 10) / 10,
+          halfWidthPx,
+          wasClamped: Math.abs(clampedOffsetPx - label.offsetLeftInPx) > 0.5,
+        };
+      });
+
+    if (inViewport.length >= 2) {
+      const first = inViewport[0];
+      const second = inViewport[1];
+      if (
+        first.wasClamped &&
+        first.offsetLeftInPx + first.halfWidthPx + minNeighborGapPx >
+          second.offsetLeftInPx - second.halfWidthPx
+      ) {
+        inViewport.shift();
+      }
+    }
+    if (inViewport.length >= 2) {
+      const prev = inViewport[inViewport.length - 2];
+      const last = inViewport[inViewport.length - 1];
+      if (
+        last.wasClamped &&
+        prev.offsetLeftInPx + prev.halfWidthPx + minNeighborGapPx >
+          last.offsetLeftInPx - last.halfWidthPx
+      ) {
+        inViewport.pop();
+      }
+    }
+    return inViewport;
   });
 
   private rulerCanvasRenderer!: TimelineRulerCanvasRenderer;

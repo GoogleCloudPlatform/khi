@@ -20,6 +20,7 @@
       class="index-container"
       [ngClass]="t.containerClasses"
       [class.is-last-child]="t.isLastChild"
+      [class.static-export]="staticExport()"
       [style]="t.style"
       [style.z-index]="timelines.length - i"
       (mouseover)="mouseOverTimeline(t.timeline)"
@@ -64,39 +65,41 @@
           <span class="layer-name">{{ t.layerName }}</span>
         }
       </div>
-      <button
-        type="button"
-        class="menu-trigger-btn"
-        [matMenuTriggerFor]="itemMenu"
-        (click)="$event.stopPropagation()"
-        matTooltip="Menu"
-      >
-        <mat-icon class="menu-icon">more_vert</mat-icon>
-      </button>
-      <mat-menu #itemMenu="matMenu">
-        @if (t.hasChildren) {
-          <button mat-menu-item (click)="collapseChildren.emit(t.timeline)">
-            <mat-icon>unfold_less</mat-icon>
-            <span>Collapse children</span>
-          </button>
-          <button mat-menu-item (click)="expandChildren.emit(t.timeline)">
-            <mat-icon>unfold_more</mat-icon>
-            <span>Expand children</span>
-          </button>
-          <mat-divider></mat-divider>
-        }
-        <button mat-menu-item (click)="excludeTimeline.emit(t.timeline)">
-          <mat-icon>filter_alt_off</mat-icon>
-          <span>Exclude this timeline</span>
-        </button>
+      @if (!staticExport()) {
         <button
-          mat-menu-item
-          (click)="excludeTimelineType.emit(t.timeline.type.label)"
+          type="button"
+          class="menu-trigger-btn"
+          [matMenuTriggerFor]="itemMenu"
+          (click)="$event.stopPropagation()"
+          matTooltip="Menu"
         >
-          <mat-icon>block</mat-icon>
-          <span>Exclude all timelines of this type</span>
+          <mat-icon class="menu-icon">more_vert</mat-icon>
         </button>
-      </mat-menu>
+        <mat-menu #itemMenu="matMenu">
+          @if (t.hasChildren) {
+            <button mat-menu-item (click)="collapseChildren.emit(t.timeline)">
+              <mat-icon>unfold_less</mat-icon>
+              <span>Collapse children</span>
+            </button>
+            <button mat-menu-item (click)="expandChildren.emit(t.timeline)">
+              <mat-icon>unfold_more</mat-icon>
+              <span>Expand children</span>
+            </button>
+            <mat-divider></mat-divider>
+          }
+          <button mat-menu-item (click)="excludeTimeline.emit(t.timeline)">
+            <mat-icon>filter_alt_off</mat-icon>
+            <span>Exclude this timeline</span>
+          </button>
+          <button
+            mat-menu-item
+            (click)="excludeTimelineType.emit(t.timeline.type.label)"
+          >
+            <mat-icon>block</mat-icon>
+            <span>Exclude all timelines of this type</span>
+          </button>
+        </mat-menu>
+      }
     </div>
   }
 </div>

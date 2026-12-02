@@ -30,18 +30,24 @@ import {
   TimelineExcerptKind,
   TimelineExcerptLineKind,
 } from 'src/app/common/schema/timeline-render-types';
-import { buildExcerptTetherSvgPath } from 'src/app/pages/timeline-render/timeline-render-scene-builder';
+import {
+  buildExcerptTetherSvgPath,
+  computeDeckGutterXs,
+} from 'src/app/pages/timeline-render/timeline-render-scene-builder';
 import {
   ExcerptCardAnchorPoint,
   ExcerptDeckViewModel,
+  ExcerptTetherRoutingOptions,
   ExcerptTetherViewModel,
   TimelineSessionJumpTarget,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
+import { DECK_GRID_ROW_GAP_PX } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 
 interface MeasuredDeckLayout {
   readonly layoutKey: string;
   readonly heightPx: number;
   readonly anchorsByCardId: ReadonlyMap<string, ExcerptCardAnchorPoint>;
+  readonly gutterXs: readonly number[];
 }
 
 /**
@@ -130,12 +136,27 @@ export class TimelineEvidenceDeckComponent {
     if (!measured || measured.layoutKey !== this.currentLayoutKey()) {
       return deckVm.tethers;
     }
+    let row2LaneCounter = 0;
     return deckVm.tethers.map((tether) => {
       const anchor = measured.anchorsByCardId.get(tether.cardId);
       if (!anchor) {
         return tether;
       }
+      const routing: ExcerptTetherRoutingOptions | undefined =
+        tether.gridRowIndex > 0
+          ? {
+              gutterXs:
+                measured.gutterXs.length > 0
+                  ? measured.gutterXs
+                  : computeDeckGutterXs(deckVm.columns, this.stageWidthPx()),
+              rowGapCorridorY:
+                Math.round((anchor.anchorY - DECK_GRID_ROW_GAP_PX / 2) * 10) /
+                10,
+              laneIndex: row2LaneCounter++,
+            }
+          : undefined;
       if (
+        tether.gridRowIndex === 0 &&
         anchor.anchorX === tether.cardAnchorX &&
         anchor.anchorY === tether.cardAnchorY
       ) {
@@ -150,6 +171,7 @@ export class TimelineEvidenceDeckComponent {
           tether.pinX,
           anchor.anchorX,
           anchor.anchorY,
+          routing,
         ),
       };
     });
@@ -198,20 +220,28 @@ export class TimelineEvidenceDeckComponent {
     const gridLeftPx = gridEl.offsetLeft;
     const gridTopPx = gridEl.offsetTop;
     const nextAnchors = new Map<string, ExcerptCardAnchorPoint>();
+    const row1CardBoxes: { left: number; right: number; top: number }[] = [];
     for (const ref of cardRefs) {
       const el = ref.nativeElement;
       const cardId = el.dataset['cardId'];
       if (!cardId || el.offsetWidth <= 0) {
         continue;
       }
-      const anchorX =
-        Math.round((gridLeftPx + el.offsetLeft + el.offsetWidth / 2) * 10) / 10;
-      const anchorY = Math.round((gridTopPx + el.offsetTop) * 10) / 10;
+      const left = gridLeftPx + el.offsetLeft;
+      const right = left + el.offsetWidth;
+      const top = gridTopPx + el.offsetTop;
+      const anchorX = Math.round(((left + right) / 2) * 10) / 10;
+      const anchorY = Math.round(top * 10) / 10;
       nextAnchors.set(cardId, { anchorX, anchorY });
+      row1CardBoxes.push({ left, right, top });
     }
     if (nextAnchors.size === 0) {
       return;
     }
+    const gutterXs = computeMeasuredDeckGutterXs(
+      row1CardBoxes,
+      rootEl.clientWidth,
+    );
 
     const layoutKey = this.currentLayoutKey();
     const prev = this.measuredLayout();
@@ -219,7 +249,8 @@ export class TimelineEvidenceDeckComponent {
       prev &&
       prev.layoutKey === layoutKey &&
       prev.heightPx === rootHeightPx &&
-      areCardAnchorMapsEqual(prev.anchorsByCardId, nextAnchors)
+      areCardAnchorMapsEqual(prev.anchorsByCardId, nextAnchors) &&
+      areNumberArraysEqual(prev.gutterXs, gutterXs)
     ) {
       return;
     }
@@ -228,6 +259,7 @@ export class TimelineEvidenceDeckComponent {
       layoutKey,
       heightPx: rootHeightPx,
       anchorsByCardId: nextAnchors,
+      gutterXs,
     });
   }
 
@@ -260,6 +292,48 @@ export class TimelineEvidenceDeckComponent {
     }
     this.jumpToSession.emit(target);
   }
+}
+
+function computeMeasuredDeckGutterXs(
+  cardBoxes: readonly { left: number; right: number; top: number }[],
+  rootWidthPx: number,
+): number[] {
+  if (cardBoxes.length === 0) {
+    return [];
+  }
+  const minTop = Math.min(...cardBoxes.map((b) => b.top));
+  const row1 = cardBoxes
+    .filter((b) => Math.abs(b.top - minTop) <= 4)
+    .sort((a, b) => a.left - b.left);
+  if (row1.length === 0) {
+    return [];
+  }
+  const gutters: number[] = [Math.round((row1[0].left / 2) * 10) / 10];
+  for (let i = 0; i < row1.length - 1; i++) {
+    gutters.push(
+      Math.round(((row1[i].right + row1[i + 1].left) / 2) * 10) / 10,
+    );
+  }
+  const lastRight = row1[row1.length - 1].right;
+  if (rootWidthPx > lastRight) {
+    gutters.push(Math.round(((lastRight + rootWidthPx) / 2) * 10) / 10);
+  }
+  return gutters;
+}
+
+function areNumberArraysEqual(
+  a: readonly number[],
+  b: readonly number[],
+): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function areCardAnchorMapsEqual(

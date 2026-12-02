@@ -57,6 +57,8 @@ class StubTimelineFrameComponent {
   readonly horizontalOverdrawInPx = input<number>(300);
   readonly showLegend = input<unknown>();
   readonly showResizerHandle = input<unknown>();
+  readonly staticExport = input<boolean>(false);
+  readonly rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
   readonly readyToRender = signal(true);
   readonly pixelsPerNs = model<number>(1e-8);
   readonly viewportLeftTimeNs = model<bigint>(0n);
@@ -140,5 +142,36 @@ describe('TimelineRenderLayoutComponent', () => {
       .query(By.css('button.open-khi-btn'))
       .triggerEventHandler('click');
     expect(opened).toBeTrue();
+  });
+
+  it('forwards staticExport and rowRightInsets to the timeline frame based on interactiveMode', () => {
+    const annotatedScene = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 340,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 40 }],
+      overlay: {
+        rowHighlights: [
+          {
+            id: 'rh-1',
+            roleLabel: 'TRIGGER · Deploy',
+            timelineIds: [10],
+            paletteId: 'default',
+          },
+        ],
+      },
+    });
+    fixture.componentRef.setInput('scene', annotatedScene);
+    fixture.detectChanges();
+
+    const stubFrame = fixture.debugElement.query(
+      By.directive(StubTimelineFrameComponent),
+    ).componentInstance as StubTimelineFrameComponent;
+    expect(stubFrame.staticExport()).toBeTrue();
+    expect(stubFrame.rowRightInsets().get(10)).toBeGreaterThan(0);
+
+    fixture.componentRef.setInput('interactiveMode', true);
+    fixture.detectChanges();
+    expect(stubFrame.staticExport()).toBeFalse();
   });
 });

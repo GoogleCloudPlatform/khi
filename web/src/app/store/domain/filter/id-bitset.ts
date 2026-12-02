@@ -126,6 +126,27 @@ export class IdBitset {
   }
 
   /**
+   * Checks whether this bitset contains the exact same set of IDs as another bitset.
+   */
+  public equals(other: IdBitset): boolean {
+    if (this === other) {
+      return true;
+    }
+    if (this.count !== other.count) {
+      return false;
+    }
+    const maxLen = Math.max(this._words.length, other._words.length);
+    for (let i = 0; i < maxLen; i++) {
+      const a = i < this._words.length ? this._words[i] : 0;
+      const b = i < other._words.length ? other._words[i] : 0;
+      if (a !== b) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * Creates an exact shallow copy of the bitset and its internal words array.
    *
    * @returns A newly cloned IdBitset instance.

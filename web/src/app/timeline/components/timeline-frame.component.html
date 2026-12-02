@@ -18,6 +18,7 @@
   khiCaptureShiftKey
   class="container"
   [class.is-grabbing-and-moving]="isGrabbingAndMoving()"
+  [class.static-export]="staticExport()"
   [style.--header-height.px]="HEADER_HEIGHT"
   [style.--gutter-width.px]="GUTTER_WIDTH"
   [style.--index-pane-width.px]="indexAreaWidthPixels()"
@@ -37,9 +38,13 @@
 >
   <div class="virtual-scroll-container" #container>
     <div class="corner">
-      <khi-timeline-corner-indicator
-        [isCurrentScalingMode]="scaleMode()"
-      ></khi-timeline-corner-indicator>
+      @if (!staticExport()) {
+        <khi-timeline-corner-indicator
+          [isCurrentScalingMode]="scaleMode()"
+        ></khi-timeline-corner-indicator>
+      } @else {
+        <div class="static-corner-header">Resources</div>
+      }
     </div>
     <!--Elements stick to top edge-->
     <div class="header">
@@ -49,6 +54,9 @@
         [pixelsPerNs]="pixelsPerNs()"
         [leftEdgeTime]="contentLeftTime()"
         [rulerStyle]="rulerStyle()"
+        [staticExport]="staticExport()"
+        [viewportLeftTimeNs]="viewportLeftTimeNs()"
+        [viewportWidthPx]="viewportWidth()"
         [activeTimeRangeNs]="activeTimeRangeNs()"
         [(previewTimeRangeNs)]="previewTimeRangeNs"
         [(scalingMode)]="scaleModeFromRuler"
@@ -91,6 +99,8 @@
           class="index-content"
           [timelines]="visibleTimelines()"
           [collapsedTimelineIds]="collapsedTimelineIds()"
+          [rowRightInsets]="rowRightInsets()"
+          [staticExport]="staticExport()"
           [styleStore]="styleStore()"
           (hoverOnTimeline)="
             handleTimelineEventForIndex($event, hoverOnTimeline)
@@ -123,27 +133,29 @@
         [style.--range-width.px]="previewBody.width"
       ></div>
     }
-    <div class="cursor-time-label-container">
-      <div class="cursor-vertical-line-header vertical-line"></div>
-      <p class="cursor-time-label">{{ cursorTimeString() }}</p>
-    </div>
-    <div class="cursor-vertical-line-body-container">
-      <div class="cursor-vertical-line-body vertical-line"></div>
-    </div>
-    @if (hasSecondaryCursor()) {
-      <div class="secondary-cursor-time-label-container">
-        <div
-          class="secondary-cursor-vertical-line-header secondary-vertical-line"
-        ></div>
-        <p class="secondary-cursor-time-label">
-          {{ secondaryCursorTimeString() }}
-        </p>
+    @if (!staticExport()) {
+      <div class="cursor-time-label-container">
+        <div class="cursor-vertical-line-header vertical-line"></div>
+        <p class="cursor-time-label">{{ cursorTimeString() }}</p>
       </div>
-      <div class="secondary-cursor-vertical-line-body-container">
-        <div
-          class="secondary-cursor-vertical-line-body secondary-vertical-line"
-        ></div>
+      <div class="cursor-vertical-line-body-container">
+        <div class="cursor-vertical-line-body vertical-line"></div>
       </div>
+      @if (hasSecondaryCursor()) {
+        <div class="secondary-cursor-time-label-container">
+          <div
+            class="secondary-cursor-vertical-line-header secondary-vertical-line"
+          ></div>
+          <p class="secondary-cursor-time-label">
+            {{ secondaryCursorTimeString() }}
+          </p>
+        </div>
+        <div class="secondary-cursor-vertical-line-body-container">
+          <div
+            class="secondary-cursor-vertical-line-body secondary-vertical-line"
+          ></div>
+        </div>
+      }
     }
 
     @if (timelineHoverOverlay()) {
@@ -210,6 +222,8 @@
             class="index-content"
             [timelines]="stickyTimelines()"
             [collapsedTimelineIds]="collapsedTimelineIds()"
+            [rowRightInsets]="rowRightInsets()"
+            [staticExport]="staticExport()"
             [styleStore]="styleStore()"
             (hoverOnTimeline)="
               handleTimelineEventForIndex($event, hoverOnTimeline)

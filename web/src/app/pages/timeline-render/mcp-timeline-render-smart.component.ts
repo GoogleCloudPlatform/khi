@@ -28,6 +28,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { lastValueFrom } from 'rxjs';
+import { LRUCache } from 'src/app/common/lru-cache';
 import {
   KhiTimelineRendererBridge,
   TimelineRenderMeasureResult,
@@ -44,6 +45,7 @@ import {
   TimelineSessionJumpTarget,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
 import {
+  ExcerptDeckLayoutPlan,
   MIN_INDEX_PANE_WIDTH_PX,
   TIMELINE_RENDER_HORIZONTAL_OVERDRAW_PX,
   TIMELINE_TEXT_WIDTH_MEASURER,
@@ -51,6 +53,7 @@ import {
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
+import { WorkbenchClientService } from 'src/app/services/api/workbench/workbench-client.service';
 import {
   PROGRESS_DIALOG_STATUS_UPDATOR,
   ProgressDialogStatusUpdator,
@@ -58,6 +61,7 @@ import {
 import { StyleOverrideService } from 'src/app/services/style-override.service';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
 import { InspectionData } from 'src/app/store/domain/inspection-data';
+import { Log } from 'src/app/store/domain/log';
 import { StyleStoreLike } from 'src/app/store/domain/style-store';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { TimelineView } from 'src/app/store/domain/timeline-view';
@@ -119,6 +123,7 @@ export const TIMELINE_SESSION_URL_OPENER = new InjectionToken<
 })
 export class McpTimelineRenderSmartComponent implements OnInit {
   private static readonly DEFAULT_MAX_NODES = 50;
+  private static readonly INSPECTION_CACHE_CAPACITY = 4;
 
   private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
@@ -126,6 +131,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly dataLoader = inject(InspectionDataLoaderService);
   private readonly inspectionDataStore = inject(InspectionDataStore);
+  private readonly workbenchClient = inject(WorkbenchClientService);
   private readonly styleOverrideService = inject(StyleOverrideService);
   private readonly measureText = inject(TIMELINE_TEXT_WIDTH_MEASURER);
   private readonly sessionUrlOpener = inject(TIMELINE_SESSION_URL_OPENER);
@@ -135,6 +141,9 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       TimelineRenderLayoutComponent,
     );
 
+  private readonly inspectionCache = new LRUCache<string, InspectionData>(
+    McpTimelineRenderSmartComponent.INSPECTION_CACHE_CAPACITY,
+  );
   private loadedInspectionId: string | null = null;
   private pendingPixelsPerNs = 1e-8;
   private pendingViewportLeftTimeNs = 0n;
@@ -144,6 +153,10 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   private readonly inspectionDataUniqueIDs = new WeakMap<
     InspectionData,
     string
+  >();
+  private readonly cachedAllLogs = new WeakMap<
+    InspectionData,
+    ReadonlyDomainElement<Log>[]
   >();
 
   protected readonly collapsedTimelineIds: ReadonlySet<number> = new Set();
@@ -162,6 +175,10 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   protected readonly viewportLeftTimeNs = signal<bigint>(0n);
 
   protected readonly indexPaneWidthPx = signal<number>(MIN_INDEX_PANE_WIDTH_PX);
+
+  protected readonly activeDeckPlan = signal<ExcerptDeckLayoutPlan | undefined>(
+    undefined,
+  );
 
   protected readonly activeOverlay = signal<TimelineSceneOverlay | null>(null);
 
@@ -203,6 +220,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       rows,
       overlay: this.activeOverlay(),
       measureText: this.measureText,
+      deckPlan: this.activeDeckPlan(),
     });
   });
 
@@ -220,11 +238,17 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   });
 
   protected readonly allLogs = computed(() => {
-    const logStore = this.inspectionDataStore.inspectionData()?.logStore;
-    if (!logStore) {
+    const data = this.inspectionDataStore.inspectionData();
+    const logStore = data?.logStore;
+    if (!data || !logStore) {
       return [];
     }
-    return Array.from(logStore.logs());
+    let logs = this.cachedAllLogs.get(data);
+    if (!logs) {
+      logs = Array.from(logStore.logs());
+      this.cachedAllLogs.set(data, logs);
+    }
+    return logs;
   });
 
   protected readonly filteredLogIds = computed(() => {
@@ -335,6 +359,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       params.overlay,
     );
     this.indexPaneWidthPx.set(dimensions.indexPaneWidthPx);
+    this.activeDeckPlan.set(dimensions.deckPlan);
 
     const { viewStartTimeMs, viewEndTimeMs } = this.applyHorizontalViewport(
       dimensions.chartViewportWidthPx,
@@ -376,7 +401,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   }
 
   /**
-   * Waits for frame rendering to settle and syncs the canvas viewport state.
+   * Waits for frame rendering to settle and syncs the canvas viewport state once before capture.
    */
   public async waitForStableFrame(): Promise<void> {
     if (this.isDestroyed) {
@@ -400,10 +425,6 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       return;
     }
     this.appRef.tick();
-    await this.nextAnimationFrame();
-    if (this.isDestroyed) {
-      return;
-    }
 
     this.pixelsPerNs.set(this.pendingPixelsPerNs);
     this.viewportLeftTimeNs.set(this.pendingViewportLeftTimeNs);
@@ -412,16 +433,13 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       this.pendingViewportLeftTimeNs,
       this.pendingPixelsPerNs,
     );
+    this.appRef.tick();
 
+    // Wait one frame for the WebGL/2D redraw and a second no-op frame for compositor commit.
     await this.nextAnimationFrame();
     if (this.isDestroyed) {
       return;
     }
-    this.appRef.tick();
-    layout.syncViewportAndInvalidate(
-      this.pendingViewportLeftTimeNs,
-      this.pendingPixelsPerNs,
-    );
     await this.nextAnimationFrame();
   }
 
@@ -451,12 +469,9 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     if (target.logId !== undefined) {
       search.set('logId', String(target.logId));
     }
-    const sessionMatch =
-      typeof window !== 'undefined'
-        ? window.location.pathname.match(/\/session\/([^/]+)/)
-        : null;
-    const sessionId = sessionMatch ? sessionMatch[1] : '0';
-    this.sessionUrlOpener(`/session/${sessionId}?${search.toString()}`);
+    this.sessionUrlOpener(
+      `/session/${this.resolveSessionId()}?${search.toString()}`,
+    );
   }
 
   /**
@@ -475,12 +490,14 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     if (this.lastAppliedParams?.logQuery) {
       search.set('logQuery', this.lastAppliedParams.logQuery);
     }
-    const sessionMatch =
-      typeof window !== 'undefined'
-        ? window.location.pathname.match(/\/session\/([^/]+)/)
-        : null;
-    const sessionId = sessionMatch ? sessionMatch[1] : '0';
-    this.sessionUrlOpener(`/session/${sessionId}?${search.toString()}`);
+    this.sessionUrlOpener(
+      `/session/${this.resolveSessionId()}?${search.toString()}`,
+    );
+  }
+
+  private resolveSessionId(): string {
+    const sessionMatch = window.location.pathname.match(/\/session\/([^/]+)/);
+    return sessionMatch ? sessionMatch[1] : '0';
   }
 
   private async loadInteractiveScene(sceneId: string): Promise<void> {
@@ -518,21 +535,38 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   }
 
   private async ensureInspectionLoaded(inspectionId: string): Promise<void> {
-    if (
-      this.loadedInspectionId === inspectionId &&
-      this.inspectionDataStore.inspectionData() !== null
-    ) {
+    const currentData = this.inspectionDataStore.inspectionData();
+    if (this.loadedInspectionId === inspectionId && currentData !== null) {
       return;
     }
-    const previousData = this.inspectionDataStore.inspectionData();
+
+    const cachedData = this.inspectionCache.get(inspectionId);
+    if (cachedData) {
+      this.loadedInspectionId = null;
+      const workbenchId = await this.workbenchClient.openWorkbench(
+        this.resolveSessionId(),
+        inspectionId,
+      );
+      if (!workbenchId) {
+        throw new Error(
+          `Failed to open workbench session for inspectionId=${inspectionId}`,
+        );
+      }
+      this.inspectionDataStore.setNewInspectionData(cachedData, inspectionId);
+      this.loadedInspectionId = inspectionId;
+      return;
+    }
+
+    const previousData = currentData;
     this.loadedInspectionId = null;
     await this.dataLoader.loadInspectionDataFromBackend(inspectionId);
-    const currentData = this.inspectionDataStore.inspectionData();
-    if (!currentData || currentData === previousData) {
+    const loadedData = this.inspectionDataStore.inspectionData();
+    if (!loadedData || loadedData === previousData) {
       throw new Error(
         `Failed to load inspection data for inspectionId=${inspectionId}`,
       );
     }
+    this.inspectionCache.put(inspectionId, loadedData);
     this.loadedInspectionId = inspectionId;
   }
 

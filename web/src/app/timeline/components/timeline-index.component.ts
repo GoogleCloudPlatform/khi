@@ -100,6 +100,12 @@ export class TimelineIndexComponent {
   /** The StyleStore containing all color and layout styling definitions. */
   styleStore = input<StyleStoreLike>();
 
+  /** Suppresses per-row interactive action menus during headless static PNG capture. */
+  staticExport = input<boolean>(false);
+
+  /** Extra right-side padding in CSS pixels per timeline ID reserved for overlaid role badges. */
+  rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
+
   /** Computed view models for rendering the timeline index rows. */
   timelineVMs = computed<TimelineIndexViewModel[]>(() => {
     this.styleStore()?.stylesUpdated?.();
@@ -156,6 +162,7 @@ export class TimelineIndexComponent {
     const highlights = this.highlights();
     const styleStore = this.styleStore();
     const collapsedSet = this.collapsedTimelineIds();
+    const rightInsets = this.rowRightInsets();
     return timelines.map((timeline, i, arr) => {
       const timelineType =
         styleStore?.getTimelineType(timeline.type.id) ?? timeline.type;
@@ -210,6 +217,10 @@ export class TimelineIndexComponent {
         '--timeline-height': `${height}px`,
         '--timeline-layer': `${timeline.layer}`,
       };
+      const reservedRightPx = rightInsets.get(timeline.id) ?? 0;
+      if (reservedRightPx > 0) {
+        style['--timeline-right-padding'] = `${reservedRightPx}px`;
+      }
       const isLastChild = !nextTimeline || nextTimeline.layer < timeline.layer;
 
       const levels: TreeGuideViewModel[] = [];

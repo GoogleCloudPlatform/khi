@@ -115,7 +115,7 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 16px;
-  max-width: 180px;
+  max-width: 260px;
   overflow: hidden;
   padding: 1px 7px;
   position: absolute;
@@ -269,10 +269,17 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   }
 }
 
-.callout-anchor-dot {
+.callout-anchor-dot,
+.excerpt-anchor-dot {
   fill: var(--palette-main);
   stroke: $surface-pill-bg;
   stroke-width: 1.5;
+}
+
+.excerpt-anchor-stem {
+  fill: none;
+  stroke: var(--palette-main);
+  stroke-width: 1.75;
 }
 
 .connector-chip {
@@ -309,6 +316,7 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   color: var(--palette-main);
 }
 
+.marker-top-stem,
 .marker-stem {
   border-left: 2px solid var(--palette-main);
   box-shadow:

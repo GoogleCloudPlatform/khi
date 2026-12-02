@@ -285,4 +285,75 @@ describe('TimelineSceneOverlayComponent', () => {
     expect(insideChip.classList.contains('above')).toBe(false);
     expect(insideChip.textContent?.trim()).toBe('Pod Disruption (35s)');
   });
+
+  it('renders split marker stems skipping the ruler and renders anchor stems for staggered co-located excerpt pins', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 320,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 40 }],
+      overlay: {
+        markers: [
+          {
+            id: 'm1',
+            badge: '1',
+            label: 'Deployment scaled',
+            style: TimelineMarkerStyle.PIN,
+            paletteId: 'default',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 10,
+          },
+        ],
+        excerpts: [
+          {
+            id: 'ex1',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_030_000,
+            timeLabel: '00:17:10',
+            timelineId: 10,
+            resourcePath: 'pod · default/api-0',
+            title: 'Event 1',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'First' }],
+          },
+          {
+            id: 'ex2',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_030_000,
+            timeLabel: '00:17:10',
+            timelineId: 10,
+            resourcePath: 'pod · default/api-0',
+            title: 'Event 2',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'Second' }],
+          },
+        ],
+      },
+    });
+
+    fixture.componentRef.setInput('scene', vm);
+    fixture.detectChanges();
+
+    const topStems = fixture.debugElement.queryAll(By.css('.marker-top-stem'));
+    const chartStems = fixture.debugElement.queryAll(By.css('.marker-stem'));
+    expect(topStems.length).toBe(1);
+    expect(chartStems.length).toBe(1);
+    expect(
+      parseFloat((chartStems[0].nativeElement as HTMLElement).style.top),
+    ).toBeGreaterThanOrEqual(vm.topBandHeightPx + 60);
+
+    const anchorDots = fixture.debugElement.queryAll(
+      By.css('circle.excerpt-anchor-dot'),
+    );
+    const anchorStems = fixture.debugElement.queryAll(
+      By.css('path.excerpt-anchor-stem'),
+    );
+    expect(anchorDots.length).toBe(2);
+    expect(anchorStems.length).toBe(2);
+  });
 });
