@@ -291,6 +291,7 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 	baseTime := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	const minStagePNGWidth = 1588 * defaultTimelineDeviceScaleFactor
 	const minHeaderPNGHeight = 60 * defaultTimelineDeviceScaleFactor
+	revIdx := 1
 
 	testCases := []struct {
 		name            string
@@ -332,110 +333,111 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 				ViewEndTimeMs:   baseTime.Add(1 * time.Hour).UnixMilli(),
 			},
 		},
+		// Renders an annotated overlay containing markers and diff excerpt cards into a valid PNG image.
+		{
+			name: "annotated overlay with markers and diff excerpt cards",
+			req: TimelineRenderRequest{
+				InspectionID: inspectionID,
+				MaxNodes:     50,
+				Overlay: &scene.Overlay{
+					Palette: []scene.ResolvedPaletteColors{
+						{
+							ID:      "trigger",
+							Main:    "#b45309",
+							OnMain:  "#fafafa",
+							Soft:    "rgba(180, 83, 9, 0.13)",
+							Surface: "#f8eee6",
+						},
+					},
+					Markers: []scene.ResolvedMarker{
+						{
+							ID:        "marker-1",
+							Badge:     "1",
+							Label:     "MemoryPressure detected",
+							Style:     scene.MarkerStylePin,
+							PaletteID: "trigger",
+							TimeMs:    baseTime.Add(24 * time.Minute).UnixMilli(),
+							TimeLabel: "09:24:00",
+						},
+					},
+					Excerpts: []scene.ResolvedExcerptCard{
+						{
+							ID:            "excerpt-1",
+							Kind:          scene.ExcerptKindDiff,
+							Badge:         "E1",
+							PaletteID:     "trigger",
+							TimeMs:        baseTime.Add(24 * time.Minute).UnixMilli(),
+							TimeLabel:     "09:24:00",
+							TimelineID:    1,
+							ResourcePath:  "node/gke-prod-default-pool-a1b2c3",
+							Title:         "Patch · Condition False",
+							Subtitle:      "+1 / -1 · 2 diff lines",
+							LogTimestamp:  "2026-10-01T09:24:00Z",
+							InsertID:      "audit-node-mempressure-1",
+							RevisionIndex: &revIdx,
+							Lines: []scene.ExcerptLine{
+								{Kind: scene.ExcerptLineKindDeleted, OldLineNum: 4, Text: "  summary: Node Ready=True"},
+								{Kind: scene.ExcerptLineKindAdded, NewLineNum: 4, Text: "  summary: MemoryPressure detected"},
+							},
+							Note: "Node Ready condition flipped to False",
+						},
+					},
+				},
+			},
+			want: &TimelineRenderResult{
+				RenderedCount:   22,
+				TotalMatched:    22,
+				HasMore:         false,
+				ViewStartTimeMs: baseTime.UnixMilli(),
+				ViewEndTimeMs:   baseTime.Add(1 * time.Hour).UnixMilli(),
+			},
+		},
 	}
 
 	for _, tc := range testCases {
-		renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
-		res, err := renderer.RenderTimeline(renderCtx, tc.req)
-		renderCancel()
-		if err != nil {
-			t.Fatalf("%s: RenderTimeline() unexpected error = %v", tc.name, err)
-		}
-		pngCfg, err := png.DecodeConfig(bytes.NewReader(res.PNGBytes))
-		if err != nil {
-			t.Fatalf("%s: png.DecodeConfig() failed: %v", tc.name, err)
-		}
-		if pngCfg.Height <= minHeaderPNGHeight {
-			t.Errorf("%s: captured PNG height = %d, want > %d", tc.name, pngCfg.Height, minHeaderPNGHeight)
-		}
-		if tc.wantPNGWidth > 0 && pngCfg.Width != tc.wantPNGWidth {
-			t.Errorf("%s: captured PNG width = %d, want %d", tc.name, pngCfg.Width, tc.wantPNGWidth)
-		}
-		if tc.wantMinPNGWidth > 0 && pngCfg.Width < tc.wantMinPNGWidth {
-			t.Errorf("%s: captured PNG width = %d, want >= %d", tc.name, pngCfg.Width, tc.wantMinPNGWidth)
-		}
-		if diff := cmp.Diff(tc.want, res, cmpopts.IgnoreFields(TimelineRenderResult{}, "PNGBytes")); diff != "" {
-			t.Errorf("%s: RenderTimeline() result mismatch (-want +got):\n%s", tc.name, diff)
-		}
-	}
+		t.Run(tc.name, func(t *testing.T) {
+			renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
+			defer renderCancel()
 
-	// Renders an annotated overlay containing markers and diff excerpt cards into a valid PNG image.
-	renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
-	defer renderCancel()
-	revIdx := 1
-	annotatedRes, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
-		InspectionID: inspectionID,
-		MaxNodes:     50,
-		Overlay: &scene.Overlay{
-			Palette: []scene.ResolvedPaletteColors{
-				{
-					ID:      "trigger",
-					Main:    "#b45309",
-					OnMain:  "#fafafa",
-					Soft:    "rgba(180, 83, 9, 0.13)",
-					Surface: "#f8eee6",
-				},
-			},
-			Markers: []scene.ResolvedMarker{
-				{
-					ID:        "marker-1",
-					Badge:     "1",
-					Label:     "MemoryPressure detected",
-					Style:     scene.MarkerStylePin,
-					PaletteID: "trigger",
-					TimeMs:    baseTime.Add(24 * time.Minute).UnixMilli(),
-					TimeLabel: "09:24:00",
-				},
-			},
-			Excerpts: []scene.ResolvedExcerptCard{
-				{
-					ID:            "excerpt-1",
-					Kind:          scene.ExcerptKindDiff,
-					Badge:         "E1",
-					PaletteID:     "trigger",
-					TimeMs:        baseTime.Add(24 * time.Minute).UnixMilli(),
-					TimeLabel:     "09:24:00",
-					TimelineID:    1,
-					ResourcePath:  "node/gke-prod-default-pool-a1b2c3",
-					Title:         "Patch · Condition False",
-					Subtitle:      "+1 / -1 · 2 diff lines",
-					LogTimestamp:  "2026-10-01T09:24:00Z",
-					InsertID:      "audit-node-mempressure-1",
-					RevisionIndex: &revIdx,
-					Lines: []scene.ExcerptLine{
-						{Kind: scene.ExcerptLineKindDeleted, OldLineNum: 4, Text: "  summary: Node Ready=True"},
-						{Kind: scene.ExcerptLineKindAdded, NewLineNum: 4, Text: "  summary: MemoryPressure detected"},
-					},
-					Note: "Node Ready condition flipped to False",
-				},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("annotated RenderTimeline() unexpected error = %v", err)
-	}
-	if len(annotatedRes.PNGBytes) < 8 || string(annotatedRes.PNGBytes[:8]) != "\x89PNG\r\n\x1a\n" {
-		t.Fatalf("annotated RenderTimeline() did not return valid PNG header, len=%d", len(annotatedRes.PNGBytes))
-	}
-	pngCfg, err := png.DecodeConfig(bytes.NewReader(annotatedRes.PNGBytes))
-	if err != nil {
-		t.Fatalf("png.DecodeConfig() failed: %v", err)
-	}
-	if pngCfg.Height <= minHeaderPNGHeight {
-		t.Errorf("captured PNG height = %d, want > %d", pngCfg.Height, minHeaderPNGHeight)
+			res, err := renderer.RenderTimeline(renderCtx, tc.req)
+			if err != nil {
+				t.Fatalf("RenderTimeline() unexpected error = %v", err)
+			}
+			pngCfg, err := png.DecodeConfig(bytes.NewReader(res.PNGBytes))
+			if err != nil {
+				t.Fatalf("png.DecodeConfig() failed: %v", err)
+			}
+			if pngCfg.Height <= minHeaderPNGHeight {
+				t.Errorf("captured PNG height = %d, want > %d", pngCfg.Height, minHeaderPNGHeight)
+			}
+			if tc.wantPNGWidth > 0 && pngCfg.Width != tc.wantPNGWidth {
+				t.Errorf("captured PNG width = %d, want %d", pngCfg.Width, tc.wantPNGWidth)
+			}
+			if tc.wantMinPNGWidth > 0 && pngCfg.Width < tc.wantMinPNGWidth {
+				t.Errorf("captured PNG width = %d, want >= %d", pngCfg.Width, tc.wantMinPNGWidth)
+			}
+			if diff := cmp.Diff(tc.want, res, cmpopts.IgnoreFields(TimelineRenderResult{}, "PNGBytes")); diff != "" {
+				t.Errorf("RenderTimeline() result mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 
 	// Returns zero rendered count without capturing a PNG when no timelines match the filter.
-	emptyRes, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
-		InspectionID:  inspectionID,
-		TimelineQuery: `name == "nonexistent-e2e-resource"`,
-		MaxNodes:      50,
+	t.Run("empty query returns zero matched without PNG", func(t *testing.T) {
+		renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
+		defer renderCancel()
+
+		emptyRes, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
+			InspectionID:  inspectionID,
+			TimelineQuery: `name == "nonexistent-e2e-resource"`,
+			MaxNodes:      50,
+		})
+		if err != nil {
+			t.Fatalf("empty RenderTimeline() unexpected error = %v", err)
+		}
+		if emptyRes.RenderedCount != 0 || emptyRes.TotalMatched != 0 || len(emptyRes.PNGBytes) != 0 {
+			t.Errorf("empty RenderTimeline() = (rendered=%d, matched=%d, pngLen=%d), want (0, 0, 0)",
+				emptyRes.RenderedCount, emptyRes.TotalMatched, len(emptyRes.PNGBytes))
+		}
 	})
-	if err != nil {
-		t.Fatalf("empty RenderTimeline() unexpected error = %v", err)
-	}
-	if emptyRes.RenderedCount != 0 || emptyRes.TotalMatched != 0 || len(emptyRes.PNGBytes) != 0 {
-		t.Errorf("empty RenderTimeline() = (rendered=%d, matched=%d, pngLen=%d), want (0, 0, 0)",
-			emptyRes.RenderedCount, emptyRes.TotalMatched, len(emptyRes.PNGBytes))
-	}
 }
