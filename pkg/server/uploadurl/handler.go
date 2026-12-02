@@ -33,7 +33,8 @@ const StatusProcessing = "PROCESSING"
 // errIncompleteBody marks failures caused by a request body shorter than its Content-Length.
 var errIncompleteBody = errors.New("request body ended before Content-Length bytes were received")
 
-// Handler stores files sent to upload URLs. It uses the same persistence and verification path as Web UI uploads.
+// Handler stores files sent to upload URLs.
+// It uses the same persistence and verification path as Web UI uploads.
 type Handler struct {
 	issuer  *Issuer
 	manager *upload.FileParameterUploadManager
@@ -63,13 +64,13 @@ func (h *Handler) ServeUpload(w http.ResponseWriter, r *http.Request, urlToken s
 	size := r.ContentLength
 	switch {
 	case size < 0:
-		writeJSON(w, http.StatusLengthRequired, errorResponse{Error: "the Content-Length header is required"})
+		writeJSON(r.Context(), w, http.StatusLengthRequired, errorResponse{Error: "the Content-Length header is required"})
 		return
 	case size == 0:
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "the file is empty"})
+		writeJSON(r.Context(), w, http.StatusBadRequest, errorResponse{Error: "the file is empty"})
 		return
 	case size > h.issuer.maxSizeBytes:
-		writeJSON(w, http.StatusRequestEntityTooLarge, errorResponse{
+		writeJSON(r.Context(), w, http.StatusRequestEntityTooLarge, errorResponse{
 			Error: fmt.Sprintf("the file is %d bytes, which exceeds the limit of %d bytes", size, h.issuer.maxSizeBytes),
 		})
 		return
@@ -83,29 +84,31 @@ func (h *Handler) ServeUpload(w http.ResponseWriter, r *http.Request, urlToken s
 		if errors.Is(err, ErrExpiredURL) {
 			status = http.StatusGone
 		}
-		writeJSON(w, status, errorResponse{Error: err.Error() + ". Request a new upload URL."})
+		writeJSON(r.Context(), w, status, errorResponse{Error: err.Error() + ". Request a new upload URL."})
 		return
 	}
 
 	// The body of a PUT request carries no file name, so the upload is recorded without one.
 	session, err := h.manager.StartUploadSession(target.uploadTokenID, "", size)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: fmt.Sprintf("failed to start the upload: %v", err)})
+		slog.WarnContext(r.Context(), "failed to start upload session", "uploadTokenID", target.uploadTokenID, "error", err)
+		writeJSON(r.Context(), w, http.StatusInternalServerError, errorResponse{Error: fmt.Sprintf("failed to start the upload: %v", err)})
 		return
 	}
 
 	storedSize, err := h.storeBody(r.Body, session.Token, size)
 	if err != nil {
 		h.recordFailure(r.Context(), session.Token, target.uploadTokenID, err)
-		status := http.StatusInternalServerError
-		if errors.Is(err, errIncompleteBody) {
-			status = http.StatusBadRequest
+		status := http.StatusBadRequest
+		if !errors.Is(err, errIncompleteBody) {
+			status = http.StatusInternalServerError
+			slog.WarnContext(r.Context(), "failed to store uploaded file", "uploadTokenID", target.uploadTokenID, "error", err)
 		}
-		writeJSON(w, status, errorResponse{Error: fmt.Sprintf("failed to store the file: %v", err)})
+		writeJSON(r.Context(), w, status, errorResponse{Error: fmt.Sprintf("failed to store the file: %v", err)})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, uploadResponse{
+	writeJSON(r.Context(), w, http.StatusOK, uploadResponse{
 		FieldID:   target.fieldID,
 		Status:    StatusProcessing,
 		SizeBytes: storedSize,
@@ -114,18 +117,29 @@ func (h *Handler) ServeUpload(w http.ResponseWriter, r *http.Request, urlToken s
 
 // storeBody writes size bytes of body to the upload session in chunks and completes the session.
 func (h *Handler) storeBody(body io.Reader, sessionToken string, size int64) (int64, error) {
-	buf := make([]byte, min(size, h.manager.SuggestedChunkSize()))
+	if body == nil {
+		return 0, fmt.Errorf("%w: request body is nil", errIncompleteBody)
+	}
+	chunkSize := h.manager.SuggestedChunkSize()
+	if chunkSize <= 0 {
+		return 0, fmt.Errorf("invalid suggested chunk size %d", chunkSize)
+	}
+	buf := make([]byte, min(size, chunkSize))
 	for offset := int64(0); offset < size; {
 		n, err := io.ReadFull(body, buf[:min(int64(len(buf)), size-offset)])
 		if err != nil {
 			return 0, fmt.Errorf("%w: %w", errIncompleteBody, err)
 		}
 		if _, err := h.manager.WriteChunk(sessionToken, offset, buf[:n]); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("failed to write upload chunk at offset %d: %w", offset, err)
 		}
 		offset += int64(n)
 	}
-	return h.manager.CompleteUploadSession(sessionToken)
+	completedSize, err := h.manager.CompleteUploadSession(sessionToken)
+	if err != nil {
+		return 0, fmt.Errorf("failed to complete upload session: %w", err)
+	}
+	return completedSize, nil
 }
 
 // recordFailure discards the partial upload and records cause so that the file form shows it.
@@ -139,10 +153,10 @@ func (h *Handler) recordFailure(ctx context.Context, sessionToken string, upload
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
+func writeJSON(ctx context.Context, w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
-		slog.Warn("failed to write the upload response", "error", err)
+		slog.WarnContext(ctx, "failed to write the upload response", "error", err)
 	}
 }

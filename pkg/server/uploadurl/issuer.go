@@ -27,9 +27,9 @@ import (
 const DefaultTTL = 30 * time.Minute
 
 var (
-	// ErrUnknownURL is returned when an upload URL token was never issued or has already been claimed.
+	// ErrUnknownURL indicates that an upload URL token was never issued or has already been claimed.
 	ErrUnknownURL = errors.New("unknown upload URL")
-	// ErrExpiredURL is returned when an upload URL token is used after it expires.
+	// ErrExpiredURL indicates that an upload URL token was used at or after its expiration time.
 	ErrExpiredURL = errors.New("upload URL has expired")
 )
 
@@ -41,11 +41,12 @@ type Grant struct {
 	FieldID string
 	// MaxSizeBytes is the largest file size the URL accepts.
 	MaxSizeBytes int64
-	// ExpiresAt is the time after which the URL rejects uploads.
+	// ExpiresAt is the time at or after which the URL rejects uploads.
 	ExpiresAt time.Time
 }
 
-// Issuer issues upload URLs and claims the URL tokens in them. Each URL is bound to the upload token of one file form field.
+// Issuer issues upload URLs and claims the URL tokens in them.
+// Each URL is bound to the upload token of one file form field.
 type Issuer struct {
 	baseURL      string
 	maxSizeBytes int64
@@ -76,11 +77,11 @@ func NewIssuer(baseURL string, maxSizeBytes int64, ttl time.Duration) *Issuer {
 // Issue returns a new upload URL that stores the file for the upload token uploadTokenID of the file form field fieldID.
 func (i *Issuer) Issue(uploadTokenID, fieldID string) Grant {
 	urlToken := rand.Text()
-	now := time.Now()
-	expiresAt := now.Add(i.ttl)
 
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	now := time.Now()
+	expiresAt := now.Add(i.ttl)
 	// Expired URL tokens can never be used again, so dropping them here keeps the map from growing with every issued URL.
 	for issuedURLToken, target := range i.targetsByURLToken {
 		if !now.Before(target.expiresAt) {
