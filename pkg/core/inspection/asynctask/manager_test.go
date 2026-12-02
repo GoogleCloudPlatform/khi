@@ -55,13 +55,11 @@ func TestAsyncTaskManager_DoAsyncOrGet(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			mgr := NewAsyncTaskManager[string, string]()
 			defer mgr.Close()
 			var workerCalls atomic.Int32
 			var initial, second, final AsyncTaskResult[string]
 
-			// Act.
 			synctest.Test(t, func(t *testing.T) {
 				releaseCh := make(chan struct{})
 				worker := func(ctx context.Context) (string, error) {
@@ -78,7 +76,6 @@ func TestAsyncTaskManager_DoAsyncOrGet(t *testing.T) {
 				final = mgr.DoAsyncOrGet("slot-1", "input-1", nil)
 			})
 
-			// Assert.
 			if diff := cmp.Diff(tc.wantInitial, initial, cmpopts.EquateErrors()); diff != "" {
 				t.Errorf("initial result mismatch (-want +got):\n%s", diff)
 			}
@@ -97,14 +94,12 @@ func TestAsyncTaskManager_DoAsyncOrGet(t *testing.T) {
 
 // TestAsyncTaskManager_CancelOnInputKeyChange verifies that changing inputKey cancels the outdated flight and discards its stale result.
 func TestAsyncTaskManager_CancelOnInputKeyChange(t *testing.T) {
-	// Arrange.
 	mgr := NewAsyncTaskManager[string, string]()
 	defer mgr.Close()
 	var task1Canceled atomic.Bool
 	var task2Ran atomic.Bool
 	var resultB, resultA AsyncTaskResult[string]
 
-	// Act.
 	synctest.Test(t, func(t *testing.T) {
 		task1Started := make(chan struct{})
 		task2Started := make(chan struct{})
@@ -141,7 +136,6 @@ func TestAsyncTaskManager_CancelOnInputKeyChange(t *testing.T) {
 		synctest.Wait()
 	})
 
-	// Assert.
 	if !task1Canceled.Load() {
 		t.Errorf("expected task 1 to be canceled upon input change, but it was not")
 	}
@@ -271,20 +265,17 @@ func TestAsyncTaskManager_ResetAndCancel(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			mgr := NewAsyncTaskManager[string, string]()
 			defer mgr.Close()
 			var canceled atomic.Bool
 			var reRan atomic.Bool
 			var gotCached, gotAfter AsyncTaskResult[string]
 
-			// Act.
 			synctest.Test(t, func(t *testing.T) {
 				releaseCh := make(chan struct{})
 				gotCached, gotAfter = tc.run(mgr, releaseCh, &canceled, &reRan)
 			})
 
-			// Assert.
 			if diff := cmp.Diff(tc.wantCached, gotCached, cmpopts.EquateErrors()); diff != "" {
 				t.Errorf("cached result mismatch (-want +got):\n%s", diff)
 			}
@@ -386,14 +377,12 @@ func TestAsyncTaskManager_DoSyncOrGet(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			mgr := NewAsyncTaskManager[string, string]()
 			defer mgr.Close()
 			var gotVal string
 			var gotErr error
 			var postCall, afterCleanup AsyncTaskResult[string]
 
-			// Act.
 			synctest.Test(t, func(t *testing.T) {
 				releaseCh := make(chan struct{})
 				syncDone := make(chan struct{})
@@ -416,7 +405,6 @@ func TestAsyncTaskManager_DoSyncOrGet(t *testing.T) {
 				afterCleanup = mgr.DoAsyncOrGet("slot-1", "input-1", nil)
 			})
 
-			// Assert.
 			if gotVal != tc.wantVal {
 				t.Errorf("DoSyncOrGet() value = %q, want %q", gotVal, tc.wantVal)
 			}
@@ -435,12 +423,10 @@ func TestAsyncTaskManager_DoSyncOrGet(t *testing.T) {
 
 // TestAsyncTaskManager_Cancel_IdleSlot verifies that canceling an idle or unknown slot is a no-op and preserves cached results.
 func TestAsyncTaskManager_Cancel_IdleSlot(t *testing.T) {
-	// Arrange.
 	mgr := NewAsyncTaskManager[string, string]()
 	defer mgr.Close()
 	var cached AsyncTaskResult[string]
 
-	// Act.
 	synctest.Test(t, func(t *testing.T) {
 		mgr.DoAsyncOrGet("slot-1", "input-1", func(ctx context.Context) (string, error) {
 			return "cached-value", nil
@@ -452,7 +438,6 @@ func TestAsyncTaskManager_Cancel_IdleSlot(t *testing.T) {
 		cached = mgr.DoAsyncOrGet("slot-1", "input-1", nil)
 	})
 
-	// Assert.
 	want := AsyncTaskResult[string]{Status: StatusCompleted, Value: "cached-value"}
 	if diff := cmp.Diff(want, cached, cmpopts.EquateErrors()); diff != "" {
 		t.Errorf("cached result mismatch (-want +got):\n%s", diff)
@@ -514,19 +499,16 @@ func TestAsyncTaskManager_DoSyncOrGet_ContextCancellation(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange.
 			mgr := NewAsyncTaskManager[string, string]()
 			defer mgr.Close()
 			var workerCalls atomic.Int32
 			var gotVal string
 			var gotErr error
 
-			// Act.
 			synctest.Test(t, func(t *testing.T) {
 				gotVal, gotErr = tc.run(mgr, &workerCalls)
 			})
 
-			// Assert.
 			if gotVal != "" {
 				t.Errorf("DoSyncOrGet() value = %q, want empty", gotVal)
 			}
@@ -542,13 +524,11 @@ func TestAsyncTaskManager_DoSyncOrGet_ContextCancellation(t *testing.T) {
 
 // TestAsyncTaskManager_DoSyncOrGet_RestartsAfterReset verifies that DoSyncOrGet restarts and returns the new result when Reset cancels the active flight.
 func TestAsyncTaskManager_DoSyncOrGet_RestartsAfterReset(t *testing.T) {
-	// Arrange.
 	mgr := NewAsyncTaskManager[string, string]()
 	defer mgr.Close()
 	var gotVal string
 	var gotErr error
 
-	// Act.
 	synctest.Test(t, func(t *testing.T) {
 		releaseFirst := make(chan struct{})
 		mgr.DoAsyncOrGet("slot-1", "input-1", func(ctx context.Context) (string, error) {
@@ -571,7 +551,6 @@ func TestAsyncTaskManager_DoSyncOrGet_RestartsAfterReset(t *testing.T) {
 		synctest.Wait()
 	})
 
-	// Assert.
 	if gotErr != nil {
 		t.Fatalf("DoSyncOrGet() unexpected error: %v", gotErr)
 	}
@@ -582,12 +561,10 @@ func TestAsyncTaskManager_DoSyncOrGet_RestartsAfterReset(t *testing.T) {
 
 // TestAsyncTaskManager_CacheIsolationBySlotAndInput verifies that cached results are isolated by both slotKey and inputKey.
 func TestAsyncTaskManager_CacheIsolationBySlotAndInput(t *testing.T) {
-	// Arrange.
 	mgr := NewAsyncTaskManager[string, string]()
 	defer mgr.Close()
 	var sameSlotOtherInput, otherSlotSameInput, finalOtherInput AsyncTaskResult[string]
 
-	// Act.
 	synctest.Test(t, func(t *testing.T) {
 		mgr.DoAsyncOrGet("slot-1", "input-1", func(ctx context.Context) (string, error) {
 			return "val-1", nil
@@ -605,7 +582,6 @@ func TestAsyncTaskManager_CacheIsolationBySlotAndInput(t *testing.T) {
 		finalOtherInput = mgr.DoAsyncOrGet("slot-1", "input-2", nil)
 	})
 
-	// Assert.
 	if diff := cmp.Diff(AsyncTaskResult[string]{Status: StatusRunning}, sameSlotOtherInput, cmpopts.EquateErrors()); diff != "" {
 		t.Errorf("same-slot different-input mismatch (-want +got):\n%s", diff)
 	}
@@ -619,12 +595,10 @@ func TestAsyncTaskManager_CacheIsolationBySlotAndInput(t *testing.T) {
 
 // TestAsyncTaskManager_Close verifies that Close cancels all in-flight tasks, clears all caches, and leaves the manager reusable.
 func TestAsyncTaskManager_Close(t *testing.T) {
-	// Arrange.
 	mgr := NewAsyncTaskManager[string, string]()
 	var inFlightCanceled, reusedInFlightRan atomic.Bool
 	var cachedAfterClose, inFlightAfterClose, reusedCachedFinal, reusedInFlightFinal AsyncTaskResult[string]
 
-	// Act.
 	synctest.Test(t, func(t *testing.T) {
 		releaseCh := make(chan struct{})
 		started := make(chan struct{})
@@ -663,7 +637,6 @@ func TestAsyncTaskManager_Close(t *testing.T) {
 		reusedInFlightFinal = mgr.DoAsyncOrGet("slot-inflight", "input-1", nil)
 	})
 
-	// Assert.
 	if !inFlightCanceled.Load() {
 		t.Errorf("expected in-flight worker context to be canceled by Close")
 	}
@@ -686,13 +659,11 @@ func TestAsyncTaskManager_Close(t *testing.T) {
 
 // TestAsyncTaskManager_CancelsWorkerContextAfterCompletion verifies that normal worker completion cancels workerCtx after caching the result.
 func TestAsyncTaskManager_CancelsWorkerContextAfterCompletion(t *testing.T) {
-	// Arrange.
 	mgr := NewAsyncTaskManager[string, string]()
 	defer mgr.Close()
 	var capturedCtx context.Context
 	var cached AsyncTaskResult[string]
 
-	// Act.
 	synctest.Test(t, func(t *testing.T) {
 		mgr.DoAsyncOrGet("slot-1", "input-1", func(ctx context.Context) (string, error) {
 			capturedCtx = ctx
@@ -702,7 +673,6 @@ func TestAsyncTaskManager_CancelsWorkerContextAfterCompletion(t *testing.T) {
 		cached = mgr.DoAsyncOrGet("slot-1", "input-1", nil)
 	})
 
-	// Assert.
 	wantCached := AsyncTaskResult[string]{Status: StatusCompleted, Value: "done"}
 	if diff := cmp.Diff(wantCached, cached, cmpopts.EquateErrors()); diff != "" {
 		t.Errorf("cached result mismatch (-want +got):\n%s", diff)
@@ -714,7 +684,6 @@ func TestAsyncTaskManager_CancelsWorkerContextAfterCompletion(t *testing.T) {
 
 // TestAsyncTaskManager_ConcurrentAccess verifies race-free concurrent execution across DoAsyncOrGet, DoSyncOrGet, Cancel, Reset, and Close.
 func TestAsyncTaskManager_ConcurrentAccess(t *testing.T) {
-	// Arrange.
 	iterations, workers := 40, 8
 	if testing.Short() {
 		iterations, workers = 10, 4
@@ -723,7 +692,6 @@ func TestAsyncTaskManager_ConcurrentAccess(t *testing.T) {
 	defer mgr.Close()
 	errCh := make(chan error, workers*iterations)
 
-	// Act.
 	var wg sync.WaitGroup
 	for w := range workers {
 		wg.Go(func() {
@@ -735,7 +703,6 @@ func TestAsyncTaskManager_ConcurrentAccess(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 
-	// Assert.
 	for err := range errCh {
 		t.Errorf("unexpected concurrent execution error: %v", err)
 	}
