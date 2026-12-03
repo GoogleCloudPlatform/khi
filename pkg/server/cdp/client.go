@@ -49,9 +49,12 @@ type ScreenshotOptions struct {
 
 // Client manages a single Chrome DevTools Protocol WebSocket connection.
 type Client struct {
-	mu     sync.Mutex
-	ws     *websocket.Conn
-	nextID int
+	mu        sync.Mutex
+	ws        *websocket.Conn
+	rawConn   net.Conn
+	nextID    int
+	closeOnce sync.Once
+	closeErr  error
 }
 
 type request struct {
@@ -99,17 +102,26 @@ func Dial(ctx context.Context, wsURL string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create websocket config: %w", err)
 	}
-	var d net.Dialer
-	rawConn, err := d.DialContext(ctx, "tcp", cfg.Location.Host)
+	var dialer net.Dialer
+	rawConn, err := dialer.DialContext(ctx, "tcp", cfg.Location.Host)
 	if err != nil {
 		return nil, fmt.Errorf("failed to dial CDP tcp endpoint: %w", err)
 	}
-	conn, err := websocket.NewClient(cfg, rawConn)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		_ = rawConn.Close()
 		return nil, fmt.Errorf("failed to establish CDP websocket client: %w", err)
 	}
-	return &Client{ws: conn}, nil
+	unbindDeadline := bindConnContextDeadline(ctx, rawConn)
+	conn, err := websocket.NewClient(cfg, rawConn)
+	unbindDeadline()
+	if err != nil {
+		_ = rawConn.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("failed to establish CDP websocket client: %w (%w)", ctxErr, err)
+		}
+		return nil, fmt.Errorf("failed to establish CDP websocket client: %w", err)
+	}
+	return &Client{ws: conn, rawConn: rawConn}, nil
 }
 
 // Navigate enables the Page and Runtime domains and navigates the page to url.
@@ -216,43 +228,54 @@ func (c *Client) CapturePNGScreenshot(ctx context.Context, opts ScreenshotOption
 	return pngBytes, nil
 }
 
-// Close closes the underlying WebSocket connection.
+// Close closes the underlying WebSocket connection and unblocks any in-flight call.
 func (c *Client) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.ws.Close()
+	c.closeOnce.Do(func() {
+		if c.mu.TryLock() {
+			defer c.mu.Unlock()
+			c.closeErr = c.ws.Close()
+			return
+		}
+		// Close rawConn directly when c.mu is held so Close unblocks a stalled Send without waiting on ws.wio.Lock.
+		c.closeErr = c.rawConn.Close()
+	})
+	return c.closeErr
 }
 
 func (c *Client) call(ctx context.Context, method string, params map[string]any, out any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if err := ctx.Err(); err != nil {
+		return &TransportError{Err: fmt.Errorf("CDP command %s canceled before send: %w", method, err)}
+	}
+
 	c.nextID++
 	reqID := c.nextID
 
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = c.ws.SetDeadline(deadline)
-	}
-	stop := context.AfterFunc(ctx, func() {
-		_ = c.ws.SetDeadline(time.Now())
-	})
-	defer func() {
-		stop()
-		_ = c.ws.SetDeadline(time.Time{})
-	}()
+	unbindDeadline := bindConnContextDeadline(ctx, c.ws)
+	defer unbindDeadline()
 
 	if err := websocket.JSON.Send(c.ws, request{
 		ID:     reqID,
 		Method: method,
 		Params: params,
 	}); err != nil {
-		return &TransportError{Err: fmt.Errorf("failed to send CDP command %s: %w", method, err)}
+		return wrapTransportError(ctx, "send CDP command", method, err)
 	}
 
+	resp, err := c.receiveResponseLocked(ctx, method, reqID)
+	if err != nil {
+		return err
+	}
+	return decodeCallResponse(method, resp, out)
+}
+
+func (c *Client) receiveResponseLocked(ctx context.Context, method string, reqID int) (response, error) {
 	for {
 		var raw string
 		if err := websocket.Message.Receive(c.ws, &raw); err != nil {
-			return &TransportError{Err: fmt.Errorf("failed to receive CDP response for %s: %w", method, err)}
+			return response{}, wrapTransportError(ctx, "receive CDP response for", method, err)
 		}
 		var resp response
 		if err := json.Unmarshal([]byte(raw), &resp); err != nil {
@@ -261,14 +284,40 @@ func (c *Client) call(ctx context.Context, method string, params map[string]any,
 		if resp.ID != reqID {
 			continue
 		}
-		if resp.Error != nil {
-			return fmt.Errorf("CDP command %s failed (%d): %s", method, resp.Error.Code, resp.Error.Message)
-		}
-		if out != nil && len(resp.Result) > 0 {
-			if err := json.Unmarshal(resp.Result, out); err != nil {
-				return fmt.Errorf("failed to unmarshal CDP result for %s: %w", method, err)
-			}
-		}
-		return nil
+		return resp, nil
 	}
+}
+
+func bindConnContextDeadline(ctx context.Context, conn interface{ SetDeadline(time.Time) error }) func() {
+	afterDone := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(afterDone)
+		_ = conn.SetDeadline(time.Now())
+	})
+	return func() {
+		// Wait for AfterFunc and clear the deadline only when ctx fired, ensuring ctx.Err() happens-before SetDeadline and skipping syscalls on uncanceled calls.
+		if !stop() {
+			<-afterDone
+			_ = conn.SetDeadline(time.Time{})
+		}
+	}
+}
+
+func wrapTransportError(ctx context.Context, action string, method string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return &TransportError{Err: fmt.Errorf("failed to %s %s: %w (%w)", action, method, ctxErr, err)}
+	}
+	return &TransportError{Err: fmt.Errorf("failed to %s %s: %w", action, method, err)}
+}
+
+func decodeCallResponse(method string, resp response, out any) error {
+	if resp.Error != nil {
+		return fmt.Errorf("CDP command %s failed (%d): %s", method, resp.Error.Code, resp.Error.Message)
+	}
+	if out != nil && len(resp.Result) > 0 {
+		if err := json.Unmarshal(resp.Result, out); err != nil {
+			return fmt.Errorf("failed to unmarshal CDP result for %s: %w", method, err)
+		}
+	}
+	return nil
 }
