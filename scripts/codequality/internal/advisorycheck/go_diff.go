@@ -375,7 +375,7 @@ func detectOrphanTestFile(in goFileInput) (rule.QAItem, bool) {
 	}
 	item := makeAdvisoryItem(checkOrphanTestFile, in.relPath, 1, baseName, fmt.Sprintf("new test file %s has no matching %s", baseName, path.Base(siblingProd)))
 	item.Evidence = map[string]any{"expected_sibling": siblingProd}
-	item.ReviewPrompt = "Confirm whether this standalone *_test.go file is intentional (integration/contract suite) rather than splitting tests away from <A>.go to game test_file_code_lines."
+	item.ReviewPrompt = "Confirm whether this standalone *_test.go file is intentional (integration/contract suite) rather than splitting tests away from its matching <A>.go file (see Test File Naming in .agents/rules/go-coding-rule.md)."
 	return item, true
 }
 
