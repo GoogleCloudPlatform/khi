@@ -1,0 +1,82 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+edition = "2023";
+
+package api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1;apiv1";
+
+// AccessTokenSource identifies which credential mechanism KHI uses for Google Cloud API calls.
+enum AccessTokenSource {
+  // Unspecified credential source.
+  ACCESS_TOKEN_SOURCE_UNSPECIFIED = 0;
+
+  // Uses Google Cloud Application Default Credentials (ADC).
+  ACCESS_TOKEN_SOURCE_ADC = 1;
+
+  // Uses interactive browser OAuth 2.0 credentials configured via --oauth-* flags.
+  ACCESS_TOKEN_SOURCE_OAUTH = 2;
+
+  // Uses a runtime override access token submitted via AccessTokenService.
+  ACCESS_TOKEN_SOURCE_OVERRIDE = 3;
+}
+
+// UpdateAccessTokenRequest supplies a raw OAuth2 access token to override default Google Cloud credentials.
+message UpdateAccessTokenRequest {
+  // Raw OAuth2 access token string (for example, from `gcloud auth print-access-token`).
+  // Leading and trailing whitespace and newlines are trimmed by the server.
+  string access_token = 1;
+}
+
+// UpdateAccessTokenResponse confirms that the override access token was stored.
+message UpdateAccessTokenResponse {}
+
+// ClearAccessTokenRequest removes the runtime override access token and reverts to default credentials.
+message ClearAccessTokenRequest {}
+
+// ClearAccessTokenResponse confirms that the override access token was cleared.
+message ClearAccessTokenResponse {}
+
+// GetAccessTokenStatusRequest queries the current non-secret credential state of the server.
+message GetAccessTokenStatusRequest {}
+
+// GetAccessTokenStatusResponse reports the active credential source without exposing raw token material.
+message GetAccessTokenStatusResponse {
+  // True when a runtime override access token is currently active.
+  bool is_overridden = 1;
+
+  // Credential source currently used for Google Cloud API calls.
+  AccessTokenSource active_source = 2;
+
+  // Default credential source configured at server startup (ADC or OAuth).
+  AccessTokenSource default_source = 3;
+
+  // Timestamp when the current override access token was last updated. Unset when not overridden.
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+// AccessTokenService manages a process-wide runtime Google Cloud OAuth2 access token override.
+service AccessTokenService {
+  // Stores a runtime OAuth2 access token that overrides the default ADC or OAuth credentials.
+  rpc UpdateAccessToken(UpdateAccessTokenRequest) returns (UpdateAccessTokenResponse);
+
+  // Removes the active runtime override access token and reverts to the configured default credentials.
+  rpc ClearAccessToken(ClearAccessTokenRequest) returns (ClearAccessTokenResponse);
+
+  // Returns non-secret metadata describing the active credential source and last override update time.
+  rpc GetAccessTokenStatus(GetAccessTokenStatusRequest) returns (GetAccessTokenStatusResponse);
+}

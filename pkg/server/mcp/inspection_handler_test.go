@@ -139,7 +139,7 @@ func TestInspectionHandler_SummaryGolden(t *testing.T) {
 	typedmap.Set(md, summary.MetadataKey, c)
 	typedmap.Set(md, inspectionmetadata.FilterVocabularyMetadataKey, vocab)
 
-	got, err := NewInspectionHandler(nil, nil).renderSummary("2026-09-24-0130-a1b2", md.AsReadonly())
+	got, err := NewInspectionHandler(nil, nil, "").renderSummary("2026-09-24-0130-a1b2", md.AsReadonly())
 	if err != nil {
 		t.Fatalf("renderSummary() error: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestInspectionHandler_SummaryGolden(t *testing.T) {
 		mdWithoutVocab := typedmap.NewTypedMap()
 		typedmap.Set(mdWithoutVocab, inspectionmetadata.HeaderMetadataKey, header)
 		typedmap.Set(mdWithoutVocab, summary.MetadataKey, c)
-		gotWithoutVocab, err := NewInspectionHandler(nil, nil).renderSummary("2026-09-24-0130-a1b2", mdWithoutVocab.AsReadonly())
+		gotWithoutVocab, err := NewInspectionHandler(nil, nil, "").renderSummary("2026-09-24-0130-a1b2", mdWithoutVocab.AsReadonly())
 		if err != nil {
 			t.Fatalf("renderSummary() without filter vocabulary error: %v", err)
 		}
@@ -196,7 +196,7 @@ func TestInspectionHandler_E2E(t *testing.T) {
 	}
 
 	// This test does not call request_file_upload.
-	handler := NewInspectionHandler(server, nil)
+	handler := NewInspectionHandler(server, nil, "")
 	mcpServer := NewServer(handler)
 
 	mux := http.NewServeMux()

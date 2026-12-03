@@ -390,7 +390,7 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 	mux.HandleFunc("PUT /api/v1/file-upload/{urlToken}", func(w http.ResponseWriter, r *http.Request) {
 		uploadHandler.ServeUpload(w, r, r.PathValue("urlToken"))
 	})
-	mux.Handle("/mcp", NewServer(NewInspectionHandler(server, issuer)).HTTPHandler())
+	mux.Handle("/mcp", NewServer(NewInspectionHandler(server, issuer, "")).HTTPHandler())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)

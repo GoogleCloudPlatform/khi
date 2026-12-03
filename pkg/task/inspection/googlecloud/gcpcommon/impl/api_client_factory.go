@@ -16,6 +16,7 @@ package gcpcommon_impl
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
@@ -26,12 +27,14 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// apiClientFactoryTask is a task to inject googlecloud.ClientFactory to the later tasks. The instance is singleton in an inspection and the instance is cached on inspection cache after the first generation.
+// apiClientFactoryTask is a task to inject googlecloud.ClientFactory to the later tasks. The instance is cached per inspection and credential version.
 var apiClientFactoryTask = inspectiontaskbase.DefineCachedTask(gcpcommon.APIClientFactoryTaskID, func(b *coretask.Binder) inspectiontaskbase.CachedTaskSpec[*googlecloud.ClientFactory] {
 	opts := coretask.Use(b, gcpcommon.APIClientFactoryOptionsTaskID.Ref())
 	return inspectiontaskbase.CachedTaskSpec[*googlecloud.ClientFactory]{
 		InputDigest: func(ctx context.Context) string {
-			// The client is created once per inspection because options are not expected to change.
+			if versionProvider, err := khictx.GetValue(ctx, gcpcommon.APIClientAuthVersionProviderContextKey); err == nil && versionProvider != nil {
+				return fmt.Sprintf("singleton:%d", versionProvider())
+			}
 			return "singleton"
 		},
 		Compute: func(ctx context.Context) (*googlecloud.ClientFactory, error) {

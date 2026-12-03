@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
+	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
 	tasktest "github.com/GoogleCloudPlatform/khi/pkg/core/task/test"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
@@ -88,5 +89,44 @@ func TestAPIClientFactoryTask(t *testing.T) {
 			}
 		})
 	}
+}
 
+// TestAPIClientFactoryTask_RebuildsOnAuthVersionChange verifies that apiClientFactoryTask reuses the cached factory while auth version is unchanged and rebuilds it when the version increments.
+func TestAPIClientFactoryTask_RebuildsOnAuthVersionChange(t *testing.T) {
+	var authVersion uint64
+	optionCallCount := 0
+	mockOption := func(_ *googlecloud.ClientFactory) error {
+		optionCallCount++
+		return nil
+	}
+
+	ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+	ctx = khictx.WithValue(ctx, gcpcommon.APIClientAuthVersionProviderContextKey, func() uint64 {
+		return authVersion
+	})
+	givenOpts := tasktest.Given(gcpcommon.APIClientFactoryOptionsTaskID.Ref(), []googlecloud.ClientFactoryOption{mockOption})
+
+	first, _, err := inspectiontest.Run(t, ctx, apiClientFactoryTask, inspectioncore.TaskModeDryRun, map[string]any{}, givenOpts)
+	if err != nil {
+		t.Fatalf("first Run() unexpected error: %v", err)
+	}
+	second, _, err := inspectiontest.Run(t, ctx, apiClientFactoryTask, inspectioncore.TaskModeDryRun, map[string]any{}, givenOpts)
+	if err != nil {
+		t.Fatalf("second Run() unexpected error: %v", err)
+	}
+	if first != second {
+		t.Error("expected cached ClientFactory instance when auth version is unchanged")
+	}
+
+	authVersion++
+	third, _, err := inspectiontest.Run(t, ctx, apiClientFactoryTask, inspectioncore.TaskModeDryRun, map[string]any{}, givenOpts)
+	if err != nil {
+		t.Fatalf("third Run() unexpected error: %v", err)
+	}
+	if third == first {
+		t.Error("expected a rebuilt ClientFactory instance after auth version incremented")
+	}
+	if optionCallCount != 2 {
+		t.Errorf("optionCallCount = %d, want 2", optionCallCount)
+	}
 }
