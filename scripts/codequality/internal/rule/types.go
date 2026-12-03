@@ -52,6 +52,8 @@ const (
 	RuleDeferUnlockBeforeLock RuleID = "defer_unlock_before_lock"
 	// RuleAAAPhaseComment forbids standalone Arrange, Act, or Assert phase-label comments inside test functions or blocks.
 	RuleAAAPhaseComment RuleID = "aaa_phase_comment"
+	// RuleSameLineStatements requires each statement inside a block to start on its own line.
+	RuleSameLineStatements RuleID = "same_line_statements"
 	// RuleFuncUncoveredLines bounds uncovered substantive executable lines in touched production functions.
 	RuleFuncUncoveredLines RuleID = "func_uncovered_lines"
 	// RuleFuncSurvivingMutants bounds surviving mutants in touched production functions.
@@ -256,6 +258,15 @@ var ruleSpecs = []RuleSpec{
 		AllowedCategories: nil,
 		Why:               "Standalone // Arrange, // Act, and // Assert phase labels add noise because blank lines already separate test phases.",
 		Fix:               "Remove the standalone phase-label comment and separate test phases with blank lines (keep comments only for non-obvious setup or invariants).",
+	},
+	{
+		ID:                RuleSameLineStatements,
+		Stage:             StageAST,
+		Label:             "Multiple statements on one line",
+		DefaultLimit:      0,
+		AllowedCategories: nil,
+		Why:               "Placing multiple statements on the same line compresses control flow and hides individual side effects during review.",
+		Fix:               "Place each statement on its own line inside a multi-line block for readability.",
 	},
 	{
 		ID:                RuleFuncUncoveredLines,

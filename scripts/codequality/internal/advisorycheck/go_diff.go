@@ -176,6 +176,11 @@ func analyzeChangedGoFile(in goFileInput) []rule.QAItem {
 	var items []rule.QAItem
 	items = append(items, detectGoCommentSuppressions(targetFset, targetFile, baseFset, baseFile, in)...)
 	items = append(items, detectGoClosureSliceIndirection(targetFset, targetFile, baseFile, in)...)
+	var baseCompositeCounts map[string]int
+	if baseFile != nil {
+		baseCompositeCounts = collectFileSingleLineCompositeLitCounts(baseFset, baseFile, in.baseSrc)
+	}
+	items = append(items, detectGoSingleLineCompositeLits(targetFset, targetFile, baseCompositeCounts, in)...)
 	if !gotestutil.IsTargetGoTestFile(in.relPath) {
 		var baseNilCounts map[string]map[paramNilKey]int
 		if baseFile != nil {
@@ -195,6 +200,7 @@ func analyzeChangedGoFile(in goFileInput) []rule.QAItem {
 	items = append(items, detectGoTestSkips(targetFset, targetFile, baseFile, in)...)
 	items = append(items, detectGoTestSleeps(targetFset, targetFile, baseFset, baseFile, in)...)
 	items = append(items, detectGoTestDiscardCalls(targetFset, targetFile, baseFset, baseFile, in)...)
+	items = append(items, detectGoCompoundTestAsserts(targetFset, targetFile, baseFile, in)...)
 	return items
 }
 

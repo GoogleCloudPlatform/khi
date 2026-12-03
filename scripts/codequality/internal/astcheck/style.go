@@ -34,6 +34,7 @@ const (
 var fileStyleRules = []rule.RuleID{
 	rule.RuleMultilineStringEscape,
 	rule.RuleDeferUnlockBeforeLock,
+	rule.RuleSameLineStatements,
 }
 
 // StyleIssue records a single mechanical Go style or lock-safety defect in a parsed file.
@@ -107,6 +108,7 @@ func filterStyleIssuesByRule(issues []StyleIssue, ruleID rule.RuleID) []StyleIss
 func analyzeFileStyleIssues(fset *token.FileSet, file *ast.File) []StyleIssue {
 	formatLits := collectFormatStringLiterals(file)
 	issues := detectMultilineStringEscapes(fset, file, formatLits)
+	issues = append(issues, detectSameLineStatements(fset, file)...)
 	for _, decl := range file.Decls {
 		fd, ok := decl.(*ast.FuncDecl)
 		if !ok || fd.Body == nil {
