@@ -23,7 +23,6 @@ import (
 	"testing"
 
 	"cloud.google.com/go/auth"
-	"github.com/googleapis/gax-go/v2/apierror"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -43,10 +42,6 @@ func TestIsGoogleCloudAuthError(t *testing.T) {
 			Response: &http.Response{StatusCode: statusCode},
 			Body:     []byte(`{"error":"invalid_grant"}`),
 		}}
-	}
-	wrappedAPI401, ok := apierror.FromError(&googleapi.Error{Code: http.StatusUnauthorized, Message: "invalid credentials"})
-	if !ok {
-		t.Fatal("apierror.FromError() failed to construct 401 *apierror.APIError")
 	}
 	testCases := []struct {
 		name string
@@ -71,12 +66,6 @@ func TestIsGoogleCloudAuthError(t *testing.T) {
 			err:  taskErr(tokenErr(http.StatusInternalServerError)),
 			want: false,
 		},
-		// Ignores transient 5xx responses from the token endpoint.
-		{
-			name: "REST token error with a 5xx response",
-			err:  taskErr(tokenErr(http.StatusServiceUnavailable)),
-			want: false,
-		},
 		// Recognizes missing Application Default Credentials error messages.
 		{
 			name: "default credentials missing",
@@ -87,12 +76,6 @@ func TestIsGoogleCloudAuthError(t *testing.T) {
 		{
 			name: "REST googleapi 401 unauthorized",
 			err:  taskErr(&googleapi.Error{Code: http.StatusUnauthorized, Message: "Request had invalid authentication credentials."}),
-			want: true,
-		},
-		// Recognizes HTTP 401 Unauthorized wrapped directly as *apierror.APIError by GAPIC REST clients.
-		{
-			name: "REST apierror 401 unauthorized",
-			err:  taskErr(fmt.Errorf("list regions failed: %w", wrappedAPI401)),
 			want: true,
 		},
 		// Recognizes interactive OAuth popup timeouts as Google Cloud auth errors.

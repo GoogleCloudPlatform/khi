@@ -59,11 +59,7 @@ func isGoogleCloudAuthError(err error) bool {
 		tokenErr.Response.StatusCode >= http.StatusBadRequest && tokenErr.Response.StatusCode < http.StatusInternalServerError {
 		return true
 	}
-	// GAPIC REST clients wrap HTTP 401 responses (such as expired override access tokens) in *apierror.APIError.
-	var apiErr *apierror.APIError
-	if errors.As(err, &apiErr) && apiErr.HTTPCode() == http.StatusUnauthorized {
-		return true
-	}
+	// GAPIC REST clients surface HTTP 401 responses (such as expired override access tokens) as *googleapi.Error or *apierror.APIError.
 	if parsed, ok := apierror.ParseError(err, false); ok && parsed.HTTPCode() == http.StatusUnauthorized {
 		return true
 	}

@@ -221,17 +221,13 @@ func (s *OAuthServer) showAndTrackPopup(authURL string) func() {
 		}
 	}()
 
-	var popupID string
-	for ev := range events {
-		if ev.Type == popup.PopupEventTypeOpened && ev.Form != nil && ev.Form.GetOauthLogin().GetAuthUrl() == authURL {
-			popupID = ev.Form.GetId()
-			break
-		}
-	}
+	popupID := waitForPopupOpen(events, popupDone, authURL)
 	unsubscribe()
 
 	return func() {
-		_ = popup.Instance.DismissActivePopup(popupID)
+		if popupID != "" {
+			_ = popup.Instance.DismissActivePopup(popupID)
+		}
 		<-popupDone
 	}
 }
@@ -303,6 +299,23 @@ func (o *oauthTokenPopup) Answer(_ context.Context, _ *apiv1.SubmitPopupAnswerRe
 // Exchange implements tokenExchanger.
 func (d *defaultTokenExchanger) Exchange(ctx context.Context, code string) (*oauth2.Token, error) {
 	return d.oauthConfig.Exchange(ctx, code)
+}
+
+// waitForPopupOpen waits until the popup for authURL opens or ShowPopup exits, returning its popup ID or an empty string.
+func waitForPopupOpen(events <-chan popup.PopupEvent, popupDone <-chan struct{}, authURL string) string {
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return ""
+			}
+			if ev.Type == popup.PopupEventTypeOpened && ev.Form.GetOauthLogin().GetAuthUrl() == authURL {
+				return ev.Form.GetId()
+			}
+		case <-popupDone:
+			return ""
+		}
+	}
 }
 
 // handleErrorRedirect checks for OAuth error parameters in the redirect URL. If an error is found, it sends an HTTP 400 Bad Request response and returns true.

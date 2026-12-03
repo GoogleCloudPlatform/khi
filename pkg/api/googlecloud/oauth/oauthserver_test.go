@@ -630,3 +630,63 @@ func expectAsyncToken(t *testing.T, ch <-chan asyncTokenResult, wantAccessToken 
 		t.Errorf("AccessToken = %q, want %q", res.tok.AccessToken, wantAccessToken)
 	}
 }
+
+// TestWaitForPopupOpen verifies that waiting for the OAuth popup handles early termination and ignores unrelated events.
+func TestWaitForPopupOpen(t *testing.T) {
+	const wantURL = "https://accounts.google.com/o/oauth2/auth?state=target"
+
+	testCases := []struct {
+		name   string
+		setup  func(events chan popup.PopupEvent, popupDone chan struct{})
+		wantID string
+	}{
+		// Ignores non-open events even with matching URL and open events for other URLs before returning the matching popup ID.
+		{
+			name: "returns popup ID after ignoring dismissed and other-URL events",
+			setup: func(events chan popup.PopupEvent, _ chan struct{}) {
+				events <- popup.PopupEvent{
+					Type: popup.PopupEventTypeDismissed,
+					Form: newoauthTokenPopup(wantURL).BuildProtoForm("popup-dismissed"),
+				}
+				events <- popup.PopupEvent{
+					Type: popup.PopupEventTypeOpened,
+					Form: newoauthTokenPopup("https://accounts.google.com/o/oauth2/auth?state=other").BuildProtoForm("popup-other"),
+				}
+				events <- popup.PopupEvent{
+					Type: popup.PopupEventTypeOpened,
+					Form: newoauthTokenPopup(wantURL).BuildProtoForm("popup-target"),
+				}
+			},
+			wantID: "popup-target",
+		},
+		// Exits cleanly without blocking when ShowPopup returns early and closes popupDone.
+		{
+			name: "returns empty string when popupDone closes early",
+			setup: func(_ chan popup.PopupEvent, popupDone chan struct{}) {
+				close(popupDone)
+			},
+			wantID: "",
+		},
+		// Exits cleanly when the popup event subscriber stream closes before any matching popup opens.
+		{
+			name: "returns empty string when events channel closes",
+			setup: func(events chan popup.PopupEvent, _ chan struct{}) {
+				close(events)
+			},
+			wantID: "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			events := make(chan popup.PopupEvent, 4)
+			popupDone := make(chan struct{})
+			tc.setup(events, popupDone)
+
+			gotID := waitForPopupOpen(events, popupDone, wantURL)
+			if gotID != tc.wantID {
+				t.Errorf("waitForPopupOpen() = %q, want %q", gotID, tc.wantID)
+			}
+		})
+	}
+}

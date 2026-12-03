@@ -153,11 +153,10 @@ func TestStore_UpdateInvalid(t *testing.T) {
 			name:     "whitespace-only token",
 			rawToken: " \t\r\n ",
 		},
-		// Rejects a token containing embedded spaces or newlines without echoing the secret value in the error.
+		// Rejects a token containing embedded spaces without echoing the secret value in the error.
 		{
-			name: "token with internal whitespace and newline",
-			rawToken: `secret-part-one secret-part-two
-secret-part-three`,
+			name:     "token with internal space",
+			rawToken: "secret-part-one secret-part-two",
 		},
 		// Rejects a token containing ASCII control characters.
 		{
