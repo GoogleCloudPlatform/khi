@@ -38,8 +38,15 @@ func TestTransportError(t *testing.T) {
 	sentinel := errors.New("socket broken")
 	err := &TransportError{Err: fmt.Errorf("wrapped: %w", sentinel)}
 
-	if gotMsg, gotUnwrapped := err.Error(), err.Unwrap(); gotMsg != "wrapped: socket broken" || !errors.Is(gotUnwrapped, sentinel) {
-		t.Errorf("TransportError = (%q, %v), want (%q, %v)", gotMsg, gotUnwrapped, "wrapped: socket broken", sentinel)
+	gotMsg := err.Error()
+	gotUnwrapped := err.Unwrap()
+
+	wantMsg := "wrapped: socket broken"
+	if gotMsg != wantMsg {
+		t.Errorf("Error() = %q, want %q", gotMsg, wantMsg)
+	}
+	if !errors.Is(gotUnwrapped, sentinel) {
+		t.Errorf("Unwrap() = %v, want errors.Is(%v)", gotUnwrapped, sentinel)
 	}
 }
 
@@ -52,13 +59,30 @@ func TestDial_ErrorsAndHandshakeCancel(t *testing.T) {
 		wantErrIs     error
 	}{
 		// Fails fast when the WebSocket URL cannot be parsed.
-		{name: "invalid WebSocket URL", mode: "bad-url", wantErrSubstr: "failed to create websocket config"},
+		{
+			name:          "invalid WebSocket URL",
+			mode:          "bad-url",
+			wantErrSubstr: "failed to create websocket config",
+		},
 		// Fails TCP dial against an already closed listener address.
-		{name: "unreachable TCP port", mode: "closed-port", wantErrSubstr: "failed to dial CDP tcp endpoint"},
+		{
+			name:          "unreachable TCP port",
+			mode:          "closed-port",
+			wantErrSubstr: "failed to dial CDP tcp endpoint",
+		},
 		// Fails WebSocket handshake when the server replies with HTTP 200 instead of 101.
-		{name: "non-101 HTTP response", mode: "http-200", wantErrSubstr: "establish CDP websocket client"},
+		{
+			name:          "non-101 HTTP response",
+			mode:          "http-200",
+			wantErrSubstr: "establish CDP websocket client",
+		},
 		// Unblocks a stalled WebSocket handshake after receiving the upgrade request when ctx is canceled.
-		{name: "canceled context unblocks stalled handshake", mode: "stalled", wantErrSubstr: "establish CDP websocket client", wantErrIs: context.Canceled},
+		{
+			name:          "canceled context unblocks stalled handshake",
+			mode:          "stalled",
+			wantErrSubstr: "establish CDP websocket client",
+			wantErrIs:     context.Canceled,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -80,70 +104,278 @@ func TestDial_ErrorsAndHandshakeCancel(t *testing.T) {
 	}
 }
 
-// TestClient_EvaluateAndProtocolErrors verifies Evaluate edge cases, protocol/decode errors, and frame filtering.
-func TestClient_EvaluateAndProtocolErrors(t *testing.T) {
+// TestClient_Evaluate_AwaitPromiseAndNilOut verifies Evaluate sends awaitPromise=true and succeeds with a nil destination.
+func TestClient_Evaluate_AwaitPromiseAndNilOut(t *testing.T) {
+	server, client := startFakeCDPClient(t, fakeCDPOptions{})
+
+	err := client.Evaluate(context.Background(), "Promise.resolve()", true, nil)
+
+	if err != nil {
+		t.Fatalf("Evaluate() unexpected error = %v", err)
+	}
+	wantRequests := []recordedCDPRequest{
+		{
+			Method: "Runtime.evaluate",
+			Params: map[string]any{
+				"expression":    "Promise.resolve()",
+				"awaitPromise":  true,
+				"returnByValue": true,
+			},
+		},
+	}
+	if diff := cmp.Diff(wantRequests, server.snapshotRequests()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestClient_Evaluate_UndefinedLeavesOutUntouched verifies Evaluate preserves out when JavaScript returns undefined.
+func TestClient_Evaluate_UndefinedLeavesOutUntouched(t *testing.T) {
+	opts := fakeCDPOptions{
+		staticResult: map[string]any{
+			"result": map[string]any{},
+		},
+	}
+	_, client := startFakeCDPClient(t, opts)
+	out := 99
+
+	err := client.Evaluate(context.Background(), "undefined", false, &out)
+
+	if err != nil {
+		t.Fatalf("Evaluate() unexpected error = %v", err)
+	}
+	if out != 99 {
+		t.Errorf("Evaluate() out = %d, want 99", out)
+	}
+}
+
+// TestClient_Evaluate_Exceptions verifies JavaScript exception formatting prefers description over text without wrapping as TransportError.
+func TestClient_Evaluate_Exceptions(t *testing.T) {
 	testCases := []struct {
 		name          string
-		opts          fakeCDPOptions
-		act           func(ctx context.Context, client *Client) (int, error)
-		wantOut       int
+		expression    string
+		staticResult  map[string]any
 		wantErrSubstr string
-		wantRequests  []recordedCDPRequest
 	}{
-		// Sends awaitPromise=true and succeeds when out is nil.
-		{name: "Evaluate with awaitPromise and nil out", act: func(ctx context.Context, c *Client) (int, error) {
-			return 0, c.Evaluate(ctx, "Promise.resolve()", true, nil)
-		}, wantRequests: []recordedCDPRequest{{Method: "Runtime.evaluate", Params: map[string]any{"expression": "Promise.resolve()", "awaitPromise": true, "returnByValue": true}}}},
-		// Leaves out unchanged without error when JavaScript evaluates to undefined (empty value).
-		{name: "Evaluate undefined leaves out untouched", opts: fakeCDPOptions{staticResult: map[string]any{"result": map[string]any{}}}, act: evalIntCall("undefined", 99), wantOut: 99},
-		// Leaves non-nil out unchanged without error when the CDP response omits the result field.
-		{name: "omitted CDP result leaves out untouched", opts: fakeCDPOptions{omitResult: true}, act: evalIntCall("1", 99), wantOut: 99},
-		// Returns an unmarshal error (non-TransportError) when the CDP result field is not a JSON object.
-		{name: "non-object CDP result returns unmarshal error", opts: fakeCDPOptions{staticResult: "not-an-object"}, act: evalIntCall("1", 0), wantErrSubstr: "failed to unmarshal CDP result for Runtime.evaluate"},
 		// Prefers ExceptionDetails.Exception.Description over Text and does not wrap as TransportError.
-		{name: "Evaluate exception prefers description", opts: fakeCDPOptions{staticResult: map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught", "exception": map[string]any{"description": "ReferenceError: missingVar"}}}}, act: func(ctx context.Context, c *Client) (int, error) { return 0, c.Evaluate(ctx, "missingVar", false, nil) }, wantErrSubstr: "ReferenceError: missingVar"},
+		{
+			name:       "prefers exception description",
+			expression: "missingVar",
+			staticResult: map[string]any{
+				"exceptionDetails": map[string]any{
+					"text": "Uncaught",
+					"exception": map[string]any{
+						"description": "ReferenceError: missingVar",
+					},
+				},
+			},
+			wantErrSubstr: "ReferenceError: missingVar",
+		},
 		// Falls back to ExceptionDetails.Text when Exception.Description is absent.
-		{name: "Evaluate exception falls back to text", opts: fakeCDPOptions{staticResult: map[string]any{"exceptionDetails": map[string]any{"text": "SyntaxError: unexpected token"}}}, act: func(ctx context.Context, c *Client) (int, error) { return 0, c.Evaluate(ctx, "{", false, nil) }, wantErrSubstr: "SyntaxError: unexpected token"},
-		// Returns a decode error (non-TransportError) when out type mismatches the JSON value.
-		{name: "Evaluate decode mismatch", opts: fakeCDPOptions{staticResult: map[string]any{"result": map[string]any{"value": "not-an-int"}}}, act: evalIntCall("'x'", 0), wantErrSubstr: "failed to decode evaluation result"},
-		// Skips malformed JSON frames and unmatched-ID events before accepting the matching response.
-		{name: "call skips malformed and non-matching frames", opts: fakeCDPOptions{prependNoise: true, staticResult: map[string]any{"result": map[string]any{"value": 7}}}, act: evalIntCall("3+4", 0), wantOut: 7},
-		// Surfaces CDP protocol errors as non-TransportError failures.
-		{name: "CDP protocol error", opts: fakeCDPOptions{errCode: -32000, errMsg: "target closed"}, act: func(ctx context.Context, c *Client) (int, error) { return 0, c.SetTimezoneOverride(ctx, "UTC") }, wantErrSubstr: "CDP command Emulation.setTimezoneOverride failed (-32000): target closed"},
-		// Returns a decode error when screenshot response contains invalid base64.
-		{name: "CapturePNGScreenshot invalid base64", opts: fakeCDPOptions{staticResult: map[string]any{"data": "!!!not-base64!!!"}}, act: func(ctx context.Context, c *Client) (int, error) {
-			_, err := c.CapturePNGScreenshot(ctx, ScreenshotOptions{})
-			return 0, err
-		}, wantErrSubstr: "failed to decode screenshot PNG data"},
-		// Omits the media key from Emulation.setEmulatedMedia when media is empty.
-		{name: "SetEmulatedMedia omits empty media", act: func(ctx context.Context, c *Client) (int, error) {
-			return 0, c.SetEmulatedMedia(ctx, "", []EmulatedMediaFeature{{Name: "prefers-color-scheme", Value: "dark"}})
-		}, wantRequests: []recordedCDPRequest{{Method: "Emulation.setEmulatedMedia", Params: map[string]any{"features": []any{map[string]any{"name": "prefers-color-scheme", "value": "dark"}}}}}},
-		// Stops Navigate immediately when Runtime.enable returns a CDP error.
-		{name: "Navigate stops on Runtime.enable error", opts: fakeCDPOptions{errMethod: "Runtime.enable", errCode: -32000, errMsg: "runtime disabled"}, act: func(ctx context.Context, c *Client) (int, error) { return 0, c.Navigate(ctx, "http://127.0.0.1/") }, wantErrSubstr: "runtime disabled", wantRequests: []recordedCDPRequest{{Method: "Page.enable"}, {Method: "Runtime.enable"}}},
-		// Stops AddScriptToEvaluateOnNewDocument immediately when Page.enable returns a CDP error.
-		{name: "AddScriptToEvaluateOnNewDocument stops on Page.enable error", opts: fakeCDPOptions{errMethod: "Page.enable", errCode: -32000, errMsg: "page disabled"}, act: func(ctx context.Context, c *Client) (int, error) {
-			return 0, c.AddScriptToEvaluateOnNewDocument(ctx, "1;")
-		}, wantErrSubstr: "page disabled", wantRequests: []recordedCDPRequest{{Method: "Page.enable"}}},
+		{
+			name:       "falls back to exception text",
+			expression: "{",
+			staticResult: map[string]any{
+				"exceptionDetails": map[string]any{
+					"text": "SyntaxError: unexpected token",
+				},
+			},
+			wantErrSubstr: "SyntaxError: unexpected token",
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			server, client := startFakeCDPClient(t, tc.opts)
+			_, client := startFakeCDPClient(t, fakeCDPOptions{staticResult: tc.staticResult})
 
-			gotOut, err := tc.act(context.Background(), client)
+			err := client.Evaluate(context.Background(), tc.expression, false, nil)
 
-			if (err != nil) != (tc.wantErrSubstr != "") || (tc.wantErrSubstr != "" && !strings.Contains(err.Error(), tc.wantErrSubstr)) {
-				t.Fatalf("error = %v, want substring %q", err, tc.wantErrSubstr)
+			assertNonTransportError(t, err, tc.wantErrSubstr)
+		})
+	}
+}
+
+// TestClient_Evaluate_DecodeMismatch verifies Evaluate returns a non-TransportError when out does not match the JSON value type.
+func TestClient_Evaluate_DecodeMismatch(t *testing.T) {
+	opts := fakeCDPOptions{
+		staticResult: map[string]any{
+			"result": map[string]any{
+				"value": "not-an-int",
+			},
+		},
+	}
+	_, client := startFakeCDPClient(t, opts)
+	out := 0
+
+	err := client.Evaluate(context.Background(), "'x'", false, &out)
+
+	assertNonTransportError(t, err, "failed to decode evaluation result")
+	if out != 0 {
+		t.Errorf("Evaluate() out = %d, want 0", out)
+	}
+}
+
+// TestClient_Call_FrameFilteringAndOmittedResult verifies call skips noisy frames and leaves out unchanged when result is omitted.
+func TestClient_Call_FrameFilteringAndOmittedResult(t *testing.T) {
+	testCases := []struct {
+		name       string
+		opts       fakeCDPOptions
+		expression string
+		initOut    int
+		wantOut    int
+	}{
+		// Leaves non-nil out unchanged without error when the CDP response omits the result field.
+		{
+			name:       "omitted CDP result leaves out untouched",
+			opts:       fakeCDPOptions{omitResult: true},
+			expression: "1",
+			initOut:    99,
+			wantOut:    99,
+		},
+		// Skips malformed JSON frames and unmatched-ID events before accepting the matching response.
+		{
+			name: "skips malformed and non-matching frames",
+			opts: fakeCDPOptions{
+				prependNoise: true,
+				staticResult: map[string]any{
+					"result": map[string]any{
+						"value": 7,
+					},
+				},
+			},
+			expression: "3+4",
+			initOut:    0,
+			wantOut:    7,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, client := startFakeCDPClient(t, tc.opts)
+			out := tc.initOut
+
+			err := client.Evaluate(context.Background(), tc.expression, false, &out)
+
+			if err != nil {
+				t.Fatalf("Evaluate() unexpected error = %v", err)
 			}
-			var transportErr *TransportError
-			if errors.As(err, &transportErr) || gotOut != tc.wantOut {
-				t.Errorf("gotOut=%d want %d, isTransport=%v want false (err=%v)", gotOut, tc.wantOut, errors.As(err, &transportErr), err)
-			}
-			if diff := cmp.Diff(tc.wantRequests, server.snapshotRequests()); tc.wantRequests != nil && diff != "" {
-				t.Errorf("requests mismatch (-want +got):\n%s", diff)
+			if out != tc.wantOut {
+				t.Errorf("Evaluate() out = %d, want %d", out, tc.wantOut)
 			}
 		})
+	}
+}
+
+// TestClient_Call_NonObjectResult verifies call returns a non-TransportError unmarshal failure when result is not a JSON object.
+func TestClient_Call_NonObjectResult(t *testing.T) {
+	_, client := startFakeCDPClient(t, fakeCDPOptions{staticResult: "not-an-object"})
+	out := 0
+
+	err := client.Evaluate(context.Background(), "1", false, &out)
+
+	assertNonTransportError(t, err, "failed to unmarshal CDP result for Runtime.evaluate")
+	if out != 0 {
+		t.Errorf("Evaluate() out = %d, want 0", out)
+	}
+}
+
+// TestClient_Call_ProtocolError verifies CDP protocol errors surface with code and message as non-TransportError failures.
+func TestClient_Call_ProtocolError(t *testing.T) {
+	opts := fakeCDPOptions{
+		errCode: -32000,
+		errMsg:  "target closed",
+	}
+	_, client := startFakeCDPClient(t, opts)
+
+	err := client.SetTimezoneOverride(context.Background(), "UTC")
+
+	assertNonTransportError(t, err, "CDP command Emulation.setTimezoneOverride failed (-32000): target closed")
+}
+
+// TestClient_CapturePNGScreenshot_InvalidBase64 verifies CapturePNGScreenshot returns a non-TransportError on invalid base64 data.
+func TestClient_CapturePNGScreenshot_InvalidBase64(t *testing.T) {
+	opts := fakeCDPOptions{
+		staticResult: map[string]any{
+			"data": "!!!not-base64!!!",
+		},
+	}
+	_, client := startFakeCDPClient(t, opts)
+
+	_, err := client.CapturePNGScreenshot(context.Background(), ScreenshotOptions{})
+
+	assertNonTransportError(t, err, "failed to decode screenshot PNG data")
+}
+
+// TestClient_SetEmulatedMedia_OmitsEmptyMedia verifies SetEmulatedMedia omits the media key when media is empty.
+func TestClient_SetEmulatedMedia_OmitsEmptyMedia(t *testing.T) {
+	server, client := startFakeCDPClient(t, fakeCDPOptions{})
+	features := []EmulatedMediaFeature{
+		{
+			Name:  "prefers-color-scheme",
+			Value: "dark",
+		},
+	}
+
+	err := client.SetEmulatedMedia(context.Background(), "", features)
+
+	if err != nil {
+		t.Fatalf("SetEmulatedMedia() unexpected error = %v", err)
+	}
+	wantRequests := []recordedCDPRequest{
+		{
+			Method: "Emulation.setEmulatedMedia",
+			Params: map[string]any{
+				"features": []any{
+					map[string]any{
+						"name":  "prefers-color-scheme",
+						"value": "dark",
+					},
+				},
+			},
+		},
+	}
+	if diff := cmp.Diff(wantRequests, server.snapshotRequests()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestClient_Navigate_StopsOnRuntimeEnableError verifies Navigate stops before Page.navigate when Runtime.enable fails.
+func TestClient_Navigate_StopsOnRuntimeEnableError(t *testing.T) {
+	opts := fakeCDPOptions{
+		errMethod: "Runtime.enable",
+		errCode:   -32000,
+		errMsg:    "runtime disabled",
+	}
+	server, client := startFakeCDPClient(t, opts)
+
+	err := client.Navigate(context.Background(), "http://127.0.0.1/")
+
+	assertNonTransportError(t, err, "runtime disabled")
+	wantRequests := []recordedCDPRequest{
+		{Method: "Page.enable"},
+		{Method: "Runtime.enable"},
+	}
+	if diff := cmp.Diff(wantRequests, server.snapshotRequests()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestClient_AddScriptToEvaluateOnNewDocument_StopsOnPageEnableError verifies AddScriptToEvaluateOnNewDocument stops when Page.enable fails.
+func TestClient_AddScriptToEvaluateOnNewDocument_StopsOnPageEnableError(t *testing.T) {
+	opts := fakeCDPOptions{
+		errMethod: "Page.enable",
+		errCode:   -32000,
+		errMsg:    "page disabled",
+	}
+	server, client := startFakeCDPClient(t, opts)
+
+	err := client.AddScriptToEvaluateOnNewDocument(context.Background(), "1;")
+
+	assertNonTransportError(t, err, "page disabled")
+	wantRequests := []recordedCDPRequest{
+		{Method: "Page.enable"},
+	}
+	if diff := cmp.Diff(wantRequests, server.snapshotRequests()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -155,9 +387,17 @@ func TestClient_ContextCancelAndSubsequentReuse(t *testing.T) {
 		wantRequestCount int
 	}{
 		// Rejects a pre-canceled context before sending any WebSocket frame.
-		{name: "pre-canceled before send", preCancel: true, wantRequestCount: 0},
+		{
+			name:             "pre-canceled before send",
+			preCancel:        true,
+			wantRequestCount: 0,
+		},
 		// Interrupts a blocked Receive immediately when ctx is canceled in flight.
-		{name: "canceled while awaiting response", preCancel: false, wantRequestCount: 1},
+		{
+			name:             "canceled while awaiting response",
+			preCancel:        false,
+			wantRequestCount: 1,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -168,14 +408,23 @@ func TestClient_ContextCancelAndSubsequentReuse(t *testing.T) {
 			if tc.preCancel {
 				cancel()
 			} else {
-				go func() { <-received; cancel() }()
+				go func() {
+					<-received
+					cancel()
+				}()
 			}
 
 			err := client.Evaluate(ctx, "1", false, nil)
 
 			var transportErr *TransportError
-			if !errors.As(err, &transportErr) || !errors.Is(err, context.Canceled) || len(server.snapshotRequests()) != tc.wantRequestCount {
-				t.Errorf("Evaluate() err=%v reqs=%d, want *TransportError(Canceled) reqs=%d", err, len(server.snapshotRequests()), tc.wantRequestCount)
+			if !errors.As(err, &transportErr) {
+				t.Errorf("Evaluate() error = %v, want *TransportError", err)
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Evaluate() error = %v, want errors.Is(context.Canceled)", err)
+			}
+			if gotRequests := len(server.snapshotRequests()); gotRequests != tc.wantRequestCount {
+				t.Errorf("recorded request count = %d, want %d", gotRequests, tc.wantRequestCount)
 			}
 		})
 	}
@@ -190,12 +439,24 @@ func TestClient_ContextDeadlineAndReset(t *testing.T) {
 		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Minute))
 		t.Cleanup(cancel)
 
-		var first, second int
+		var first int
 		err1 := client.Evaluate(ctx, "21 * 2", false, &first)
+
+		if err1 != nil {
+			t.Fatalf("first Evaluate() unexpected error = %v", err1)
+		}
+		if first != 42 {
+			t.Errorf("first Evaluate() = %d, want 42", first)
+		}
+
+		var second int
 		err2 := client.Evaluate(context.Background(), "21 * 2", false, &second)
 
-		if err1 != nil || err2 != nil || first != 42 || second != 42 {
-			t.Errorf("Evaluate() = ((%d, %v), (%d, %v)), want ((42, nil), (42, nil))", first, err1, second, err2)
+		if err2 != nil {
+			t.Fatalf("second Evaluate() unexpected error = %v", err2)
+		}
+		if second != 42 {
+			t.Errorf("second Evaluate() = %d, want 42", second)
 		}
 	})
 
@@ -207,8 +468,11 @@ func TestClient_ContextDeadlineAndReset(t *testing.T) {
 			cancel()
 
 			var transportErr *TransportError
-			if !errors.As(err, &transportErr) || !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("Evaluate() err = %v, want *TransportError wrapping context.DeadlineExceeded", err)
+			if !errors.As(err, &transportErr) {
+				t.Fatalf("Evaluate() error = %v, want *TransportError", err)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Evaluate() error = %v, want errors.Is(context.DeadlineExceeded)", err)
 			}
 		}
 	})
@@ -219,13 +483,23 @@ func TestClient_CloseUnblocksInFlightCall(t *testing.T) {
 	_, client, inFlight := startBlockedCDPClient(t)
 	callErrCh := make(chan error, 1)
 
-	go func() { callErrCh <- client.Evaluate(context.Background(), "1", false, nil) }()
+	go func() {
+		callErrCh <- client.Evaluate(context.Background(), "1", false, nil)
+	}()
 	<-inFlight
-	closeErr1, callErr, closeErr2 := client.Close(), <-callErrCh, client.Close()
+	closeErr1 := client.Close()
+	callErr := <-callErrCh
+	closeErr2 := client.Close()
 
+	if closeErr1 != nil {
+		t.Errorf("first Close() unexpected error = %v", closeErr1)
+	}
+	if closeErr2 != nil {
+		t.Errorf("second Close() unexpected error = %v", closeErr2)
+	}
 	var transportErr *TransportError
-	if closeErr1 != nil || closeErr2 != nil || !errors.As(callErr, &transportErr) {
-		t.Errorf("Close/Evaluate = (%v, %v, %v), want (nil, nil, *TransportError)", closeErr1, closeErr2, callErr)
+	if !errors.As(callErr, &transportErr) {
+		t.Errorf("Evaluate() error = %v, want *TransportError", callErr)
 	}
 }
 
@@ -240,14 +514,41 @@ func TestClient_CloseUnblocksBlockedSend(t *testing.T) {
 
 	callErrCh := make(chan error, 1)
 	payload := strings.Repeat("A", 16*1024*1024)
-	go func() { callErrCh <- client.Evaluate(context.Background(), payload, false, nil) }()
+	go func() {
+		callErrCh <- client.Evaluate(context.Background(), payload, false, nil)
+	}()
 
 	<-sendStarted
-	closeErr1, callErr, closeErr2 := client.Close(), <-callErrCh, client.Close()
+	closeErr1 := client.Close()
+	callErr := <-callErrCh
+	closeErr2 := client.Close()
 
+	if closeErr1 != nil {
+		t.Errorf("first Close() unexpected error = %v", closeErr1)
+	}
+	if closeErr2 != nil {
+		t.Errorf("second Close() unexpected error = %v", closeErr2)
+	}
 	var transportErr *TransportError
-	if closeErr1 != nil || closeErr2 != nil || !errors.As(callErr, &transportErr) || !strings.Contains(callErr.Error(), "send CDP command") {
-		t.Errorf("Close/Evaluate = (%v, %v, %v), want (nil, nil, *TransportError during send)", closeErr1, closeErr2, callErr)
+	if !errors.As(callErr, &transportErr) {
+		t.Fatalf("Evaluate() error = %v, want *TransportError", callErr)
+	}
+	if !strings.Contains(callErr.Error(), "send CDP command") {
+		t.Errorf("Evaluate() error = %v, want substring %q", callErr, "send CDP command")
+	}
+}
+
+func assertNonTransportError(t *testing.T, err error, wantSubstr string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected error containing %q, got nil", wantSubstr)
+	}
+	if !strings.Contains(err.Error(), wantSubstr) {
+		t.Errorf("error = %v, want substring %q", err, wantSubstr)
+	}
+	var transportErr *TransportError
+	if errors.As(err, &transportErr) {
+		t.Errorf("error = %v (%T), want non-TransportError", err, err)
 	}
 }
 
@@ -257,45 +558,59 @@ func runCancelRaceReuseTest(t *testing.T) {
 		iterations = 10
 	}
 	gates := make(chan [2]chan struct{}, 1)
-	_, client := startFakeCDPClient(t, fakeCDPOptions{beforeReply: func(string) {
-		select {
-		case pair := <-gates:
-			close(pair[0])
-			<-pair[1]
-		default:
-		}
-	}})
+	opts := fakeCDPOptions{
+		beforeReply: func(string) {
+			select {
+			case pair := <-gates:
+				close(pair[0])
+				<-pair[1]
+			default:
+			}
+		},
+	}
+	_, client := startFakeCDPClient(t, opts)
 
-	for i := 0; i < iterations; i++ {
-		seen, release := make(chan struct{}), make(chan struct{})
+	for range iterations {
+		seen := make(chan struct{})
+		release := make(chan struct{})
 		gates <- [2]chan struct{}{seen, release}
 		ctx, cancel := context.WithCancel(context.Background())
-		go func() { <-seen; close(release); cancel() }()
+		go func() {
+			<-seen
+			close(release)
+			cancel()
+		}()
 		if err := client.Evaluate(ctx, "1", false, nil); err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatalf("raced Evaluate() unexpected error = %v", err)
 		}
 	}
 
 	var got int
-	if err := client.Evaluate(context.Background(), "21 * 2", false, &got); err != nil || got != 42 {
-		t.Fatalf("subsequent Evaluate() = (%d, %v), want (42, nil)", got, err)
+	if err := client.Evaluate(context.Background(), "21 * 2", false, &got); err != nil {
+		t.Fatalf("subsequent Evaluate() unexpected error = %v", err)
 	}
-}
-
-func evalIntCall(expr string, init int) func(context.Context, *Client) (int, error) {
-	return func(ctx context.Context, c *Client) (int, error) {
-		out := init
-		err := c.Evaluate(ctx, expr, false, &out)
-		return out, err
+	if got != 42 {
+		t.Fatalf("subsequent Evaluate() = %d, want 42", got)
 	}
 }
 
 func startBlockedCDPClient(t *testing.T) (*fakeCDPServer, *Client, <-chan struct{}) {
 	t.Helper()
-	received, release := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() { close(release) })
+	received := make(chan struct{})
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		close(release)
+	})
 	var once sync.Once
-	server, client := startFakeCDPClient(t, fakeCDPOptions{beforeReply: func(string) { once.Do(func() { close(received) }); <-release }})
+	opts := fakeCDPOptions{
+		beforeReply: func(string) {
+			once.Do(func() {
+				close(received)
+			})
+			<-release
+		},
+	}
+	server, client := startFakeCDPClient(t, opts)
 	return server, client, received
 }
 
@@ -305,7 +620,9 @@ func setupDialFailure(t *testing.T, mode string) (context.Context, string) {
 		return context.Background(), "://bad-url"
 	}
 	if mode == "http-200" {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
 		t.Cleanup(srv.Close)
 		return context.Background(), "ws" + strings.TrimPrefix(srv.URL, "http") + "/devtools/page/1"
 	}
@@ -323,12 +640,14 @@ func setupDialFailure(t *testing.T, mode string) (context.Context, string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		if conn, err := ln.Accept(); err == nil {
-			closeInCleanup(t, conn)
-			var buf [1]byte
-			_, _ = conn.Read(buf[:])
-			cancel()
+		conn, err := ln.Accept()
+		if err != nil {
+			return
 		}
+		closeInCleanup(t, conn)
+		var buf [1]byte
+		_, _ = conn.Read(buf[:])
+		cancel()
 	}()
 	return ctx, "ws://" + ln.Addr().String() + "/devtools/page/1"
 }
@@ -339,8 +658,11 @@ func startStalledSendWebSocketServer(t *testing.T) (string, <-chan struct{}) {
 	if err != nil {
 		t.Fatalf("net.Listen() error = %v", err)
 	}
-	sendStarted, done := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() { <-done })
+	sendStarted := make(chan struct{})
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		<-done
+	})
 	closeInCleanup(t, ln)
 
 	go func() {
