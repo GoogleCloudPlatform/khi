@@ -25,6 +25,7 @@ var testFileStyleRules = []rule.RuleID{
 	rule.RuleMultilineStringEscape,
 	rule.RuleDeferUnlockBeforeLock,
 	rule.RuleAAAPhaseComment,
+	rule.RuleSameLineStatements,
 }
 
 type funcBodySpan struct {
