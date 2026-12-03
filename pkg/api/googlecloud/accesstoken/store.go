@@ -24,14 +24,8 @@ import (
 	"golang.org/x/oauth2"
 )
 
-var (
-	// ErrInvalidAccessToken indicates that a submitted access token is empty or contains whitespace or control characters.
-	ErrInvalidAccessToken = errors.New("access token must not be empty or contain whitespace or control characters")
-
-	errNoOverrideToken = errors.New("no runtime override access token is currently set")
-
-	_ oauth2.TokenSource = (*storeTokenSource)(nil)
-)
+// ErrInvalidAccessToken indicates that a submitted access token is empty or contains whitespace or control characters.
+var ErrInvalidAccessToken = errors.New("access token must not be empty or contain whitespace or control characters")
 
 // Status describes the non-secret runtime state of an access token override store.
 type Status struct {
@@ -51,10 +45,6 @@ type Store struct {
 	version   uint64
 	updatedCh chan struct{}
 	nowFunc   func() time.Time
-}
-
-type storeTokenSource struct {
-	store *Store
 }
 
 // NewStore creates an empty Store ready to accept runtime access token overrides.
@@ -128,20 +118,6 @@ func (s *Store) Snapshot() (*oauth2.Token, bool, <-chan struct{}) {
 		AccessToken: s.token,
 		TokenType:   "Bearer",
 	}, true, s.updatedCh
-}
-
-// TokenSource returns an oauth2.TokenSource that reads the latest override token from s on each call.
-func (s *Store) TokenSource() oauth2.TokenSource {
-	return &storeTokenSource{store: s}
-}
-
-// Token implements oauth2.TokenSource by returning the active override token or an error when cleared.
-func (ts *storeTokenSource) Token() (*oauth2.Token, error) {
-	tok, overridden, _ := ts.store.Snapshot()
-	if !overridden {
-		return nil, errNoOverrideToken
-	}
-	return tok, nil
 }
 
 // sanitizeAndValidate trims outer whitespace and rejects empty strings or tokens containing internal whitespace or control characters.

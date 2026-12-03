@@ -27,13 +27,12 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// TestStore_InitialState verifies that a newly created Store reports no active override and rejects token fetches.
+// TestStore_InitialState verifies that a newly created Store reports no active override and initializes its update channel.
 func TestStore_InitialState(t *testing.T) {
 	store := NewStore()
 
 	gotStatus := store.Status()
 	gotToken, gotOverridden, gotCh := store.Snapshot()
-	tsToken, tsErr := store.TokenSource().Token()
 
 	wantStatus := Status{
 		Overridden: false,
@@ -51,9 +50,6 @@ func TestStore_InitialState(t *testing.T) {
 	}
 	if gotCh == nil {
 		t.Error("Snapshot() returned nil update channel, want non-nil")
-	}
-	if tsToken != nil || !errors.Is(tsErr, errNoOverrideToken) {
-		t.Errorf("TokenSource().Token() = (%v, %v), want (nil, %v)", tsToken, tsErr, errNoOverrideToken)
 	}
 }
 
@@ -190,7 +186,7 @@ func TestStore_UpdateInvalid(t *testing.T) {
 	}
 }
 
-// TestStore_OverwriteAndClear verifies token replacement, version advancement, Clear idempotency, and TokenSource behavior.
+// TestStore_OverwriteAndClear verifies token replacement, version advancement, Clear idempotency, and Snapshot behavior.
 func TestStore_OverwriteAndClear(t *testing.T) {
 	t1 := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	t2 := t1.Add(5 * time.Minute)
@@ -198,7 +194,6 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 
 	store := NewStore()
 	store.nowFunc = func() time.Time { return currentTime }
-	ts := store.TokenSource()
 
 	// Clearing an already-empty store is a no-op and does not bump Version.
 	store.Clear()
@@ -209,9 +204,9 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 	if err := store.Update("tok-1"); err != nil {
 		t.Fatalf("Update(tok-1) unexpected error: %v", err)
 	}
-	tok1, err := ts.Token()
-	if err != nil {
-		t.Fatalf("TokenSource().Token() after first update error: %v", err)
+	tok1, overridden1, chBeforeSecond := store.Snapshot()
+	if !overridden1 {
+		t.Fatal("Snapshot() overridden = false after first update, want true")
 	}
 	if diff := cmp.Diff(&oauth2.Token{AccessToken: "tok-1", TokenType: "Bearer"}, tok1, cmpopts.IgnoreUnexported(oauth2.Token{})); diff != "" {
 		t.Errorf("first token mismatch (-want +got):\n%s", diff)
@@ -219,7 +214,6 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 
 	// Overwriting replaces the token, updates UpdatedAt, and advances Version.
 	currentTime = t2
-	_, _, chBeforeSecond := store.Snapshot()
 	if err := store.Update("tok-2"); err != nil {
 		t.Fatalf("Update(tok-2) unexpected error: %v", err)
 	}
@@ -228,9 +222,9 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 	default:
 		t.Error("second Update() did not close previous update channel")
 	}
-	tok2, err := ts.Token()
-	if err != nil {
-		t.Fatalf("TokenSource().Token() after second update error: %v", err)
+	tok2, overridden2, _ := store.Snapshot()
+	if !overridden2 {
+		t.Fatal("Snapshot() overridden = false after second update, want true")
 	}
 	if diff := cmp.Diff(&oauth2.Token{AccessToken: "tok-2", TokenType: "Bearer"}, tok2, cmpopts.IgnoreUnexported(oauth2.Token{})); diff != "" {
 		t.Errorf("second token mismatch (-want +got):\n%s", diff)
@@ -248,14 +242,14 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 		t.Errorf("Status() changed after invalid Update (-want +got):\n%s", diff)
 	}
 
-	// Clear removes override, resets UpdatedAt, increments Version, and causes TokenSource to fail.
+	// Clear removes override, resets UpdatedAt, increments Version, and clears Snapshot.
 	store.Clear()
 	wantClearedStatus := Status{Overridden: false, UpdatedAt: time.Time{}, Version: 3}
 	if diff := cmp.Diff(wantClearedStatus, store.Status()); diff != "" {
 		t.Errorf("Status() after Clear() mismatch (-want +got):\n%s", diff)
 	}
-	if _, err := ts.Token(); !errors.Is(err, errNoOverrideToken) {
-		t.Errorf("TokenSource().Token() after Clear() error = %v, want %v", err, errNoOverrideToken)
+	if tok, overridden, _ := store.Snapshot(); overridden || tok != nil {
+		t.Errorf("Snapshot() after Clear() = (%v, %v), want (nil, false)", tok, overridden)
 	}
 
 	// Repeated Clear is idempotent and does not advance Version further.
@@ -265,7 +259,7 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 	}
 }
 
-// TestStore_ConcurrentAccess verifies race-free concurrent Update, Clear, Status, Snapshot, and TokenSource calls.
+// TestStore_ConcurrentAccess verifies race-free concurrent Update, Clear, Status, Version, and Snapshot calls.
 func TestStore_ConcurrentAccess(t *testing.T) {
 	iterations, workers := 200, 16
 	if testing.Short() {
@@ -273,7 +267,6 @@ func TestStore_ConcurrentAccess(t *testing.T) {
 	}
 
 	store := NewStore()
-	ts := store.TokenSource()
 	var wg sync.WaitGroup
 
 	for w := range workers {
@@ -289,7 +282,6 @@ func TestStore_ConcurrentAccess(t *testing.T) {
 				_ = store.Status()
 				_ = store.Version()
 				_, _, _ = store.Snapshot()
-				_, _ = ts.Token()
 			}
 		}(w)
 	}

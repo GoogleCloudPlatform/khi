@@ -15,11 +15,13 @@
 package options
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
+	htransport "google.golang.org/api/transport/http"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
@@ -33,6 +35,12 @@ type mockTokenSource struct{}
 func (m *mockTokenSource) Token() (*oauth2.Token, error) {
 	return &oauth2.Token{},
 		nil
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 // nonProjectContainer is a dummy implementation of ResourceContainer for testing.
@@ -238,7 +246,7 @@ func TestOAuth(t *testing.T) {
 	}
 }
 
-// TestAccessTokenOverride verifies that AccessTokenOverride injects a TokenSource option only while an override token is active.
+// TestAccessTokenOverride verifies that AccessTokenOverride injects a ClientOptions modifier only when an override token is active at factory creation time.
 func TestAccessTokenOverride(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -273,19 +281,6 @@ func TestAccessTokenOverride(t *testing.T) {
 			},
 			wantCount: 1,
 		},
-		// Adds no client options after an active override is cleared.
-		{
-			name: "cleared override store",
-			makeStore: func(t *testing.T) *accesstoken.Store {
-				store := accesstoken.NewStore()
-				if err := store.Update("override-token"); err != nil {
-					t.Fatalf("store.Update() unexpected error: %v", err)
-				}
-				store.Clear()
-				return store
-			},
-			wantCount: 0,
-		},
 	}
 
 	for _, tc := range testCases {
@@ -295,16 +290,74 @@ func TestAccessTokenOverride(t *testing.T) {
 			if err := AccessTokenOverride(store)(&factory); err != nil {
 				t.Fatalf("AccessTokenOverride() unexpected error: %v", err)
 			}
+			if len(factory.ClientOptions) != tc.wantCount {
+				t.Fatalf("len(factory.ClientOptions) = %d, want %d", len(factory.ClientOptions), tc.wantCount)
+			}
+			if tc.wantCount == 0 {
+				return
+			}
 
 			opts, err := factory.ClientOptions[0](nil, googlecloud.Project("any-project"))
-
 			if err != nil {
 				t.Fatalf("client option modifier unexpected error: %v", err)
 			}
-			if len(opts) != tc.wantCount {
-				t.Errorf("len(opts) = %d, want %d", len(opts), tc.wantCount)
+			if len(opts) != 1 {
+				t.Errorf("len(opts) = %d, want 1", len(opts))
 			}
 		})
+	}
+}
+
+// TestAccessTokenOverride_SnapshotsAtFactoryCreation verifies that an existing ClientFactory keeps the override token captured at construction time even after later store updates or clears.
+func TestAccessTokenOverride_SnapshotsAtFactoryCreation(t *testing.T) {
+	store := accesstoken.NewStore()
+	if err := store.Update("tok-1"); err != nil {
+		t.Fatalf("store.Update(tok-1) unexpected error: %v", err)
+	}
+
+	factory := googlecloud.ClientFactory{}
+	if err := AccessTokenOverride(store)(&factory); err != nil {
+		t.Fatalf("AccessTokenOverride() unexpected error: %v", err)
+	}
+
+	// Mutating and clearing the store must not change or break clients created by the existing factory.
+	if err := store.Update("tok-2"); err != nil {
+		t.Fatalf("store.Update(tok-2) unexpected error: %v", err)
+	}
+	store.Clear()
+
+	opts, err := factory.ClientOptions[0](nil, googlecloud.Project("any-project"))
+	if err != nil {
+		t.Fatalf("client option modifier unexpected error: %v", err)
+	}
+	var gotAuthHeader string
+	rt, err := htransport.NewTransport(t.Context(), roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		gotAuthHeader = req.Header.Get("Authorization")
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	}), opts...)
+	if err != nil {
+		t.Fatalf("htransport.NewTransport() unexpected error: %v", err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com", nil)
+	if err != nil {
+		t.Fatalf("http.NewRequestWithContext() unexpected error: %v", err)
+	}
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip() unexpected error after store.Clear(): %v", err)
+	}
+	_ = resp.Body.Close()
+	if gotAuthHeader != "Bearer tok-1" {
+		t.Errorf("Authorization header = %q, want %q", gotAuthHeader, "Bearer tok-1")
+	}
+
+	// A new factory constructed after Clear falls back to native ADC by adding no ClientOptions.
+	factoryAfterClear := googlecloud.ClientFactory{}
+	if err := AccessTokenOverride(store)(&factoryAfterClear); err != nil {
+		t.Fatalf("AccessTokenOverride() after clear unexpected error: %v", err)
+	}
+	if len(factoryAfterClear.ClientOptions) != 0 {
+		t.Errorf("len(factoryAfterClear.ClientOptions) = %d, want 0", len(factoryAfterClear.ClientOptions))
 	}
 }
 

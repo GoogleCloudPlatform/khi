@@ -71,18 +71,23 @@ func OAuth(server *oauth.OAuthServer) googlecloud.ClientFactoryOption {
 	})
 }
 
-// AccessTokenOverride returns a googlecloud.ClientFactoryOption that injects the store's TokenSource
-// only while a runtime override token is active, preserving native ADC behavior when unset.
+// AccessTokenOverride returns a googlecloud.ClientFactoryOption that snapshots the active runtime override token
+// when the ClientFactory is constructed and injects it via oauth2.StaticTokenSource, preserving native ADC behavior when unset.
 func AccessTokenOverride(store *accesstoken.Store) googlecloud.ClientFactoryOption {
-	return fromClientFactoryOptionsModifier(func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+	return func(s *googlecloud.ClientFactory) error {
 		if store == nil {
-			return opts, nil
+			return nil
 		}
-		if _, overridden, _ := store.Snapshot(); overridden {
-			opts = append(opts, option.WithTokenSource(store.TokenSource()))
+		tok, overridden, _ := store.Snapshot()
+		if !overridden {
+			return nil
 		}
-		return opts, nil
-	})
+		staticSource := oauth2.StaticTokenSource(tok)
+		s.ClientOptions = append(s.ClientOptions, func(opts []option.ClientOption, _ googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+			return append(opts, option.WithTokenSource(staticSource)), nil
+		})
+		return nil
+	}
 }
 
 // QuotaProject returns a googlecloud.ClientFactoryOption that configures the client to use the specified quota project.
