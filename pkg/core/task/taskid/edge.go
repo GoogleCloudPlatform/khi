@@ -133,25 +133,26 @@ func NewDefaultFanInConfig() DependencyConfig {
 }
 
 // ApplyReferenceOption applies a ReferenceOption to a DependencyConfig.
-func ApplyReferenceOption(c *DependencyConfig, opt ReferenceOption) {
-	opt.applyReference(c)
+func ApplyReferenceOption(cfg *DependencyConfig, opt ReferenceOption) {
+	opt.applyReference(cfg)
 }
 
 // ApplyFanInOption applies a FanInOption to a DependencyConfig.
-func ApplyFanInOption(c *DependencyConfig, opt FanInOption) {
-	opt.applyFanIn(c)
+// It panics if opt specifies ScopeAll, which is not supported for fan-in dependencies.
+func ApplyFanInOption(cfg *DependencyConfig, opt FanInOption) {
+	opt.applyFanIn(cfg)
 }
 
-func (s DependencyScope) applyReference(c *DependencyConfig) {
+func (s DependencyScope) applyReference(cfg *DependencyConfig) {
 	if s == ScopeUnspecified {
 		return
 	}
-	c.Scope = s
+	cfg.Scope = s
 }
 
-func (s DependencyScope) applyFanIn(c *DependencyConfig) {
+func (s DependencyScope) applyFanIn(cfg *DependencyConfig) {
 	if s == ScopeAll {
 		panic("ScopeAll is not supported for fan-in dependencies")
 	}
-	s.applyReference(c)
+	s.applyReference(cfg)
 }

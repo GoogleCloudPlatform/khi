@@ -12,6 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package taskid defines task identifiers, references, and dependency edge descriptors for the task DAG.
+//
+// Tasks use a dual-ID model consisting of a TaskImplementationID and a TaskReference.
+// A TaskImplementationID is formatted as "ReferenceID#ImplementationHash", where ReferenceID
+// identifies the task contract and ImplementationHash identifies a specific implementation
+// (for example, "foo.bar#qux" and "foo.bar#baz" share ReferenceID "foo.bar" and produce the same result type).
+// A TaskReference consists of only the ReferenceID without an implementation hash suffix,
+// allowing tasks to depend on a contract whose concrete implementation varies by context.
+//
+// The package also provides DependencyDescriptor, DependencyScope, EdgeCardinality, and TaskEdge
+// to describe point-to-point and fan-in dependencies during task graph resolution.
 package taskid
 
 import (
@@ -19,20 +30,6 @@ import (
 	"reflect"
 	"strings"
 )
-
-// TaskImplementationID represents a unique identifier for a specific task implementation.
-// It is formatted as "ReferenceID#ImplementationHash" where ReferenceID identifies the type of task
-// and ImplementationHash identifies the specific implementation of that task type.
-
-// TaskReference is an ID used to refer to tasks in dependencies. It consists of
-// only the ReferenceID part without the implementation hash suffix.
-
-// For example, "foo.bar#qux" is a TaskImplementationID where "foo.bar" is the ReferenceID
-// and "qux" is the ImplementationHash. Multiple implementations can share the same ReferenceID
-// but must produce the same type of output (e.g., "foo.bar#qux" and "foo.bar#baz").
-
-// This dual-ID system allows tasks to depend on a common interface (via TaskReference)
-// while the actual implementation used (TaskImplementationID) can vary based on context.
 
 var (
 	_ TaskReference[any]          = (*taskReferenceImpl[any])(nil)
@@ -65,9 +62,8 @@ type TaskReference[TaskResult any] interface {
 	Ref(opts ...ReferenceOption) TaskReference[TaskResult]
 }
 
-// UntypedTaskImplementationID defines the interface for task implementation IDs
-// without type information. This allows the task system to handle task IDs
-// generically when exact types are not needed.
+// UntypedTaskImplementationID defines the interface for task implementation IDs without type information.
+// This allows the task system to handle task IDs generically when exact types are not needed.
 type UntypedTaskImplementationID interface {
 	// String returns the full string representation of the task implementation ID (ReferenceID#ImplementationHash).
 	String() string
@@ -81,7 +77,7 @@ type UntypedTaskImplementationID interface {
 // The type parameter ensures that implementations maintain type safety with their references.
 type TaskImplementationID[TaskResult any] interface {
 	UntypedTaskImplementationID
-	// Ref returns the typed reference associated with this implementation ID.
+	// Ref returns the typed reference associated with this implementation ID with opts applied.
 	Ref(opts ...ReferenceOption) TaskReference[TaskResult]
 }
 
@@ -93,13 +89,13 @@ type taskReferenceImpl[TaskResult any] struct {
 
 // taskImplementationIDImpl implements the TaskImplementationID interface for a specific result type.
 type taskImplementationIDImpl[TaskResult any] struct {
-	referenceId        string
+	referenceID        string
 	implementationHash string
 }
 
-// NewTaskReference creates a new TaskReference with the specified ID.
+// NewTaskReference creates a new TaskReference with the specified ID and applies opts.
 // This function is used to create references to tasks that can be used in dependencies.
-// The ID cannot contain '#' as it would be confused with an implementation hash.
+// It panics if id contains '#', which is reserved as the delimiter for an implementation hash.
 // Typically used to define the interface of a task that other tasks can depend on.
 func NewTaskReference[TaskResult any](id string, opts ...ReferenceOption) TaskReference[TaskResult] {
 	if strings.Contains(id, "#") {
@@ -114,17 +110,17 @@ func NewTaskReference[TaskResult any](id string, opts ...ReferenceOption) TaskRe
 
 // NewDefaultImplementationID creates a new TaskImplementationID with the "default" implementation hash.
 // This is a convenience function for creating standard task implementations.
-// The ID cannot contain '#' as the function will append "#default" to create the full implementation ID.
+// It panics if id contains '#', because this function appends "#default" to form the full implementation ID.
 // Typically used when there is only one common implementation of a task reference.
 func NewDefaultImplementationID[TaskResult any](id string) TaskImplementationID[TaskResult] {
 	if strings.Contains(id, "#") {
 		panic(fmt.Sprintf("task id %s is invalid. It cannot contain '#' in NewDefaultImplementationID. Use NewImplementationID instead to use a custom implementation hash.\nThis is likely a bug in the KHI task implementation or an incorrect ID was provided in the taskid definition.\nPlease report a bug at https://github.com/GoogleCloudPlatform/khi/issues", id))
 	}
-	return taskImplementationIDImpl[TaskResult]{referenceId: id, implementationHash: "default"}
+	return taskImplementationIDImpl[TaskResult]{referenceID: id, implementationHash: "default"}
 }
 
 // NewImplementationID creates a new TaskImplementationID with a custom implementation hash.
-// This function is used when multiple different implementations of the same task reference are needed.
+// It panics if implementationHash contains '#', which is reserved as the delimiter after the reference ID.
 // The implementation hash distinguishes between different implementations that produce the same type of result.
 // For example, a log parser task could have different implementations for different log formats,
 // but all implementations would share the same TaskReference.
@@ -132,7 +128,7 @@ func NewImplementationID[TaskResult any](baseReference TaskReference[TaskResult]
 	if strings.Contains(implementationHash, "#") {
 		panic(fmt.Sprintf("implementation hash %s is invalid. It cannot contain '#' in NewImplementationID.\nThis is likely a bug in the KHI task implementation or an incorrect ID was provided in the taskid definition.\nPlease report a bug at https://github.com/GoogleCloudPlatform/khi/issues", implementationHash))
 	}
-	return taskImplementationIDImpl[TaskResult]{referenceId: baseReference.String(), implementationHash: implementationHash}
+	return taskImplementationIDImpl[TaskResult]{referenceID: baseReference.String(), implementationHash: implementationHash}
 }
 
 // DescriptorCardinality returns whether this dependency is point-to-point or fan-in.
@@ -186,20 +182,20 @@ func (t taskReferenceImpl[TaskResult]) isTaskReference() bool {
 	return true
 }
 
-// String returns the full string representation of the implementation ID in the format "referenceId#implementationHash".
+// String returns the full string representation of the implementation ID in the format "ReferenceID#ImplementationHash".
 func (t taskImplementationIDImpl[TaskResult]) String() string {
-	return t.referenceId + "#" + t.implementationHash
+	return t.referenceID + "#" + t.implementationHash
 }
 
-// Ref returns a TaskReference associated with this implementation ID.
+// Ref returns a TaskReference associated with this implementation ID with opts applied.
 // This allows accessing the reference from the implementation, enabling type-safe dependencies.
 func (t taskImplementationIDImpl[TaskResult]) Ref(opts ...ReferenceOption) TaskReference[TaskResult] {
-	return NewTaskReference[TaskResult](t.referenceId, opts...)
+	return NewTaskReference[TaskResult](t.referenceID, opts...)
 }
 
 // ReferenceIDString returns only the reference ID portion of the implementation ID, without the hash.
 func (t taskImplementationIDImpl[TaskResult]) ReferenceIDString() string {
-	return t.referenceId
+	return t.referenceID
 }
 
 // GetUntypedReference returns the reference ID associated with this implementation ID as an UntypedTaskReference.
