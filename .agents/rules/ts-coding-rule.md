@@ -28,10 +28,9 @@ When developing or modifying TypeScript code in KHI, adhere to these rules along
 
 - Run `make format-web`, `make lint-web`, `make test-web`, and `make build-storybook` before asking the user to verify (launch long-running checks in parallel when useful).
 - Run `make qa-fast QA_LANG=ts` and `make qa-slow QA_LANG=ts` (add `USE_CONTAINER=true` when Chrome is inside the builder container, `CODEQUALITY_DECISIONS=true` to evaluate `scripts/codequality/rules/ts_*.yaml`, and `CODEQUALITY_SIMILARITY=true` for Vertex AI AST similarity advisories) to inspect differential line coverage, mutation score, and redundant specs on changed files.
-- **Handling `qa-slow-advisory` Findings (`func_uncovered_lines`, `func_surviving_mutants`, `test_redundancy`)**:
-  - **Never** delete legitimate defensive guards or add `CODEQUALITY_ALLOW` to silence advisories; delete or simplify only genuinely dead/unreachable branches.
-  - Because Karma runs in Headless Chromium, **never** ignore DOM layout or scroll math as untestable. Extract non-trivial calculations into pure `*calculator.ts` / `*.viewmodel.ts` helpers or strengthen assertions in `*.spec.ts`.
-  - For `test_redundancy` (`SAME PATH` / `NO OUTPUT CHECK` such as boilerplate `it('should create', () => expect(component).toBeTruthy())`), consolidate pure equivalence-class duplicates you introduced or assert distinct outputs rather than deleting pre-existing tests.
+- **Handling `codequality` Findings & Advisories (Read Before Acting)**:
+  - **Mandatory read gate**: Whenever `make qa-*` or `codequality` reports a `MUSTFIX`, `RATCHET_REGRESSION`, or advisory finding, read `.agents/skills/pr_quality_ci/references/triage.md` before changing code, suppressing a check, or replying to the report.
+  - Treat 100% coverage and mutation score as non-goals: preserve legitimate pre-existing guards and specs instead of gaming metrics or adding `CODEQUALITY_ALLOW`.
 
 ## TypeScript Unit Testing Practices (`*.spec.ts`)
 

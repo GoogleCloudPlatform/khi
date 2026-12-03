@@ -35,12 +35,10 @@ When developing or modifying Go code in KHI, adhere to these rules alongside `.a
     - **Multiple behaviors or methods (`trun_cognitive <= 11`)**: Write one focused `Test*` function per method or contract so every table field applies to every case; each `t.Run` body then stays naturally under the limit.
     - **Assertions**: Write one `if` statement per independent check (error presence/type, return value, recorded requests) so failure messages pinpoint the exact mismatch. Guard optional assertions before calling `cmp.Diff` (e.g., `if tc.wantRequests != nil { ... }`).
     - **Formatting**: Format multi-field struct literals with one field per line, place ordered side effects and channel receives on separate sequential statements, and write goroutine or callback closures as multi-line blocks.
-- **Advisory Findings (`qa-fast-advisory` & `qa-slow-advisory`, Exit `0`)**:
-  - `func_uncovered_lines`, `func_surviving_mutants`, `test_redundancy`, and `advisorycheck` diff signals (`test_removed`, `test_cases_reduced`, `test_assertion_weakened`, `test_skip_added`, `test_stress_reduced`, `test_sleep_added`, `suppression_added`, `orphan_test_file`, `closure_slice_indirection`, `test_trun_unwrapped`, `param_nil_check_added`) are **advisory** for review.
-  - **Never** delete legitimate pre-existing boundary/lookup guards (`n == 0`, `res != nil` on lookup results), slice/map capacity pre-allocations (`make(..., 0, cap)`), or pre-existing tests, and never add `CODEQUALITY_ALLOW` to silence advisories. Conversely, do **not** add unnecessary defensive nil checks on function receivers or parameters; when `param_nil_check_added` fires, remove the unnecessary receiver/parameter nil check (along with any nil-input tests added solely to cover it) unless `nil` is an explicit, intentional part of the function's contract documented in GoDoc.
-  - **100% statement/mutant coverage is NOT a goal**: never poke unexported internals or add timer/spin-poll waits solely to clear advisories (GC zeroing, sealed-interface guards, defensive branches, and interface boilerplate require no test contortions).
-  - Strengthen assertions (`cmp.Diff` on whole structs, boundary inputs) first, and prefer a single-argument `*With` injection seam (e.g., `runWith(deps)`) for testing hard-to-reach I/O boundaries.
-  - For `test_redundancy` (`SAME PATH` / `NO OUTPUT CHECK`), assert distinct concrete outputs rather than deleting pre-existing tests.
+- **Handling `codequality` Findings & Advisories (Read Before Acting)**:
+  - `qa-fast-advisory` (differential AST signals) and `qa-slow-advisory` (coverage, mutation, redundancy, and optional similarity) exit `0` as non-blocking review signals.
+  - **Mandatory read gate**: Whenever `make qa-*` or `codequality` reports a `MUSTFIX`, `RATCHET_REGRESSION`, or advisory finding, read `.agents/skills/pr_quality_ci/references/triage.md` before changing code, suppressing a check, or replying to the report.
+  - Treat 100% coverage and mutation score as non-goals: preserve legitimate pre-existing guards, capacity pre-allocations (`make(..., 0, cap)`), and existing tests instead of gaming metrics or adding `CODEQUALITY_ALLOW`.
 
 ## Go Coding Conventions
 

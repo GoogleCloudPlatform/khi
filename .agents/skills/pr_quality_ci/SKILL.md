@@ -66,21 +66,15 @@ make pre-push BASE=<parent-push-bookmark>
 
 ## 3. Stage 2: Remediating `codequality` Findings
 
-Resolve `codequality` findings in this strict priority order:
+> [!IMPORTANT]
+> **Mandatory Read Gate**: Whenever `make qa-*`, `make pre-push`, or `<!-- khi-codequality-report -->` reports **any** `MUSTFIX`, `RATCHET_REGRESSION`, advisory signal, or `Similarity` match, you **MUST** read `.agents/skills/pr_quality_ci/references/triage.md` before editing code, suppressing a check, or replying to the report.
 
-1. **`RATCHET_REGRESSION` (`after > before` on a legacy unit)**:
-   - Legacy units already exceeding a default budget enforce a strict no-worsening ratchet (`after <= before`).
-   - `CODEQUALITY_ALLOW` **never** suppresses `RATCHET_REGRESSION` (adding one causes an `unused CODEQUALITY_ALLOW` `DirectiveError`). Refactor or add tests until `after <= before`.
-2. **Advisory Coverage, Mutation & Diff Signals (`qa-slow-advisory`, `qa-fast-advisory`)**:
-   - **Never Game Advisory Metrics**: `func_uncovered_lines`, `func_surviving_mutants`, `test_redundancy` (`qa-slow-advisory`), and `advisorycheck` signals (`test_removed`, `test_cases_reduced`, `test_assertion_weakened`, `test_skip_added`, `test_stress_reduced`, `test_sleep_added`, `suppression_added`, `orphan_test_file`, `closure_slice_indirection`, `test_trun_unwrapped`, `param_nil_check_added` in `qa-fast-advisory`) report Exit `0` for human/auditor review. Never delete legitimate pre-existing defensive guards, pre-sizing hints, or pre-existing tests—and never add `CODEQUALITY_ALLOW`—just to silence advisory items.
-   - **Step A — Delete genuinely dead code & unnecessary param nil checks**: Remove provably unreachable branches, duplicate subtests introduced in your current change, and unnecessary newly added receiver/parameter nil checks flagged by `param_nil_check_added` (along with any nil-input tests added solely to exercise them) unless `nil` is an explicit, GoDoc-documented part of the function contract.
-   - **Step B — Strengthen assertions**: Compare whole structs with `cmp.Diff(tc.want, got)` and add boundary inputs (`ROR`/`LCR` operators). In TypeScript, test real DOM/layout behavior in Headless Chromium or extract pure `*calculator.ts` / `*.viewmodel.ts` helpers.
-   - **Step C — Document intentionally retained advisories**: When an advisory item stems from a genuine external I/O boundary, equivalent mutant, or deliberate guard, leave the code clean and note the rationale in the PR summary comment if helpful rather than adding `CODEQUALITY_ALLOW`.
-3. **Redundant Tests (`test_redundancy`: `SAME PATH` / `NO OUTPUT CHECK`)**:
-   - If a subtest or Jasmine `it(...)` spec added in your current change is dominated on the same branch-polarity path or checks only `err == nil` / `toBeTruthy()`, assert distinct output values so it kills a unique mutant, or consolidate the duplicate case you introduced.
-   - Never delete pre-existing test cases or weaken pre-existing assertions from `main` without asking the user first.
-4. **Function Similarity Advisories (`Similarity`)**:
-   - Inspect each matched candidate (`[shared]` helper or domain function). Reuse or extract a shared helper when both units represent the same domain logic; if symmetry is intentional (e.g., decoupled standalone CLIs or separate protocol schemas), document that rationale in your PR comment in Stage 5.
+Follow the single-source-of-truth policy in `references/triage.md` (individual check definitions and human-facing `Why` / `Fix` text live in `scripts/codequality`):
+
+1. **`MUSTFIX` & `RATCHET_REGRESSION`**: Fix blocking items and legacy `after > before` regressions first (`CODEQUALITY_ALLOW` never suppresses `RATCHET_REGRESSION`).
+2. **Fast diff advisories (`qa-fast-advisory`, Exit `0`)**: Triage each signal in diff context using its reported message and `references/triage.md` (including `param_nil_check_added` contract checks).
+3. **Coverage, mutation, and `test_redundancy` (`qa-slow-advisory`, Exit `0`)**: Apply the Go/TS remedies and decision matrix in `references/triage.md` without deleting legitimate pre-existing guards or tests.
+4. **Function `Similarity` advisories**: Reuse/parameterize matching helpers, or document intentional semantic/boundary differences in a single concise PR comment (Stage 5).
 
 ---
 
@@ -209,7 +203,7 @@ After triggering a re-run, return immediately to Stage 3 asynchronous monitoring
 > [!WARNING]
 > **Stale Sticky Comment Race**: `.github/workflows/codequality-comment.yaml` runs asynchronously (`on: check_run: [completed]`) ~15–45 seconds *after* `github-codequality` finishes. On multi-commit PRs, `<!-- khi-codequality-report -->` retains the **previous** commit's report until updated. Always confirm the footer contains ``Commit: `<SHORT_SHA>` `` before acting on it.
 
-Once the sticky comment matches `SHORT_SHA`, inspect all sections — including non-blocking TypeScript findings (`Advisory`) and `Similar Existing Go/TypeScript Functions (Advisory)`.
+Once the sticky comment matches `SHORT_SHA`, inspect all sections — including non-blocking TypeScript findings (`Advisory`) and `Similar Existing Go/TypeScript Functions (Advisory)`. If any finding or `Similarity` match is present, read `.agents/skills/pr_quality_ci/references/triage.md` before changing code or posting a reply.
 
 ### 5. Inspect Inline Review Comments (`gemini-code-assist[bot]` & Reviewers)
 
