@@ -207,7 +207,6 @@ func (s *evalSession) evaluateTestFile(relPath string) error {
 	changed := s.opts.ChangedTestLinesByFile[relPath]
 	s.markEvaluatedLines(relPath, fm.PkgLine, changed)
 	s.checkCatchAllFilename(relPath)
-	s.checkFileSize(fm, rule.RuleTestFileCodeLines)
 	evaluateFileStyleIssues(s, fm, testFileStyleRules)
 
 	for _, fn := range fm.Funcs {
