@@ -6,9 +6,9 @@ Use `render_timelines` to turn verified KHI timelines, resource diffs/manifests,
 
 1. **Default to 2–3 focused figures (max 4 for multi-phase/multi-wave incidents)**:
    - Split distinct causal phases (e.g., trigger/change, failure cascade, recovery), separate failure waves, or affected-vs-control comparisons into separate tightly framed figures.
-   - Aim for **3–4 excerpt cards per figure** so the bottom evidence deck fits in one crisp horizontal row.
+   - Aim for **2–3 excerpt cards per figure** (up to 4 max) and **3–6 markers** so the bottom evidence deck stays legible even when embedded in wide document viewers (4+ side-by-side cards shrink card font size noticeably).
 2. **Frame each figure tightly**:
-   - Always set `filter.startTime` and `filter.endTime` (UTC RFC3339) closely around the target phase with only a brief pre/post buffer so state transitions and markers stay cleanly separated horizontally.
+   - Always set `filter.startTime` and `filter.endTime` (UTC RFC3339) closely around the target phase with only a brief pre/post buffer so state transitions, markers, and X-axis time ticks stay cleanly separated horizontally (avoid spanning multi-week mostly-empty gaps in one chart; summarize multi-week gaps in the macro Timeline Overview table instead).
    - Pass explicit `timelineIds` (and/or `filter.timelineExclusionQuery`) with `maxNodes` around 10–30 to show only causal resources and immediate context rows.
    - `rowHighlights` with `includeSubtree: true` (default) highlights already-rendered descendants without pulling excluded or unrequested sub-rows back into the scene.
 3. **Annotate for instant visual reading**:
@@ -42,7 +42,7 @@ Avoid the most common parameter mistakes:
 | `annotations.rowHighlights` | No hard cap | `roleLabel` max 40 chars (e.g., `TRIGGER · Deploy`). Set `dimUnlistedRows: true` to focus attention. |
 | `annotations.connectors` | Max `8` | `style`: `curve` (default causal arrow), `step` (elbow arrow), or `caliper` (duration bar). `label` max 120 chars. |
 | `annotations.callouts` | Max `8` | `placement`: `auto`, `left`, `right`, `above`, `below`. `dashed: true` for secondary context. `label` max 120 chars. |
-| Excerpt deck total (`diffExcerpts` + `manifestExcerpts` + `logExcerpts`) | Max `6` total (aim for 3–4) | `note` max 120 chars. `paths` required on diff/manifest excerpts (evaluated on `managedFields`-stripped YAML). |
+| Excerpt deck total (`diffExcerpts` + `manifestExcerpts` + `logExcerpts`) | Max `6` total (aim for 2–3) | `note` max 120 chars. `paths` required on diff/manifest excerpts (evaluated on `managedFields`-stripped YAML). |
 
 ## Badge Rules (Avoid Out-of-Order Errors)
 
@@ -142,19 +142,21 @@ Use `parentSceneId` only when the rendered PNG shows overlap, clipping, or missi
 
 ## Embedding Figures and Citing Badges
 
-Always embed the static `imageUrl` inline with Markdown image syntax (`![...](...)`) and pair it with the `interactiveUrl` and 3–5 concise single-line badge-keyed bullets:
+Always embed the static `imageUrl` inline with Markdown image syntax (`![...](...)`), lead with a 1–2 sentence **What to read** takeaway right below the `###` figure heading, and follow the image with the `interactiveUrl` and a compact badge-keyed timeline table using short role names:
 
 ```markdown
-### Claim 1: Rollout at 10:12Z triggered container OOM kills
+### Figure 1: Rollout at 10:12Z triggered container OOM kills
 
-The new container image deployed at 10:12:04Z exhausted the 512Mi memory limit within 90 seconds.
+**What to read:** Compare the highlighted API pod against its deployment revision—90 seconds after the image rollout at [E1], the container hits its 512Mi limit and terminates with `OOMKilled` at [E2].
 
 ![Figure 1: Deployment image update followed by pod OOMKilled termination](http://127.0.0.1:8080/api/v1/mcp-assets/...)
 
 [Open interactive scene in KHI](http://127.0.0.1:8080/render/mcp-timeline?sceneId=...)
 
-- [E1] At 10:12:04Z, Deployment `api` updated its container image (revision 3).
-- [E2] Within 90s, pod `api-7f8b` hit its memory limit and exited with `OOMKilled`.
+| Badge | Time (UTC) | Component | Event |
+| --- | --- | --- | --- |
+| [E1] | 10:12:04Z | API Deployment | Rollout updated the container image (revision 3). |
+| [E2] | 10:13:34Z | API pod | Container exceeded 512Mi memory limit and exited with `OOMKilled`. |
 ```
 
 ## Troubleshooting `render_timelines` Errors

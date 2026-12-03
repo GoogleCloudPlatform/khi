@@ -21,7 +21,7 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
    - Use `get_log` selectively when you need the full YAML payload of a key causal log; do **not** call `get_log` in bulk just to collect Cloud Logging `insertId`s — `render_timelines` already echoes resolved `insertId`s and KHI pointers for every marker and excerpt card.
 4. **Render focused, annotated timeline figures with `render_timelines`**:
    - Read `references/render-timelines.md` before calling `render_timelines`.
-   - Render 2–3 focused figures by default (up to 4 only when distinct phases or failure waves genuinely require it), each with 3–4 bottom-deck excerpt cards (one clean horizontal row).
+   - Render 2–3 focused figures by default (up to 4 only when distinct phases or failure waves genuinely require it), each with 2–3 bottom-deck excerpt cards (up to 4 max; 4+ side-by-side cards shrink card text in narrow document viewers) and 3–6 markers.
    - Visually inspect each returned PNG. Call `parentSceneId` refinement **only** when the PNG has actual overlap, clipping, or missing causal context — do not refine for minor cosmetic tweaks.
 5. **Write a crisp 2-layer report and validate it**:
    - Follow [2-Layer Report Structure](#2-layer-report-structure) and copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from each figure's `## Resolved evidence` table.
@@ -31,49 +31,65 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
 
 - **Stay lean on large inspections**: Aim for **<= 15 `search_logs` calls** total by favoring `search_timelines`, narrow-window `get_timeline_logs` (bounded `filter.startTime`/`filter.endTime` and compact `pageSize`), and combined `||` log queries over repeated full-window `body(...)` scans.
 - **Avoid bulk `get_log` harvesting**: Never loop `get_log` across dozens of logs just to assemble the Layer 2 table; rely on `render_timelines`'s `## Resolved evidence` table for resolved `logId`, `revisionIndex`, and `insertId` values.
-- **Render intentionally**: Default to **2–3 figures** (max 4 when phases/waves demand separation) with **3–4 excerpt cards per figure** and minimal `parentSceneId` retries.
+- **Render intentionally**: Default to **2–3 figures** (max 4 when phases/waves demand separation) with **2–3 excerpt cards per figure** (max 4) and minimal `parentSceneId` retries.
 
 ## Visual-First Reporting Principles
 
 - **Conciseness first (Layer 1 target ~4k–7k chars)**: Lead with conclusions and visuals. Never dump raw logs, multi-line YAML payloads, redundant narrative prose paragraphs, ASCII/Mermaid timelines, or decorative ASCII/Unicode box-drawing banners (`┌───┐`, `═══`) in TL;DR or headings — use clean standard Markdown headings, bold labels, and bullets.
-- **1:1 Claim-to-Figure Pairing**: Pair every major causal claim with an inline Markdown image (`![Caption](imageUrl)` — never a bare link or URL alone), its clickable `Interactive URL`, and 3–5 concise single-line badge-keyed bullets (`[1]`, `[E1]`).
+- **1:1 Claim-to-Figure Pairing**: Pair every major causal claim with a dedicated `###` figure heading, a 1–2 sentence **What to read** takeaway pointing out the visual contrast or causal signal, an inline Markdown image (`![Caption](imageUrl)` — never a bare link or URL alone) with its clickable `Interactive URL`, and a compact badge-keyed timeline table (`| Badge | Time (UTC) | Component | Event |`, 3–6 rows using short role names).
 - **Split Distinct Phases, Waves, or Comparisons**: Do not cram a multi-hour or multi-phase incident into one overcrowded chart. Separate distinct causal phases (trigger vs. cascade vs. recovery), distinct waves, or failure-vs-control comparisons into tightly framed figures.
 
 ## 2-Layer Report Structure
 
 ### Layer 1: Concise Human Summary (~4k–7k chars)
 
-1. **TL;DR** (2–3 tight lines): Root cause, blast radius, and exact UTC window.
-2. **Claim Blocks** (one per figure / key finding):
-   - **Claim heading + 1-sentence conclusion**.
-   - **Embedded figure**: `![Figure N: concise descriptive caption](<imageUrl>)`
-   - **Interactive link**: `[Open interactive scene in KHI](<interactiveUrl>)`
-   - **Badge walkthrough**: 3–5 concise, single-line bullets keyed by chart badges (`[E1]`, `[1]`, `[E2]`) tracing cause -> effect. Do **not** add a duplicate prose paragraph or subsection repeating what the badge bullets already explain.
-3. **Ruled-Out Noise & Control Facts**: 2–4 crisp bullets separating coincidental warnings or unaffected controls from the root cause.
-4. **Recommended Actions**: 2–4 crisp, actionable remediation and prevention bullets grounded in observed evidence.
+1. **Summary (TL;DR)** — start directly with 4 single-sentence bullets (keep project/cluster metadata in Layer 2):
+   - **Symptom**: Observed user or cluster impact and exact UTC window.
+   - **Key finding**: Verified trigger or root cause.
+   - **Side finding** *(optional)*: Distinct secondary issue worth tracking.
+   - **Status / Next action**: Current state and immediate next step.
+2. **Timeline Overview (<YYYY-MM-DD> UTC)** — compact macro chronology (typically 5–8 milestone rows) using short role names (keep full generated names, hashes, and `insertId`s in Layer 2):
+   `| Time (UTC) | Cluster / Component | Phase | What happened |`
+3. **Claim / Figure Blocks** (one `###` subsection per figure / key finding):
+   - **Figure heading**: `### Figure N: <Claim-driven title>`
+   - **What to read**: 1–2 plain-language sentences stating what visual contrast, stall, or transition the reader should look for in the figure.
+   - **Embedded figure & interactive link**: `![Figure N: concise descriptive caption](<imageUrl>)` followed by `[Open interactive scene in KHI](<interactiveUrl>)`.
+   - **Per-figure timeline table**: compact 3–6 row table (`| Badge | Time (UTC) | Component | Event |`) keyed by chart badges (`[1]`, `[E1]`, `[E2]`) using short role names from Layer 2 so readers can trace cause -> effect directly beneath the image without raw node hashes or duplicate prose paragraphs.
+4. **Ruled-Out Noise & Control Facts**: 2–4 crisp bullets separating coincidental warnings or unaffected controls from the root cause.
+5. **Recommended Actions**: 2–4 crisp, actionable remediation and prevention bullets grounded in observed evidence.
 
-### Layer 2: Collapsible Technical Evidence (Bottom of Report)
+### Layer 2: Collapsible Appendix & Technical Evidence (Bottom of Report)
 
-Place full traceability tables, interactive links, and Web UI filters inside a single collapsible `<details>` block at the end of the report:
+Place environment mappings, full traceability tables, pivotal log excerpts, and interactive scene links inside a single collapsible `<details>` block at the end of the report:
 
 ````markdown
 <details>
-<summary>Technical Evidence & Reproducibility</summary>
+<summary>Appendix: Technical Evidence & Reproducibility</summary>
+
+### Environment & Resource Mapping
+
+| Short role | Cluster / Namespace | Full resource name |
+| --- | --- | --- |
+| API pod | prod-app-cluster / default | `api-7f8b9c6d4-xk2p9` |
+
+### Detailed Timeline & Traceability
 
 | Figure | Badge | UTC Time | Resource | KHI Pointer (timelineId / logId / revisionIndex) | Cloud Logging insertId | Summary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Fig 1 | E1 | 2026-01-15T10:12:04Z | pod · default/api-7f8b | timelineId=42 / logId=910 / revisionIndex=3 | `abc123xyz` | Deployment image updated |
 
-### Interactive Scenes & Applied Filters
+### Key Log Excerpts & Diffs
+
+Include 3–6 pivotal excerpts fetched selectively with `get_log` or `get_resource_diff` (strip `managedFields`, credentials, and tokens) inside fenced code blocks.
+
+### Interactive Scenes
 
 - Figure 1: [Open interactive scene](<interactiveUrl>)
 
-```yaml
-# Paste the Applied filter YAML from render_timelines / search_timelines here
-```
-
 </details>
 ````
+
+Include the tool's `Applied filter` YAML in a fenced `yaml` block only when paired with a KHI link or explicitly requested for Web UI reproduction.
 
 ## Tool & Filter Hygiene
 
@@ -93,15 +109,15 @@ Place full traceability tables, interactive links, and Web UI filters inside a s
 
 - **Backtick verbatim log/manifest values**: exact resource/pod/node/namespace/container names, exact Cloud Logging `insertId`s, exact Kubernetes reasons/error strings, verified dotted YAML field paths, and image tags.
 - **Copy `insertId`s from tool text, never OCR from PNGs**: Copy exact `insertId` strings from `render_timelines`'s `## Resolved evidence` table or `get_log` output to avoid character transcription typos.
-- **Keep non-log labels plain**: Keep KHI internal IDs (`inspection-*`, `scn_*`, `timelineId=...`), URLs (use Markdown links instead), UTC time ranges, chart badges (`[1]`, `[E1]`), compact resource paths containing ` · `, and derived counts/percentages out of inline backticks; put `Applied filter` YAML in fenced code blocks (` ```yaml `).
+- **Keep non-log labels plain**: Keep KHI internal IDs (`inspection-*`, `scn_*`, `timelineId=...`), URLs (use Markdown links instead), UTC time ranges, chart badges (`[1]`, `[E1]`), compact resource paths containing ` · `, and derived counts/percentages out of inline backticks; put multi-line YAML excerpts or filters in fenced code blocks (` ```yaml `).
 - Resolve every finding reported by `validate_report` and re-run until it returns 0 findings.
 
 ## Creating an Inspection
 
-1. Read `khi://inspection-types` to find `inspectionTypeId`, then call `create_inspection` to create a session and list selectable features.
+1. Read `khi://inspection-types` to find `inspectionTypeId`, then call `create_inspection` to create a session and list selectable features. When running multiple inspections on the same KHI server, verify and explicitly reset any sticky default filters (such as node-name filters) inherited from an earlier inspection.
 2. Call `update_inspection_features` with the complete list of `enabledFeatureIds`.
 3. If a form field has `Type: file`, call `request_file_upload` with `fieldId` for a single-use `PUT` URL, upload with `curl --fail-with-body -X PUT --data-binary @<file> '<URL>'`, and verify `Upload: COMPLETED` in the next `dry_run_inspection` response.
-4. Repeat `dry_run_inspection` with `parameters` (strings for text fields, string arrays for sets, booleans for checkboxes; all times in UTC RFC3339) until `Errors: 0`. Pass `fieldId` to expand truncated options. Follow any `Warning` or `Info` hints before running.
+4. Repeat `dry_run_inspection` with `parameters` (strings for text fields, string arrays for sets, booleans for checkboxes; all times in UTC RFC3339) until `Errors: 0`. Pass `fieldId` to expand truncated options. Review the planned queries and any `Warning` or `Info` hints before running (note that `dry_run_inspection` validates parameters and surfaces general duration hints rather than exact log-byte estimates, so keep windows focused on large clusters).
 5. Call `run_inspection` with the validated `parameters`, then call `wait_inspection` until the status is no longer `RUNNING`. Use `cancel_inspection` to abort if needed.
 
 ## Reading More (Pagination and Truncation)
