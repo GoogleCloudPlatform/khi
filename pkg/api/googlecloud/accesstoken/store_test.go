@@ -259,7 +259,7 @@ func TestStore_OverwriteAndClear(t *testing.T) {
 	}
 }
 
-// TestStore_ConcurrentAccess verifies race-free concurrent Update, Clear, Status, Version, and Snapshot calls.
+// TestStore_ConcurrentAccess verifies race-free concurrent Update, Clear, Status, Version, and Snapshot invariants.
 func TestStore_ConcurrentAccess(t *testing.T) {
 	iterations, workers := 200, 16
 	if testing.Short() {
@@ -273,22 +273,76 @@ func TestStore_ConcurrentAccess(t *testing.T) {
 		wg.Add(1)
 		go func(workerID int) {
 			defer wg.Done()
-			for i := range iterations {
-				if i%3 == 0 {
-					_ = store.Update(fmt.Sprintf("tok-%d-%d", workerID, i))
-				} else if i%3 == 1 {
-					store.Clear()
-				}
-				_ = store.Status()
-				_ = store.Version()
-				_, _, _ = store.Snapshot()
-			}
+			runConcurrentStoreWorker(t, store, workerID, iterations)
 		}(w)
 	}
 
 	wg.Wait()
 
-	if store.Version() == 0 {
-		t.Error("Version() = 0 after concurrent updates, want > 0")
+	updatesPerWorker := (iterations + 2) / 3
+	clearsPerWorker := (iterations + 1) / 3
+	minVersion := uint64(workers * updatesPerWorker)
+	maxVersion := uint64(workers * (updatesPerWorker + clearsPerWorker))
+
+	finalStatus := store.Status()
+	finalVersion := store.Version()
+	if finalStatus.Version != finalVersion {
+		t.Errorf("Status().Version = %d, Version() = %d, want equal after workers stop", finalStatus.Version, finalVersion)
+	}
+	if finalVersion < minVersion || finalVersion > maxVersion {
+		t.Errorf("Version() = %d, want in [%d, %d]", finalVersion, minVersion, maxVersion)
+	}
+	tok, overridden, ch := store.Snapshot()
+	if ch == nil || overridden != finalStatus.Overridden || overridden != (tok != nil) || finalStatus.Overridden == finalStatus.UpdatedAt.IsZero() {
+		t.Errorf("final state inconsistent: Status()=%+v, Snapshot()=(tok=%v, overridden=%v, chNil=%v)", finalStatus, tok, overridden, ch == nil)
+	}
+}
+
+// runConcurrentStoreWorker exercises Store mutations and reads while asserting per-goroutine monotonicity and snapshot consistency.
+func runConcurrentStoreWorker(t *testing.T, store *Store, workerID, iterations int) {
+	t.Helper()
+	var prevVersion uint64
+	for i := range iterations {
+		switch i % 3 {
+		case 0:
+			if err := store.Update(fmt.Sprintf("tok-%d-%d", workerID, i)); err != nil {
+				t.Errorf("Update() unexpected error: %v", err)
+			}
+		case 1:
+			store.Clear()
+		}
+
+		st := store.Status()
+		if st.Overridden == st.UpdatedAt.IsZero() {
+			t.Errorf("inconsistent Status() = %+v: Overridden must match non-zero UpdatedAt", st)
+		}
+		if st.Version < prevVersion {
+			t.Errorf("Status().Version regressed: %d < %d", st.Version, prevVersion)
+		}
+		prevVersion = st.Version
+
+		v := store.Version()
+		if v < prevVersion {
+			t.Errorf("Version() regressed: %d < %d", v, prevVersion)
+		}
+		prevVersion = v
+
+		assertValidStoreSnapshot(t, store)
+	}
+}
+
+// assertValidStoreSnapshot verifies internal consistency of a single Store.Snapshot return value.
+func assertValidStoreSnapshot(t *testing.T, store *Store) {
+	t.Helper()
+	tok, overridden, ch := store.Snapshot()
+	if ch == nil {
+		t.Error("Snapshot() returned nil update channel")
+	}
+	if overridden != (tok != nil) {
+		t.Errorf("Snapshot() inconsistent: overridden=%v, token=%v", overridden, tok)
+		return
+	}
+	if overridden && (!strings.HasPrefix(tok.AccessToken, "tok-") || tok.TokenType != "Bearer") {
+		t.Errorf("Snapshot() returned unexpected token: %+v", tok)
 	}
 }
