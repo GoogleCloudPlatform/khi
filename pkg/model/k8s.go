@@ -67,10 +67,18 @@ func (c *K8sResourceStatusCondition) ToMap() map[string]any {
 // ProbeLikeTime parses and returns LastProbeTime, falling back to LastHeartbeatTime when LastProbeTime is empty.
 func (c *K8sResourceStatusCondition) ProbeLikeTime() (time.Time, error) {
 	if c.LastProbeTime != "" {
-		return time.Parse(time.RFC3339, c.LastProbeTime)
+		parsedTime, err := time.Parse(time.RFC3339, c.LastProbeTime)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("failed to parse lastProbeTime: %w", err)
+		}
+		return parsedTime, nil
 	}
 	if c.LastHeartbeatTime != "" {
-		return time.Parse(time.RFC3339, c.LastHeartbeatTime)
+		parsedTime, err := time.Parse(time.RFC3339, c.LastHeartbeatTime)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("failed to parse lastHeartbeatTime: %w", err)
+		}
+		return parsedTime, nil
 	}
 	return time.Time{}, fmt.Errorf("lastProbeTime and lastHeartbeatTime are both empty")
 }

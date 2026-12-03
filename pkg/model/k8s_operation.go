@@ -15,7 +15,6 @@
 package model
 
 import (
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -60,23 +59,21 @@ func (o *KubernetesObjectOperation) ResourcePath() string {
 			o.Name,
 			o.SubResourceName,
 		}, "#"))
-	} else {
-		if o.Name == "" {
-			return strings.ToLower(strings.Join([]string{
-				o.APIVersion,
-				o.GetSingularKindName(),
-				o.Namespace,
-				"@namespace",
-			}, "#"))
-		} else {
-			return strings.ToLower(strings.Join([]string{
-				o.APIVersion,
-				o.GetSingularKindName(),
-				o.Namespace,
-				o.Name,
-			}, "#"))
-		}
 	}
+	if o.Name == "" {
+		return strings.ToLower(strings.Join([]string{
+			o.APIVersion,
+			o.GetSingularKindName(),
+			o.Namespace,
+			"@namespace",
+		}, "#"))
+	}
+	return strings.ToLower(strings.Join([]string{
+		o.APIVersion,
+		o.GetSingularKindName(),
+		o.Namespace,
+		o.Name,
+	}, "#"))
 }
 
 // GetSingularKindName converts PluralKind into its singular Kubernetes resource kind name.
@@ -87,17 +84,17 @@ func (o *KubernetesObjectOperation) GetSingularKindName() string {
 				return strings.TrimSuffix(o.PluralKind, pluralSuffix) + singularSuffix
 			}
 		}
-		slog.Warn(fmt.Sprintf("unknown singular name for %s", o.PluralKind))
+		slog.Warn("unknown singular name", "pluralKind", o.PluralKind)
 		return o.PluralKind
 	}
 	if strings.HasSuffix(o.PluralKind, "s") {
 		return strings.TrimSuffix(o.PluralKind, "s")
 	}
-	slog.Error(fmt.Sprintf("unknown plural form %s!", o.PluralKind))
+	slog.Error("unknown plural form", "pluralKind", o.PluralKind)
 	return o.PluralKind
 }
 
-// Clone returns a copy of the KubernetesObjectOperation.
+// Clone returns a shallow copy of the KubernetesObjectOperation, sharing the Verb pointer.
 func (o *KubernetesObjectOperation) Clone() *KubernetesObjectOperation {
 	return &KubernetesObjectOperation{
 		APIVersion:      o.APIVersion,
