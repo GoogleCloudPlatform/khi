@@ -12,7 +12,7 @@ Organize uniform scenarios into a declarative `testCases := []struct{...}` slice
 
 ### Unrelated behaviors bundled in one `Test*` function
 
-Split each independent contract into its own `Test<Subject><Behavior>` function so failure output identifies the broken behavior immediately.
+Split each independent contract into its own `Test<Subject><Behavior>` function so failure output identifies the broken behavior immediately, reserving `t.Helper()` builders for setup or assertions shared across multiple callers.
 
 ### Subtests were unwrapped inline to work around `trun_cognitive`
 

@@ -20,7 +20,7 @@ Use `cmp.Diff(tc.want, got)` for structs, slices, maps, and multiline strings, a
 
 ### Independent side effects alongside a primary return value
 
-Keep separate `want*` fields strictly for genuinely independent side effects (such as `wantEventCount` or `wantErr`) and **Retain** the advisory with a short note when flagged.
+Keep separate `want*` fields strictly for genuinely independent side effects (such as `wantEventCount`, `wantRequests`, or `wantErr`), guarding optional slice or map assertions before `cmp.Diff` (for example, `if tc.wantRequests != nil { ... }`), and **Retain** the advisory with a short note when flagged.
 
 ## Verification
 

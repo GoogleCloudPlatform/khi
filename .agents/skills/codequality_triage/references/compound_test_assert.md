@@ -18,7 +18,7 @@ if diff := cmp.Diff(tc.want, got); diff != "" {
 
 ### Checking several independent outputs (error, return value, side effects)
 
-Write one focused `if` statement per independent contract check so each failure message names the exact mismatch. When one subtest checks many unrelated contracts, split each contract into its own `Test<Subject><Behavior>` function.
+Write one focused `if` statement per independent contract check so each failure message names the exact mismatch, guarding optional assertions explicitly before calling `cmp.Diff` (for example, `if tc.wantRequests != nil { ... }`). When one subtest checks many unrelated contracts, split each contract into its own `Test<Subject><Behavior>` function.
 
 ### Single atomic range or membership invariant over one value
 

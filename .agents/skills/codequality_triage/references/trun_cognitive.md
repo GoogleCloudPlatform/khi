@@ -22,7 +22,7 @@ if diff := cmp.Diff(tc.want, got); diff != "" {
 
 ### Repeated inline fixture setup or assertion boilerplate
 
-Extract shared setup into a reusable `t.Helper()` builder shared across sibling tests, and move multi-line assertion comparisons into a clearly named `t.Helper()` assertion function.
+Extract shared setup into a reusable `t.Helper()` builder shared across sibling tests (preferring separate `Test*` functions over fragmenting a single test into single-caller wrappers), and move multi-line assertion comparisons into a clearly named `t.Helper()` assertion function.
 
 ### External harness or protocol requirement
 

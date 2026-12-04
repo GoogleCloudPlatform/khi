@@ -12,11 +12,11 @@ Follow these guidelines alongside `.agents/rules/comment-guideline.md` and `.age
 - **Comments & TSDoc**: Follow `comment-guideline.md` for public types, functions, and methods. Keep TSDoc (`/** ... */`) and inline comments aligned with current reactivity (`signal()` / `input()` vs RxJS), timestamp units (`bigint` nanoseconds vs `*Ms`), nullability, and error/fallback behavior.
 - **Identifier Naming**: Choose domain-descriptive names matching exact unit, boolean polarity, mutability, and side effects. Reserve short names for narrow local idioms (`i`/`j` in tiny loops, `el`/`ev` in one-line DOM callbacks, `x`/`y`/`w`/`h` in 2D canvas geometry).
 - **Types & Style**:
-  - Pair each `A.ts` file with `A.spec.ts`.
-  - Use explicit TypeScript types (`unknown` with type narrowing for dynamic payloads) and name interfaces directly after their domain role (`TimelineModel`, `UserProfile`).
+  - Pair each `A.ts` file with `A.spec.ts`, keeping unit specs for `A.ts` together rather than splitting scenario-named spec files.
+  - Use explicit TypeScript types (`unknown` with type narrowing for dynamic payloads) and name interfaces directly after their domain concept using plain nouns (`TimelineModel`, `UserProfile`) rather than `I`-prefixed names.
   - Mark fields `readonly` wherever possible.
-  - Prefer `enum` over unions of string literal types, and define named `interface` types for production object shapes.
-  - Import and reference named types directly using absolute imports from the project base path (e.g., `src/app/...`).
+  - Prefer `enum` over unions of string literal types, and define named `interface` types for production object shapes rather than inline `{ ... }` object literal types.
+  - Import and reference named types directly (for example, `Severity` rather than indexed-access lookups such as `LogEntry['severity']`) using absolute imports from the project base path (e.g., `src/app/...`).
   - Default timestamps to `bigint` in nanoseconds (ns), appending the unit suffix for any other unit (e.g., `timestampMs`).
   - Prefix private fields with `_` solely when a matching getter or setter exists.
 - **Monorepo Contracts**: Update all internal callers directly when changing TypeScript signatures or types (`backward-compatibility-policy`).
@@ -48,8 +48,8 @@ it('emits selected time range on pointer up', () => {
 
 ## Angular Guidelines
 
-- Use Angular signals (`signal()`, `computed()`, `input()` / `input.required()`, `output()`, `model()`) for component state and I/O.
-- Place component templates and styles in separate `.html` and `.scss` files.
+- Use Angular signals (`signal()`, `computed()`) for component state and signal I/O (`input()` / `input.required()`, `output()`, `model()`) in place of legacy RxJS state or `@Input`/`@Output` decorators.
+- Place component templates and styles in separate `.html` and `.scss` files referenced via `templateUrl` and `styleUrl`.
 - Import `KHIIconRegistrationModule` when a component uses `MatIconModule`.
 - To expose an enum type to the template, declare `protected readonly` before other fields, methods, or the constructor.
 
@@ -72,6 +72,6 @@ foo/
 2. **Dumb Components**:
    - Render UI and propagate events exclusively via `input()`, `model()`, and `output()`, keeping Angular Services in Smart components so Dumb components stay reusable and Storybook-testable.
    - Include a `*.stories.ts` file to verify visual states independently.
-   - Name components semantically after their UI domain (e.g., `user-profile`, `data-table`).
+   - Name dumb components semantically after their UI domain (e.g., `user-profile`, `data-table`) using plain domain names rather than `-dumb` or `-ui` suffixes.
 3. **Layout Components**:
    - Dumb components responsible for structural layout of other dumb components and standard HTML elements.
