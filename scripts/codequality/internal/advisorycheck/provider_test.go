@@ -107,8 +107,10 @@ func B() {}
 	}
 	wantChecks := []string{
 		checkClosureSliceIndirection,
+		checkCompoundTestAssert,
 		checkOrphanTestFile,
 		checkParamNilCheckAdded,
+		checkSingleLineCompositeLit,
 		checkSuppressionAdded,
 		checkTSDoubleCastAdded,
 		checkTestAssertionWeakened,

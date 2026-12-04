@@ -29,6 +29,7 @@ When developing or modifying Go code in KHI, adhere to these rules alongside `.a
   - `catchall_filename`: never name new files `util(s).go`, `helper(s).go`, `common.go`, `misc.go`, `shared.go`, or `*_util(s).go` / `*_helper(s).go` / `*_misc.go`.
   - `multiline_string_escape`: use raw backquote literals for multiline strings instead of middle `\n` escapes (exceptions: trailing `\n` in format strings, `cmp.Diff` failure headers, or content containing backquotes).
   - `aaa_phase_comment`: never write standalone `// Arrange`, `// Act`, or `// Assert` phase-label comments (with optional `.` or `:`, case-insensitive) inside `*_test.go` functions; separate phases with blank lines instead.
+  - `same_line_statements`: place each statement inside a block on its own line (applies to production and `*_test.go` files).
   - `trun_cognitive <= 11`, `test_helper_cognitive <= 15`, `test_entry_cognitive <= 15` (measures `Test*`/`Benchmark*`/`Fuzz*`/`Example*` top-level body excluding nested `t.Run`/`b.Run` subtests; prefer splitting unrelated behaviors into separate `Test*` functions over shattering flat tests into single-caller `t.Helper()` wrappers or unwrapping `t.Run` inline into `Test*` bodies).
   - **How to Keep Tests & Helpers Under Complexity Limits**:
     - **Sequential fallible setup (`func_cognitive` / `test_helper_cognitive`)**: Extract an error-latching recorder/builder struct (records the first `err` and checks once at the end) or a declarative `[]struct{...}` table.

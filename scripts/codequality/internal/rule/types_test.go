@@ -69,8 +69,8 @@ func TestMutantOperatorMethods(t *testing.T) {
 
 func TestLookupRuleSpecAndThresholds(t *testing.T) {
 	specs := AllRuleSpecs()
-	if len(specs) != 18 {
-		t.Fatalf("len(AllRuleSpecs()) = %d, want 18", len(specs))
+	if len(specs) != 19 {
+		t.Fatalf("len(AllRuleSpecs()) = %d, want 19", len(specs))
 	}
 
 	th := DefaultThresholds()
@@ -126,6 +126,15 @@ func TestLookupRuleSpecAndThresholds(t *testing.T) {
 		{
 			name:      "default aaa_phase_comment limit is 0 with no allowed categories",
 			id:        RuleAAAPhaseComment,
+			wantFound: true,
+			wantLimit: 0,
+			checkCat:  CategoryProtocol,
+			wantAllow: false,
+		},
+		// Returns zero limit and empty suppression categories for same_line_statements.
+		{
+			name:      "default same_line_statements limit is 0 with empty allowed categories",
+			id:        RuleSameLineStatements,
 			wantFound: true,
 			wantLimit: 0,
 			checkCat:  CategoryProtocol,

@@ -44,6 +44,8 @@ const (
 	checkClosureSliceIndirection = "closure_slice_indirection"
 	checkTestTRunUnwrapped       = "test_trun_unwrapped"
 	checkParamNilCheckAdded      = "param_nil_check_added"
+	checkSingleLineCompositeLit  = "single_line_composite_lit"
+	checkCompoundTestAssert      = "compound_test_assert"
 )
 
 // Provider evaluates fast, offline differential anti-Goodhart advisory signals across Go and TypeScript changes.
@@ -65,8 +67,10 @@ type goTestPkgAccumulator struct {
 func AllCheckNames() []string {
 	return []string{
 		checkClosureSliceIndirection,
+		checkCompoundTestAssert,
 		checkOrphanTestFile,
 		checkParamNilCheckAdded,
+		checkSingleLineCompositeLit,
 		checkSuppressionAdded,
 		checkTSDoubleCastAdded,
 		checkTestAssertionWeakened,

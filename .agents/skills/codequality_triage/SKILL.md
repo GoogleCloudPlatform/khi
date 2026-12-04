@@ -72,6 +72,7 @@ Local `make qa-*` text and JSON outputs include the exact `Manual` path alongsid
 | `multiline_string_escape` | [multiline_string_escape.md](references/multiline_string_escape.md) | Embedded `\n` in non-format double-quoted Go strings |
 | `defer_unlock_before_lock` | [defer_unlock_before_lock.md](references/defer_unlock_before_lock.md) | `defer Unlock/RUnlock` placed before `Lock/RLock` acquisition |
 | `aaa_phase_comment` | [aaa_phase_comment.md](references/aaa_phase_comment.md) | Standalone `// Arrange`, `// Act`, or `// Assert` comments (Go & TS) |
+| `same_line_statements` | [same_line_statements.md](references/same_line_statements.md) | Multiple Go statements starting on the same line inside a block |
 | `directive` | [directive.md](references/directive.md) | Invalid, disallowed, or unused `CODEQUALITY_ALLOW` directives |
 
 ### Blocking Go Conventions & Unused Exports
@@ -108,6 +109,8 @@ Local `make qa-*` text and JSON outputs include the exact `Manual` path alongsid
 | `closure_slice_indirection` | [closure_slice_indirection.md](references/closure_slice_indirection.md) | Newly added slice or array literal containing 4 or more inline closures |
 | `test_trun_unwrapped` | [test_trun_unwrapped.md](references/test_trun_unwrapped.md) | Reduced `t.Run` subtests paired with higher top-level `Test*` complexity |
 | `param_nil_check_added` | [param_nil_check_added.md](references/param_nil_check_added.md) | Newly added nil comparison on a Go receiver or non-error parameter |
+| `single_line_composite_lit` | [single_line_composite_lit.md](references/single_line_composite_lit.md) | Wide single-line Go composite literal (`>= 3` elements, `> 180` runes) |
+| `compound_test_assert` | [compound_test_assert.md](references/compound_test_assert.md) | Go test `if` assertion combining 4 or more conditions with `||` |
 
 ### Semantic Function Similarity Advisory (Go & TypeScript)
 
