@@ -1,55 +1,55 @@
 # Rendering Annotated Timeline Figures (`render_timelines`)
 
-Use `render_timelines` to turn verified KHI timelines, resource diffs/manifests, and logs into focused, self-explanatory visual evidence for your report.
+Use `render_timelines` to turn verified KHI timelines, resource diffs, manifests, and logs into focused, self-explanatory visual evidence for your report.
 
 ## Visual Storytelling Checklist
 
-1. **Default to 2–3 focused figures (max 4 for multi-phase/multi-wave incidents)**:
-   - Split distinct causal phases (e.g., trigger/change, failure cascade, recovery), separate failure waves, or affected-vs-control comparisons into separate tightly framed figures.
-   - Aim for **2–3 excerpt cards per figure** (up to 4 max) and **3–6 markers** so the bottom evidence deck stays legible even when embedded in wide document viewers (4+ side-by-side cards shrink card font size noticeably).
+1. **Render one focused figure per causal phase, wave, or comparison**:
+   - Separate distinct causal phases such as trigger, failure cascade, and recovery, distinct failure waves, or affected-versus-control comparisons into individual tightly framed figures.
+   - Place up to 3 bottom-deck excerpt cards and 3–6 markers on each figure so card text stays legible when embedded in document viewers. Do not place 4 or more excerpt cards on one figure when readers inspect it inline, because horizontal card compression shrinks the font; split additional evidence cards into a separate figure instead.
 2. **Frame each figure tightly**:
-   - Always set `filter.startTime` and `filter.endTime` (UTC RFC3339) closely around the target phase with only a brief pre/post buffer so state transitions, markers, and X-axis time ticks stay cleanly separated horizontally (avoid spanning multi-week mostly-empty gaps in one chart; summarize multi-week gaps in the macro Timeline Overview table instead).
-   - Pass explicit `timelineIds` (and/or `filter.timelineExclusionQuery`) with `maxNodes` around 10–30 to show only causal resources and immediate context rows.
-   - `rowHighlights` with `includeSubtree: true` (default) highlights already-rendered descendants without pulling excluded or unrequested sub-rows back into the scene.
+   - Set `filter.startTime` and `filter.endTime` in UTC RFC3339 closely around the target phase with a brief pre- and post-event buffer so state transitions, markers, and X-axis ticks stay separated horizontally. When an incident spans multi-week mostly-empty gaps, summarize the gap in the macro Timeline Overview table and render tightly framed figures for each active window so X-axis date ticks stay clear.
+   - Pass explicit `timelineIds` or `filter.timelineExclusionQuery` with `maxNodes` set to 10–30 to show causal resources and immediate context rows.
+   - `rowHighlights` with `includeSubtree: true` highlights already-rendered descendants while preserving your timeline filtering.
 3. **Annotate for instant visual reading**:
-   - Define 2–4 semantic roles in `annotations.palette` (e.g., `trigger`, `impact`, `victim`, `recovery`, `control`) and apply them via `rowHighlights` (with `dimUnlistedRows: true`). Co-anchored markers, callouts, spans, connectors, and excerpt cards inherit colors automatically when `paletteId` is omitted.
-   - Anchor markers, connectors, callouts, and spans with `timelineId + logId` or `timelineId + revisionIndex` whenever possible — avoid bare `time` fallback anchors.
-   - Add 1–4 bottom-deck evidence cards (`diffExcerpts`, `manifestExcerpts`, `logExcerpts`) proving the smoking-gun diff, manifest field, or error log directly beneath the timeline.
-4. **Inspect the PNG and refine only when needed**:
+   - Define semantic roles in `annotations.palette` such as `trigger`, `impact`, `victim`, `recovery`, and `control`, and apply them via `rowHighlights` with `dimUnlistedRows: true`. Co-anchored markers, callouts, spans, connectors, and excerpt cards inherit colors automatically when `paletteId` is omitted.
+   - Anchor markers, connectors, callouts, and spans with `timelineId + logId` or `timelineId + revisionIndex` whenever an event or revision exists; use a `time` fallback anchor only when no backing log or revision exists on the timeline.
+   - Add 1–3 bottom-deck evidence cards using `diffExcerpts`, `manifestExcerpts`, and `logExcerpts` to prove the decisive diff, manifest field, or error log directly beneath the timeline.
+4. **Inspect the PNG and refine when needed**:
    - Visually inspect every returned PNG before embedding it.
-   - Call `render_timelines` with `parentSceneId` **only** when the PNG has actual label overlap, clipping, overly wide zoom, or missing causal context — skip refinement for minor cosmetic tweaks.
+   - Refine a scene with `parentSceneId` when the PNG shows label overlap, clipping, overly wide zoom, or missing causal context.
 5. **Copy traceability straight from `## Resolved evidence`**:
-   - Every annotated `render_timelines` response includes a deduplicated `## Resolved evidence` Markdown table echoing the exact resolved `Badge`, `Kind`, `UTC Time`, `Resource`, `KHI Pointer (timelineId / logId / revisionIndex)`, `Cloud Logging insertId`, and `Label` for every marker and excerpt card (merging co-anchored marker+excerpt pairs sharing the same badge into one row and resolving backing audit log `logId` + `insertId` for revision anchors).
-   - Copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from that table into your Layer 2 evidence table — do **not** call `get_log` solely to fetch `insertId`s, and never OCR UUIDs from PNG screenshots.
+   - Every annotated `render_timelines` response includes a deduplicated `## Resolved evidence` Markdown table echoing the exact resolved `Badge`, `Kind`, `UTC Time`, `Resource`, `KHI Pointer (timelineId / logId / revisionIndex)`, `Cloud Logging insertId`, and `Label` for every marker and excerpt card. Co-anchored marker and excerpt pairs sharing one badge merge into a single row, and revision anchors resolve their backing audit log `logId` and `insertId`.
+   - Copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from that table into your Layer 2 evidence table. Do not call `get_log` solely to collect `insertId` values or OCR UUIDs from PNG screenshots, because bulk `get_log` calls waste latency and OCR risks character typos; copy them verbatim from `## Resolved evidence`.
 
 ## Schema & Type Cheat Sheet
 
-Avoid the most common parameter mistakes:
+Follow these schema rules when building `render_timelines` arguments:
 
-1. **All IDs are strings everywhere**: Pass `timelineIds`, `timelineId`, and `logId` as **strings** (e.g., `"42"`, `"1089"`, `["42", "57"]`) at both the top level and inside `annotations` (`anchor`, `revision`, `manifestExcerpts`, `logExcerpts`, `spans`, `rowHighlights`).
-2. **Nest filter fields under `filter`**: Pass `timelineQuery`, `timelineExclusionQuery`, `logQuery`, `startTime`, `endTime`, and `excludeTimelinesWithoutLogs` inside `filter: { ... }`, never at the top level.
-3. **Nest overlay layers and patch directives under `annotations`**: Always place `palette`, `markers`, `spans`, `rowHighlights`, `dimUnlistedRows`, `diffExcerpts`, `manifestExcerpts`, `logExcerpts`, `connectors`, `callouts`, `clearLayers`, and `removeIds` inside `annotations: { ... }`, never at the top level (especially when calling with `parentSceneId`).
-4. **Never pass both `revisionIndex` and `time` together**: On `manifestExcerpts` and anchors, specify either `revisionIndex` (preferred) or `time`, never both.
+1. **Pass all IDs as strings**: Pass `timelineIds`, `timelineId`, and `logId` as strings such as `"42"`, `"1089"`, and `["42", "57"]` at both the top level and inside `annotations` (`anchor`, `revision`, `manifestExcerpts`, `logExcerpts`, `spans`, `rowHighlights`).
+2. **Nest filter fields under `filter`**: Place `timelineQuery`, `timelineExclusionQuery`, `logQuery`, `startTime`, `endTime`, and `excludeTimelinesWithoutLogs` inside `filter: { ... }`. Do not pass them at the top level, because strict schema validation rejects unknown top-level keys; nest all filter parameters under `filter`.
+3. **Nest overlay layers and patch directives under `annotations`**: Place `palette`, `markers`, `spans`, `rowHighlights`, `dimUnlistedRows`, `diffExcerpts`, `manifestExcerpts`, `logExcerpts`, `connectors`, `callouts`, `clearLayers`, and `removeIds` inside `annotations: { ... }`, including on `parentSceneId` refinement calls. Do not pass them at the top level, because the schema rejects top-level annotation keys; keep them inside `annotations`.
+4. **Specify either `revisionIndex` or `time` per anchor**: On `manifestExcerpts` and anchors, pass `revisionIndex` when a revision exists, or `time` for a point-in-time lookup. Do not set both `revisionIndex` and `time` on the same object, because `render_timelines` rejects ambiguous dual selectors with `INVALID_ARGUMENT`; pass `revisionIndex` alone whenever available.
 
 ### Limits and Defaults
 
 | Field | Limit / Default | Notes |
 | --- | --- | --- |
-| `maxNodes` | Default `50`, max `150` | Keep compact (~10–30 rows) per figure for readability. |
+| `maxNodes` | Default `50`, max `150` | Set to 10–30 rows per figure for readability. |
 | `annotations.palette` | Max `16` entries | Presets: `blue`, `amber`, `red`, `green`, `purple`, `teal`, `indigo`, `pink`, `brown`, `slate`, or `#RRGGBB`. |
 | `annotations.markers` | Max `12` | `style`: `pin` (default) or `reference` (dash-dot full-height line). `label` max 120 chars. |
 | `annotations.spans` | Max `6` | `pattern`: `solid` (default), `hatched` (missing-log gap), or `outline`. `labelPlacement`: `auto`, `above`, `inside`. `label` max 120 chars. |
-| `annotations.rowHighlights` | No hard cap | `roleLabel` max 40 chars (e.g., `TRIGGER · Deploy`). Set `dimUnlistedRows: true` to focus attention. |
+| `annotations.rowHighlights` | No hard cap | `roleLabel` max 40 chars such as `TRIGGER · Deploy`. Set `dimUnlistedRows: true` to focus attention. |
 | `annotations.connectors` | Max `8` | `style`: `curve` (default causal arrow), `step` (elbow arrow), or `caliper` (duration bar). `label` max 120 chars. |
-| `annotations.callouts` | Max `8` | `placement`: `auto`, `left`, `right`, `above`, `below`. `dashed: true` for secondary context. `label` max 120 chars. |
-| Excerpt deck total (`diffExcerpts` + `manifestExcerpts` + `logExcerpts`) | Max `6` total (aim for 2–3) | `note` max 120 chars. `paths` required on diff/manifest excerpts (evaluated on `managedFields`-stripped YAML). |
+| `annotations.callouts` | Max `8` | `placement`: `auto`, `left`, `right`, `above`, `below`. Set `dashed: true` for secondary context. `label` max 120 chars. |
+| Excerpt deck total (`diffExcerpts` + `manifestExcerpts` + `logExcerpts`) | Max `6` total; use 1–3 for inline legibility | `note` max 120 chars. `paths` required on diff and manifest excerpts, evaluated on `managedFields`-stripped YAML. |
 
-## Badge Rules (Avoid Out-of-Order Errors)
+## Badge Rules
 
-- **Always omit `badge` on `diffExcerpts`, `manifestExcerpts`, and `logExcerpts`**: KHI sorts all excerpt cards chronologically and automatically assigns `E1`..`En`. Supplying manual `E<n>` badges out of chronological order triggers `Error: INVALID_ARGUMENT`.
-- **Omit `badge` on co-anchored `markers` too**: When a marker shares the exact same anchor (`timelineId + revisionIndex` or `logId`) as an excerpt card and omits `badge`, KHI automatically gives the top marker pin the same `E<n>` badge as the bottom card, linking them visually 1:1. Remaining markers without excerpts are automatically numbered `1`..`N` from left to right.
-- Only set an explicit custom `badge` (such as `"ALERT"` or `"T0"`) on standalone non-excerpt markers (e.g., `style: "reference"`).
-- Read the exact assigned badges from the `## Resolved evidence` table (and verify them on the PNG) before writing your walkthrough bullets and Layer 2 table.
+- **Let KHI auto-number excerpt badges**: Leave `badge` unset on `diffExcerpts`, `manifestExcerpts`, and `logExcerpts` so KHI sorts all excerpt cards chronologically and assigns `E1`..`En` automatically. Do not supply manual `E<n>` badges on excerpts when multiple cards are present, because out-of-order manual badges trigger `Error: INVALID_ARGUMENT`; rely on automatic chronological numbering.
+- **Let co-anchored markers inherit excerpt badges**: Leave `badge` unset on markers sharing the exact same anchor (`timelineId + revisionIndex` or `logId`) as an excerpt card so KHI gives the top marker pin the matching `E<n>` badge and numbers remaining markers `1`..`N` from left to right.
+- Set an explicit custom `badge` such as `"ALERT"` or `"T0"` on standalone reference markers using `style: "reference"`.
+- Read the exact assigned badges from `## Resolved evidence` and verify them on the PNG before writing your figure timeline table and Layer 2 table.
 
 ## Minimal Annotated Example
 
@@ -124,7 +124,7 @@ Avoid the most common parameter mistakes:
 
 ### Refining a Scene (`parentSceneId`)
 
-Use `parentSceneId` only when the rendered PNG shows overlap, clipping, or missing context; always keep `clearLayers`, `removeIds`, and layer patches nested under `annotations`:
+Use `parentSceneId` when a rendered PNG shows overlap, clipping, or missing context, keeping `clearLayers`, `removeIds`, and layer patches nested under `annotations`:
 
 ```json
 {
@@ -142,7 +142,7 @@ Use `parentSceneId` only when the rendered PNG shows overlap, clipping, or missi
 
 ## Embedding Figures and Citing Badges
 
-Always embed the static `imageUrl` inline with Markdown image syntax (`![...](...)`), lead with a 1–2 sentence **What to read** takeaway right below the `###` figure heading, and follow the image with the `interactiveUrl` and a compact badge-keyed timeline table using short role names:
+Embed the static `imageUrl` inline with Markdown image syntax (`![...](...)`), lead with a 1–2 sentence **What to read** takeaway right below the `###` figure heading, and follow the image with the `interactiveUrl` and a compact badge-keyed timeline table using short role names:
 
 ```markdown
 ### Figure 1: Rollout at 10:12Z triggered container OOM kills
@@ -161,9 +161,9 @@ Always embed the static `imageUrl` inline with Markdown image syntax (`![...](..
 
 ## Troubleshooting `render_timelines` Errors
 
-- `Error: NO_TIMELINES_MATCHED`: The filter and `timelineIds` matched 0 timelines. Confirm valid IDs and time range with `search_timelines` before retrying.
+- `Error: NO_TIMELINES_MATCHED`: The filter and `timelineIds` matched 0 timelines. Confirm valid IDs and time range with `search_timelines`, adjust the window or selection, and retry.
 - `Error: ANCHOR_OUT_OF_VIEWPORT`: An annotation anchor falls outside `[filter.startTime, filter.endTime]`. Expand the window to cover the anchor or move that anchor to a separate phase figure.
-- `Error: SLICE_QUERY_NOT_FOUND`: A JSONPath `paths` entry (diff/manifest excerpt) or `windows[].query` / `windows[].path` (log excerpt) did not match the target revision or log. Verify exact YAML paths/text via `get_resource_diff`, `get_resource_manifest`, or `get_log` first.
+- `Error: SLICE_QUERY_NOT_FOUND`: A JSONPath `paths` entry on a diff or manifest excerpt, or `windows[].query` / `windows[].path` on a log excerpt, matched 0 lines in the target revision or log. Verify exact YAML paths or text via `get_resource_diff`, `get_resource_manifest`, or `get_log` first.
 - `Error: UNKNOWN_PALETTE_ID`: A `paletteId` was not declared in `annotations.palette`. Declare `{ "id": "...", "color": "..." }` in `annotations.palette` or omit `paletteId` to inherit automatically.
-- `Error: INVALID_ARGUMENT` (ID format / badge ordering / dual selector): Pass all `timelineId`/`logId` values as positive integer strings, omit manual `badge` on excerpts so KHI auto-numbers `E1`..`En`, and pass only one of `revisionIndex` or `time` on `manifestExcerpts`.
+- `Error: INVALID_ARGUMENT`: Pass all `timelineId` and `logId` values as positive integer strings, leave `badge` unset on excerpts so KHI auto-numbers `E1`..`En`, and pass only one of `revisionIndex` or `time` on `manifestExcerpts`.
 - `Error: SCENE_EXPIRED` / `Error: SCENE_NOT_FOUND`: The `parentSceneId` expired or is invalid; re-create the scene from `inspectionId`.
