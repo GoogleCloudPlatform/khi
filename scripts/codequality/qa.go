@@ -85,6 +85,7 @@ func evaluateUnusedExportsForQA(repoRoot string, paths []string) ([]rule.QAItem,
 			Line:    v.Line,
 			Summary: v.Message,
 			Detail:  v.Message,
+			Manual:  rule.TriageManualPath(v.Rule),
 		})
 	}
 	return items, nil

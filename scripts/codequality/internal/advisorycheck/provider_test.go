@@ -97,6 +97,31 @@ func B() {}
 	if len(first) != 2 || first[0].Check != "test_removed" || first[1].Check != "suppression_added" {
 		t.Errorf("Evaluate() items = %+v, want [test_removed, suppression_added]", first)
 	}
+	wantManuals := []string{
+		".agents/skills/codequality_triage/references/test_removed.md",
+		".agents/skills/codequality_triage/references/suppression_added.md",
+	}
+	gotManuals := []string{first[0].Manual, first[1].Manual}
+	if diff := cmp.Diff(wantManuals, gotManuals); diff != "" {
+		t.Errorf("Evaluate() Manual paths mismatch (-want +got):\n%s", diff)
+	}
+	wantChecks := []string{
+		checkClosureSliceIndirection,
+		checkOrphanTestFile,
+		checkParamNilCheckAdded,
+		checkSuppressionAdded,
+		checkTSDoubleCastAdded,
+		checkTestAssertionWeakened,
+		checkTestCasesReduced,
+		checkTestRemoved,
+		checkTestSkipAdded,
+		checkTestSleepAdded,
+		checkTestStressReduced,
+		checkTestTRunUnwrapped,
+	}
+	if diff := cmp.Diff(wantChecks, AllCheckNames()); diff != "" {
+		t.Errorf("AllCheckNames() mismatch (-want +got):\n%s", diff)
+	}
 }
 
 // TestCrossFileGoTestMoveDiffSignals verifies cross-file Test* move suppression of test_removed alongside anti-Goodhart pairing for test_cases_reduced and test_assertion_weakened.

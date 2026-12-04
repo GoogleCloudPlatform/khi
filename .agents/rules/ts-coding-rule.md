@@ -29,8 +29,8 @@ When developing or modifying TypeScript code in KHI, adhere to these rules along
 - Run `make format-web`, `make lint-web`, `make test-web`, and `make build-storybook` before asking the user to verify (launch long-running checks in parallel when useful).
 - Run `make qa-fast QA_LANG=ts` and `make qa-slow QA_LANG=ts` (add `USE_CONTAINER=true` when Chrome is inside the builder container, `CODEQUALITY_DECISIONS=true` to evaluate `scripts/codequality/rules/ts_*.yaml`, and `CODEQUALITY_SIMILARITY=true` for Vertex AI AST similarity advisories) to inspect differential line coverage, mutation score, and redundant specs on changed files.
 - **Handling `codequality` Findings & Advisories (Read Before Acting)**:
-  - **Mandatory read gate**: Whenever `make qa-*` or `codequality` reports a `MUSTFIX`, `RATCHET_REGRESSION`, or advisory finding, read `.agents/skills/pr_quality_ci/references/triage.md` before changing code, suppressing a check, or replying to the report.
-  - Treat 100% coverage and mutation score as non-goals: preserve legitimate pre-existing guards and specs instead of gaming metrics or adding `CODEQUALITY_ALLOW`.
+  - **Mandatory read gate**: Whenever `make qa-*`, `make pre-commit`, `make pre-push`, or `codequality` reports any finding or advisory, read `.agents/skills/codequality_triage/SKILL.md` and each reported rule's manual at `.agents/skills/codequality_triage/references/<check_id>.md` before editing code, retaining an advisory, or replying to a PR report.
+  - Focus test improvements on observable contracts, Karma DOM behavior, and pure calculators while preserving legitimate pre-existing guards, TSDoc comments, and existing specs.
 
 ## TypeScript Unit Testing Practices (`*.spec.ts`)
 

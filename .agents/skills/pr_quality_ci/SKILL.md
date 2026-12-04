@@ -67,14 +67,14 @@ make pre-push BASE=<parent-push-bookmark>
 ## 3. Stage 2: Remediating `codequality` Findings
 
 > [!IMPORTANT]
-> **Mandatory Read Gate**: Whenever `make qa-*`, `make pre-push`, or `<!-- khi-codequality-report -->` reports **any** `MUSTFIX`, `RATCHET_REGRESSION`, advisory signal, or `Similarity` match, you **MUST** read `.agents/skills/pr_quality_ci/references/triage.md` before editing code, suppressing a check, or replying to the report.
+> **Mandatory Read Gate**: Whenever `make qa-*`, `make pre-commit`, `make pre-push`, or `<!-- khi-codequality-report -->` reports **any** `MUSTFIX`, `RATCHET_REGRESSION`, advisory signal, semantic decision finding, or `Similarity` match, you **MUST** read `.agents/skills/codequality_triage/SKILL.md` **and** the per-rule manual at `.agents/skills/codequality_triage/references/<check_id>.md` for every reported check ID before editing code, retaining an advisory, or replying to the report.
 
-Follow the single-source-of-truth policy in `references/triage.md` (individual check definitions and human-facing `Why` / `Fix` text live in `scripts/codequality`):
+Follow the shared triage workflow in `.agents/skills/codequality_triage/SKILL.md` and the individual remediation manuals under `.agents/skills/codequality_triage/references/` (local `make qa-*` text and JSON outputs print each item's `Manual` path directly):
 
-1. **`MUSTFIX` & `RATCHET_REGRESSION`**: Fix blocking items and legacy `after > before` regressions first (`CODEQUALITY_ALLOW` never suppresses `RATCHET_REGRESSION`).
-2. **Fast diff advisories (`qa-fast-advisory`, Exit `0`)**: Triage each signal in diff context using its reported message and `references/triage.md` (including `param_nil_check_added` contract checks).
-3. **Coverage, mutation, and `test_redundancy` (`qa-slow-advisory`, Exit `0`)**: Apply the Go/TS remedies and decision matrix in `references/triage.md` without deleting legitimate pre-existing guards or tests.
-4. **Function `Similarity` advisories**: Reuse/parameterize matching helpers, or document intentional semantic/boundary differences in a single concise PR comment (Stage 5).
+1. **`MUSTFIX` & `RATCHET_REGRESSION`**: Resolve blocking findings, `directive` errors, Go convention violations, and legacy `after > before` ratchets first using each rule's manual.
+2. **Fast diff advisories (`qa-fast-advisory`, Exit `0`) & semantic decisions**: Triage each signal in diff context using its reported message and matching manual under `references/<check_id>.md`.
+3. **Coverage, mutation, and `test_redundancy` (`qa-slow-advisory`, Exit `0`)**: Apply the Go and TypeScript remedies in `references/func_uncovered_lines.md`, `references/func_surviving_mutants.md`, and `references/test_redundancy.md` while keeping legitimate pre-existing guards and tests intact.
+4. **Function `Similarity` advisories**: Follow `references/function_similarity.md` to reuse or parameterize matching helpers, or document intentional semantic or decoupling distinctions concisely in one human-readable PR comment (Stage 5).
 
 ---
 
@@ -203,7 +203,7 @@ After triggering a re-run, return immediately to Stage 3 asynchronous monitoring
 > [!WARNING]
 > **Stale Sticky Comment Race**: `.github/workflows/codequality-comment.yaml` runs asynchronously (`on: check_run: [completed]`) ~15–45 seconds *after* `github-codequality` finishes. On multi-commit PRs, `<!-- khi-codequality-report -->` retains the **previous** commit's report until updated. Always confirm the footer contains ``Commit: `<SHORT_SHA>` `` before acting on it.
 
-Once the sticky comment matches `SHORT_SHA`, inspect all sections — including non-blocking TypeScript findings (`Advisory`) and `Similar Existing Go/TypeScript Functions (Advisory)`. If any finding or `Similarity` match is present, read `.agents/skills/pr_quality_ci/references/triage.md` before changing code or posting a reply.
+Once the sticky comment matches `SHORT_SHA`, inspect all sections — including TypeScript findings (`Advisory`), semantic decision findings, and `Similar Existing Go/TypeScript Functions (Advisory)`. For every reported finding or `Similarity` match, read `.agents/skills/codequality_triage/SKILL.md` and the corresponding `.agents/skills/codequality_triage/references/<check_id>.md` manual before changing code or posting a reply.
 
 ### 5. Inspect Inline Review Comments (`gemini-code-assist[bot]` & Reviewers)
 
@@ -261,10 +261,9 @@ Leave a clear, low-noise record on GitHub:
   When declining a comment, reply on the same thread stating why (citing the invariant or KHI policy such as `backward-compatibility-policy`).
 
 - **Top-Level PR Summary Comment**:
-  Post a concise comment (`gh pr comment <pr_number> --repo GoogleCloudPlatform/khi --body-file <scratch-comment-file>`) only when:
+  Keep every GitHub comment short, scannable, and written strictly for human reviewers (plain engineering prose, at most one top-level summary comment per push round). Post a concise comment (`gh pr comment <pr_number> --repo GoogleCloudPlatform/khi --body-file <scratch-comment-file>`) only when:
   1. **Automated CI Code Repair**: Summarize which check failed, the root cause, and the fix pushed in `` `<new_short_sha>` ``.
-  2. **Retained Sticky Report Advisories**: When `<!-- khi-codequality-report -->` lists `Similarity` matches or TypeScript advisory items that are intentionally retained (e.g., intentional symmetry across decoupled CLI tools), explain why each retained item was kept as-is so human reviewers have immediate context.
-  - **No Spam**: Never post status-polling comments ("Watching CI...", "Checks passed!"). Post at most one top-level summary comment per push round.
+  2. **Retained Sticky Report Advisories**: When `<!-- khi-codequality-report -->` lists `Similarity` matches or advisory items that are intentionally retained (e.g., intentional symmetry across decoupled CLI tools), explain in one short sentence per item why it stays unchanged so human reviewers have immediate context.
 
 ### 3. Re-Verify & Enforce Escalation Stop Conditions
 

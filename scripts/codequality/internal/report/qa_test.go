@@ -127,6 +127,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Line:    2,
 						Summary: "unused directive",
 						Detail:  "unused directive",
+						Manual:  ".agents/skills/codequality_triage/references/directive.md",
 					},
 					{
 						ID:           "decisions:r1/q1:pkg/a/a.go:5:1",
@@ -138,6 +139,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Summary:      "bad",
 						Detail:       "fail",
 						ReviewPrompt: "fix",
+						Manual:       ".agents/skills/codequality_triage/references/r1/q1.md",
 					},
 					{
 						ID:           "codequality:func_uncovered_lines:pkg/a/a.go:10:1",
@@ -149,6 +151,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Summary:      "Run [HARD_LIMIT]: 2 (<= 0)",
 						Detail:       "uncovered: L12, L15-L16",
 						ReviewPrompt: "Inspect uncovered spans in context: add targeted tests for missing branches, or retain legitimate defensive/pre-sizing guards instead of deleting safety checks.",
+						Manual:       ".agents/skills/codequality_triage/references/func_uncovered_lines.md",
 						Evidence: map[string]any{
 							"after": 2,
 							"kind":  "HARD_LIMIT",
@@ -169,6 +172,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Summary:      "Check [HARD_LIMIT]: 1 (<= 0)",
 						Detail:       "survived: L22 (ROR): a == b -> a != b",
 						ReviewPrompt: "Inspect surviving mutants in context: strengthen assertions for missing edge checks, or retain legitimate defensive guards, pre-sizing, or equivalent expressions.",
+						Manual:       ".agents/skills/codequality_triage/references/func_surviving_mutants.md",
 						Evidence: map[string]any{
 							"after": 1,
 							"kind":  "HARD_LIMIT",
@@ -187,6 +191,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Symbol:   "Complex",
 						Summary:  "too complex",
 						Detail:   "too complex; hotspots: L41 +1 (if)",
+						Manual:   ".agents/skills/codequality_triage/references/func_cognitive.md",
 						Evidence: map[string]any{"after": 16, "kind": "HARD_LIMIT", "limit": 15},
 					},
 					{
@@ -199,6 +204,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Summary:      "TestRun [HARD_LIMIT]: 1 (<= 0)",
 						Detail:       "redundant: [SAME PATH] sub1 (L32) dominated by sub2",
 						ReviewPrompt: "Inspect flagged redundant subtests: add distinct output assertions or merge duplicates introduced in this change, and never delete pre-existing regression tests without user confirmation.",
+						Manual:       ".agents/skills/codequality_triage/references/test_redundancy.md",
 						Evidence: map[string]any{
 							"after": 1,
 							"kind":  "HARD_LIMIT",
@@ -267,6 +273,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Symbol:       "KeepAdv",
 						Summary:      "similar to Shared (pkg/common/c.go:4, score 0.925)",
 						ReviewPrompt: "reuse Shared",
+						Manual:       ".agents/skills/codequality_triage/references/function_similarity.md",
 					},
 					{
 						ID:      "similarity:pkg/a/b.go:20:2",
@@ -276,6 +283,7 @@ func TestConvertReportsToQAReportFilteringAndDetails(t *testing.T) {
 						Line:    20,
 						Symbol:  "EmptyCand",
 						Summary: "similar existing function found",
+						Manual:  ".agents/skills/codequality_triage/references/function_similarity.md",
 					},
 				},
 				SkippedSources: []rule.SkippedSource{},
@@ -315,9 +323,63 @@ func TestRenderQATextAndGitHubEdgeCases(t *testing.T) {
 				},
 			},
 			wantTextTokens:   []string{"MUSTFIX (1)", "unformatted"},
-			forbidTextTokens: []string{"ADVISORY", "Skipped Sources"},
+			forbidTextTokens: []string{"ADVISORY", "Skipped Sources", "Triage:", "Manual:"},
 			wantGHTokens:     []string{"::error file=pkg/a/a.go,line=1,title=MUSTFIX (gofmt)::unformatted"},
 			forbidGHTokens:   []string{"::notice title=KHI QA"},
+		},
+		// Renders Triage header and per-item Manual in text for MustFix items while omitting agent paths from GitHub annotations.
+		{
+			name: "mustfix item with manual prints local triage path without leaking into GitHub annotations",
+			report: &rule.QAReport{
+				BaseLabel: "main",
+				Speed:     rule.SpeedFast,
+				Filter:    rule.FilterMust,
+				MustFix: []rule.QAItem{
+					{
+						ID:      "m1",
+						Source:  "go",
+						Check:   "func_cognitive",
+						File:    "pkg/a/a.go",
+						Line:    10,
+						Symbol:  "Run",
+						Summary: "too complex",
+						Manual:  ".agents/skills/codequality_triage/references/func_cognitive.md",
+					},
+				},
+			},
+			wantTextTokens: []string{
+				"Triage:     Read .agents/skills/codequality_triage/SKILL.md and each item's Manual before acting.",
+				"Manual: .agents/skills/codequality_triage/references/func_cognitive.md",
+			},
+			wantGHTokens:   []string{"::error file=pkg/a/a.go,line=10,title=MUSTFIX (go/func_cognitive)::Run: too complex"},
+			forbidGHTokens: []string{".agents/", "SKILL.md", "Manual:"},
+		},
+		// Renders Triage header and per-item Manual in text for Advisory-only items while omitting agent paths from GitHub annotations.
+		{
+			name: "advisory-only item with manual prints local triage path without leaking into GitHub annotations",
+			report: &rule.QAReport{
+				BaseLabel: "main",
+				Speed:     rule.SpeedFast,
+				Filter:    rule.FilterAdvisory,
+				Advisory: []rule.QAItem{
+					{
+						ID:      "a1",
+						Source:  "advisorycheck",
+						Check:   "param_nil_check_added",
+						File:    "pkg/a/a.go",
+						Line:    20,
+						Symbol:  "Do",
+						Summary: "newly added nil check",
+						Manual:  ".agents/skills/codequality_triage/references/param_nil_check_added.md",
+					},
+				},
+			},
+			wantTextTokens: []string{
+				"Triage:     Read .agents/skills/codequality_triage/SKILL.md and each item's Manual before acting.",
+				"Manual: .agents/skills/codequality_triage/references/param_nil_check_added.md",
+			},
+			wantGHTokens:   []string{"::warning file=pkg/a/a.go,line=20,title=ADVISORY (advisorycheck/param_nil_check_added)::Do: newly added nil check"},
+			forbidGHTokens: []string{".agents/", "SKILL.md", "Manual:"},
 		},
 		// Emits skipped notice without clean summary when only SkippedSources is populated.
 		{
@@ -449,6 +511,7 @@ func TestConvertAdvisoryDynamicFindingsToQAReport(t *testing.T) {
 				Summary:      "Guard [ADVISORY]: 1 (<= 0)",
 				Detail:       "survived: L12 (ROR): n == 0 -> n != 0",
 				ReviewPrompt: "Inspect surviving mutants in context: strengthen assertions for missing edge checks, or retain legitimate defensive guards, pre-sizing, or equivalent expressions.",
+				Manual:       ".agents/skills/codequality_triage/references/func_surviving_mutants.md",
 				Evidence: map[string]any{
 					"after": 1,
 					"kind":  "ADVISORY",

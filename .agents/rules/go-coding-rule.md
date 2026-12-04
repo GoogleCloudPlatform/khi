@@ -36,9 +36,9 @@ When developing or modifying Go code in KHI, adhere to these rules alongside `.a
     - **Assertions**: Write one `if` statement per independent check (error presence/type, return value, recorded requests) so failure messages pinpoint the exact mismatch. Guard optional assertions before calling `cmp.Diff` (e.g., `if tc.wantRequests != nil { ... }`).
     - **Formatting**: Format multi-field struct literals with one field per line, place ordered side effects and channel receives on separate sequential statements, and write goroutine or callback closures as multi-line blocks.
 - **Handling `codequality` Findings & Advisories (Read Before Acting)**:
-  - `qa-fast-advisory` (differential AST signals) and `qa-slow-advisory` (coverage, mutation, redundancy, and optional similarity) exit `0` as non-blocking review signals.
-  - **Mandatory read gate**: Whenever `make qa-*` or `codequality` reports a `MUSTFIX`, `RATCHET_REGRESSION`, or advisory finding, read `.agents/skills/pr_quality_ci/references/triage.md` before changing code, suppressing a check, or replying to the report.
-  - Treat 100% coverage and mutation score as non-goals: preserve legitimate pre-existing guards, capacity pre-allocations (`make(..., 0, cap)`), and existing tests instead of gaming metrics or adding `CODEQUALITY_ALLOW`.
+  - `qa-fast-advisory` (differential AST signals) and `qa-slow-advisory` (coverage, mutation, redundancy, and optional similarity) exit `0` as review signals.
+  - **Mandatory read gate**: Whenever `make qa-*`, `make pre-commit`, `make pre-push`, or `codequality` reports any finding or advisory, read `.agents/skills/codequality_triage/SKILL.md` and each reported rule's manual at `.agents/skills/codequality_triage/references/<check_id>.md` before editing code, retaining an advisory, or replying to a PR report.
+  - Focus test improvements on observable contracts and boundary behavior while preserving legitimate pre-existing guards, capacity pre-allocations (`make(..., 0, cap)`), GoDoc comments, and existing tests.
 
 ## Go Coding Conventions
 

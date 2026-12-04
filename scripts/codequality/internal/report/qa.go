@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/gotestutil"
@@ -67,6 +68,9 @@ func RenderQAText(w io.Writer, rep *rule.QAReport, style gotestutil.TermStyle) {
 	title := fmt.Sprintf("══ KHI QA Report (base: %s, speed: %s, filter: %s) ══", rep.BaseLabel, rep.Speed, rep.Filter)
 	fmt.Fprintln(w, style.BoldCyan(title))
 	fmt.Fprintf(w, "  Summary:    %d mustfix, %d advisory, %d skipped\n", len(rep.MustFix), len(rep.Advisory), len(rep.SkippedSources))
+	if hasAnyManual(rep) {
+		fmt.Fprintf(w, "  Triage:     Read %s and each item's Manual before acting.\n", rule.TriageSkillPath)
+	}
 	if len(rep.MustFix) > 0 {
 		renderQAItemSection(w, style.BoldRed(fmt.Sprintf("── MUSTFIX (%d) ──", len(rep.MustFix))), rep.MustFix, style)
 	}
@@ -128,6 +132,7 @@ func appendReportToQA(qa *rule.QAReport, rep *rule.Report) {
 			Line:    d.Line,
 			Summary: d.Message,
 			Detail:  d.Message,
+			Manual:  rule.TriageManualPath("directive"),
 		})
 	}
 	for i, f := range rep.Findings {
@@ -156,6 +161,7 @@ func findingToQAItem(source string, idx int, f rule.Finding) rule.QAItem {
 		Detail:       formatFindingDetail(f),
 		Evidence:     buildFindingEvidence(f),
 		ReviewPrompt: reviewPromptForRule(f.Rule),
+		Manual:       rule.TriageManualPath(string(f.Rule)),
 	}
 }
 
@@ -324,6 +330,7 @@ func appendDecisionsToQA(qa *rule.QAReport, rep *rule.Report) {
 			Summary:      cmp.Or(df.Why, df.Outcome, check),
 			Detail:       df.Outcome,
 			ReviewPrompt: df.Fix,
+			Manual:       rule.TriageManualPath(check),
 		}
 		if !rep.Advisory && df.Blocking {
 			qa.MustFix = append(qa.MustFix, item)
@@ -360,6 +367,7 @@ func appendSimilarityToQA(qa *rule.QAReport, rep *rule.Report) {
 			Symbol:       adv.NewUnit.Name,
 			Summary:      summary,
 			ReviewPrompt: prompt,
+			Manual:       rule.TriageManualPath("function_similarity"),
 		})
 	}
 }
@@ -384,7 +392,18 @@ func renderQAItemSection(w io.Writer, heading string, items []rule.QAItem, style
 		if item.ReviewPrompt != "" {
 			fmt.Fprintf(w, "      Prompt: %s\n", item.ReviewPrompt)
 		}
+		if item.Manual != "" {
+			fmt.Fprintf(w, "      Manual: %s\n", item.Manual)
+		}
 	}
+}
+
+func hasAnyManual(rep *rule.QAReport) bool {
+	return slices.ContainsFunc(rep.MustFix, hasItemManual) || slices.ContainsFunc(rep.Advisory, hasItemManual)
+}
+
+func hasItemManual(item rule.QAItem) bool {
+	return item.Manual != ""
 }
 
 func renderQASkippedSection(w io.Writer, skipped []rule.SkippedSource, style gotestutil.TermStyle) {
