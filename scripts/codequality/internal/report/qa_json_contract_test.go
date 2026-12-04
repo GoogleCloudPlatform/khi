@@ -163,6 +163,54 @@ func TestRenderQAJSON(t *testing.T) {
 	}
 }
 
+// TestRenderQAJSONManualField verifies that QAItem.Manual serializes under the manual key when set and is omitted when empty.
+func TestRenderQAJSONManualField(t *testing.T) {
+	rep := &rule.QAReport{
+		BaseLabel: "main",
+		Speed:     rule.SpeedFast,
+		Filter:    rule.FilterAll,
+		MustFix: []rule.QAItem{
+			{
+				ID:      "must-manual",
+				Source:  "go",
+				Check:   "func_cognitive",
+				File:    "pkg/a/a.go",
+				Line:    10,
+				Summary: "too complex",
+				Manual:  ".agents/skills/codequality_triage/references/func_cognitive.md",
+			},
+		},
+		Advisory: []rule.QAItem{
+			{
+				ID:      "adv-empty",
+				Source:  "custom",
+				Check:   "other",
+				File:    "pkg/b/b.go",
+				Line:    2,
+				Summary: "note",
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := RenderQAJSON(&buf, rep); err != nil {
+		t.Fatalf("RenderQAJSON() unexpected error: %v", err)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &raw); err != nil {
+		t.Fatalf("json.Unmarshal() error: %v", err)
+	}
+	mustItem := raw["mustfix"].([]any)[0].(map[string]any)
+	advItem := raw["advisory"].([]any)[0].(map[string]any)
+	if got := mustItem["manual"]; got != ".agents/skills/codequality_triage/references/func_cognitive.md" {
+		t.Errorf("mustfix[0].manual = %v, want manual path", got)
+	}
+	if _, exists := advItem["manual"]; exists {
+		t.Errorf("advisory[0] unexpectedly serialized empty manual key: %v", advItem)
+	}
+}
+
 func TestConvertReportsToQAReport(t *testing.T) {
 	testCases := []struct {
 		name      string

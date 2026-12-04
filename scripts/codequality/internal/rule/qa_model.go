@@ -19,9 +19,15 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 const (
+	// TriageSkillPath is the repository-relative path to the common codequality triage skill.
+	TriageSkillPath = ".agents/skills/codequality_triage/SKILL.md"
+	// TriageManualDir is the repository-relative directory holding per-rule remediation manuals.
+	TriageManualDir = ".agents/skills/codequality_triage/references"
+
 	// SpeedFast runs only fast local checks.
 	SpeedFast Speed = "fast"
 	// SpeedSlow runs only slow checks such as tests, coverage, mutation, and remote APIs.
@@ -67,6 +73,8 @@ type QAItem struct {
 	Evidence map[string]any `json:"evidence"`
 	// ReviewPrompt suggests a focused review or remediation action.
 	ReviewPrompt string `json:"review_prompt"`
+	// Manual is the repository-relative path to the per-rule remediation manual, when available.
+	Manual string `json:"manual,omitempty"`
 }
 
 // SkippedSource records an analyzer or advisory provider that was skipped during QA evaluation.
@@ -117,6 +125,15 @@ type AdvisoryProvider interface {
 	Speed() Speed
 	// Evaluate runs the provider against req and returns advisory items or a skipped-source notice.
 	Evaluate(ctx context.Context, req AdvisoryRequest) ([]QAItem, *SkippedSource, error)
+}
+
+// TriageManualPath returns the repository-relative remediation manual path for check, or empty when check is blank.
+func TriageManualPath(check string) string {
+	clean := strings.Trim(strings.TrimSpace(check), "/")
+	if clean == "" {
+		return ""
+	}
+	return TriageManualDir + "/" + clean + ".md"
 }
 
 // ParseSpeed parses raw into a validated Speed value.

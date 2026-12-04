@@ -63,6 +63,26 @@ type goTestPkgAccumulator struct {
 	removalsByPkg  map[string]map[string][]movedGoTestOrigin
 }
 
+// AllCheckNames returns every advisory check identifier emitted by Provider in deterministic order.
+func AllCheckNames() []string {
+	return []string{
+		checkClosureSliceIndirection,
+		checkCompoundTestAssert,
+		checkOrphanTestFile,
+		checkParamNilCheckAdded,
+		checkSingleLineCompositeLit,
+		checkSuppressionAdded,
+		checkTSDoubleCastAdded,
+		checkTestAssertionWeakened,
+		checkTestCasesReduced,
+		checkTestRemoved,
+		checkTestSkipAdded,
+		checkTestSleepAdded,
+		checkTestStressReduced,
+		checkTestTRunUnwrapped,
+	}
+}
+
 // NewProvider creates a Provider registered with qa-fast-advisory.
 func NewProvider() *Provider {
 	return &Provider{}
@@ -367,6 +387,7 @@ func makeAdvisoryItem(check string, relPath string, line int, symbol string, sum
 		Symbol:  symbol,
 		Summary: summary,
 		Detail:  summary,
+		Manual:  rule.TriageManualPath(check),
 	}
 }
 

@@ -582,6 +582,21 @@ func TestCheckConventionsErrors(t *testing.T) {
 	}
 }
 
+// TestAllConventionRules verifies the deterministic list of exported Go convention rule identifiers.
+func TestAllConventionRules(t *testing.T) {
+	want := []string{
+		RuleDeclVisibilityOrder,
+		RuleExportedMemberDoc,
+		RuleNoShortSkip,
+	}
+
+	got := AllConventionRules()
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("AllConventionRules() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func writeConvFixtureRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()

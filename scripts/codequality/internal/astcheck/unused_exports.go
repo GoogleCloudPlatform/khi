@@ -90,6 +90,14 @@ type fileUseScanner struct {
 	record        func(pkgImp string, name string)
 }
 
+// AllUnusedExportRules returns all Go unused-export rule identifiers enforced by CheckUnusedExports in deterministic order.
+func AllUnusedExportRules() []string {
+	return []string{
+		RuleUnregisteredImplTask,
+		RuleUnusedExportedDecl,
+	}
+}
+
 // CheckUnusedExports checks for unreferenced exported top-level declarations in pkg/ and internal/ and unregistered task variables in *_impl packages.
 func CheckUnusedExports(repoRoot string, pkgsFlag string) ([]ConventionViolation, error) {
 	patterns := parsePkgPatterns(pkgsFlag)

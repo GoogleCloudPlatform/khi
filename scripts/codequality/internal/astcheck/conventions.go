@@ -67,6 +67,15 @@ type convChecker struct {
 	violations     []ConventionViolation
 }
 
+// AllConventionRules returns all Go convention rule identifiers enforced by CheckConventions in deterministic order.
+func AllConventionRules() []string {
+	return []string{
+		RuleDeclVisibilityOrder,
+		RuleExportedMemberDoc,
+		RuleNoShortSkip,
+	}
+}
+
 // CheckConventions checks Go declaration visibility ordering, exported member GoDoc, and no-short-skip conventions under repoRoot.
 func CheckConventions(repoRoot string, pkgsFlag string) ([]ConventionViolation, error) {
 	patterns := parsePkgPatterns(pkgsFlag)

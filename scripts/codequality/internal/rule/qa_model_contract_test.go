@@ -480,3 +480,41 @@ func TestRulePackageDoesNotImportGotestutil(t *testing.T) {
 		t.Errorf("rule package unexpectedly imports gotestutil: %v", gotestutilImports)
 	}
 }
+
+// TestTriageManualPath verifies deterministic repository-relative manual path resolution for simple, nested, and blank check IDs.
+func TestTriageManualPath(t *testing.T) {
+	testCases := []struct {
+		name  string
+		check string
+		want  string
+	}{
+		// Resolves a flat check identifier directly under the triage references directory.
+		{
+			name:  "simple rule identifier",
+			check: "func_cognitive",
+			want:  ".agents/skills/codequality_triage/references/func_cognitive.md",
+		},
+		// Resolves a nested Decisions rule/question identifier with trimmed leading and trailing whitespace and slashes.
+		{
+			name:  "nested decision check with surrounding slashes and spaces",
+			check: " /go_test_quality/test_structure_aaa/ ",
+			want:  ".agents/skills/codequality_triage/references/go_test_quality/test_structure_aaa.md",
+		},
+		// Returns an empty path when the check identifier is blank or contains only slashes.
+		{
+			name:  "blank or slash-only check returns empty",
+			check: " /// ",
+			want:  "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := TriageManualPath(tc.check)
+
+			if got != tc.want {
+				t.Errorf("TriageManualPath(%q) = %q, want %q", tc.check, got, tc.want)
+			}
+		})
+	}
+}
