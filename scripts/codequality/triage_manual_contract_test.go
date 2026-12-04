@@ -159,15 +159,23 @@ func assertManualRequiredSections(t *testing.T, repoRoot string, id string) {
 	body := string(raw)
 	required := []string{
 		"# `" + id + "`",
-		"## What This Rule Checks",
-		"## General Remediation Techniques",
-		"## When to Retain or Escalate",
+		"## Why This Rule Exists",
+		"## Common Causes and How to Respond",
 		"## Verification",
 	}
 	for _, heading := range required {
 		if !strings.Contains(body, heading) {
 			t.Errorf("%s missing required heading %q", relPath, heading)
 		}
+	}
+	causeGroups := 0
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.HasPrefix(line, "### ") {
+			causeGroups++
+		}
+	}
+	if causeGroups < 2 {
+		t.Errorf("%s has %d root-cause subsections (###), want at least 2", relPath, causeGroups)
 	}
 }
 

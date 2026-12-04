@@ -1,34 +1,18 @@
 # `go_test_quality/test_case_explanation`
 
-- **Category**: Semantic Decision Advisory (`ADVISORY`, defined in `scripts/codequality/rules/go_test_quality.yaml`)
-- **Scope**: Touched Go table-driven test cases and standalone `Test*` functions (`changed_go_test_cases`)
-- **Threshold / Trigger**: Evaluated as `missing_explanation_comment` or `logic_or_setup_mismatch`
+## Why This Rule Exists
 
-## What This Rule Checks
+A brief scenario comment above each test function and table case tells readers what contract is under test, and matching assertions ensure the test fails when that contract breaks rather than passing coincidentally.
 
-Verifies that every touched Go test case carries a concise preceding `// ... .` explanation comment stating the input scenario/preconditions and expected outcome, and that the case's inputs, invocation, and assertions genuinely verify that exact described behavior.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Missing or vague comment above a `Test*` function or table case `{ ... }`
 
-1. **Add a clear preceding sentence ending with a period (`missing_explanation_comment`)**: Place a concise `// ... .` comment immediately above the table element `{ ... }` (or `// TestXxx ... .` above a standalone `Test*`) describing both the scenario and expected result:
+Add a concise `// ... .` comment directly above the `Test*` function and immediately above each table case `{ ... }` stating the preconditions and expected outcome.
 
-   ```go
-   // Parses a valid start-end range and emits one range event.
-   {
-     name:      "valid range",
-     input:     "10..20",
-     want:      Range{Start: 10, End: 20},
-     wantCount: 1,
-   },
-   ```
+### Commented scenario is unverified by setup or assertions
 
-2. **Align setup, inputs, and assertions with the described scenario (`logic_or_setup_mismatch`)**:
-   - Update inputs or assertions when the test currently passes coincidentally (for example, asserting only `err == nil` when the comment claims a specific transformed value or boundary check).
-   - Rewrite the comment when the test logic is right and the comment misstated the tested condition.
-
-## When to Retain or Escalate
-
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when the existing comment and assertions accurately verify the scenario (for example, via a helper called in the same `t.Run` body); tighten wording if it helps human readers verify alignment at a glance.
+Strengthen the inputs or assertions so the test genuinely verifies every claim in its comment (failing if that behavior regresses), or revise the comment to describe the exact verified contract accurately.
 
 ## Verification
 

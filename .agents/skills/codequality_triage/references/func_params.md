@@ -1,26 +1,27 @@
 # `func_params`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production functions and methods
-- **Threshold / Trigger**: Input parameter count `<= 5` (legacy functions above `5` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Long positional parameter lists make call sites hard to read, invite argument-swap bugs between same-typed inputs, and often reveal a helper cut along the wrong boundary.
 
-Counts input parameters on a touched Go production function or method. High parameter counts signal a missing domain request/options struct or pass-through helper splitting.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Related configuration or domain inputs travel together
 
-1. **Group related inputs into a cohesive domain struct**: Introduce a typed request, config, or options struct (for example, `evalRequest` or `ParseOptions`) that groups correlated parameters with clear field names and GoDoc.
-2. **Attach shared-state helpers as receiver methods**: Place helper functions that operate on the same session, builder, or accumulator as methods on that struct so shared dependencies live on the receiver.
-3. **Pass higher-level domain values**: Pass a single structured domain object (such as a parsed header or context bundle) rather than unpacking each individual field at the call site.
-4. **Update all internal callers directly**: Per `backward-compatibility-policy`, unify internal signatures directly and update every caller in the same change.
+Bundle related inputs into a named options or request struct (such as `FilterOptions` or `RenderInput`) and update all internal callers directly per `backward-compatibility-policy`.
 
-## When to Retain or Escalate
+### Function operates primarily on one struct's state
 
-- **Blocking resolution**: Refactor internal functions to `<= 5` parameters and legacy functions to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: `protocol` on `HARD_LIMIT` findings when an external interface, callback, or RPC signature requires more than 5 parameters.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: When changing a pre-existing exported signature would ripple across out-of-scope packages, ask the user whether to update all callers now or retain the exported signature.
+Attach the function as a method on that receiver type so shared dependencies live on the receiver rather than repeating at every call site.
+
+### Pass-through helper extracted solely to shrink another function
+
+When extracting a sub-step forces forwarding many local variables, re-cut along a domain phase boundary or use a lightweight internal struct holding the shared state for that workflow.
+
+### External interface or RPC signature
+
+When an external interface or protocol contract dictates the parameter count and triggers a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(func_params, protocol): <reason>`. For a legacy `RATCHET_REGRESSION`, reduce parameters until `after <= before`.
 
 ## Verification
 
-- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` and `go build ./...`.
+- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.

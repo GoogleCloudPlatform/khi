@@ -1,24 +1,23 @@
 # `unused-exported-decl`
 
-- **Category**: Blocking Convention (`MUSTFIX`, runs in `qa-slow-must` and `make lint-go`)
-- **Scope**: Exported top-level `func`, `type`, `var`, and `const` declarations in `pkg/` and `internal/` (excluding `pkg/generated/` and `pkg/testutil/`)
-- **Threshold / Trigger**: Every exported top-level declaration has at least one reference in the repository
+## Why This Rule Exists
 
-## What This Rule Checks
+Exported declarations in `pkg/` and `internal/` with zero external references inflate the public API surface and mislead future contributors into maintaining dead code.
 
-Scans `cmd/`, `internal/`, `pkg/`, and `scripts/` to detect exported top-level Go declarations in `pkg/` and `internal/` that have zero references across production and test code. Because KHI is an integrated monorepo, unused exports signal dead code or incomplete wiring.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Symbol is used strictly inside its own package or tests
 
-1. **Delete genuinely dead declarations**: Remove obsolete helpers, constants, or legacy types left behind after a refactor (per `backward-compatibility-policy`).
-2. **Unexport package-private symbols**: Lowercase declarations that are used only inside their own package (and move them into the unexported tier per `decl-visibility-order`).
-3. **Wire missing callers**: If the symbol is a new public API intended for another package, complete the caller integration in the same change.
-4. **Update tests to target the active API**: Replace references to obsolete helpers with direct calls to the current implementation.
+Unexport the declaration (lowercase first letter) and update all references in the package directly.
 
-## When to Retain or Escalate
+### Leftover API from a completed refactor
 
-- **Blocking resolution**: Remove, unexport, or wire every flagged declaration directly.
+Delete the obsolete declaration directly per `backward-compatibility-policy`. When removing it would also delete pre-existing unit tests from `main`, pause and ask the user first before removing those tests.
+
+### New feature or helper is still unwired
+
+Complete the production caller or registration wiring so the exported symbol is genuinely used in production code.
 
 ## Verification
 
-- Run `go run ./scripts/codequality unused-exports --pkgs=./<pkg>/...` and `make qa-slow-must BASE=<BASE_REV> QA_LANG=go`.
+- Run `make qa-slow-must BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.

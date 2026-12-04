@@ -1,24 +1,26 @@
 # `func_statements`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production functions and methods
-- **Threshold / Trigger**: AST statement count `<= 40` (legacy functions above `40` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+High statement density signals an oversized procedure juggling too many responsibilities, even when formatted compactly.
 
-Counts AST statements in a touched Go production function. Statement counting detects dense multi-step procedures independently of line formatting.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Sequential orchestration mixed with low-level steps
 
-1. **Decompose sequential steps into domain transformations**: Extract each logical step into a focused function or receiver method with a clear domain verb.
-2. **Replace repetitive assignments or branches with declarative tables**: Drive uniform mappings, field validations, or command registrations from a slice of structs or a map.
-3. **Construct structs with composite literals**: Initialize fields directly inside a composite literal (`cfg := Config{...}`) rather than via separate post-construction field assignments.
-4. **Reuse standard library helpers**: Compose `slices.Sort`, `slices.Compact`, `slices.Contains`, `maps.Copy`, and `cmp.Or` to express common operations cleanly in one statement.
+Extract each logical stage into a named helper function or receiver method so the top-level function reads as a clear sequence of domain steps.
 
-## When to Retain or Escalate
+### Repetitive per-case assignments or validation branches
 
-- **Blocking resolution**: Refactor compliant functions to `<= 40` statements and legacy functions to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: `dispatch` or `protocol` on `HARD_LIMIT` findings when a flat schema dispatcher or protocol contract requires more statements. Legacy `RATCHET_REGRESSION` findings always require refactoring to `after <= before`.
+Consolidate uniform branches into a declarative table (`[]struct{...}` or `map[...]...`) driven by a single loop.
+
+### Inline builder or state-update boilerplate
+
+Attach small cohesive methods to the target struct so state updates live next to the data they manage.
+
+### Flat enum or protocol dispatcher
+
+When a flat dispatcher or external protocol mapping hits a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(func_statements, dispatch): <reason>` (or `protocol`). For a legacy `RATCHET_REGRESSION`, refactor until `after <= before`.
 
 ## Verification
 

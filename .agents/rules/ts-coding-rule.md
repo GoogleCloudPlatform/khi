@@ -5,41 +5,36 @@ globs: **/*.ts
 
 # TypeScript Coding Rules
 
-When developing or modifying TypeScript code in KHI, adhere to these rules alongside `.agents/rules/comment-guideline.md` and `.agents/skills/backward_compatibility_policy/SKILL.md`.
+Follow these guidelines alongside `.agents/rules/comment-guideline.md` and `.agents/skills/backward_compatibility_policy/SKILL.md` when authoring or editing TypeScript code in KHI.
 
-## General TypeScript Rules
+## General TypeScript Guidelines
 
-- **Comments & TSDoc**: Follow `comment-guideline.md` for all public types, functions, and methods. Keep every TSDoc (`/** ... */`) and inline comment strictly aligned with current reactivity (`signal()` / `input()` vs RxJS), timestamp units (`bigint` nanoseconds vs `*Ms`), nullability, and error/fallback behavior.
-- **Identifier Naming**: Choose domain-descriptive names matching exact unit, boolean polarity, mutability, and side effects (e.g., never name a `bigint` nanosecond timestamp `timestampMs` or a mutating method `isValid()` / `get*()`). Outside narrow idioms (`i`/`j` in tiny loops, `el`/`ev` in one-line DOM callbacks, `x`/`y`/`w`/`h` in 2D canvas geometry), avoid cryptic placeholders (`d`, `m`, `tmp`, `val`, `data`, `res`, `proc`, `handle`, `cb`).
+- **Comments & TSDoc**: Follow `comment-guideline.md` for public types, functions, and methods. Keep TSDoc (`/** ... */`) and inline comments aligned with current reactivity (`signal()` / `input()` vs RxJS), timestamp units (`bigint` nanoseconds vs `*Ms`), nullability, and error/fallback behavior.
+- **Identifier Naming**: Choose domain-descriptive names matching exact unit, boolean polarity, mutability, and side effects. Reserve short names for narrow local idioms (`i`/`j` in tiny loops, `el`/`ev` in one-line DOM callbacks, `x`/`y`/`w`/`h` in 2D canvas geometry).
 - **Types & Style**:
-  - Test files must be named `A.spec.ts` when `A.ts` exists (do not organize specs by scenario).
-  - Do NOT use `any`.
-  - Make fields `readonly` wherever possible.
-  - Define an `enum` rather than a union of string literal types.
-  - Use absolute imports from the project base path (e.g., `src/app/...`).
-  - Default timestamps to `bigint` in nanoseconds (ns); append the unit name for any other unit (e.g., `timestampMs`).
-  - Prefix private fields with `_` **only** when a getter/setter with the same name exists.
-  - Do NOT prefix interface names with `I`.
-  - Do NOT use `as unknown as X` type assertions or object literal types (define an `interface` instead) in non-test code.
-  - Do NOT reference types via property lookup (`Type['field']`); import and use the official type name directly.
-- **No Backward Compatibility**: Internal TypeScript code requires no deprecated wrappers, unused optional parameters, or fallback shims; update all callers directly (`backward-compatibility-policy`).
+  - Pair each `A.ts` file with `A.spec.ts`.
+  - Use explicit TypeScript types (`unknown` with type narrowing for dynamic payloads) and name interfaces directly after their domain role (`TimelineModel`, `UserProfile`).
+  - Mark fields `readonly` wherever possible.
+  - Prefer `enum` over unions of string literal types, and define named `interface` types for production object shapes.
+  - Import and reference named types directly using absolute imports from the project base path (e.g., `src/app/...`).
+  - Default timestamps to `bigint` in nanoseconds (ns), appending the unit suffix for any other unit (e.g., `timestampMs`).
+  - Prefix private fields with `_` solely when a matching getter or setter exists.
+- **Monorepo Contracts**: Update all internal callers directly when changing TypeScript signatures or types (`backward-compatibility-policy`).
 
-## Verification & Quality Checks
+## Verification and Triage Gate
 
-- Run `make format-web`, `make lint-web`, `make test-web`, and `make build-storybook` before asking the user to verify (launch long-running checks in parallel when useful).
-- Run `make qa-fast QA_LANG=ts` and `make qa-slow QA_LANG=ts` (add `USE_CONTAINER=true` when Chrome is inside the builder container, `CODEQUALITY_DECISIONS=true` to evaluate `scripts/codequality/rules/ts_*.yaml`, and `CODEQUALITY_SIMILARITY=true` for Vertex AI AST similarity advisories) to inspect differential line coverage, mutation score, and redundant specs on changed files.
-- **Handling `codequality` Findings & Advisories (Read Before Acting)**:
-  - **Mandatory read gate**: Whenever `make qa-*`, `make pre-commit`, `make pre-push`, or `codequality` reports any finding or advisory, read `.agents/skills/codequality_triage/SKILL.md` and each reported rule's manual at `.agents/skills/codequality_triage/references/<check_id>.md` before editing code, retaining an advisory, or replying to a PR report.
-  - Focus test improvements on observable contracts, Karma DOM behavior, and pure calculators while preserving legitimate pre-existing guards, TSDoc comments, and existing specs.
+- Run `make format-web`, `make lint-web`, `make test-web`, and `make build-storybook` before asking the user to verify (launch long-running checks in parallel when helpful).
+- Run `make qa-fast QA_LANG=ts` and `make qa-slow QA_LANG=ts` (adding `USE_CONTAINER=true` when Chrome lives inside the builder container; `CODEQUALITY_DECISIONS=true` and `CODEQUALITY_SIMILARITY=true` are optional).
+- **Triage Read Gate**: Whenever `make qa-*`, `make pre-commit`, `make pre-push`, or `codequality` reports any finding or advisory, read `.agents/skills/codequality_triage/SKILL.md` and the manual for each reported rule at `.agents/skills/codequality_triage/references/<check_id>.md` before editing code, retaining an advisory, or replying to a PR report.
 
 ## TypeScript Unit Testing Practices (`*.spec.ts`)
 
-1. **Mandatory Spec Explanation Comments**: Place a concise `// ... .` comment immediately above **every** `it(...)` block explaining the scenario/preconditions and expected behavior, and ensure setup, trigger, and `expect(...)` genuinely verify it.
-2. **Linear Arrange, Act, Assert (AAA)**: Separate Arrange, Act, and Assert phases with blank lines only; do NOT write literal `// Arrange`, `// Act`, or `// Assert` phase-label comments (enforced by `aaa_phase_comment` in `make qa-fast-must`; write substantive comments only when explaining non-obvious setup or invariants). Test **one behavior per spec**; never chain multiple `Act -> Assert` sequences or compute expected values with `if`/`else` or `for` inside `it(...)`.
-3. **Testing Callbacks and Subscriptions**: Never place `expect(...)` or `fail(...)` inside callbacks, `.subscribe(...)` handlers, or event listeners—if the callback never fires, the spec passes silently. Record emissions in Arrange (or use `jasmine.createSpy(...)`), trigger in Act, and assert **outside** after Act.
+1. **Spec Explanation Comments**: Place a concise `// ... .` comment immediately above each `it(...)` block explaining the scenario and expected behavior, ensuring setup, trigger, and `expect(...)` genuinely verify it.
+2. **Linear Arrange, Act, Assert (AAA)**: Separate Arrange, Act, and Assert with blank lines (reserving comments for non-obvious setup or invariants), test one behavior per `it(...)`, and declare literal expected values directly.
+3. **Callbacks and Subscriptions**: Record emitted values in Arrange (or attach `jasmine.createSpy(...)`), trigger in Act, and assert the recorded results in Assert so an unfired callback fails the spec visibly.
+4. **Preserving Pre-Existing Specs**: When modifying existing `*.spec.ts` files from `main`, keep pre-existing specs and assertions intact — deleting a pre-existing spec or narrowing an assertion carries high regression risk, so pause and ask the user first if a retired contract requires removing or narrowing one.
 
 ```ts
-// GOOD: preceding comment, linear AAA, and subscription recorded outside Assert.
 // Emits the dragged time range once when the pointer drag completes on the ruler.
 it('emits selected time range on pointer up', () => {
   const emittedRanges: TimeRangeNs[] = [];
@@ -51,13 +46,12 @@ it('emits selected time range on pointer up', () => {
 });
 ```
 
-## Angular Coding Rules
+## Angular Guidelines
 
-- Use Angular signals rather than RxJS for component state.
-- Define templates and styles in separate files (never inline in `@Component`).
+- Use Angular signals (`signal()`, `computed()`, `input()` / `input.required()`, `output()`, `model()`) for component state and I/O.
+- Place component templates and styles in separate `.html` and `.scss` files.
 - Import `KHIIconRegistrationModule` when a component uses `MatIconModule`.
-- Use `input()` / `input.required()`, `output()`, `model()`, `signal()`, and `computed()` instead of `@Input` / `@Output`.
-- To expose an enum type to the template, declare `protected readonly` before any other fields, methods, or constructor.
+- To expose an enum type to the template, declare `protected readonly` before other fields, methods, or the constructor.
 
 ## Smart-Dumb Component Architecture
 
@@ -73,11 +67,11 @@ foo/
 ```
 
 1. **Smart Components**:
-   - Manage state and data fetching; allowed to depend on Angular Services.
-   - **MUST NOT** contain elements other than layout components in their templates.
-   - **MUST NOT** contain styles other than `:host { display: contents }`.
+   - Manage state and data fetching using Angular Services.
+   - Compose their templates exclusively from layout components, and scope their styles to `:host { display: contents }`.
 2. **Dumb Components**:
-   - Render UI and propagate events via `input()`, `model()`, and `output()` only (**MUST NOT** depend on Angular Services).
-   - **MUST** include a `*.stories.ts` file to verify visual states independently.
-   - **DO NOT** use `-dumb` or `-ui` suffixes in component names; name components semantically (e.g., `user-profile`, `data-table`).
-   - **Layout Components** are dumb components responsible for structural layout of other dumb components and standard HTML elements.
+   - Render UI and propagate events exclusively via `input()`, `model()`, and `output()`, keeping Angular Services in Smart components so Dumb components stay reusable and Storybook-testable.
+   - Include a `*.stories.ts` file to verify visual states independently.
+   - Name components semantically after their UI domain (e.g., `user-profile`, `data-table`).
+3. **Layout Components**:
+   - Dumb components responsible for structural layout of other dumb components and standard HTML elements.

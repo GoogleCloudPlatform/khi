@@ -1,24 +1,30 @@
 # `test_redundancy`
 
-- **Category**: Dynamic Advisory (`ADVISORY`, runs in `qa-slow-advisory`)
-- **Scope**: Touched Go `Test*` functions/subtests and TypeScript `*.spec.ts` specs
-- **Threshold / Trigger**: Subtests or specs classified as `SAME PATH` (identical branch-polarity path with kills subsumed by another test) or `NO OUTPUT CHECK` (error-nil-only test with zero kills on an already-covered path)
+## Why This Rule Exists
 
-## What This Rule Checks
+Subtests or specs that execute the exact same branch path without killing unique mutants (`SAME PATH`) or check only `err == nil` (`NO OUTPUT CHECK`) slow down the suite without adding regression protection.
 
-Compares branch-polarity traces and mutant kills across sibling tests to surface duplicate equivalence-class cases or tests whose assertions are too weak to distinguish behavior from a sibling test.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Weak assertions (`NO OUTPUT CHECK` or `SAME PATH`)
 
-1. **Strengthen weak assertions (`NO OUTPUT CHECK` / `SAME PATH`)**: Upgrade `err == nil` or `toBeTruthy()` checks to assert concrete return values with `cmp.Diff(tc.want, got)` (Go) or `toEqual(...)` (TypeScript) so each case verifies distinct behavior and kills unique mutants.
-2. **Consolidate duplicates introduced in the current change**: Merge or remove pure equivalence-class duplicates newly added in this PR (such as boilerplate `it('should create', ...)` specs already covered by behavior specs or repeated identical branches).
-3. **Group same-polarity pre-existing inputs inside one `t.Run` case**: Keep multiple pre-existing boundary vectors in an `inputs` or `queries` slice evaluated together and verified via `cmp.Diff(tc.want, got)` so every pre-existing vector stays tested.
-4. **Compose stdlib helpers or inject minimal collaborator stubs**: Replace trivial wrapper loops in production code with stdlib helpers (`slices.Sort`, `slices.Compact`, `slices.Equal`, `cmp.Or`), or stub collaborator helpers in caller unit tests so caller tests focus on caller behavior rather than mirroring helper internals.
+Upgrade `err == nil` or `toBeTruthy()` assertions to verify concrete outputs with `cmp.Diff(tc.want, got)` (Go) or `expect(got).toEqual(want)` (TypeScript) so each case kills unique mutants and proves distinct behavior.
 
-## When to Retain or Escalate
+### Duplicate test case newly added in the current PR
 
-- **Retain (`PASS` / `NO_ACTION`)**: Keep a flagged subtest unchanged when it guards a distinct regression axis that differential branch-polarity tracing leaves unmutated (for example, cross-function baseline isolation or a regression test guarding untouched helper logic), and record the guarded invariant concisely for review.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: Whenever resolving a redundancy finding would delete a pre-existing test case or narrow a pre-existing assertion from `main`, pause and ask the user for explicit approval first.
+Consolidate or remove pure equivalence-class duplicates introduced in the current change (for example, a boilerplate `it('should create', ...)` spec already covered by behavioral specs).
+
+### Multiple pre-existing same-polarity inputs
+
+Group pre-existing boundary vectors into a single `t.Run` case (evaluating an `inputs` slice and comparing with `cmp.Diff`) so every pre-existing vector stays verified, or replace trivial production wrapper loops with standard library helpers (`slices.Sort`, `slices.Compact`, `cmp.Or`).
+
+### Subtest guards a distinct invariant outside differential mutation
+
+When the flagged case verifies cross-function baseline isolation or an untouched helper invariant that differential mutation leaves unmutated, **Retain** it unchanged and explain the guarded invariant briefly for reviewers.
+
+### Resolving redundancy requires deleting a pre-existing test case from `main`
+
+Because removing a pre-existing test from `main` carries high risk of dropping regression protection, pause and **Ask User** for explicit approval before deleting or narrowing any pre-existing test.
 
 ## Verification
 

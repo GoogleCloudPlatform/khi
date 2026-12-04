@@ -1,22 +1,22 @@
 # `param_nil_check_added`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go production functions and methods (`*.go`, excluding `*_test.go`)
-- **Threshold / Trigger**: Newly added nil comparison (`== nil` / `!= nil`) on a receiver or non-`error` parameter exceeding the per-function base count (excludes fail-fast `if x == nil { panic(...) }` guards)
+## Why This Rule Exists
 
-## What This Rule Checks
+In KHI's integrated monorepo, all internal callers are known (`backward-compatibility-policy`). Checking a receiver or parameter for `nil` signals to readers that `nil` is an intentionally supported input contract rather than a defensive fallback.
 
-Flags newly added nil checks on Go function receivers and non-error parameters. In KHI's integrated monorepo, checking a receiver or parameter for `nil` signals that `nil` is a meaningful, supported input contract rather than a defensive fallback for hypothetical callers (see `backward-compatibility-policy`).
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Speculative defensive nil guard added for internal callers
 
-1. **Remove speculative defensive nil checks and their dedicated nil-only tests**: When all internal callers supply a valid non-nil receiver or parameter, delete the speculative `if x == nil` guard together with any nil-input unit tests written solely to cover that guard.
-2. **Use a fail-fast `panic(...)` at construction boundaries when enforcing a strict invariant**: If an internal constructor requires a non-nil collaborator and wants immediate bug detection, check `if dep == nil { panic("dep is required") }` (fail-fast panic-only guards are already recognized and excluded by this check).
-3. **Document `nil` explicitly in GoDoc when `nil` is a genuine contract**: When `nil` carries real domain meaning (such as an optional hook, optional `ReadBaseFile`, or optional `*token.FileSet` during baseline counting), keep the check, state the exact `nil` behavior in the function's GoDoc comment, and test that documented behavior.
+When all internal callers supply a valid non-nil receiver or parameter, delete the speculative `if x == nil` guard together with any nil-input unit tests written solely to cover it.
 
-## When to Retain or Escalate
+### Strict non-nil invariant needed at a constructor or entry boundary
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when `nil` is an explicit, intentional part of the function's contract documented in GoDoc (for example, an optional callback or optional `fset` passed as `nil` by an existing caller) and cite the caller and GoDoc contract concisely for reviewers.
+Use a fail-fast `if dep == nil { panic("dep is required") }` guard so wiring mistakes fail immediately during startup or tests (fail-fast panic guards are already excluded from this advisory).
+
+### `nil` is an intentional, caller-used contract
+
+When `nil` carries real domain meaning (for example, an optional callback, optional `ReadBaseFile`, or optional `*token.FileSet`), keep the check, state the exact `nil` behavior in the function's GoDoc comment, test that documented behavior, and **Retain** the advisory citing the caller and GoDoc contract.
 
 ## Verification
 

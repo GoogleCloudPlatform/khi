@@ -1,25 +1,23 @@
 # `ts_code_quality/comment_logic_alignment`
 
-- **Category**: Semantic Decision Advisory (`ADVISORY`, defined in `scripts/codequality/rules/ts_code_quality.yaml`)
-- **Scope**: Touched production TypeScript declarations (`changed_ts_decls` in `web/src/**/*.ts`)
-- **Threshold / Trigger**: Evaluated as `stale_symbol_or_structure` or `behavior_or_invariant_mismatch`
+## Why This Rule Exists
 
-## What This Rule Checks
+Outdated TSDoc or inline comments about Angular signals vs RxJS, timestamp units (`bigint` nanoseconds vs `*Ms`), or nullability mislead maintainers and introduce subtle UI and timing bugs.
 
-Verifies that every TSDoc (`/** ... */`) and inline (`// ...`) comment on or inside a touched TypeScript declaration matches its actual TypeScript and Angular implementation—including reactivity primitives (`signal()`, `computed()`, `input()`, `output()` vs RxJS), timestamp units (`bigint` nanoseconds vs `*Ms`), nullability, `readonly` guarantees, and error/fallback behavior.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Code migrated or changed behavior while comments stayed stale
 
-1. **Update stale Angular and symbol references (`stale_symbol_or_structure`)**: Align comments with the current primitives (such as `signal()`, `input()`, `output()`, and `computed()`, replacing legacy `@Input()` or RxJS `Subject` references), active parameter names, and current helper types.
-2. **Reconcile units, nullability, and invariants (`behavior_or_invariant_mismatch`)**:
-   - Fix the implementation when the TSDoc specifies an intended contract (such as `bigint` nanosecond timestamps or immutable output) that the code diverged from.
-   - Update the TSDoc or inline comment when the code implements the intended behavior and the comment is outdated.
-3. **Follow `.agents/rules/comment-guideline.md`**: Keep TSDoc summaries concise, active-voice, starting with a third-person singular verb and ending with a period (`.`).
+Update or remove outdated TSDoc and inline comments in the same change so every comment matches current reactivity, units, nullability, and error/fallback behavior.
 
-## When to Retain or Escalate
+### Missing TSDoc on a public class, method, or field
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when the comment accurately describes a verified contract enforced by callers or Angular bindings, refining wording slightly if clarity helps reviewers.
+Add concise TSDoc (`/** ... */`) starting with a single-sentence third-person summary ending with a period, stating timestamp units and reactivity semantics clearly.
+
+### Accurate comment explaining a subtle Angular or canvas invariant
+
+Clarify any ambiguous wording, or **Retain** the comment with a brief pointer to the enforcing line.
 
 ## Verification
 
-- Run `CODEQUALITY_DECISIONS=true go run ./scripts/codequality check --speed=fast --filter=advisory --decisions --decisions-rules=ts_code_quality` (when configured) and `make lint-web`.
+- Run `CODEQUALITY_DECISIONS=true go run ./scripts/codequality check --speed=fast --filter=advisory --lang=ts --decisions --decisions-rules=ts_code_quality` and `make lint-web`.

@@ -1,22 +1,18 @@
 # `test_trun_unwrapped`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `Test*` functions in `*_test.go` compared against the base revision
-- **Threshold / Trigger**: Fewer `t.Run` calls in a `Test*` function accompanied by higher top-level `Test*` body cognitive complexity (excluding table-driven subtest consolidation)
+## Why This Rule Exists
 
-## What This Rule Checks
+Unwrapping `t.Run` subtests inline into the enclosing `Test*` body loses per-scenario failure reporting and concentrates branching into one top-level test body.
 
-Detects edits that unwrap `t.Run` subtests inline into the enclosing `Test*` body, which can shift complexity out of `trun_cognitive` and obscure individual scenario failure reporting.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Subtests were unwrapped to work around `trun_cognitive`
 
-1. **Keep focused `t.Run` subtests with table-driven literal expectations**: Structure uniform scenarios in `testCases := []struct{...}` with explicit literal `want` fields so each `t.Run` body stays naturally under `trun_cognitive <= 11`.
-2. **Split distinct behaviors into dedicated `Test*` functions**: When a test covers unrelated methods or contracts, promote each contract into its own concise `Test<Subject><Behavior>` function so failure output names the exact contract immediately.
-3. **Keep subtest setup linear**: Extract shared fixture creation into a reusable `t.Helper()` builder shared across sibling tests so each subtest remains short and readable.
+Restore focused `t.Run` subtests backed by a declarative `testCases := []struct{...}` table with literal `want` structs, or split distinct contracts into separate `Test<Subject><Behavior>` functions.
 
-## When to Retain or Escalate
+### Single-case wrapper `t.Run` intentionally simplified into one dedicated `Test*` function
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when a single-case wrapper `t.Run` was intentionally simplified into a dedicated single-behavior `Test*` function whose top-level complexity stays well within `test_entry_cognitive <= 15`, noting the cleanup briefly.
+When removing a redundant single-case `t.Run` leaves a concise, single-behavior `Test*` function well within `test_entry_cognitive`, **Retain** the simplification and note the cleanup briefly for reviewers.
 
 ## Verification
 

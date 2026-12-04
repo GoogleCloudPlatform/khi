@@ -1,23 +1,22 @@
 # `test_cases_reduced`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `*_test.go` and TypeScript `*.spec.ts` files compared against the base revision
-- **Threshold / Trigger**: Fewer table elements and standalone `t.Run` subtests in a Go `Test*` function, or fewer `it(...)` specs in a TypeScript `*.spec.ts` file, relative to the base revision
+## Why This Rule Exists
 
-## What This Rule Checks
+Shrinking the number of table rows, subtests, or Jasmine specs in an existing test can quietly drop boundary vectors that guard against regressions.
 
-Detects reductions in test case count inside modified Go test functions and TypeScript spec files so every pre-existing scenario remains verified across refactors.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Boundary or edge cases dropped accidentally while refactoring
 
-1. **Restore any accidentally dropped test cases**: Re-add every pre-existing table case, subtest, or spec from `main` so all previously covered scenarios remain active.
-2. **Group same-polarity pre-existing inputs cleanly when consolidating**: When consolidating repeated vectors, place all pre-existing input vectors into a structured `inputs` slice inside the retained case and verify every output with `cmp.Diff(tc.want, got)` or `toEqual(...)`.
-3. **Add new cases in place**: Keep pre-existing table rows intact and append new rows for newly added behavior or boundary conditions.
+Restore every dropped input vector and assertion so all pre-existing scenarios stay verified.
 
-## When to Retain or Escalate
+### Cases consolidated into a broader table or parameterized suite
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when a deleted production feature or branch legitimately eliminated obsolete cases and the user approved the scope change, documenting which cases became obsolete.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: Pause and ask the user for explicit approval before reducing pre-existing test cases from `main`.
+Confirm that every previous input vector and edge assertion remains exercised in the consolidated test, then **Retain** the advisory with a one-sentence note mapping the old cases to the consolidated suite.
+
+### Pre-existing cases from `main` belong to a retired behavior
+
+Because deleting pre-existing test cases from `main` carries high regression risk, pause and **Ask User** for explicit approval before removing them.
 
 ## Verification
 

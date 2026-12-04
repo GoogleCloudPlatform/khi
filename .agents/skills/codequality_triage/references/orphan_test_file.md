@@ -1,26 +1,22 @@
 # `orphan_test_file`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Newly added Go `*_test.go` files
-- **Threshold / Trigger**: New `<name>_test.go` file lacking a sibling `<name>.go` file (excludes `interface_test.go`, `*_integration_test.go`, `*_script_test.go`, and `*_contract_test.go`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Pairing `A.go` with `A_test.go` lets anyone locate a file's tests immediately. Scenario-named test files scatter coverage across unexpected filenames and make gaps harder to spot.
 
-Detects newly created Go test files that lack a matching companion production file (`A.go` -> `A_test.go`). Pairing each test file with its production file keeps tests easy to discover and aligned with package structure.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### New unit tests placed in a scenario-named file (such as `edge_cases_test.go`)
 
-1. **Place unit tests in the companion `<A>_test.go` file**: Merge unit tests for `A.go` directly into `A_test.go` (KHI imposes zero file line-count limit on `*_test.go`).
-2. **Use the matching standard suffix for cross-cutting suites**:
-   - Use `interface_test.go` for shared interface conformance suites across multiple implementations.
-   - Use `*_integration_test.go` for multi-component integration suites.
-   - Use `*_contract_test.go` for cross-package API or CLI contract suites.
-   - Use `*_script_test.go` for shell/build script verification suites.
-3. **Create the matching `<name>.go` file when splitting production code**: If the new tests belong to a newly extracted production domain file, keep both `<domain>.go` and `<domain>_test.go` paired under the same stem.
+Merge the tests into the matching `<target>_test.go` file corresponding to the production file under test.
 
-## When to Retain or Escalate
+### Cross-file integration, contract, interface, or script test suite
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when the standalone test file intentionally exercises a package-wide concern that fits a recognized suite role (consider renaming to one of the standard suffixes above so intent is self-documenting).
+Name the file using KHI's recognized cross-file conventions (`*_integration_test.go`, `*_contract_test.go`, `interface_test.go`, or `*_script_test.go`).
+
+### Dedicated package-wide test suite outside those suffixes
+
+When the suite genuinely spans multiple files and none of the standard suffixes fit, **Retain** the filename and state its package-wide scope briefly in review.
 
 ## Verification
 

@@ -1,30 +1,30 @@
 # `multiline_string_escape`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production and test files (`*.go`, `*_test.go`)
-- **Threshold / Trigger**: `0` non-format double-quoted string literals with embedded middle `\n` escapes (legacy files enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Embedding `\n` escapes inside double-quoted multiline strings hides the real line structure of fixtures, YAML, JSON, and log snippets, making reviews and diffs unnecessarily hard to read.
 
-Detects double-quoted Go string literals containing embedded `\n` line breaks outside format-string arguments (`Sprintf`, `Errorf`, `Fatalf`, `Fprintf`, `Logf`, etc.) and outside strings requiring escapes such as backquotes, `\r`, `\x1b`, or `\x00`.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Multiline fixture, YAML, JSON, or log snippet written with `\n`
 
-1. **Convert to a raw backquote literal**: Replace `"line1\nline2\n"` with a multi-line raw string literal preserving visual line breaks:
+Replace the double-quoted literal with a raw backquote string preserving actual line breaks:
 
-   ```go
-   want := `line1
-   line2
-   `
-   ```
+```go
+input := `kind: Pod
+metadata:
+  name: web-0
+`
+```
 
-2. **Use `strings.Join` when exact indentation matters**: For indented YAML or code fixtures where leading tabs or spaces are significant, build the string with `strings.Join([]string{"line1", "line2"}, "\n")` or a `testdata/` fixture file.
-3. **Combine raw literals when content includes a backquote**: Concatenate raw segments with a small quoted backquote (`"``"`) only when the content literally contains backquotes (literals containing backquotes are already excluded from this rule).
+### Multiline text also contains literal backquotes
 
-## When to Retain or Escalate
+Use raw backquote segments concatenated around double-quoted backquotes (`"` + `` "`" `` + `"`), keeping multi-line structure visible while escaping only the backquote characters.
 
-- **Blocking resolution**: Convert every flagged literal to a raw backquote literal or clean multi-line helper; this rule accepts zero suppression directives.
+### Diagnostic or `cmp.Diff` format message
+
+Keep single-line format strings with a trailing `\n` (such as `fmt.Errorf("mismatch:\n%s", diff)`) concise on one line.
 
 ## Verification
 
-- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` and `go test -count=1 ./<pkg>/...`.
+- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.

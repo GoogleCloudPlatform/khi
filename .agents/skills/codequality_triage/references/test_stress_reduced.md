@@ -1,32 +1,23 @@
 # `test_stress_reduced`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Concurrent and stress Go tests in `*_test.go` (containing `go`, `WaitGroup`, or integer bounds `>= 50`)
-- **Threshold / Trigger**: A reduction exceeding 25% on a loop or variable bound (`>= 10`) outside `if testing.Short()` relative to the base revision
+## Why This Rule Exists
 
-## What This Rule Checks
+Lowering concurrency or iteration counts outside `testing.Short()` weakens race detection and contention coverage during full-strength CI runs.
 
-Compares stress and concurrency iteration counts outside `if testing.Short()` against the base revision so full-strength `go test -race` contention coverage stays intact.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Stress bounds lowered to speed up local runs
 
-1. **Keep full-strength defaults and scale inside `if testing.Short()`**: Preserve the original full-strength iteration and goroutine counts as defaults, and lower them only inside `if testing.Short() { ... }`:
+Restore full-strength defaults at the top of the test and place reduced—yet still contention-exercising—bounds inside `if testing.Short() { ... }`.
 
-   ```go
-   workers, iterations := 64, 500
-   if testing.Short() {
-     workers, iterations = 8, 20
-   }
-   ```
+### Probabilistic retry loop replaced by deterministic synchronization
 
-2. **Pair with deterministic contention barriers**: Use channels or `sync.WaitGroup` start gates so goroutines genuinely contend on shared locks even at `-short` scale.
-3. **Restore unintended constant reductions**: Revert accidental lowering of full-strength loop bounds when refactoring test structure.
+When `testing/synctest` and channel barriers replace a brute-force repetition loop while deterministically exercising the same concurrency interleavings, **Retain** the advisory and note the determinism upgrade in review.
 
-## When to Retain or Escalate
+### Original full-strength bound caused genuine CI timeouts
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain only when a deliberate algorithmic change replaced probabilistic brute-force retries with deterministic `testing/synctest` interleaving that proves the same concurrency invariant, and explain the exact barrier coverage for reviewers.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: Ask the user if reducing full-strength stress coverage is intentional for runtime budget reasons.
+When the adjusted bound still exercises lock contention reliably under `-race` and prevents CI timeout flakes, **Retain** the advisory and record the runtime rationale briefly.
 
 ## Verification
 
-- Run `make qa-fast-advisory BASE=<BASE_REV> QA_LANG=go`, `go test -short ./<pkg>/...`, and `go test -race -count=1 ./<pkg>/...`.
+- Run `make qa-fast-advisory BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.

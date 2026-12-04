@@ -1,24 +1,26 @@
 # `test_helper_cognitive`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Non-entry helper functions in Go `*_test.go` files
-- **Threshold / Trigger**: Cognitive complexity `<= 15` per test helper (legacy helpers above `15` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Complex helper functions inside `*_test.go` turn into untested production code that can hide fixture bugs and make test failures difficult to diagnose.
 
-Measures cognitive complexity in helper functions inside `*_test.go` files. Keeping test helpers simple prevents complex, untested logic from accumulating inside test suites.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Long sequence of fallible setup calls
 
-1. **Use an error-latching builder or recorder struct**: For sequential fallible fixture setup, wrap repeated `if err != nil { t.Fatalf(...) }` steps in small methods on a fixture builder struct (`b.writeFile(...)`, `b.runCmd(...)`).
-2. **Drive setup from declarative tables**: Replace conditional fixture branches with a `[]struct{...}` spec slice iterated by a short loop.
-3. **Split setup and assertion helpers by responsibility**: Separate environment construction (`newTestRepo`) from result verification (`assertTimelineState`) so each helper stays concise and reusable across sibling tests.
-4. **Promote shared complex harnesses into tested test packages**: Move substantial reusable test infrastructure into a dedicated package under `pkg/testutil/...` with its own unit tests.
+Replace repeated `if err != nil { t.Fatalf(...) }` blocks with a small error-latching builder struct or a concise helper method (`mustWriteFile`) that fails immediately on the first error.
 
-## When to Retain or Escalate
+### One helper handles many optional modes via flags
 
-- **Blocking resolution**: Simplify compliant test helpers to `<= 15` and legacy helpers to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: `protocol` on `HARD_LIMIT` findings when an external test protocol requires a richer helper. Legacy `RATCHET_REGRESSION` findings always require `after <= before`.
+Split the multi-mode helper into small, single-purpose builders named after the exact fixture state each one creates (for example, `newEmptyStore`, `newPopulatedStore`).
+
+### Reusable test infrastructure grew genuinely complex
+
+Move reusable harnesses or fakes into a dedicated tested package (such as `pkg/testutil/...`) and add unit tests verifying the helper's own edge cases.
+
+### External protocol or harness constraint
+
+When an external protocol requires a complex test harness and triggers a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(test_helper_cognitive, protocol): <reason>`. For a legacy `RATCHET_REGRESSION`, simplify until `after <= before`.
 
 ## Verification
 

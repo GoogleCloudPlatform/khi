@@ -1,23 +1,23 @@
 # `test_skip_added`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `*_test.go` (`t.Skip`, `t.Skipf`, `t.SkipNow` outside `if testing.Short()`) and TypeScript `*.spec.ts` (`xit`, `xdescribe`, `it.skip`, `describe.skip`)
-- **Threshold / Trigger**: Newly added test skip call on changed lines exceeding the base count
+## Why This Rule Exists
 
-## What This Rule Checks
+Skipped tests (`t.Skip*`, `xit`, `xdescribe`) silently disable verification and easily remain disabled across future releases.
 
-Detects newly introduced skips in Go tests and Jasmine specs so failing or slow tests are fixed or scaled deterministically rather than silently bypassed.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Temporary debug skip left in the diff
 
-1. **Fix the underlying failure and run the test unconditionally**: Resolve the root cause in production or test setup and restore active execution (`it(...)` / active `Test*`).
-2. **Use `if testing.Short()` parameter scaling for slow Go stress tests**: Declare full-strength defaults first and reduce iteration counts inside `if testing.Short() { ... }` so the test still executes under `-short`.
-3. **Replace flaky external dependencies with deterministic fakes or seams**: Inject a local fake, `*With(deps)` seam, or `testing/synctest` clock so the test runs reliably offline in CI.
+Remove `t.Skip*`, `xit`, or `xdescribe`, and fix the underlying test or production bug directly.
 
-## When to Retain or Escalate
+### Heavy test skipped to keep `-short` fast
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain only when a Go test genuinely requires an optional live external environment (for example, a live Cloud Logging credential or OS-specific capability gated by an explicit env check) and document the exact precondition in the skip message and review notes.
+Scale iteration or concurrency counts inside `if testing.Short() { ... }` so the test continues executing every branch and lock path in both `-short` and full runs.
+
+### Environment-gated integration or OS-specific test
+
+When a test genuinely requires external credentials, a live cluster, or a specific OS, keep an explicit environment-variable or `runtime.GOOS` gate with a clear skip message and **Retain** the advisory with a one-sentence explanation for reviewers.
 
 ## Verification
 
-- Run `make qa-fast-advisory BASE=<BASE_REV>` and execute the affected Go or TypeScript test suite.
+- Run `make qa-fast-advisory BASE=<BASE_REV>` and run the target test suite.

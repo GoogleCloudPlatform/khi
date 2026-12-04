@@ -1,24 +1,26 @@
 # `func_nesting`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production functions and methods
-- **Threshold / Trigger**: Maximum control-flow nesting depth `<= 4` (legacy functions above `4` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Deeply nested control flow buries loop invariants, early exits, and error handling inside multiple indentation levels, making state transitions difficult to trace.
 
-Measures the maximum depth of nested control-flow structures (`if`, `for`, `switch`, `select`, closures) in a touched Go production function. Keeping nesting shallow makes state transitions and edge cases easy to trace.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Positive-condition `if` wrapping a function or loop body
 
-1. **Invert preconditions into early `return` or `continue` guards**: Replace nested `if ok { ... }` blocks with `if !ok { continue }` or `if !ok { return ... }` so the remaining body moves one level left.
-2. **Extract inner loop or branch bodies**: Move the body of an inner `for` loop or complex `switch` case into a named domain helper or receiver method with `<= 5` parameters.
-3. **Flatten chained conditions with `else if` or `switch`**: Use a tagless `switch` or flat `else if` sequence when choosing among mutually exclusive cases (`else if` keeps nesting flat).
-4. **Use helper iterators or pre-filtering**: Filter inputs into a clean slice or skip ineligible elements at the start of the loop before running core processing.
+Flip precondition checks into early `return` or `continue` guards so the primary logic moves left to a flatter level.
 
-## When to Retain or Escalate
+### Nested loops or complex branches inside a loop
 
-- **Blocking resolution**: Refactor compliant functions to nesting depth `<= 4` and legacy functions to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: `dispatch` or `protocol` on `HARD_LIMIT` findings only when an external schema or flat dispatcher requires deeper structure. Legacy `RATCHET_REGRESSION` findings always require refactoring to `after <= before`.
+Extract the inner loop or branch body into a cohesive helper function or receiver method named after the per-item operation.
+
+### Chained `if` inside `else` blocks
+
+Flatten mutually exclusive checks into an `else if` ladder (which stays at the same nesting level) or a tagless `switch`.
+
+### External protocol or flat dispatcher
+
+When an external schema or flat dispatcher hits a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(func_nesting, dispatch): <reason>` (or `protocol`). For a legacy `RATCHET_REGRESSION`, refactor until `after <= before`.
 
 ## Verification
 

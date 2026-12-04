@@ -1,23 +1,27 @@
 # `function_similarity`
 
-- **Category**: Similarity Advisory (`ADVISORY`, runs in `qa-slow-advisory` when `CODEQUALITY_SIMILARITY=true` and in Cloud Build CI)
-- **Scope**: Newly added Go and TypeScript production functions and methods compared via AST-normalized embeddings
-- **Threshold / Trigger**: Cosine similarity against an existing corpus function, shared-module helper, or sibling newly added function exceeds the configured threshold
+## Why This Rule Exists
 
-## What This Rule Checks
+Newly added functions that closely mirror existing helpers create parallel code paths where future bug fixes and edge-case improvements have to be duplicated.
 
-Compares newly added Go and TypeScript functions against existing functions across the repository using AST-normalized embeddings to surface opportunities to reuse existing helpers or consolidate duplicated new logic.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### An existing shared helper already provides the required contract
 
-1. **Reuse an existing shared-module helper directly**: Inspect the flagged candidate in shared modules (such as `pkg/common/...`, `scripts/codequality/internal/gotestutil`, or `web/src/app/shared/...`) and call it directly when the contract and edge-case behavior match.
-2. **Parameterize a same-module candidate helper**: When a sibling function in the same package or module performs nearly identical work with minor variations, generalize the existing helper (for example, via a small parameter or generic type parameter) and update all callers directly per `backward-compatibility-policy`.
-3. **Consolidate newly added sibling duplicates in the same PR**: When two newly added functions in the current change match each other, extract one cohesive helper shared by both call sites.
+Inspect the matched candidate in shared packages (such as `pkg/common/...`, `scripts/codequality/internal/gotestutil`, or `web/src/app/shared/...`) and call it directly when edge-case behavior matches.
 
-## When to Retain or Escalate
+### A same-module sibling differs only by minor arguments or types
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain the new function unchanged when the AST structure looks similar while the domain semantics, AST traversal behavior, error contract, or ownership boundary intentionally differ (for example, keeping decoupled standalone CLI tools independent or handling nested nodes differently). Explain the exact semantic or decoupling distinction in a concise PR comment for human reviewers.
+Generalize the existing helper via a small parameter or generic type argument and update all call sites directly per `backward-compatibility-policy`.
+
+### Two newly added functions in the current PR match each other
+
+Consolidate the two sibling functions into a single cohesive helper shared by both call sites.
+
+### Similar AST shape with distinct semantics or intentional decoupling
+
+When domain semantics, AST traversal behavior, error contracts, or package ownership boundaries intentionally differ (for example, keeping standalone CLI utilities decoupled), **Retain** the function unchanged and explain the concrete distinction in a concise PR comment for human reviewers.
 
 ## Verification
 
-- Run `CODEQUALITY_SIMILARITY=true make qa-slow-advisory BASE=<BASE_REV>` (when configured locally) or inspect the updated `<!-- khi-codequality-report -->` sticky comment on the PR.
+- Run `CODEQUALITY_SIMILARITY=true make qa-slow-advisory BASE=<BASE_REV>` (when configured locally) or confirm the updated `<!-- khi-codequality-report -->` sticky comment on the PR.

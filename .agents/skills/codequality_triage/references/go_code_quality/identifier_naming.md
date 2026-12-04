@@ -1,25 +1,26 @@
 # `go_code_quality/identifier_naming`
 
-- **Category**: Semantic Decision Advisory (`ADVISORY`, defined in `scripts/codequality/rules/go_code_quality.yaml`)
-- **Scope**: Touched Go production functions and methods (`changed_go_funcs`)
-- **Threshold / Trigger**: Evaluated as `cryptic_or_too_short` or `misleading_for_actual_usage`
+## Why This Rule Exists
 
-## What This Rule Checks
+Opaque placeholders (`d`, `m`, `tmp`, `val`, `data`, `res`, `handle`) and misleading verbs or missing units hide side effects and invite unit-conversion bugs.
 
-Verifies that Go function, method, parameter, and local variable names clearly express their domain role, units, boolean polarity, mutability, and side effects (while honoring standard narrow Go idioms such as `ctx`, `err`, concise receivers, `r`/`w`, and short loop indices `i`/`j`).
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Generic or opaque variable, parameter, or function name
 
-1. **Replace opaque placeholders with domain nouns and verbs (`cryptic_or_too_short`)**: Rename generic names (`d`, `m`, `x`, `tmp`, `val`, `data`, `res`, `proc`, `doWork`, `handle`) to descriptive identifiers matching their exact domain role (for example, `pruneExpiredEntries`, `entriesByKey`, `parsedHeader`).
-2. **Match units, polarity, and side effects accurately (`misleading_for_actual_usage`)**:
-   - Include exact units on numeric parameters and variables (`timeoutMillis`, `elapsedNanos`, `maxBytes`).
-   - Use pure verbs for read-only queries (`isEligible`, `findEntry`) and mutating verbs for state-changing functions (`pruneExpired`, `normalizeInPlace`).
-   - Align pipeline-stage prefixes (`rawLogs` vs `filteredLogs`) with the actual data held at that step.
-3. **Update all internal references in one pass**: Per `backward-compatibility-policy`, rename internal functions and parameters directly across all call sites and tests.
+Rename identifiers to reflect exact domain role and behavior (for example, `pruneExpiredEntries`, `entriesByKey`).
 
-## When to Retain or Escalate
+### Missing units, inverted polarity, or misleading mutability
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain standard narrow Go idioms (`ctx`, `err`, `r`/`w`, short receivers, tiny loop indices) or external protocol/interface field names fixed by an external contract.
+Append exact units (`timeoutMillis`), align boolean names so `true` matches the affirmative meaning, and use mutating verbs for methods that modify state.
+
+### Package or receiver stutter
+
+Remove redundant prefixes already conveyed by the package or receiver (for example, `yamlconfig.Parse` instead of `yamlconfig.ParseYamlConfig`).
+
+### Standard Go idiom or external schema field name
+
+When an identifier is an established Go idiom (`ctx`, `err`, `t`/`b`, `r`/`w`, concise receiver, short loop `i`) or mirrors an external JSON/proto field, **Retain** the name and cite that constraint briefly.
 
 ## Verification
 

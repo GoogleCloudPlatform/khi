@@ -1,24 +1,26 @@
 # `func_code_lines`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production functions and methods
-- **Threshold / Trigger**: Non-blank, non-comment code lines `<= 60` (legacy functions above `60` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Long functions mix high-level orchestration with low-level details, making each step harder to read, reuse, and test independently. Comments and blank lines are already excluded from the count, so keep GoDoc comments intact while refactoring.
 
-Counts executable code lines inside a touched Go production function while already excluding comments and blank lines. Keeping functions under 60 code lines encourages single-level abstraction and clear pipeline decomposition.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Multiple sequential pipeline phases in one function
 
-1. **Split distinct pipeline phases**: Separate input parsing, validation, core transformation, and output assembly into cohesive helper functions or receiver methods (`<= 5` parameters each).
-2. **Keep GoDoc and explanatory comments intact**: Comments are excluded from this count; preserve full GoDoc comments and meaningful inline explanations while splitting code.
-3. **Promote static configuration to package-level declarations**: Move large constant lookup tables, template definitions, or option maps out of the function body into package-level `var` or `const` blocks.
-4. **Attach cohesive helpers as receiver methods**: When several phases read the same state, define unexported methods on the existing struct or a small local context struct to keep parameter lists short.
+Extract each cohesive phase (input parsing, normalization, core computation, output formatting) into a named helper function or receiver method with a narrow signature.
 
-## When to Retain or Escalate
+### Large inline lookup maps, tables, or configuration literals
 
-- **Blocking resolution**: Refactor compliant functions to `<= 60` code lines and legacy functions to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: `dispatch` or `protocol` on `HARD_LIMIT` findings when an irreducible flat dispatcher or protocol handler legitimately spans more lines. Legacy `RATCHET_REGRESSION` findings always require refactoring to `after <= before`.
+Promote read-only lookup maps, template slices, or constant tables to package-level `var` declarations so the function body focuses on control flow.
+
+### Verbose inline struct assembly or formatting
+
+Extract focused constructors (`newSummary(...)`) or formatting methods on the domain struct.
+
+### Flat enum or protocol dispatcher
+
+When a flat dispatcher or external protocol mapping hits a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(func_code_lines, dispatch): <reason>` (or `protocol`). For a legacy `RATCHET_REGRESSION`, refactor until `after <= before`.
 
 ## Verification
 

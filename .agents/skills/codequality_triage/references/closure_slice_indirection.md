@@ -1,35 +1,34 @@
 # `closure_slice_indirection`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go production and test files (`*.go`, `*_test.go`)
-- **Threshold / Trigger**: Newly added slice or array literal containing 4 or more inline function literals (`[]func(){...}`) exceeding the per-function base count
+## Why This Rule Exists
 
-## What This Rule Checks
+Packing sequential steps into `[]func() error{...}` hides control flow and stack frames, and commonly appears as a workaround for complexity budgets.
 
-Detects newly added slices or arrays of 4 or more inline closures. Packing sequential fallible steps into a slice of closures obscures control flow and often arises while trying to work around `func_cognitive` or `test_helper_cognitive`.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Sequential fallible setup or pipeline steps
 
-1. **Use an error-latching builder or recorder struct**: For sequential fallible setup or pipeline steps, define a small struct that stores the first `err` and runs each named method cleanly:
+Replace the closure slice with a small error-latching builder or recorder struct that stores the first error and runs named steps cleanly:
 
-   ```go
-   type setupSteps struct {
-     err error
-   }
+```go
+type setupSteps struct {
+  err error
+}
 
-   func (s *setupSteps) run(step func() error) {
-     if s.err == nil {
-       s.err = step()
-     }
-   }
-   ```
+func (s *setupSteps) run(step func() error) {
+  if s.err == nil {
+    s.err = step()
+  }
+}
+```
 
-2. **Use a declarative `[]struct{...}` data table**: When the closures share uniform logic parameterized by inputs and expected values, replace the closure slice with a plain data table and a clean loop.
-3. **Extract named cohesive functions or methods**: Give each substantial phase a descriptive function name so stack traces and code navigation stay clear.
+### Uniform steps differing only in input data
 
-## When to Retain or Escalate
+Replace the closure slice with a declarative `[]struct{...}` data table driven by a single readable loop, or extract substantial stages into named domain functions.
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when a genuine domain strategy table or middleware pipeline naturally stores heterogeneous callbacks (such as a hook registry or ordered cleanup chain) and note that architectural role briefly.
+### Genuine heterogeneous callback registry, hook list, or middleware chain
+
+When the domain genuinely requires an ordered list of heterogeneous callbacks (such as a hook pipeline or cleanup registry), **Retain** the structure unchanged and note its architectural role briefly for reviewers.
 
 ## Verification
 

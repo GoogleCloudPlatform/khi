@@ -1,28 +1,28 @@
 # `directive`
 
-- **Category**: Blocking Directive Validation (`MUSTFIX`)
-- **Scope**: Go and TypeScript source files containing `CODEQUALITY_ALLOW` comments
-- **Threshold / Trigger**: `0` malformed, disallowed, or unused `CODEQUALITY_ALLOW` directives
+## Why This Rule Exists
 
-## What This Rule Checks
+Malformed, disallowed, or unused `CODEQUALITY_ALLOW` comments accumulate stale noise and can give reviewers a false impression that an exception was checked and required.
 
-Validates syntax, rule ID, justification category, mutant operator filters, reason length (`>= 8` characters), and actual usage for every `CODEQUALITY_ALLOW(...)` comment in evaluated files.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Unused directive or directive attached to an advisory finding
 
-1. **Remove unused or unnecessary directives**: Delete `CODEQUALITY_ALLOW` comments whose target passes cleanly on its own, targets an advisory finding, or sits on a legacy `RATCHET_REGRESSION` (ratchet regressions require structural refactoring to `after <= before`).
-2. **Fix the root cause when the rule disallows suppression**: Rules with zero allowed categories (`catchall_filename`, `multiline_string_escape`, `defer_unlock_before_lock`, `aaa_phase_comment`, `test_redundancy`) and invariant/unreachable/defensive categories require a direct code or test resolution (or retaining an advisory cleanly).
-3. **Use the exact valid syntax when a blocking `HARD_LIMIT` exception is justified**: Format the directive immediately above the target declaration or statement using an allowed category for that rule (`dispatch`, `protocol`, `equivalent`, `perf`, `observability`, or `external`) and a clear reason of at least 8 characters:
+Delete the `CODEQUALITY_ALLOW` comment. Passing code needs zero directives, and advisory findings are handled cleanly via fix or documented retention rather than directives.
 
-   ```go
-   // CODEQUALITY_ALLOW(func_cognitive, dispatch): flat opcode switch matching the v6 binary protocol.
-   ```
+### Directive placed on a legacy `RATCHET_REGRESSION` or zero-exception rule
 
-4. **Scope mutant operator filters strictly on `func_surviving_mutants`**: Append valid operator codes (`ROR`, `LCR`, `BCR`, `AOR`, `UOI`, `BLR`, `SBR`) only when targeting `func_surviving_mutants`.
+Remove the directive and fix the underlying finding structurally. Legacy ratchet regressions always require refactoring until `after <= before`, and style/safety rules (`catchall_filename`, `multiline_string_escape`, `defer_unlock_before_lock`, `aaa_phase_comment`, `same_line_statements`, `test_redundancy`) accept zero suppressions.
 
-## When to Retain or Escalate
+### Malformed syntax, wrong category, short reason, or misplaced mutant filter on a `HARD_LIMIT`
 
-- **Blocking resolution**: Repair or remove every invalid or unused directive before pushing.
+Place the directive immediately above the target declaration or statement using an allowed category for that rule (`dispatch`, `protocol`, `equivalent`, `perf`, `observability`, or `external`) and a concise reason of at least 8 characters:
+
+```go
+// CODEQUALITY_ALLOW(func_cognitive, dispatch): flat opcode switch matching the v6 binary protocol.
+```
+
+Attach mutant operator codes (`ROR`, `LCR`, `BCR`, `AOR`, `UOI`, `BLR`, `SBR`) exclusively when targeting `func_surviving_mutants`.
 
 ## Verification
 

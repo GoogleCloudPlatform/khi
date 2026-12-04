@@ -1,40 +1,26 @@
 # `go_test_quality/want_and_assertions`
 
-- **Category**: Semantic Decision Advisory (`ADVISORY`, defined in `scripts/codequality/rules/go_test_quality.yaml`)
-- **Scope**: Touched Go unit test functions (`changed_go_test_funcs`)
-- **Threshold / Trigger**: Evaluated as `split_struct_want` or `inappropriate_diff_or_equality`
+## Why This Rule Exists
 
-## What This Rule Checks
+Splitting a returned struct into many `wantField*` columns, deriving expected values from inputs inside `t.Run`, or using `reflect.DeepEqual` makes test tables noisy and failure diffs harder to read.
 
-Verifies that Go table-driven tests declare a single whole-struct `want ReturnType` compared with `cmp.Diff(tc.want, got)` for structured outputs, and compare single scalars directly with `==`/`!=`.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Returned struct split into field-by-field `want*` table fields
 
-1. **Consolidate field-by-field `want*` fields into one whole-struct `want` (`split_struct_want`)**: Declare `want ReturnType` in `testCases` and verify it with `cmp.Diff(tc.want, got)` (keeping separate `want*` fields for independent side effects, error expectations such as `wantErr`, or staged setup checks):
+Declare a single literal `want ReturnType` struct in `testCases` and compare with `cmp.Diff(tc.want, got)` so every field is checked in one readable diff.
 
-   ```go
-   testCases := []struct {
-     name      string
-     input     string
-     want      Range
-     wantCount int
-   }{...}
+### `want` computed dynamically from inputs inside `t.Run`
 
-   if diff := cmp.Diff(tc.want, got); diff != "" {
-     t.Errorf("ParseRange() mismatch (-want +got):\n%s", diff)
-   }
-   if count != tc.wantCount {
-     t.Errorf("count = %d, want %d", count, tc.wantCount)
-   }
-   ```
+Replace computed expectations with explicit literal `want` values in `testCases` so test expectations stay independent of production logic.
 
-2. **Match comparison primitives to value types (`inappropriate_diff_or_equality`)**:
-   - Compare single scalars (`int`, `bool`, `float64`, single-line `string`, enums) directly with `==` or `!=`.
-   - Compare structs, slices, maps, and multiline strings with `cmp.Diff(tc.want, got)` (replacing `reflect.DeepEqual` or manual element-by-element loops).
+### `reflect.DeepEqual` used or mismatched comparison helper
 
-## When to Retain or Escalate
+Use `cmp.Diff(tc.want, got)` for structs, slices, maps, and multiline strings, and use `==`/`!=` (`t.Errorf("got %v, want %v", got, tc.want)`) for single scalars.
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain separate `want*` fields when asserting independent side effects (such as recorded calls plus return error) or partial dynamic outputs where constructing a whole struct with nondeterministic timestamps/pointers requires custom `cmp.Option` matchers.
+### Independent side effects alongside a primary return value
+
+Keep separate `want*` fields strictly for genuinely independent side effects (such as `wantEventCount` or `wantErr`) and **Retain** the advisory with a short note when flagged.
 
 ## Verification
 

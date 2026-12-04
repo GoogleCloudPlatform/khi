@@ -1,25 +1,32 @@
 # `trun_cognitive`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go `t.Run` and `b.Run` subtest closure bodies in `*_test.go`
-- **Threshold / Trigger**: Cognitive complexity `<= 11` per subtest body (legacy subtests above `11` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Branching logic inside `t.Run` bodies re-implements production behavior inside tests and hides assertion bugs behind conditional paths that may silently skip checks.
 
-Measures cognitive complexity inside each `t.Run` or `b.Run` closure body. Keeping subtest bodies linear ensures test expectations are explicit literals rather than re-implemented production branching.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### One test table mixes unrelated behaviors via mode flags
 
-1. **Declare explicit literal `want` values in `testCases`**: Compute expected outputs statically in the table and verify them with a single `cmp.Diff(tc.want, got)` for structs, slices, maps, or multiline strings and `==`/`!=` for scalars.
-2. **Give each method or contract its own `Test*` function**: Split multi-behavior tables that rely on many optional `if tc.checkX` flags into dedicated `Test*` functions where every table field applies to every case.
-3. **Separate error and success verification cleanly**: Group happy-path cases and error-path cases into focused `Test*` functions when their assertion shapes diverge significantly.
-4. **Keep assertions linear and independent**: Write one `if` statement per independent check (`err`, return value, recorded side effects) and guard optional `cmp.Diff` checks cleanly (`if tc.wantEvents != nil { ... }`).
+When a `t.Run` body branches on several `tc.check*` or `tc.expectMode` flags, split each distinct contract into its own focused `Test<Subject><Behavior>` function so every table field applies to every case.
 
-## When to Retain or Escalate
+### Expected values are computed dynamically inside `t.Run`
 
-- **Blocking resolution**: Refactor compliant subtests to `<= 11` and legacy subtests to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: `protocol` on `HARD_LIMIT` findings when an external protocol harness mandates richer subtest branching. Legacy `RATCHET_REGRESSION` findings always require `after <= before`.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: Ask the user before deleting any pre-existing test case or narrowing pre-existing assertions from `main`.
+Declare literal `want` structs directly in `testCases` and compare with a linear `cmp.Diff(tc.want, got)` check:
+
+```go
+if diff := cmp.Diff(tc.want, got); diff != "" {
+  t.Errorf("Parse() mismatch (-want +got):\n%s", diff)
+}
+```
+
+### Repeated inline fixture setup or assertion boilerplate
+
+Extract shared setup into a reusable `t.Helper()` builder shared across sibling tests, and move multi-line assertion comparisons into a clearly named `t.Helper()` assertion function.
+
+### External harness or protocol requirement
+
+When an external harness forces branching inside `t.Run` and triggers a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(trun_cognitive, protocol): <reason>`. For a legacy `RATCHET_REGRESSION`, simplify until `after <= before`.
 
 ## Verification
 

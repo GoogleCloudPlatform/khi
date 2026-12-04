@@ -1,23 +1,37 @@
 # `test_sleep_added`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `*_test.go` files
-- **Threshold / Trigger**: Newly added `time.Sleep(...)` call exceeding the per-function base count
+## Why This Rule Exists
 
-## What This Rule Checks
+Fixed `time.Sleep` calls slow down test suites and create timing-dependent flakes whenever CI runners run under heavy load.
 
-Detects newly added wall-clock `time.Sleep` calls in Go tests. Wall-clock sleeps slow down suites and introduce timing-dependent flakiness under CI load.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Waiting for goroutines, timers, or timeouts to settle
 
-1. **Use `testing/synctest` for clock, timer, and concurrency tests**: Run time- and goroutine-dependent logic inside `synctest.Test(t, func(t *testing.T) { ... })` with `synctest.Wait()` and channel synchronization (`time.Sleep` inside a `synctest` bubble advances virtual time instantaneously, and channel handshakes synchronize goroutines deterministically).
-2. **Synchronize goroutines with channels or `sync.WaitGroup`**: Replace polling sleeps with explicit ready/done channels or `close(gate)` barriers that fire as soon as the target state is reached.
-3. **Inject a clock or ticker interface when testing real-world boundaries**: Pass a deterministic fake clock or channel-backed tick provider via a `*With` helper or constructor dependency.
+Use `testing/synctest` (`synctest.Test` + `synctest.Wait`) with channel synchronization so virtual time and goroutine blocking behave deterministically:
 
-## When to Retain or Escalate
+```go
+synctest.Test(t, func(t *testing.T) {
+  done := make(chan struct{})
+  go func() {
+    defer close(done)
+    worker.Run(ctx)
+  }()
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when `time.Sleep` runs inside a `testing/synctest` virtual-clock bubble (advancing synthetic time deterministically) or tests an OS-level real-time boundary (such as external subprocess timeout or real wall-clock TTL where virtual clocks apply only in-process), and note the exact reason briefly.
+  synctest.Wait()
+  cancel()
+  <-done
+})
+```
+
+### Waiting for asynchronous production work without a virtual clock
+
+Expose a channel signal, completion callback, or injectable clock via a `*With(deps)` seam and await completion directly.
+
+### Real OS or external subprocess boundary outside `synctest`
+
+Prefer a short `time.Ticker` bounded by `context.WithTimeout` over fixed sleeps; if a real external boundary genuinely requires a bounded wait, **Retain** the advisory and document the external constraint briefly.
 
 ## Verification
 
-- Run `make qa-fast-advisory BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=5 ./<pkg>/...`.
+- Run `make qa-fast-advisory BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.

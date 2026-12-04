@@ -1,23 +1,19 @@
 # `catchall_filename`
 
-- **Category**: Blocking AST (`MUSTFIX`)
-- **Scope**: Go production and test files
-- **Threshold / Trigger**: `0` catch-all filenames (`util(s).go`, `helper(s).go`, `common.go`, `misc.go`, `shared.go`, `*_util(s).go`, `*_helper(s).go`, `*_misc.go`, and matching `*_test.go`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Generic filenames (`util.go`, `helpers.go`, `common.go`, `misc.go`, `shared.go`) quickly turn into low-cohesion dumping grounds where future contributors struggle to find or place domain logic.
 
-Detects generic catch-all Go filenames that accumulate unrelated functions over time and obscure package organization.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### A cohesive module was given a placeholder filename
 
-1. **Rename the file after its domain concept or pipeline stage**: Choose a specific, concrete noun describing what the file implements (for example, `path_normalize.go`, `retry_policy.go`, `manifest_diff.go`, `fixture_builder_test.go`).
-2. **Split mixed responsibilities into distinct domain files**: If the catch-all file holds unrelated helpers, place each group into the domain file that owns it or into a dedicated domain-named file.
-3. **Rename the matching test file together**: Keep `<domain>.go` and `<domain>_test.go` paired cleanly.
+Rename the file (and its companion `*_test.go`) after the specific domain concept, data structure, or pipeline stage it implements (for example, `time_range.go`, `log_filter.go`, `yaml_loader.go`).
 
-## When to Retain or Escalate
+### Unrelated helpers were pooled together during a refactor
 
-- **Blocking resolution**: Rename every newly introduced catch-all file directly; this rule accepts zero suppression directives.
+Move each helper into the domain file that owns the relevant type or workflow, or split the helpers into two or more focused domain-named files.
 
 ## Verification
 
-- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` and `go test ./<pkg>/...`.
+- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.

@@ -1,36 +1,32 @@
 # `defer_unlock_before_lock`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production and test files (`*.go`, `*_test.go`)
-- **Threshold / Trigger**: `0` occurrences of `defer x.Unlock()` or `defer x.RUnlock()` placed before `x.Lock()`, `x.RLock()`, `x.TryLock()`, or `x.TryRLock()` in the same block
+## Why This Rule Exists
 
-## What This Rule Checks
+Deferring `Unlock()` or `RUnlock()` before acquiring `Lock()` or `RLock()` panics with `sync: unlock of unlocked mutex` if an early return or panic happens between the two lines, and leaves the mutex corrupted.
 
-Detects lock-ordering bugs where `defer mu.Unlock()` or `defer mu.RUnlock()` is registered before acquiring the mutex in the same block. Calling `Unlock` on an unlocked mutex causes an immediate runtime panic on early return or panic before acquisition.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Transposed lock and defer statements in a method
 
-1. **Acquire the lock first, then immediately defer unlock**: Place `mu.Lock()` (or `mu.RLock()`) directly ahead of `defer mu.Unlock()` (or `defer mu.RUnlock()`):
+Acquire the lock first and place `defer Unlock()` or `defer RUnlock()` immediately on the following line:
 
-   ```go
-   s.mu.Lock()
-   defer s.mu.Unlock()
-   ```
+```go
+s.mu.Lock()
+defer s.mu.Unlock()
+```
 
-2. **Guard `TryLock` before deferring unlock**: When using `TryLock()` or `TryRLock()`, confirm acquisition succeeds before registering `defer`:
+After fixing the reported line, inspect sibling methods touching the same mutex to confirm every lock acquisition follows the same order.
 
-   ```go
-   if !s.mu.TryLock() {
-     return false
-   }
-   defer s.mu.Unlock()
-   ```
+### Conditional lock acquisition (`TryLock()` or branch-local lock)
 
-3. **Audit all sibling methods touching the same mutex**: Whenever fixing mutex/defer ordering in one method, inspect every other method in the type or file using that mutex so locking invariants stay consistent across the whole type.
+Place `defer Unlock()` inside the branch immediately after the lock succeeds so unlock runs solely when the lock is actually held:
 
-## When to Retain or Escalate
-
-- **Blocking resolution**: Fix every occurrence immediately; this rule accepts zero suppression directives.
+```go
+if !s.mu.TryLock() {
+  return false
+}
+defer s.mu.Unlock()
+```
 
 ## Verification
 

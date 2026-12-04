@@ -1,25 +1,23 @@
 # `suppression_added`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go (`CODEQUALITY_ALLOW`, `//nolint`) and TypeScript (`CODEQUALITY_ALLOW`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`) files
-- **Threshold / Trigger**: Newly added quality, linter, or type-checker suppression comment on changed lines exceeding the base count
+## Why This Rule Exists
 
-## What This Rule Checks
+Linter and quality suppressions (`CODEQUALITY_ALLOW`, `nolint`, `eslint-disable`, `@ts-*`) bypass automated checks and should stay rare, narrow, and justified.
 
-Flags newly added directive comments that silence linters, type checks, or `codequality` rules so reviewers can verify that root causes were addressed directly.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Suppression added for an advisory or easily fixable rule
 
-1. **Fix the underlying lint, type, or complexity issue directly**:
-   - **Go**: Refactor complexity, handle returned errors explicitly, fix naming/ordering, or retain an advisory with a brief review rationale.
-   - **TypeScript**: Narrow types with type guards, define explicit interfaces, fix ESLint violations, or handle nullability cleanly.
-2. **Remove suppressions placed on advisories or ratchets**: Advisory findings exit `0` and require either a root-cause fix or concise review documentation rather than `CODEQUALITY_ALLOW`.
-3. **Scope genuinely required linter directives tightly**: When a Go linter suppression is legitimately required (for example, a specific staticcheck false positive), name the exact linter and provide a clear explanation (`//nolint:<linter> // <reason>`).
+Remove the directive and resolve the root cause directly (or retain an advisory cleanly with a short reviewer note, since advisories require zero directives).
 
-## When to Retain or Escalate
+### TypeScript `@ts-ignore`, `@ts-expect-error`, or `eslint-disable` hiding a type mismatch
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain only when a blocking `HARD_LIMIT` rule permits the exact `CODEQUALITY_ALLOW(<rule>, <category>): <reason>` category (`dispatch`, `protocol`, `equivalent`, `perf`, `observability`, `external`) or a specific named linter directive has a verified, documented false positive.
+Fix the underlying TypeScript interface, generic type argument, or runtime narrowing guard so the compiler verifies the code cleanly.
+
+### Legitimate `HARD_LIMIT` (`dispatch` / `protocol`) or external linter constraint
+
+Keep the directive strictly scoped to the single rule with a clear explanation (for example, `//nolint:<linter> // <reason>` or `// CODEQUALITY_ALLOW(<rule>, dispatch): <reason>`) and **Retain** the advisory with a concise note for reviewers.
 
 ## Verification
 
-- Run `make qa-fast BASE=<BASE_REV>` and verify both `lint-go` / `lint-web` and `advisorycheck`.
+- Run `make qa-fast BASE=<BASE_REV>` and the language linter (`make lint-go` or `make lint-web`).

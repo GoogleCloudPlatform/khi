@@ -1,26 +1,23 @@
 # `ts_code_quality/identifier_naming`
 
-- **Category**: Semantic Decision Advisory (`ADVISORY`, defined in `scripts/codequality/rules/ts_code_quality.yaml`)
-- **Scope**: Touched production TypeScript functions and class methods (`changed_ts_funcs` in `web/src/**/*.ts`)
-- **Threshold / Trigger**: Evaluated as `cryptic_or_too_short` or `misleading_for_actual_usage`
+## Why This Rule Exists
 
-## What This Rule Checks
+Mismatched timestamp units (such as storing `bigint` nanoseconds in `timestampMs`), opaque placeholders (`d`, `val`, `res`, `cb`), or misleading verbs (`isValid` mutating state) cause subtle bugs in timeline and UI logic.
 
-Verifies that TypeScript function, method, parameter, and local variable names clearly communicate their domain role, units, boolean polarity, mutability, and side effects (while honoring standard narrow idioms `i`/`j` in tiny loops, `el`/`ev` in one-line DOM callbacks, and `x`/`y`/`w`/`h` in 2D canvas geometry).
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Mismatched timestamp unit or inverted boolean polarity
 
-1. **Replace cryptic placeholders with domain-descriptive names (`cryptic_or_too_short`)**: Rename opaque identifiers (`d`, `m`, `tmp`, `val`, `data`, `res`, `proc`, `handle`, `cb`) to concrete domain terms matching their role (for example, `timelineRangeNs`, `selectedRevision`, `onRangeSelected`).
-2. **Align units, polarity, and mutability (`misleading_for_actual_usage`)**:
-   - Keep `bigint` nanosecond timestamps suffixed cleanly or unit-accurate (`timestampNs` or `timestamp`), and use `*Ms` strictly for millisecond numbers.
-   - Use pure predicates/getters (`isVisible`, `getRange`) for side-effect-free queries and explicit action verbs (`applyFilter`, `resetSelection`) for state-mutating methods.
-   - Follow `.agents/rules/ts-coding-rule.md` naming conventions (prefix private fields with `_` strictly when a matching getter/setter exists, and name interfaces directly after their domain noun such as `TimelineRange`).
-3. **Update every internal reference directly**: Per `backward-compatibility-policy`, rename internal methods and parameters across all callers and templates in the same change.
+Use `bigint` nanosecond defaults with explicit unit suffixes (`Ms`, `Seconds`) for other units, and align boolean names so `true` reflects the affirmative state.
 
-## When to Retain or Escalate
+### Opaque placeholder or misleading method verb
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain standard narrow idioms (`i`/`j`, `el`/`ev`, `x`/`y`/`w`/`h`) or external browser/library callback parameter signatures mandated by upstream types.
+Rename variables, parameters, and methods after their domain role and actual read vs mutation behavior.
+
+### Narrow local idiom or external contract property
+
+When an identifier is a concise local idiom (`i`/`j` in tiny loops, `el`/`ev` in short DOM callbacks, `x`/`y`/`w`/`h` in 2D canvas geometry) or matches an external API schema, **Retain** the name and cite that context briefly.
 
 ## Verification
 
-- Run `CODEQUALITY_DECISIONS=true go run ./scripts/codequality check --speed=fast --filter=advisory --decisions --decisions-rules=ts_code_quality`, `make lint-web`, and `make test-web`.
+- Run `CODEQUALITY_DECISIONS=true go run ./scripts/codequality check --speed=fast --filter=advisory --lang=ts --decisions --decisions-rules=ts_code_quality` and `make lint-web`.

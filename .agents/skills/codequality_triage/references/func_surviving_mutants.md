@@ -1,29 +1,35 @@
 # `func_surviving_mutants`
 
-- **Category**: Dynamic Advisory (`ADVISORY`, runs in `qa-slow-advisory`)
-- **Scope**: Touched Go production functions and touched TypeScript production files
-- **Threshold / Trigger**: Active AST mutants in touched production units whose test runs all passed
+## Why This Rule Exists
 
-## What This Rule Checks
+A surviving mutant shows that changing an operator, condition, or side effect in modified code left all unit tests passing, exposing weak assertions, missing boundary inputs, or redundant logic.
 
-Mutates expressions and statements inside touched Go and TypeScript functions across seven operator families (`ROR`, `LCR`, `BCR`, `AOR`, `UOI`, `BLR`, `SBR`) and reports mutations that survived all unit test runs. Surviving mutants pinpoint weak assertions, missing boundary inputs, or redundant branches.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Weak or partial output assertions (`SBR`, `BLR`)
 
-1. **Match the fix to the surviving mutant operator**:
-   - **`ROR` (boundary/comparison, e.g., `<` -> `<=`, `==` -> `!=`)**: Add an exact boundary test case (such as `len == limit`, `0`, or equal timestamps) so off-by-one shifts fail.
-   - **`LCR` (logical `&&` / `||`)**: Add test inputs where the left operand and right operand evaluate to opposite truth values (`true/false` and `false/true`).
-   - **`BCR` (branch forced `true`/`false`) & `UOI` (`!x` -> `x`)**: Add cases exercising both the taken and fall-through branch with distinct observable outputs.
-   - **`AOR` (arithmetic/concatenation, e.g., `+` -> `-`)**: Choose non-identity inputs (values other than `0`, `1`, or empty strings) and assert the exact computed result.
-   - **`BLR` (`return true` <-> `return false`)**: Assert the exact boolean return value directly for both outcomes.
-   - **`SBR` (statement or side-effect skipped, e.g., `=`, `+=`, `++`)**: Upgrade assertions to check whole structs with `cmp.Diff(tc.want, got)` (Go) or `expect(got).toEqual(want)` (TypeScript) and assert observable side effects (counters, recorded calls, mutated fields).
-2. **Delete genuinely dead or speculative code**: If a mutant survives because a newly added guard is redundant by construction and outside the documented contract, remove the redundant branch.
-3. **Go — isolate I/O with a single-argument `*With(deps)` seam**: Inject deterministic fakes so error and retry branches kill mutants reliably.
-4. **TypeScript — assert real DOM/ViewModel outputs**: Verify full computed objects, emitted arrays, or rendered DOM states in `*.spec.ts`.
+Upgrade partial checks (`err == nil`, single-field checks, `toBeTruthy()`) to assert full return values with `cmp.Diff(tc.want, got)` (Go) or `expect(got).toEqual(want)` (TypeScript), exact boolean outcomes, and observable side effects (counters, recorded calls, mutated fields).
 
-## When to Retain or Escalate
+### Missing boundary or branch-combination test inputs (`ROR`, `LCR`, `BCR`, `UOI`, `AOR`)
 
-- **Retain (`PASS` / `NO_ACTION`)**: Leave surviving mutants untouched when they are mathematically equivalent mutants, legitimate pre-existing boundary/lookup guards (`n == 0`, `res != nil`), slice/map capacity pre-allocations (`make(..., 0, cap)`), GC zeroing, sealed-interface guards, logging/telemetry paths, or OS/platform-only boundaries. Summarize each retained survivor briefly for reviewers.
+Match the test case to the surviving operator:
+
+- **`ROR`** (`<` vs `<=`, `==` vs `!=`): Add an exact boundary input (`len == limit`, `0`, equal timestamps).
+- **`LCR`** (`&&` / `||`): Include inputs where left and right operands differ (`true/false` and `false/true`).
+- **`BCR` / `UOI`**: Exercise both taken and fall-through branches with distinct observable outputs.
+- **`AOR`** (`+`, `-`, `*`, `/`): Use non-identity values (values other than `0`, `1`, or `""`) and assert the exact computed result.
+
+### Hard-to-reach external boundary
+
+Isolate external I/O behind a single-argument `*With(deps)` seam (Go) or verify rendered DOM/ViewModel state (TypeScript) so deterministic tests kill error-path mutants.
+
+### Newly added redundant branch
+
+Delete speculative branches introduced in the current edit that are already guaranteed by construction.
+
+### Equivalent mutant, pre-existing safety guard, or non-functional path
+
+When a survivor is mathematically equivalent, sits on a legitimate pre-existing boundary/lookup guard (`n == 0`, `res != nil`), slice/map capacity pre-allocation (`make(..., 0, cap)`), GC zeroing, sealed-interface guard, logging/telemetry line, or platform-only boundary, **Retain** it unchanged instead of removing safety guards or poking private internals, and summarize the invariant concisely for reviewers.
 
 ## Verification
 

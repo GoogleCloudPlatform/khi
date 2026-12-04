@@ -1,23 +1,26 @@
 # `test_assertion_weakened`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `*_test.go` and TypeScript `*.spec.ts` files compared against the base revision
-- **Threshold / Trigger**: Fewer `cmp.Diff`/`cmp.Equal`, `toEqual`/`toStrictEqual`, `expect()`, or total testing assertions outside helper extraction or table consolidation, or a newly added full return-value discard `_ = fn(...)` in Go tests
+## Why This Rule Exists
 
-## What This Rule Checks
+Narrowing output checks or discarding call return values (`_ = fn(...)`) weakens verification so behavioral regressions can pass unnoticed.
 
-Detects diffs that reduce assertion strength in modified tests or newly discard the full return value of a function call (`_ = fn(...)`), ensuring every meaningful output and error continues to be verified.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Output verification narrowed or return value discarded (`_ = fn(...)`)
 
-1. **Restore full output verification**: Use `cmp.Diff(tc.want, got)` for structs, slices, maps, and multiline strings (Go), `==`/`!=` for single scalars (Go), and `expect(got).toEqual(want)` (TypeScript) so every field and invariant stays checked.
-2. **Inspect returned errors and values cleanly**: Replace `_ = fn(...)` with `if err := fn(...); err != nil { t.Fatalf(...) }` or capture and assert the returned value directly.
-3. **Extract a shared assertion helper when deduplicating checks**: Move repeated multi-line checks into a clearly named `t.Helper()` assertion function (for example, `assertTimelineEquals(t, want, got)`) that preserves every assertion.
+Restore full verification using `cmp.Diff(tc.want, got)` for Go structs, slices, maps, and multiline strings, `==`/`!=` for single Go scalars, `expect(got).toEqual(want)` for TypeScript objects, and explicit error or return-value inspection instead of `_ = fn(...)`.
 
-## When to Retain or Escalate
+### Repeated assertions extracted into a helper
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when full-struct `cmp.Diff` replaced multiple field-by-field scalar checks with equal or stronger verification, or when a `_ = ...` discard intentionally ignores a non-essential return value (such as cleanup on a temp mock) and is documented clearly.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: Pause and ask the user before narrowing any pre-existing assertion from `main`.
+Keep every original check inside a clearly named `t.Helper()` assertion function (such as `assertTimelineEquals`) and **Retain** the advisory once full assertion strength is preserved.
+
+### Field-by-field scalar checks replaced by one whole-struct `cmp.Diff`
+
+When a single whole-struct `cmp.Diff(tc.want, got)` replaces multiple field-level checks with equal or stronger verification—or when `_ = ...` intentionally ignores a cleanup return on a temp mock—**Retain** the advisory and note the reason briefly for reviewers.
+
+### Pre-existing assertion from `main` needs intentional narrowing
+
+Because narrowing a pre-existing assertion from `main` carries high regression risk, pause and **Ask User** for explicit approval before narrowing it.
 
 ## Verification
 

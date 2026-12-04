@@ -1,31 +1,30 @@
 # `single_line_composite_lit`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go production (`*.go`) and test (`*_test.go`) files, skipping `testdata/` and generated files
-- **Threshold / Trigger**: Single-line `*ast.CompositeLit` with `>= 3` elements on a trimmed line longer than `180` runes exceeding the per-function (or package-level `<file>`) base count
+## Why This Rule Exists
 
-## What This Rule Checks
+Packing many struct fields or slice elements onto a single wide line makes field names hard to scan and turns small value edits into noisy whole-line diffs.
 
-Detects newly added wide single-line struct, slice, array, or map literals packing 3 or more elements onto a line exceeding 180 characters. Multi-line literals keep field names, values, and diffs easy to scan during review.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Wide multi-field struct, slice, or map literal on one line
 
-1. **Format composite literals with one field or element per line**: Break struct, slice, and map literals across lines with trailing commas so `gofmt` aligns fields cleanly:
+Break the literal across multiple lines with one field or element per line and trailing commas so `gofmt` aligns fields cleanly:
 
-   ```go
-   entry := record{
-     first:  "alpha",
-     second: "beta",
-     third:  "gamma",
-   }
-   ```
+```go
+entry := record{
+  first:  "alpha",
+  second: "beta",
+  third:  "gamma",
+}
+```
 
-2. **Extract repeated fixture data into named variables or helper builders**: When a table test repeats wide nested struct literals across many cases, construct shared sub-structs with a small domain helper or package fixture variable so each test case highlights only the differing fields.
-3. **Keep short 1-2 element literals inline**: Compact literals such as `[]string{"a", "b"}` stay concise inline while wide multi-field literals benefit from multi-line layout.
+### Repeated wide nested literals across table test cases
 
-## When to Retain or Escalate
+Extract shared sub-structs into a small domain fixture helper or package variable so each test row highlights only the fields that vary.
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when a domain table or protocol matrix intentionally aligns compact single-line rows for column-wise visual comparison and splitting lines would obscure tabular structure, noting that layout rationale briefly.
+### Intentional column-aligned domain or protocol matrix
+
+When compact single-line rows intentionally preserve column-wise visual alignment and wrapping would obscure tabular structure, **Retain** the layout and note that rationale briefly for reviewers.
 
 ## Verification
 

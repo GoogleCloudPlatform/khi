@@ -1,23 +1,26 @@
 # `test_removed`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `*_test.go` and TypeScript `*.spec.ts` files compared against the base revision
-- **Threshold / Trigger**: A pre-existing Go `Test*` function, Jasmine `it(...)` spec, or entire test file is absent from the target revision outside an unambiguous same-package verbatim move
+## Why This Rule Exists
 
-## What This Rule Checks
+Deleting or renaming pre-existing tests can silently drop regression coverage established for past bugs and contracts on `main`.
 
-Compares test functions and specs against the base revision to surface deleted tests, deleted test files, or gratuitous `Test*` / `it(...)` renames that may drop regression coverage.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Accidental deletion or gratuitous rename during refactoring
 
-1. **Restore accidentally dropped tests or original names**: Keep pre-existing passing `Test*` and `it(...)` names intact and add new targeted cases alongside them in place.
-2. **Preserve exact function names when relocating tests within a package**: Moving a Go `Test*` verbatim to a sibling file in the same package (such as `*_integration_test.go`) preserves move credit and keeps regression history clear.
-3. **Update test call sites for refactored APIs directly**: When a production function is renamed or consolidated per `backward-compatibility-policy`, adapt the existing test in place to verify the updated symbol and contract.
+Restore the original `Test*` or `it(...)` name and add new targeted cases alongside it in place so existing regression coverage remains clearly traceable.
 
-## When to Retain or Escalate
+### Test relocated to another file in the same package
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when the test was intentionally replaced by an equivalent or stronger test for a planned API rename/consolidation, and note the replacement test name concisely in review.
-- **Ask User (`NEEDS_USER_APPROVAL`)**: Whenever removing a pre-existing test case or test file from `main` is required, pause and ask the user for explicit approval first.
+Preserve the exact Go `Test*` function name when moving it verbatim into a sibling file (such as `*_integration_test.go`) so move credit and review history stay intact.
+
+### Production API renamed or consolidated
+
+Adapt the existing test in place to call the updated API directly per `backward-compatibility-policy`. When an equivalent or stronger replacement test covers the renamed symbol, **Retain** the advisory and name the replacement test in review.
+
+### Pre-existing test from `main` is genuinely obsolete
+
+Because removing a pre-existing test or test file from `main` carries high regression risk, pause and **Ask User** for explicit approval before deleting it.
 
 ## Verification
 

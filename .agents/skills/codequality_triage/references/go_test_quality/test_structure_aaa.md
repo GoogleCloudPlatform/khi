@@ -1,36 +1,33 @@
 # `go_test_quality/test_structure_aaa`
 
-- **Category**: Semantic Decision Advisory (`ADVISORY`, defined in `scripts/codequality/rules/go_test_quality.yaml`)
-- **Scope**: Touched Go unit test functions (`changed_go_test_funcs`)
-- **Threshold / Trigger**: Evaluated as `interleaved_multiple_behaviors` or `blurred_phases_or_test_logic`
+## Why This Rule Exists
 
-## What This Rule Checks
+Interleaving multiple `Act -> Assert` cycles or computing expected values with branching logic hides which contract broke and risks mirroring production bugs inside the test.
 
-Verifies that each touched Go test or `t.Run` subtest follows a clean, single linear Arrange -> Act -> Assert flow separated by blank lines, with explicit literal expected values.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Multiple `Act -> Assert` sequences interleaved in one test
 
-1. **Split interleaved `Act -> Assert` sequences (`interleaved_multiple_behaviors`)**: Separate independent behaviors into distinct table-driven cases or dedicated `Test*` functions so each case exercises one behavior cleanly:
+Split independent behaviors into separate table cases or dedicated `Test*` functions so each case exercises one behavior linearly:
 
-   ```go
-   cache := NewCache()
-   cache.Add("k", "v")
+```go
+cache := NewCache()
+cache.Add("k", "v")
 
-   cache.Clear()
+cache.Clear()
 
-   if got := cache.Len(); got != 0 {
-     t.Errorf("Len() = %d, want 0", got)
-   }
-   ```
+if got := cache.Len(); got != 0 {
+  t.Errorf("Len() = %d, want 0", got)
+}
+```
 
-2. **Make phases linear and expectations literal (`blurred_phases_or_test_logic`)**:
-   - Use `t.Fatal`/`t.Fatalf` strictly for setup preconditions in Arrange, invoke the unit under test in Act, and place behavioral assertions in Assert after a blank line.
-   - Declare literal `want` values in `testCases` directly (removing dynamic `if`/`else` or `for` expected-value calculations inside `t.Run`).
-   - Separate the three phases with blank lines (removing any standalone `// Arrange`, `// Act`, or `// Assert` phase-label comments).
+### Blurred phases or dynamically computed expected values
 
-## When to Retain or Escalate
+Use `t.Fatal`/`t.Fatalf` strictly for Arrange preconditions, invoke the unit under test in Act, declare literal `want` values in `testCases`, and separate the three phases with blank lines.
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when a multi-step stateful lifecycle test (such as `Start -> Work -> Stop -> Restart`) inherently tests one cohesive state-transition sequence and each intermediate `t.Fatalf` gates a required precondition for the final assertion.
+### Single cohesive stateful lifecycle sequence (`Start -> Work -> Stop -> Restart`)
+
+When a test verifies one multi-step state-transition sequence and each intermediate `t.Fatalf` strictly gates a precondition for the final assertion, **Retain** the structure and note the lifecycle invariant briefly.
 
 ## Verification
 

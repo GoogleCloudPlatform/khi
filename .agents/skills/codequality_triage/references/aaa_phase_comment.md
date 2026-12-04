@@ -1,35 +1,30 @@
 # `aaa_phase_comment`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go `*_test.go` functions and TypeScript `*.spec.ts` blocks
-- **Threshold / Trigger**: `0` standalone `// Arrange`, `// Act`, or `// Assert` phase-label comments (case-insensitive, with optional `.` or `:`; legacy files enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Standalone `// Arrange`, `// Act`, and `// Assert` comments add repetitive clutter to test bodies because blank lines already separate the three phases cleanly.
 
-Detects standalone single-line phase labels (`// Arrange`, `// Act`, `// Assert`) inside Go test functions and TypeScript specs. Blank lines already separate the three phases cleanly, keeping test bodies readable and reserving comments for non-obvious invariants.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Structural phase-label comments inside Go or TypeScript tests
 
-1. **Separate Arrange, Act, and Assert with blank lines**: Remove the standalone `// Arrange`, `// Act`, or `// Assert` line and keep a single blank line between the three phases:
+Remove the standalone label line and keep one blank line separating Arrange, Act, and Assert:
 
-   ```go
-   cache := NewCache()
-   cache.Add("k", "v")
+```go
+cache := NewCache()
+cache.Add("k", "v")
 
-   cache.Clear()
+cache.Clear()
 
-   if got := cache.Len(); got != 0 {
-     t.Errorf("Len() = %d, want 0", got)
-   }
-   ```
+if got := cache.Len(); got != 0 {
+  t.Errorf("Len() = %d, want 0", got)
+}
+```
 
-2. **Replace boilerplate labels with substantive intent when needed**: When a setup step or invariant is genuinely non-obvious, write a concise sentence explaining why that specific setup or assertion matters (ending with a period).
+### Substantive setup or invariant comment prefixed with a phase label
 
-## When to Retain or Escalate
-
-- **Blocking resolution**: Remove every standalone phase-label comment directly; this rule accepts zero suppression directives.
+When the comment actually explains a non-obvious precondition or invariant, rewrite it as a direct sentence explaining that invariant (ending with a period).
 
 ## Verification
 
-- Go: run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go`.
-- TypeScript: run `make qa-fast-must BASE=<BASE_REV> QA_LANG=ts`.
+- Run `make qa-fast-must BASE=<BASE_REV> QA_LANG=go` (or `QA_LANG=ts` for TypeScript).

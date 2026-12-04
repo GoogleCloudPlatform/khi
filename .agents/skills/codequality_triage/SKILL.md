@@ -10,130 +10,128 @@ description: >-
 
 # Code Quality Finding & Advisory Triage
 
-This skill defines the shared workflow for triaging and resolving findings reported by `make qa-fast`, `make qa-slow`, `make pre-commit`, `make pre-push`, `scripts/codequality`, and the GitHub `<!-- khi-codequality-report -->` sticky comment across Go and TypeScript.
+This skill defines the shared triage workflow for findings reported by `make qa-*`, `make pre-commit`, `make pre-push`, `scripts/codequality`, and the GitHub `<!-- khi-codequality-report -->` sticky comment across Go and TypeScript.
 
 ## Mandatory Per-Rule Manual Read Gate
 
 > [!IMPORTANT]
-> Collect every distinct `<check_id>` reported by `make qa-*`, `scripts/codequality`, or `<!-- khi-codequality-report -->`, and read its dedicated remediation manual at `.agents/skills/codequality_triage/references/<check_id>.md` before editing code, deciding to retain an advisory, or writing a PR comment.
+> Collect every distinct `<check_id>` in the report and read its remediation manual at `.agents/skills/codequality_triage/references/<check_id>.md` before editing code, deciding to retain an advisory, or writing a PR comment.
 
-Local `make qa-*` text and JSON outputs include the exact `Manual` path alongside each finding. On GitHub PR comments, map any reported rule or question ID directly to `.agents/skills/codequality_triage/references/<check_id>.md`.
+Local `make qa-*` text and JSON outputs print the exact `Manual` path alongside each item. On GitHub PR comments, map any reported check or question ID directly to `.agents/skills/codequality_triage/references/<check_id>.md`.
 
-## Core Engineering Principles
+## Triage Workflow
 
-- **Start from exact reported evidence**: Confirm the commit `SHORT_SHA` on PR reports and inspect each finding's `file:line`, measured value, limit, `Why`, `Fix`, `Detail`, uncovered spans, surviving mutants, or complexity hotspots.
-- **Preserve existing safety and documentation**: Keep GoDoc and TSDoc comments, legitimate pre-existing boundary or lookup guards (`n == 0`, `res != nil`), slice/map capacity pre-allocations (`make(..., 0, cap)`), and pre-existing tests from `main` intact while refactoring.
-- **Test observable behavior and real contracts**: Target public and package-level contracts, edge boundaries, and deterministic synchronization (`testing/synctest` with channels in Go; Karma DOM behavior, fake timers, and pure calculators in TypeScript). Treat partial coverage or surviving mutants on defensive, equivalent, GC-zeroing, sealed-interface, or platform-only lines as expected and retain them with a brief note.
-- **Fix root causes and keep suppressions rare**: Prefer structural refactoring or documented advisory retention. Reserve `CODEQUALITY_ALLOW(<rule>, <category>): <reason>` strictly for blocking `HARD_LIMIT` findings whose rule permits that category (`dispatch`, `protocol`, `equivalent`, `perf`, `observability`, `external`).
-- **Keep edits surgical**: Tie every code or test change to a concrete bug, a blocking `MUSTFIX` or `RATCHET_REGRESSION`, or a verified contract gap surfaced by the finding.
-- **Keep GitHub comments short and human-first**: Write PR comments and review replies concisely for human reviewers in plain engineering terms.
+1. **Confirm freshness**: Locally, verify `BASE=<rev>`. On GitHub `<!-- khi-codequality-report -->`, confirm the footer matches the current `SHORT_SHA`.
+2. **Read each reported rule's manual**: Open `references/<check_id>.md` for every unique check ID in the report.
+3. **Work in priority order**:
+   1. Blocking findings (`MUSTFIX`, `RATCHET_REGRESSION`, `directive`, Go conventions, unused exports)
+   2. Fast diff advisories (`advisorycheck`)
+   3. Declarative semantic advisories (`decisions`)
+   4. Dynamic coverage, mutation, and redundancy advisories (`qa-slow-advisory`)
+   5. Function similarity advisories (`function_similarity`)
+4. **Match the root cause to an outcome**: Inside each manual's **Common Causes and How to Respond** section, locate the cause group matching your code and choose `Fix`, `Retain`, or `Ask User`.
+5. **Summarize retained advisories concisely on PRs**:
+   - Post at most one short, human-first top-level PR comment per push round when retained advisories remain on `SHORT_SHA`.
+   - Include `SHORT_SHA`, each item's `file:line` and rule ID, and one plain sentence stating the guarded invariant or semantic distinction for human reviewers (keeping internal agent or skill paths out of GitHub comments).
 
-## Universal 5-Step Triage Workflow
-
-1. **Confirm scope and freshness**: For local runs, verify the diff base (`BASE=<rev>`). For GitHub PR sticky comments (`<!-- khi-codequality-report -->`), confirm the footer matches the current `SHORT_SHA`.
-2. **Read every matching per-rule manual**: Open `.agents/skills/codequality_triage/references/<check_id>.md` for each unique rule ID in the report.
-3. **Resolve findings in priority order**:
-   1. **Blocking findings (`MUSTFIX`)**: `HARD_LIMIT`, `RATCHET_REGRESSION` (`after > before`, resolved structurally until `after <= before`), `directive` errors, and Go convention or unused-export violations.
-   2. **Fast diff-based advisory signals (`advisorycheck`)**: Triage every diff signal in context against the base revision.
-   3. **Declarative semantic advisories (`decisions`)**: Align comments, naming, refactoring safety, AAA structure, callback recording, and `want`/`cmp.Diff` conventions.
-   4. **Dynamic coverage, mutation, and redundancy advisories (`qa-slow-advisory`)**: Remove genuinely unreachable branches, strengthen behavioral assertions, add missing boundary tests, or retain legitimate survivors cleanly.
-   5. **Semantic function similarity (`function_similarity`)**: Reuse or parameterize matching helpers, or document intentional semantic or decoupling differences.
-4. **Choose an explicit triage outcome** (`Fix`, `Retain`, or `Ask User` from the matrix below).
-5. **Document intentionally retained advisories concisely on PRs**:
-   - Post at most one brief, scannable top-level PR comment per push round when retained advisories remain on the current `SHORT_SHA`.
-   - Cite the commit `SHORT_SHA`, each retained item's `file:line` and rule ID, and one crisp sentence stating the guarded invariant or semantic distinction for human reviewers.
-
-### Triage Outcomes
+## Triage Outcomes
 
 | Outcome | Swarm Auditor Verdict | When to Apply |
 | :--- | :--- | :--- |
-| **`Fix`** | `ACTION_REQUIRED` (`REJECT`) | Blocking `MUSTFIX` / `RATCHET_REGRESSION`, genuine bug, unreachable dead branch, missing contract or boundary test, weakened assertion, unintended deletion/rename, unnecessary new nil check outside documented contract, or reusable shared helper. Apply a general remediation technique from the rule's manual and re-verify from the start of the phase. |
-| **`Retain`** | `NO_ACTION` (`PASS`) | Legitimate pre-existing guard, capacity pre-allocation (`make(..., 0, cap)`), equivalent mutant, GC zeroing, sealed-interface guard, platform/OS-only boundary, deliberate isolation subtest, or similar AST with distinct semantics or intentional decoupling. Keep code unchanged and record the concrete invariant. |
-| **`Ask User`** | `NEEDS_USER_APPROVAL` | Resolving the finding involves deleting a pre-existing test case from `main`, narrowing a pre-existing assertion from `main`, changing an exported signature that impacts out-of-scope callers, or deciding `.khi` persistence compatibility. Pause and ask the user for explicit approval. |
+| **`Fix`** | `ACTION_REQUIRED` (`REJECT`) | Blocking finding, genuine bug, unreachable dead branch, missing contract test, weakened assertion, unintended deletion/rename, speculative internal nil check, or reusable shared helper. Apply the cause-specific remedy from the rule's manual and re-verify. |
+| **`Retain`** | `NO_ACTION` (`PASS`) | Legitimate pre-existing guard, capacity pre-allocation (`make(..., 0, cap)`), equivalent mutant, GC zeroing, sealed-interface guard, platform-only boundary, deliberate isolation subtest, or similar AST with distinct semantics or intentional decoupling. Keep code intact and record the concrete invariant. |
+| **`Ask User`** | `NEEDS_USER_APPROVAL` | Resolving the finding requires deleting a pre-existing test case from `main`, narrowing a pre-existing assertion from `main`, changing an exported signature that affects out-of-scope callers, or altering `.khi` file compatibility. Because these carry high regression or compatibility risk, pause and ask the user before proceeding. |
+
+## Core Principles
+
+- **Start from reported evidence**: Inspect the exact `file:line`, measured metric, uncovered lines, or surviving mutant before designing edits.
+- **Preserve safety and documentation**: Keep GoDoc/TSDoc comments, legitimate pre-existing boundary/lookup guards, capacity pre-allocations (`make(..., 0, cap)`), and existing passing tests intact while refactoring.
+- **Verify observable contracts**: Target real public/package behavior and deterministic synchronization (`testing/synctest` in Go; Karma DOM behavior and pure calculators in TypeScript). Treat partial coverage on defensive, equivalent, GC-zeroing, sealed-interface, or platform-only lines as expected.
+- **Keep suppressions rare**: Prefer structural refactoring or clean advisory retention; reserve `CODEQUALITY_ALLOW(<rule>, <category>): <reason>` for blocking `HARD_LIMIT` findings whose rule explicitly permits that category.
 
 ## Rule Manual Index
 
-### Blocking Go & TypeScript AST Structural, Size & Style Rules
+### Blocking AST Structural, Size & Style Rules
 
-| Check ID | Manual | Summary |
+| Check ID | Manual | Topic |
 | :--- | :--- | :--- |
-| `func_cognitive` | [func_cognitive.md](references/func_cognitive.md) | Production Go function cognitive complexity (`<= 15`) |
-| `func_nesting` | [func_nesting.md](references/func_nesting.md) | Production Go control-flow nesting depth (`<= 4`) |
-| `func_code_lines` | [func_code_lines.md](references/func_code_lines.md) | Production Go function code lines (`<= 60`) |
-| `func_statements` | [func_statements.md](references/func_statements.md) | Production Go function AST statements (`<= 40`) |
-| `func_params` | [func_params.md](references/func_params.md) | Production Go function parameter count (`<= 5`) |
-| `func_results` | [func_results.md](references/func_results.md) | Production Go function return value count (`<= 3`) |
-| `file_code_lines` | [file_code_lines.md](references/file_code_lines.md) | Production Go file code lines (`<= 450`) |
-| `catchall_filename` | [catchall_filename.md](references/catchall_filename.md) | Generic Go catch-all filenames (`util.go`, `helpers.go`, etc.) |
-| `code_clone` | [code_clone.md](references/code_clone.md) | Duplicated normalized AST blocks (`<= 15` statements) |
-| `trun_cognitive` | [trun_cognitive.md](references/trun_cognitive.md) | Cognitive complexity inside `t.Run` / `b.Run` subtests (`<= 11`) |
-| `test_helper_cognitive` | [test_helper_cognitive.md](references/test_helper_cognitive.md) | Cognitive complexity inside `*_test.go` helpers (`<= 15`) |
-| `test_entry_cognitive` | [test_entry_cognitive.md](references/test_entry_cognitive.md) | Top-level cognitive complexity in `Test*`/`Benchmark*`/`Fuzz*`/`Example*` (`<= 15`) |
-| `multiline_string_escape` | [multiline_string_escape.md](references/multiline_string_escape.md) | Embedded `\n` in non-format double-quoted Go strings |
-| `defer_unlock_before_lock` | [defer_unlock_before_lock.md](references/defer_unlock_before_lock.md) | `defer Unlock/RUnlock` placed before `Lock/RLock` acquisition |
-| `aaa_phase_comment` | [aaa_phase_comment.md](references/aaa_phase_comment.md) | Standalone `// Arrange`, `// Act`, or `// Assert` comments (Go & TS) |
-| `same_line_statements` | [same_line_statements.md](references/same_line_statements.md) | Multiple Go statements starting on the same line inside a block |
+| `func_cognitive` | [func_cognitive.md](references/func_cognitive.md) | Go production function cognitive complexity |
+| `func_nesting` | [func_nesting.md](references/func_nesting.md) | Go production function nesting depth |
+| `func_code_lines` | [func_code_lines.md](references/func_code_lines.md) | Go production function length |
+| `func_statements` | [func_statements.md](references/func_statements.md) | Go production function statement count |
+| `func_params` | [func_params.md](references/func_params.md) | Go production function parameter count |
+| `func_results` | [func_results.md](references/func_results.md) | Go production function return value count |
+| `file_code_lines` | [file_code_lines.md](references/file_code_lines.md) | Go production file length |
+| `catchall_filename` | [catchall_filename.md](references/catchall_filename.md) | Generic Go catch-all filenames |
+| `code_clone` | [code_clone.md](references/code_clone.md) | Duplicated Go statement blocks |
+| `trun_cognitive` | [trun_cognitive.md](references/trun_cognitive.md) | Complexity inside `t.Run` / `b.Run` subtests |
+| `test_helper_cognitive` | [test_helper_cognitive.md](references/test_helper_cognitive.md) | Complexity inside Go test helpers |
+| `test_entry_cognitive` | [test_entry_cognitive.md](references/test_entry_cognitive.md) | Top-level complexity inside Go test entry functions |
+| `multiline_string_escape` | [multiline_string_escape.md](references/multiline_string_escape.md) | Embedded `\n` in Go double-quoted multiline strings |
+| `defer_unlock_before_lock` | [defer_unlock_before_lock.md](references/defer_unlock_before_lock.md) | `defer Unlock/RUnlock` before `Lock/RLock` |
+| `aaa_phase_comment` | [aaa_phase_comment.md](references/aaa_phase_comment.md) | Standalone `// Arrange`, `// Act`, `// Assert` labels |
+| `same_line_statements` | [same_line_statements.md](references/same_line_statements.md) | Multiple Go statements on one line |
 | `directive` | [directive.md](references/directive.md) | Invalid, disallowed, or unused `CODEQUALITY_ALLOW` directives |
 
 ### Blocking Go Conventions & Unused Exports
 
-| Check ID | Manual | Summary |
+| Check ID | Manual | Topic |
 | :--- | :--- | :--- |
-| `decl-visibility-order` | [decl-visibility-order.md](references/decl-visibility-order.md) | Exported-before-unexported ordering for `const`, `var`, `type`, `func` |
-| `exported-member-doc` | [exported-member-doc.md](references/exported-member-doc.md) | GoDoc comments ending with a period on exported struct fields and interface methods |
-| `no-short-skip` | [no-short-skip.md](references/no-short-skip.md) | Scaling stress iterations inside `if testing.Short()` |
-| `unused-exported-decl` | [unused-exported-decl.md](references/unused-exported-decl.md) | Exported top-level declarations in `pkg/` and `internal/` with zero references |
-| `unregistered-impl-task` | [unregistered-impl-task.md](references/unregistered-impl-task.md) | Task definitions in `*_impl` packages missing production registration |
+| `decl-visibility-order` | [decl-visibility-order.md](references/decl-visibility-order.md) | Exported-before-unexported Go declaration order |
+| `exported-member-doc` | [exported-member-doc.md](references/exported-member-doc.md) | GoDoc on exported struct fields and interface methods |
+| `no-short-skip` | [no-short-skip.md](references/no-short-skip.md) | Scaling Go stress tests under `testing.Short()` |
+| `unused-exported-decl` | [unused-exported-decl.md](references/unused-exported-decl.md) | Unreferenced exported Go declarations |
+| `unregistered-impl-task` | [unregistered-impl-task.md](references/unregistered-impl-task.md) | Unregistered `*_impl` task definitions |
 
-### Dynamic Coverage, Mutation & Redundancy Advisories (Go & TypeScript)
+### Dynamic Coverage, Mutation & Redundancy Advisories
 
-| Check ID | Manual | Summary |
+| Check ID | Manual | Topic |
 | :--- | :--- | :--- |
-| `func_uncovered_lines` | [func_uncovered_lines.md](references/func_uncovered_lines.md) | Uncovered executable lines in touched Go or TypeScript units |
-| `func_surviving_mutants` | [func_surviving_mutants.md](references/func_surviving_mutants.md) | Surviving AST mutants (`ROR`, `LCR`, `BCR`, `AOR`, `UOI`, `BLR`, `SBR`) |
-| `test_redundancy` | [test_redundancy.md](references/test_redundancy.md) | Subsumed (`SAME PATH`) or weak (`NO OUTPUT CHECK`) tests and subtests |
+| `func_uncovered_lines` | [func_uncovered_lines.md](references/func_uncovered_lines.md) | Uncovered executable lines (Go & TS) |
+| `func_surviving_mutants` | [func_surviving_mutants.md](references/func_surviving_mutants.md) | Surviving AST mutants (Go & TS) |
+| `test_redundancy` | [test_redundancy.md](references/test_redundancy.md) | Subsumed or weak tests and subtests (Go & TS) |
 
-### Fast Diff-Based Advisory Signals (`advisorycheck`, Go & TypeScript)
+### Fast Diff-Based Advisory Signals (`advisorycheck`)
 
-| Check ID | Manual | Summary |
+| Check ID | Manual | Topic |
 | :--- | :--- | :--- |
-| `test_removed` | [test_removed.md](references/test_removed.md) | Removed Go `Test*` function, TypeScript `it(...)` spec, or test file |
-| `test_cases_reduced` | [test_cases_reduced.md](references/test_cases_reduced.md) | Reduced table case, subtest, or `it(...)` spec count |
-| `test_assertion_weakened` | [test_assertion_weakened.md](references/test_assertion_weakened.md) | Reduced equality/total assertions or newly discarded call return values |
-| `test_skip_added` | [test_skip_added.md](references/test_skip_added.md) | Added `t.Skip*` (outside `testing.Short()`) or skipped Jasmine specs |
-| `test_stress_reduced` | [test_stress_reduced.md](references/test_stress_reduced.md) | >25% reduction in Go stress or concurrency loop bounds outside `testing.Short()` |
-| `test_sleep_added` | [test_sleep_added.md](references/test_sleep_added.md) | Newly added `time.Sleep` call in Go test files |
-| `suppression_added` | [suppression_added.md](references/suppression_added.md) | Newly added `CODEQUALITY_ALLOW`, `nolint`, `eslint-disable`, or `@ts-*` directive |
-| `ts_double_cast_added` | [ts_double_cast_added.md](references/ts_double_cast_added.md) | Newly added `as unknown as` double type assertion in TypeScript production code |
-| `orphan_test_file` | [orphan_test_file.md](references/orphan_test_file.md) | New Go `A_test.go` file missing a companion `A.go` file |
-| `closure_slice_indirection` | [closure_slice_indirection.md](references/closure_slice_indirection.md) | Newly added slice or array literal containing 4 or more inline closures |
-| `test_trun_unwrapped` | [test_trun_unwrapped.md](references/test_trun_unwrapped.md) | Reduced `t.Run` subtests paired with higher top-level `Test*` complexity |
-| `param_nil_check_added` | [param_nil_check_added.md](references/param_nil_check_added.md) | Newly added nil comparison on a Go receiver or non-error parameter |
-| `single_line_composite_lit` | [single_line_composite_lit.md](references/single_line_composite_lit.md) | Wide single-line Go composite literal (`>= 3` elements, `> 180` runes) |
-| `compound_test_assert` | [compound_test_assert.md](references/compound_test_assert.md) | Go test `if` assertion combining 4 or more conditions with `||` |
+| `test_removed` | [test_removed.md](references/test_removed.md) | Removed or renamed test function, spec, or file |
+| `test_cases_reduced` | [test_cases_reduced.md](references/test_cases_reduced.md) | Fewer table cases, subtests, or Jasmine specs |
+| `test_assertion_weakened` | [test_assertion_weakened.md](references/test_assertion_weakened.md) | Narrowed assertions or discarded return values |
+| `test_skip_added` | [test_skip_added.md](references/test_skip_added.md) | Added `t.Skip*` or skipped Jasmine specs |
+| `test_stress_reduced` | [test_stress_reduced.md](references/test_stress_reduced.md) | Lowered Go stress bounds outside `testing.Short()` |
+| `test_sleep_added` | [test_sleep_added.md](references/test_sleep_added.md) | Newly added `time.Sleep` in Go tests |
+| `suppression_added` | [suppression_added.md](references/suppression_added.md) | Newly added linter or quality suppression directive |
+| `ts_double_cast_added` | [ts_double_cast_added.md](references/ts_double_cast_added.md) | Newly added `as unknown as` cast in TypeScript |
+| `orphan_test_file` | [orphan_test_file.md](references/orphan_test_file.md) | New Go `A_test.go` without companion `A.go` |
+| `closure_slice_indirection` | [closure_slice_indirection.md](references/closure_slice_indirection.md) | Slice or array literal packing inline closures |
+| `test_trun_unwrapped` | [test_trun_unwrapped.md](references/test_trun_unwrapped.md) | `t.Run` subtests unwrapped into top-level `Test*` |
+| `param_nil_check_added` | [param_nil_check_added.md](references/param_nil_check_added.md) | Newly added nil check on Go receiver or parameter |
+| `single_line_composite_lit` | [single_line_composite_lit.md](references/single_line_composite_lit.md) | Wide single-line Go composite literal |
+| `compound_test_assert` | [compound_test_assert.md](references/compound_test_assert.md) | Go test `if` assertion chaining logical-OR conditions |
 
-### Semantic Function Similarity Advisory (Go & TypeScript)
+### Semantic Function Similarity Advisory
 
-| Check ID | Manual | Summary |
+| Check ID | Manual | Topic |
 | :--- | :--- | :--- |
-| `function_similarity` | [function_similarity.md](references/function_similarity.md) | Newly added function matching existing corpus or same-change logic |
+| `function_similarity` | [function_similarity.md](references/function_similarity.md) | New function matching existing or sibling logic (Go & TS) |
 
-### Declarative Semantic Decision Advisories (`scripts/codequality/rules/*.yaml`)
+### Declarative Semantic Decision Advisories
 
-| Check ID | Manual | Summary |
+| Check ID | Manual | Topic |
 | :--- | :--- | :--- |
-| `go_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/go_code_quality/comment_logic_alignment.md) | GoDoc and inline comment accuracy against Go implementation |
-| `go_code_quality/identifier_naming` | [identifier_naming.md](references/go_code_quality/identifier_naming.md) | Domain clarity and accuracy of Go function, parameter, and variable names |
-| `go_refactor_safety/guard_or_contract_removal` | [guard_or_contract_removal.md](references/go_refactor_safety/guard_or_contract_removal.md) | Preservation of Go guards, error checks, and capacity pre-allocations |
-| `go_refactor_safety/unannounced_behavior_or_lock_change` | [unannounced_behavior_or_lock_change.md](references/go_refactor_safety/unannounced_behavior_or_lock_change.md) | Consistency of Go mutex lock order and error/fallback semantics |
-| `go_test_quality/test_case_explanation` | [test_case_explanation.md](references/go_test_quality/test_case_explanation.md) | Preceding Go test-case comments and setup/assertion alignment |
-| `go_test_quality/test_structure_aaa` | [test_structure_aaa.md](references/go_test_quality/test_structure_aaa.md) | Linear Go Arrange-Act-Assert structure with literal expectations |
-| `go_test_quality/callback_testing` | [callback_testing.md](references/go_test_quality/callback_testing.md) | Recording Go callback calls in Arrange and asserting outside in Assert |
-| `go_test_quality/want_and_assertions` | [want_and_assertions.md](references/go_test_quality/want_and_assertions.md) | Whole-struct `want` with `cmp.Diff` and scalar `==`/`!=` assertions |
-| `go_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/go_test_quality/test_identifier_naming.md) | Clear and accurate Go test function, table field, and helper names |
-| `ts_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/ts_code_quality/comment_logic_alignment.md) | TSDoc and inline comment accuracy against TypeScript/Angular code |
-| `ts_code_quality/identifier_naming` | [identifier_naming.md](references/ts_code_quality/identifier_naming.md) | Domain clarity and unit/polarity accuracy of TypeScript identifiers |
-| `ts_test_quality/spec_explanation` | [spec_explanation.md](references/ts_test_quality/spec_explanation.md) | Preceding Jasmine spec comments and setup/expect alignment |
-| `ts_test_quality/test_structure_aaa` | [test_structure_aaa.md](references/ts_test_quality/test_structure_aaa.md) | Linear TypeScript Arrange-Act-Assert structure with literal expectations |
-| `ts_test_quality/callback_and_subscription_testing` | [callback_and_subscription_testing.md](references/ts_test_quality/callback_and_subscription_testing.md) | Recording TypeScript callback and subscription emissions outside Assert |
-| `ts_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/ts_test_quality/test_identifier_naming.md) | Clear and accurate Jasmine spec titles, variables, spies, and helpers |
+| `go_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/go_code_quality/comment_logic_alignment.md) | Go comment accuracy against implementation |
+| `go_code_quality/identifier_naming` | [identifier_naming.md](references/go_code_quality/identifier_naming.md) | Go identifier clarity and accuracy |
+| `go_refactor_safety/guard_or_contract_removal` | [guard_or_contract_removal.md](references/go_refactor_safety/guard_or_contract_removal.md) | Preserving Go guards, error checks, and pre-allocations |
+| `go_refactor_safety/unannounced_behavior_or_lock_change` | [unannounced_behavior_or_lock_change.md](references/go_refactor_safety/unannounced_behavior_or_lock_change.md) | Go mutex ordering and error/fallback consistency |
+| `go_test_quality/test_case_explanation` | [test_case_explanation.md](references/go_test_quality/test_case_explanation.md) | Go test-case comments and assertion alignment |
+| `go_test_quality/test_structure_aaa` | [test_structure_aaa.md](references/go_test_quality/test_structure_aaa.md) | Linear Go AAA flow with literal expectations |
+| `go_test_quality/callback_testing` | [callback_testing.md](references/go_test_quality/callback_testing.md) | Recording Go callbacks outside Assert |
+| `go_test_quality/want_and_assertions` | [want_and_assertions.md](references/go_test_quality/want_and_assertions.md) | Whole-struct `want` with `cmp.Diff` and scalar checks |
+| `go_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/go_test_quality/test_identifier_naming.md) | Go test, table-field, and helper naming |
+| `ts_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/ts_code_quality/comment_logic_alignment.md) | TypeScript comment accuracy against implementation |
+| `ts_code_quality/identifier_naming` | [identifier_naming.md](references/ts_code_quality/identifier_naming.md) | TypeScript identifier clarity, units, and polarity |
+| `ts_test_quality/spec_explanation` | [spec_explanation.md](references/ts_test_quality/spec_explanation.md) | Jasmine spec comments and `expect` alignment |
+| `ts_test_quality/test_structure_aaa` | [test_structure_aaa.md](references/ts_test_quality/test_structure_aaa.md) | Linear TypeScript AAA flow with literal expectations |
+| `ts_test_quality/callback_and_subscription_testing` | [callback_and_subscription_testing.md](references/ts_test_quality/callback_and_subscription_testing.md) | Recording TypeScript callbacks and subscriptions outside Assert |
+| `ts_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/ts_test_quality/test_identifier_naming.md) | Jasmine spec, spy, and helper naming |

@@ -1,25 +1,42 @@
 # `func_cognitive`
 
-- **Category**: Blocking AST (`MUSTFIX` / `RATCHET_REGRESSION`)
-- **Scope**: Go production functions and methods
-- **Threshold / Trigger**: Cognitive complexity `<= 15` (legacy functions above `15` enforce `after <= before`)
+## Why This Rule Exists
 
-## What This Rule Checks
+Deeply nested branches and compound boolean chains force readers to hold many active conditions in memory at once, making edge-case bugs and subtle regressions easy to miss during review.
 
-Measures cognitive complexity in touched Go production functions by weighting nested control flow (`if`, `for`, `switch`, `select`, `func` literals) and mixed boolean chains (`&&` and `||`). Simple early-return guards (`if err != nil { return ... }`) add a flat `+1` with zero nesting penalty, and `else if` chains keep nesting flat.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Nested precondition or error guards
 
-1. **Use early-return guard clauses**: Invert precondition checks and return or `continue` early so the main path stays at top-level indentation.
-2. **Extract cohesive domain steps**: Pull a self-contained sub-phase (such as parsing, validation, or formatting) into a named helper function or receiver method with `<= 5` parameters.
-3. **Replace branching chains with table or map dispatch**: Convert repetitive `if`/`else` or multi-condition selection into a package-level map or declarative slice lookup.
-4. **Use an error-latching recorder struct for sequential fallible steps**: When a function performs many sequential calls that each return an `error`, group them behind a small struct that captures the first `err` and returns early on subsequent steps.
-5. **Simplify mixed boolean predicates**: Extract compound `&&`/`||` conditions into a well-named predicate helper function (`isEligibleTarget(...)`).
+Invert preconditions into early `return` or `continue` statements so the main path stays at top-level indentation. Simple early-return error guards add minimal complexity and keep nesting flat.
 
-## When to Retain or Escalate
+### Many sequential fallible steps
 
-- **Blocking resolution**: Refactor compliant functions to `<= 15` and legacy functions to `after <= before`.
-- **Permitted `HARD_LIMIT` directive categories**: When a flat enum/token/event dispatcher (`dispatch`) or external interface/RPC contract (`protocol`) genuinely exceeds `15` as a `HARD_LIMIT`, a `// CODEQUALITY_ALLOW(func_cognitive, dispatch): <reason>` or `protocol` directive is accepted. Legacy `RATCHET_REGRESSION` findings always require refactoring to `after <= before`.
+When a function performs a long sequence of `if err != nil` checks during setup or assembly, group them behind a small error-latching builder struct that stores the first error and checks it once at the end:
+
+```go
+type buildSteps struct {
+  err error
+}
+
+func (s *buildSteps) run(step func() error) {
+  if s.err == nil {
+    s.err = step()
+  }
+}
+```
+
+### Multiple distinct phases in one function
+
+Split cohesive pipeline stages (such as parsing, validation, transformation, and rendering) into named helper functions or receiver methods, keeping each helper's parameter count small.
+
+### Repetitive condition chains or dense boolean predicates
+
+Replace repetitive `if`/`else` selection with a package-level lookup map or slice table, and extract multi-clause `&&` / `||` conditions into a domain-named predicate function (`isEligibleTarget(...)`).
+
+### Flat enum, token, or protocol dispatcher
+
+When a flat `switch` mirrors an external schema or opcode table and hits a `HARD_LIMIT`, document it with `// CODEQUALITY_ALLOW(func_cognitive, dispatch): <reason>` (or `protocol`). For a legacy `RATCHET_REGRESSION`, refactor until complexity returns to `after <= before`.
 
 ## Verification
 

@@ -1,29 +1,28 @@
 # `compound_test_assert`
 
-- **Category**: Diff Advisory (`ADVISORY`, runs in `qa-fast-advisory`)
-- **Scope**: Go `*_test.go` files, skipping `testdata/` and generated files
-- **Threshold / Trigger**: `*ast.IfStmt` whose condition combines `>= 3` top-level `||` operators (`>= 4` disjuncts) before calling a testing failure method (`Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail`, `FailNow`), exceeding the per-function base count
+## Why This Rule Exists
 
-## What This Rule Checks
+Combining four or more failure checks with `||` in a single `if ... { t.Errorf(...) }` statement hides which specific field or invariant drifted when the test fails.
 
-Detects newly added compound assertion guards in Go tests that pack 4 or more independent failure conditions into one `if a || b || c || d { t.Errorf(...) }` branch. Combining many independent field checks into one branch hides which field drifted and often arises while compacting branches under `trun_cognitive`.
+## Common Causes and How to Respond
 
-## General Remediation Techniques
+### Checking multiple fields of a returned struct, slice, or map
 
-1. **Compare whole structs, slices, or maps with `cmp.Diff(tc.want, got)`**: Declare a single literal `want` struct in the table and assert with one `cmp.Diff` call so failures show every mismatched field in full context:
+Declare a single literal `want` struct in `testCases` and compare with `cmp.Diff(tc.want, got)` so failures display every mismatched field in context:
 
-   ```go
-   if diff := cmp.Diff(tc.want, got); diff != "" {
-     t.Errorf("Parse() mismatch (-want +got):\n%s", diff)
-   }
-   ```
+```go
+if diff := cmp.Diff(tc.want, got); diff != "" {
+  t.Errorf("Parse() mismatch (-want +got):\n%s", diff)
+}
+```
 
-2. **Write one `if` statement per independent contract check**: Keep error presence/type, scalar return values, and recorded side effects as separate focused `if` assertions so each failure message names the exact mismatch.
-3. **Split multi-contract tests into dedicated `Test*` functions**: When a single subtest checks many unrelated behaviors, split each behavior into its own `Test<Subject><Behavior>` function so every assertion stays direct and well under `trun_cognitive <= 11`.
+### Checking several independent outputs (error, return value, side effects)
 
-## When to Retain or Escalate
+Write one focused `if` statement per independent contract check so each failure message names the exact mismatch. When one subtest checks many unrelated contracts, split each contract into its own `Test<Subject><Behavior>` function.
 
-- **Retain (`PASS` / `NO_ACTION`)**: Retain when the `||` expression checks a single atomic range or membership invariant over one value (where every disjunct describes the same property and the failure message prints the full value), noting that invariant briefly.
+### Single atomic range or membership invariant over one value
+
+When every `||` disjunct validates the same property on a single value and the failure message prints that full value, **Retain** the assertion and note the invariant briefly for reviewers.
 
 ## Verification
 
