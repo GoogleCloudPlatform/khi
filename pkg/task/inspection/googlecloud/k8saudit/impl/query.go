@@ -78,8 +78,11 @@ func generateK8sAuditStructuredQuery(cluster k8scommon.GoogleCloudClusterIdentit
 		logestimator.ResourceLabel("project_id", logestimator.Exact(cluster.ProjectID)),
 		logestimator.ResourceLabel("location", logestimator.Exact(cluster.Location)),
 		logestimator.ResourceLabel("cluster_name", logestimator.Exact(cluster.NameFor(k8scommon.ClusterNameUsageK8sCluster))),
-		// Include interactive pod subresource GET methods used for WebSocket streaming without matching general reads.
-		logestimator.CustomFilter(`protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")`),
+		// Include both activity and data_access because core Kubernetes status writes land in data_access when DATA_WRITE is enabled.
+		logestimator.LogID(logestimator.OneOf("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")),
+		logestimator.CustomFilter(`protoPayload.serviceName="k8s.io"`),
+		// Anchor mutation verbs and WebSocket interactive pod subresource GET methods to the end of methodName to avoid substring matches on resource names and general reads.
+		logestimator.CustomFilter(`protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"`),
 	}
 
 	if kindFilterMatcher := generateAuditKindFilter(auditKindFilter); kindFilterMatcher != nil {

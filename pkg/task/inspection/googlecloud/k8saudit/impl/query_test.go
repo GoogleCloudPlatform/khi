@@ -62,11 +62,13 @@ func TestGenerateK8sAuditStructuredQuery(t *testing.T) {
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 protoPayload.methodName=~"\.(pods|deployments|jobs)\."
 protoPayload.resourceName:"namespaces/"`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -84,10 +86,12 @@ protoPayload.resourceName:"namespaces/"`,
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 -protoPayload.methodName=~"\.(pods|deployments)\."`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -105,10 +109,12 @@ protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.e
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 (protoPayload.resourceName:("/namespaces/kube-system" OR "/namespaces/default") OR NOT (protoPayload.resourceName:"/namespaces/"))`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -126,10 +132,12 @@ protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.e
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 -protoPayload.resourceName:"/namespaces/"`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -147,10 +155,12 @@ protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.e
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 protoPayload.resourceName:("/namespaces/kube-system" OR "/namespaces/default")`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -168,10 +178,12 @@ protoPayload.resourceName:("/namespaces/kube-system" OR "/namespaces/default")`,
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 -- Unsupported operation`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -188,11 +200,13 @@ protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.e
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 -- Failed to generate kind filter due to the validation error "kind error"
 -- Failed to generate namespace filter due to the validation error "namespace error"`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -209,11 +223,13 @@ protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.e
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 -- Invalid: none of the resources will be selected. Ignoring kind filter.
 -- Invalid: none of the resources will be selected. Ignoring namespace filter.`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -226,9 +242,11 @@ protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.e
 resource.labels.project_id="foo-project"
 resource.labels.location="foo-location"
 resource.labels.cluster_name="foo-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")`,
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"`,
 			wantMetricFilters: []string{
-				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster"`,
+				`metric.type = "logging.googleapis.com/log_entry_count" AND resource.type = "k8s_cluster" AND resource.labels.project_id = "foo-project" AND resource.labels.location = "foo-location" AND resource.labels.cluster_name = "foo-cluster" AND metric.labels.log = one_of("cloudaudit.googleapis.com/activity", "cloudaudit.googleapis.com/data_access")`,
 			},
 			wantSupportMetricsFlag: false,
 		},
@@ -385,7 +403,9 @@ func TestGCPK8sAuditLogListLogEntriesTask_DryRun(t *testing.T) {
 resource.labels.project_id="test-project"
 resource.labels.location="us-central1-a"
 resource.labels.cluster_name="test-cluster"
-protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")
+(LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access"))
+protoPayload.serviceName="k8s.io"
+protoPayload.methodName=~"\.(create|update|patch|delete|deletecollection|pods\.(exec|attach|portforward)\.get)$"
 protoPayload.methodName=~"\.(pods)\."
 protoPayload.resourceName:"namespaces/"
 timestamp >= "2025-01-01T01:00:00+0000"
