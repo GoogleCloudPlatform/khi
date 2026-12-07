@@ -22,6 +22,8 @@ import (
 // These are registered as package-level variables so they are initialized immediately
 // when this package is imported.
 var (
+	// VerbGet is the verb style for Kubernetes get operations.
+	VerbGet = style.MustRegisterVerb("Get", style.MustForceConvertSRGBHex("#00796B"), style.ColorWhite, true)
 	// VerbCreate is the verb style for Kubernetes create operations.
 	VerbCreate = style.MustRegisterVerb("Create", style.MustForceConvertSRGBHex("#1E88E5"), style.ColorWhite, true)
 	// VerbDelete is the verb style for Kubernetes delete operations.
@@ -32,6 +34,8 @@ var (
 	VerbPatch = style.MustRegisterVerb("Patch", style.MustForceConvertSRGBHex("#FDD835"), style.ColorWhite, true)
 	// VerbDeleteCollection is the verb style for Kubernetes deletecollection operations.
 	VerbDeleteCollection = style.MustRegisterVerb("DeleteCollection", style.MustForceConvertSRGBHex("#F54945"), style.ColorWhite, true)
+	// VerbSessionFinish is the verb style for the completion of an interactive Kubernetes subresource session.
+	VerbSessionFinish = style.MustRegisterVerb("Finish", style.MustForceConvertSRGBHex("#9999CC"), style.ColorWhite, true)
 	// VerbUnknown is the verb style for Kubernetes operations with an unknown verb.
 	VerbUnknown = style.MustRegisterVerb("Unknown", style.MustForceConvertSRGBHex("#AA66AA"), style.ColorWhite, true)
 

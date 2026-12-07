@@ -17,6 +17,8 @@ package k8saudit
 import (
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
 )
 
@@ -107,6 +109,135 @@ status: Failure`,
 			got := ResolveResourceName(tc.nameFromLogFields, reqReader, respReader)
 			if got != tc.want {
 				t.Errorf("ResolveResourceName() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestIsInteractivePodSubresource verifies matching across API version, singular/plural kind, and subresource name.
+func TestIsInteractivePodSubresource(t *testing.T) {
+	testCases := []struct {
+		name        string
+		apiVersion  string
+		kind        string
+		subresource string
+		want        bool
+	}{
+		// Matches singular pod exec subresource under core/v1.
+		{
+			name:        "core/v1 pod exec",
+			apiVersion:  "core/v1",
+			kind:        "pod",
+			subresource: "exec",
+			want:        true,
+		},
+		// Matches plural pods attach subresource under core/v1.
+		{
+			name:        "core/v1 pods attach",
+			apiVersion:  "core/v1",
+			kind:        "pods",
+			subresource: "attach",
+			want:        true,
+		},
+		// Matches singular pod portforward subresource under core/v1.
+		{
+			name:        "core/v1 pod portforward",
+			apiVersion:  "core/v1",
+			kind:        "pod",
+			subresource: "portforward",
+			want:        true,
+		},
+		// Rejects non-core API groups even when kind and subresource match.
+		{
+			name:        "non-core apiVersion",
+			apiVersion:  "apps/v1",
+			kind:        "pods",
+			subresource: "exec",
+			want:        false,
+		},
+		// Rejects non-pod resource kinds.
+		{
+			name:        "non-pod kind",
+			apiVersion:  "core/v1",
+			kind:        "deployments",
+			subresource: "exec",
+			want:        false,
+		},
+		// Rejects the status subresource on pods.
+		{
+			name:        "pods status",
+			apiVersion:  "core/v1",
+			kind:        "pods",
+			subresource: "status",
+			want:        false,
+		},
+		// Rejects pod requests without a subresource.
+		{
+			name:        "empty subresource",
+			apiVersion:  "core/v1",
+			kind:        "pods",
+			subresource: "",
+			want:        false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := IsInteractivePodSubresource(tc.apiVersion, tc.kind, tc.subresource)
+
+			if got != tc.want {
+				t.Errorf("IsInteractivePodSubresource(%q, %q, %q) = %t, want %t", tc.apiVersion, tc.kind, tc.subresource, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestK8sAuditLogFieldSetStartingEnding verifies the full IsFirst/IsLast truth table for IsStarting and IsEnding.
+func TestK8sAuditLogFieldSetStartingEnding(t *testing.T) {
+	type lifecyclePhase struct {
+		Starting bool
+		Ending   bool
+	}
+	testCases := []struct {
+		name     string
+		fieldSet K8sAuditLogFieldSet
+		want     lifecyclePhase
+	}{
+		// Reports starting only when IsFirst is true and IsLast is false.
+		{
+			name:     "first only",
+			fieldSet: K8sAuditLogFieldSet{IsFirst: true, IsLast: false},
+			want:     lifecyclePhase{Starting: true, Ending: false},
+		},
+		// Reports ending only when IsFirst is false and IsLast is true.
+		{
+			name:     "last only",
+			fieldSet: K8sAuditLogFieldSet{IsFirst: false, IsLast: true},
+			want:     lifecyclePhase{Starting: false, Ending: true},
+		},
+		// Reports neither starting nor ending for single-entry operations with both flags set.
+		{
+			name:     "both first and last",
+			fieldSet: K8sAuditLogFieldSet{IsFirst: true, IsLast: true},
+			want:     lifecyclePhase{Starting: false, Ending: false},
+		},
+		// Reports neither starting nor ending when neither flag is set.
+		{
+			name:     "neither first nor last",
+			fieldSet: K8sAuditLogFieldSet{IsFirst: false, IsLast: false},
+			want:     lifecyclePhase{Starting: false, Ending: false},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := lifecyclePhase{
+				Starting: tc.fieldSet.IsStarting(),
+				Ending:   tc.fieldSet.IsEnding(),
+			}
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("lifecycle phase mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

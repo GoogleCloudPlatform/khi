@@ -440,3 +440,113 @@ func TestMustK8sSubresourceTimeline(t *testing.T) {
 		})
 	}
 }
+
+// TestMustK8sSubresourceSessionTimeline verifies that valid inputs yield a session timeline keyed by the bare operation ID under the subresource lane.
+func TestMustK8sSubresourceSessionTimeline(t *testing.T) {
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+	clusterPath := MustK8sClusterTimeline(ctx, "test-cluster")
+	apiVersionPath := MustK8sAPIVersionTimeline(ctx, clusterPath, "core/v1")
+	kindPath := MustK8sKindTimeline(ctx, apiVersionPath, "pod")
+	namespacePath := MustK8sNamespaceTimeline(ctx, kindPath, "default")
+	resourcePath := MustK8sNamespacedResourceTimeline(ctx, namespacePath, "test-pod")
+	subresourcePath := MustK8sSubresourceTimeline(ctx, resourcePath, "exec")
+
+	type sessionPathView struct {
+		Name       string
+		TypeID     uint32
+		ParentName string
+	}
+	testCases := []struct {
+		name        string
+		operationID string
+		want        sessionPathView
+	}{
+		// Creates a child session path directly under the subresource path using the bare operation ID.
+		{
+			name:        "valid operation ID",
+			operationID: "op-12345",
+			want: sessionPathView{
+				Name:       "op-12345",
+				TypeID:     TimelineTypeSession.GetId(),
+				ParentName: "exec",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotPath := MustK8sSubresourceSessionTimeline(ctx, subresourcePath, tc.operationID)
+
+			got := sessionPathView{
+				Name:       gotPath.Name.Resolve(),
+				TypeID:     gotPath.Type.GetId(),
+				ParentName: gotPath.Parent.Name.Resolve(),
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("MustK8sSubresourceSessionTimeline() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestMustK8sSubresourceSessionTimelinePanics verifies that nil parent, non-subresource parent, and empty operation ID panic.
+func TestMustK8sSubresourceSessionTimelinePanics(t *testing.T) {
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+	clusterPath := MustK8sClusterTimeline(ctx, "test-cluster")
+	apiVersionPath := MustK8sAPIVersionTimeline(ctx, clusterPath, "core/v1")
+	kindPath := MustK8sKindTimeline(ctx, apiVersionPath, "pod")
+	namespacePath := MustK8sNamespaceTimeline(ctx, kindPath, "default")
+	resourcePath := MustK8sNamespacedResourceTimeline(ctx, namespacePath, "test-pod")
+	subresourcePath := MustK8sSubresourceTimeline(ctx, resourcePath, "exec")
+
+	testCases := []struct {
+		name        string
+		parent      *khifilev6.TimelinePath
+		operationID string
+		wantPanic   string
+	}{
+		// Panics when the parent timeline path is nil.
+		{
+			name:        "nil parent",
+			parent:      nil,
+			operationID: "op-12345",
+			wantPanic:   "parent timeline path must be Subresource type",
+		},
+		// Panics when the parent timeline path is a Resource instead of a Subresource.
+		{
+			name:        "non-subresource parent",
+			parent:      resourcePath,
+			operationID: "op-12345",
+			wantPanic:   "parent timeline path must be Subresource type",
+		},
+		// Panics when the operation ID is empty.
+		{
+			name:        "empty operation ID",
+			parent:      subresourcePath,
+			operationID: "",
+			wantPanic:   "operationID must not be empty",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var recovered any
+			func() {
+				defer func() {
+					recovered = recover()
+				}()
+				MustK8sSubresourceSessionTimeline(ctx, tc.parent, tc.operationID)
+			}()
+
+			if recovered == nil {
+				t.Fatal("MustK8sSubresourceSessionTimeline() did not panic")
+			}
+			gotPanic := fmt.Sprint(recovered)
+			if gotPanic != tc.wantPanic {
+				t.Errorf("MustK8sSubresourceSessionTimeline() panic = %q, want %q", gotPanic, tc.wantPanic)
+			}
+		})
+	}
+}

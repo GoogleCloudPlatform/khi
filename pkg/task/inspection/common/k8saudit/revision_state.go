@@ -195,6 +195,35 @@ var (
 	)
 
 	// =============================================================================
+	// Kubernetes Interactive Session States
+	// =============================================================================.
+
+	// RevisionStateK8sSessionStarted represents an active interactive Kubernetes subresource session.
+	RevisionStateK8sSessionStarted = style.MustRegisterRevisionState(
+		"Session active",
+		"change_circle",
+		"The interactive Kubernetes subresource session is currently active.",
+		style.Color{R: 0.012, G: 0.671, B: 0.012, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_NORMAL,
+	)
+	// RevisionStateK8sSessionFinished represents a finished interactive Kubernetes subresource session.
+	RevisionStateK8sSessionFinished = style.MustRegisterRevisionState(
+		"Session finished",
+		"check_circle",
+		"The interactive Kubernetes subresource session has finished.",
+		style.Color{R: 0.812, G: 0.812, B: 0.812, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_DELETED,
+	)
+	// RevisionStateK8sSessionStartedLogNotFound represents an active interactive session whose starting log was not found.
+	RevisionStateK8sSessionStartedLogNotFound = style.MustRegisterRevisionState(
+		"Session active, but starting log not found",
+		"unknown_document",
+		"The interactive Kubernetes subresource session was started, but the starting log entry was not found in the selected time range.",
+		style.Color{R: 0.012, G: 0.671, B: 0.012, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_PARTIAL_INFO,
+	)
+
+	// =============================================================================
 	// Pod Phase States
 	// =============================================================================.
 

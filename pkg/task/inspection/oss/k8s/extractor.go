@@ -16,6 +16,7 @@ package ossk8s
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
@@ -90,14 +91,19 @@ func ExtractOSSK8sIsNonEventAuditLog(reader *structured.NodeReader) (bool, error
 	if reader == nil {
 		return false, nil
 	}
-	verb := reader.ReadStringOrDefault(pathVerb, "")
-	if reader.ReadStringOrDefault(pathKind, "") == "Event" && reader.ReadStringOrDefault(pathResponseObjectKind, "") != "Event" && reader.Has(pathObjectRef) {
-		if verb == "" || verb == "get" || verb == "watch" || verb == "list" {
-			return false, nil
-		}
+	if reader.ReadStringOrDefault(pathKind, "") != "Event" || reader.ReadStringOrDefault(pathResponseObjectKind, "") == "Event" || !reader.Has(pathObjectRef) {
+		return false, nil
+	}
+	switch reader.ReadStringOrDefault(pathVerb, "") {
+	case "", "watch", "list":
+		return false, nil
+	case "get":
+		resource := reader.ReadStringOrDefault(pathObjectRefResource, "")
+		subresource := reader.ReadStringOrDefault(pathObjectRefSubresource, "")
+		return k8saudit.IsInteractivePodSubresource(readOSSAPIVersion(reader), resource, subresource), nil
+	default:
 		return true, nil
 	}
-	return false, nil
 }
 
 // ExtractOSSK8sAuditLogError extracts whether an OSS audit log is an error.
@@ -112,7 +118,7 @@ func ExtractOSSK8sAuditLogError(reader *structured.NodeReader) (bool, error) {
 		return false, nil
 	}
 	statusCode := reader.ReadIntOrDefault(pathResponseStatusCode, 0)
-	return statusCode < 200 || statusCode >= 300, nil
+	return isOSSAuditErrorStatus(statusCode), nil
 }
 
 // ExtractOSSK8sAuditLog extracts k8saudit.K8sAuditLogFieldSet from OSS audit log entries.
@@ -138,15 +144,13 @@ func ExtractOSSK8sAuditLog(reader *structured.NodeReader) (*k8saudit.K8sAuditLog
 		reader.ReadStringOrDefault(pathLabelsTruncated, "") == "true" ||
 		reader.ReadBoolOrDefault(pathAnnotationsTruncated, false) ||
 		reader.ReadBoolOrDefault(pathLabelsTruncated, false)
-	apiGroup := reader.ReadStringOrDefault(pathObjectRefAPIGroup, "core")
-	apiVersion := reader.ReadStringOrDefault(pathObjectRefAPIVersion, "unknown")
 	kind := reader.ReadStringOrDefault(pathObjectRefResource, "unknown")
 	namespace := reader.ReadStringOrDefault(pathObjectRefNamespace, "cluster-scope")
 	name := reader.ReadStringOrDefault(pathObjectRefName, "")
 	subresource := reader.ReadStringOrDefault(pathObjectRefSubresource, "")
 	verb := reader.ReadStringOrDefault(pathVerb, "")
 
-	result.APIVersion = fmt.Sprintf("%s/%s", apiGroup, apiVersion)
+	result.APIVersion = readOSSAPIVersion(reader)
 	result.PluralKind = kind
 	result.Namespace = namespace
 	result.SubresourceName = subresource
@@ -157,7 +161,7 @@ func ExtractOSSK8sAuditLog(reader *structured.NodeReader) (*k8saudit.K8sAuditLog
 	result.Principal = reader.ReadStringOrDefault(pathUserUsername, "unknown")
 	result.StatusCode = reader.ReadIntOrDefault(pathResponseStatusCode, 0)
 	result.StatusMessage = reader.ReadStringOrDefault(pathResponseStatusMessage, "")
-	result.IsError = result.StatusCode < 200 || result.StatusCode >= 300
+	result.IsError = isOSSAuditErrorStatus(result.StatusCode)
 	result.Request, _ = reader.GetReader(pathRequestObject)
 	result.Response, _ = reader.GetReader(pathResponseObject)
 	result.ResourceName = k8saudit.ResolveResourceName(name, result.Request, result.Response)
@@ -196,8 +200,26 @@ func ExtractOSSK8sEvent(reader *structured.NodeReader) (OSSK8sEventFieldSet, err
 	return result, nil
 }
 
+// readOSSAPIVersion formats objectRef group and version, normalizing omitted or empty apiGroup to "core".
+func readOSSAPIVersion(reader *structured.NodeReader) string {
+	apiGroup := reader.ReadStringOrDefault(pathObjectRefAPIGroup, "")
+	if apiGroup == "" {
+		apiGroup = "core"
+	}
+	apiVersion := reader.ReadStringOrDefault(pathObjectRefAPIVersion, "unknown")
+	return fmt.Sprintf("%s/%s", apiGroup, apiVersion)
+}
+
+// isOSSAuditErrorStatus reports whether an OSS Kubernetes audit HTTP status code indicates an error,
+// treating 101 Switching Protocols as non-error for upgraded interactive streaming requests.
+func isOSSAuditErrorStatus(statusCode int) bool {
+	return statusCode != http.StatusSwitchingProtocols && (statusCode < 200 || statusCode >= 300)
+}
+
 func verbStringToVerb(verbStr string) *pb.Verb {
 	switch verbStr {
+	case "get":
+		return k8saudit.VerbGet
 	case "create":
 		return k8saudit.VerbCreate
 	case "update":
