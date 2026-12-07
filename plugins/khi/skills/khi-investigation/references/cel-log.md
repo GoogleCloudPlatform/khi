@@ -33,9 +33,11 @@ Matches contents within the log entry body against substrings or regular express
 - `body(values list<string>) bool` / `B(values list<string>) bool`:
   Checks if any field in the log body matches any pattern in `values`.
 - `body(fieldPath string, value string) bool` / `B(fieldPath string, value string) bool`:
-  Checks if the single dot-separated field `fieldPath` in the log body matches `value` (combine multiple field paths with `||`).
+  Checks if the single dot-separated field `fieldPath` from the log root matches `value` (combine multiple field paths with `||`).
 - `body(fieldPath string, values list<string>) bool` / `B(fieldPath string, values list<string>) bool`:
-  Checks if the single dot-separated field `fieldPath` in the log body matches any pattern in `values`.
+  Checks if the single dot-separated field `fieldPath` from the log root matches any pattern in `values`.
+
+> **Important:** Pass the complete dot-separated path from the log root in `fieldPath`, such as `protoPayload.methodName` or `protoPayload.response.status`. Do not pass a bare leaf key such as `methodName` in the two-argument form, because a missing or partial `fieldPath` silently evaluates to `false` instead of raising `INVALID_CEL` and causes negated filters like `!body("leafKey", ...)` to match every log; use the full dotted path or the single-argument `body("keyword")` search instead.
 
 ## Common Patterns
 
