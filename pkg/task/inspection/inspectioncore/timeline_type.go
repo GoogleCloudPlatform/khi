@@ -98,7 +98,7 @@ var (
 		"Lifecycle states and logs of the Kubernetes subresource",
 		"page_info",
 		0.6,
-		style.Color{R: 0.878, G: 0.878, B: 0.878, A: 1.0},
+		style.ColorWhite,
 		style.ColorBlack,
 		style.MustForceConvertSRGBHex("#BBBBBB"),
 		style.ColorBlack,
