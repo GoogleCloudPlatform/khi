@@ -214,6 +214,138 @@ objectRef:
 				Verb: k8saudit.VerbUnknown,
 			},
 		},
+		// Extracts pod exec get with omitted apiGroup and HTTP 101 status as non-error VerbGet.
+		{
+			desc: "pod exec get with omitted apiGroup and status 101",
+			input: `
+auditID: "test-exec-audit-id"
+verb: "get"
+user:
+  username: "test-user"
+responseStatus:
+  code: 101
+  message: "Switching Protocols"
+objectRef:
+  apiVersion: "v1"
+  resource: "pods"
+  namespace: "default"
+  name: "test-pod"
+  subresource: "exec"
+`,
+			want: k8saudit.K8sAuditLogFieldSet{
+				OperationID:     "test-exec-audit-id",
+				IsFirst:         true,
+				IsLast:          true,
+				Principal:       "test-user",
+				StatusCode:      101,
+				StatusMessage:   "Switching Protocols",
+				IsError:         false,
+				APIVersion:      "core/v1",
+				PluralKind:      "pods",
+				Namespace:       "default",
+				ResourceName:    "test-pod",
+				SubresourceName: "exec",
+				ClusterName:     "cluster",
+				Verb:            k8saudit.VerbGet,
+			},
+		},
+		// Extracts pod attach get with explicit empty apiGroup as core/v1 and HTTP 101 status as non-error.
+		{
+			desc: "pod attach get with empty apiGroup and status 101",
+			input: `
+auditID: "test-attach-audit-id"
+verb: "get"
+responseStatus:
+  code: 101
+objectRef:
+  apiGroup: ""
+  apiVersion: "v1"
+  resource: "pods"
+  namespace: "default"
+  name: "test-pod"
+  subresource: "attach"
+`,
+			want: k8saudit.K8sAuditLogFieldSet{
+				OperationID:     "test-attach-audit-id",
+				IsFirst:         true,
+				IsLast:          true,
+				Principal:       "unknown",
+				StatusCode:      101,
+				IsError:         false,
+				APIVersion:      "core/v1",
+				PluralKind:      "pods",
+				Namespace:       "default",
+				ResourceName:    "test-pod",
+				SubresourceName: "attach",
+				ClusterName:     "cluster",
+				Verb:            k8saudit.VerbGet,
+			},
+		},
+		// Extracts pod portforward get with omitted apiGroup as core/v1 and HTTP 101 status as non-error.
+		{
+			desc: "pod portforward get with omitted apiGroup and status 101",
+			input: `
+auditID: "test-portforward-audit-id"
+verb: "get"
+responseStatus:
+  code: 101
+objectRef:
+  apiVersion: "v1"
+  resource: "pods"
+  namespace: "default"
+  name: "test-pod"
+  subresource: "portforward"
+`,
+			want: k8saudit.K8sAuditLogFieldSet{
+				OperationID:     "test-portforward-audit-id",
+				IsFirst:         true,
+				IsLast:          true,
+				Principal:       "unknown",
+				StatusCode:      101,
+				IsError:         false,
+				APIVersion:      "core/v1",
+				PluralKind:      "pods",
+				Namespace:       "default",
+				ResourceName:    "test-pod",
+				SubresourceName: "portforward",
+				ClusterName:     "cluster",
+				Verb:            k8saudit.VerbGet,
+			},
+		},
+		// Marks pod exec get with HTTP 500 status as an error while preserving VerbGet.
+		{
+			desc: "pod exec get with error status 500",
+			input: `
+auditID: "test-exec-error-audit-id"
+verb: "get"
+responseStatus:
+  code: 500
+  message: "Internal Server Error"
+objectRef:
+  apiGroup: ""
+  apiVersion: "v1"
+  resource: "pods"
+  namespace: "default"
+  name: "test-pod"
+  subresource: "exec"
+`,
+			want: k8saudit.K8sAuditLogFieldSet{
+				OperationID:     "test-exec-error-audit-id",
+				IsFirst:         true,
+				IsLast:          true,
+				Principal:       "unknown",
+				StatusCode:      500,
+				StatusMessage:   "Internal Server Error",
+				IsError:         true,
+				APIVersion:      "core/v1",
+				PluralKind:      "pods",
+				Namespace:       "default",
+				ResourceName:    "test-pod",
+				SubresourceName: "exec",
+				ClusterName:     "cluster",
+				Verb:            k8saudit.VerbGet,
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -296,6 +428,30 @@ responseStatus:
 			desc:      "empty log",
 			input:     `{}`,
 			wantError: false,
+		},
+		// Treats HTTP 101 Switching Protocols as non-error on an uncached reader.
+		{
+			desc: "switching protocols status 101",
+			input: `auditID: "id-101"
+responseStatus:
+  code: 101`,
+			wantError: false,
+		},
+		// Treats HTTP 403 Forbidden as an error on an uncached reader.
+		{
+			desc: "error status 403",
+			input: `auditID: "id-403"
+responseStatus:
+  code: 403`,
+			wantError: true,
+		},
+		// Treats HTTP 300 as an error at the upper boundary of the 2xx success range.
+		{
+			desc: "error status 300 boundary",
+			input: `auditID: "id-300"
+responseStatus:
+  code: 300`,
+			wantError: true,
 		},
 	}
 
@@ -502,6 +658,15 @@ responseObject:
   kind: Pod`,
 			wantNonEvent: false,
 		},
+		// Rejects list verb audit logs because non-interactive reads are filtered out.
+		{
+			desc: "read verb list is filtered out",
+			input: `kind: Event
+verb: list
+objectRef:
+  resource: pods`,
+			wantNonEvent: false,
+		},
 		{
 			desc: "event object is filtered out",
 			input: `kind: Event
@@ -523,6 +688,120 @@ responseObject:
 		{
 			desc:         "empty log",
 			input:        `{}`,
+			wantNonEvent: false,
+		},
+		// Admits core/v1 pod exec get when apiGroup is omitted.
+		{
+			desc: "pod exec get with omitted apiGroup is admitted",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiVersion: v1
+  resource: pods
+  subresource: exec`,
+			wantNonEvent: true,
+		},
+		// Admits core/v1 pod exec get when apiGroup is explicitly empty.
+		{
+			desc: "pod exec get with empty apiGroup is admitted",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiGroup: ""
+  apiVersion: v1
+  resource: pods
+  subresource: exec`,
+			wantNonEvent: true,
+		},
+		// Admits core/v1 pod attach get when apiGroup is omitted.
+		{
+			desc: "pod attach get with omitted apiGroup is admitted",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiVersion: v1
+  resource: pods
+  subresource: attach`,
+			wantNonEvent: true,
+		},
+		// Admits core/v1 pod attach get when apiGroup is explicitly empty.
+		{
+			desc: "pod attach get with empty apiGroup is admitted",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiGroup: ""
+  apiVersion: v1
+  resource: pods
+  subresource: attach`,
+			wantNonEvent: true,
+		},
+		// Admits core/v1 pod portforward get when apiGroup is omitted.
+		{
+			desc: "pod portforward get with omitted apiGroup is admitted",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiVersion: v1
+  resource: pods
+  subresource: portforward`,
+			wantNonEvent: true,
+		},
+		// Admits core/v1 pod portforward get when apiGroup is explicitly empty.
+		{
+			desc: "pod portforward get with empty apiGroup is admitted",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiGroup: ""
+  apiVersion: v1
+  resource: pods
+  subresource: portforward`,
+			wantNonEvent: true,
+		},
+		// Rejects core/v1 pod get without a subresource.
+		{
+			desc: "core v1 pod get is filtered out",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiGroup: ""
+  apiVersion: v1
+  resource: pods`,
+			wantNonEvent: false,
+		},
+		// Rejects core/v1 pod log get because log is not an interactive streaming subresource.
+		{
+			desc: "pod log get is filtered out",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiVersion: v1
+  resource: pods
+  subresource: log`,
+			wantNonEvent: false,
+		},
+		// Rejects core/v1 pod proxy get because proxy is excluded from interactive subresources.
+		{
+			desc: "pod proxy get is filtered out",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiVersion: v1
+  resource: pods
+  subresource: proxy`,
+			wantNonEvent: false,
+		},
+		// Rejects apps/v1 deployment exec get because only core/v1 pods are admitted.
+		{
+			desc: "deployment exec get is filtered out",
+			input: `kind: Event
+verb: get
+objectRef:
+  apiGroup: apps
+  apiVersion: v1
+  resource: deployments
+  subresource: exec`,
 			wantNonEvent: false,
 		},
 	}

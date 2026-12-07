@@ -92,4 +92,18 @@ var (
 		5000,
 		style.AlphabeticalSortPolicy(),
 	)
+	// TimelineTypeSession is the timeline type style for long-running interactive Kubernetes subresource sessions (exec, attach, and portforward).
+	TimelineTypeSession = style.MustRegisterTimelineType(
+		"session",
+		"Interactive streaming sessions associated with a Kubernetes subresource",
+		"cable",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.ColorBlack,
+		style.ColorWhite,
+		true,
+		1300,
+		style.ChronologicalSortPolicy(0),
+	)
 )

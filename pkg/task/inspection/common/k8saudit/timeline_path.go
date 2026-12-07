@@ -122,6 +122,24 @@ func MustK8sSubresourceTimeline(ctx context.Context, resourceTimeline *khifilev6
 	})
 }
 
+// MustK8sSubresourceSessionTimeline returns the timeline path for an interactive session under a subresource layer.
+//
+// Panics if subresourceTimeline is nil, does not have type Subresource, or if operationID is empty.
+func MustK8sSubresourceSessionTimeline(ctx context.Context, subresourceTimeline *khifilev6.TimelinePath, operationID string) *khifilev6.TimelinePath {
+	if subresourceTimeline == nil || subresourceTimeline.Type.GetId() != inspectioncore.TimelineTypeSubresource.GetId() {
+		panic("parent timeline path must be Subresource type")
+	}
+	if operationID == "" {
+		panic("operationID must not be empty")
+	}
+
+	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
+	return builder.TimelineAccumulator.GetPath(subresourceTimeline, khifilev6.PathSegment{
+		Name: operationID,
+		Type: TimelineTypeSession,
+	})
+}
+
 // MustOwnedResourceTimeline returns the timeline path for the owned resource by another resource.
 func MustOwnedResourceTimeline(ctx context.Context, resourceTimeline *khifilev6.TimelinePath, ownedResourceName string) *khifilev6.TimelinePath {
 	if resourceTimeline == nil || resourceTimeline.Type.GetId() != inspectioncore.TimelineTypeResource.GetId() {

@@ -62,6 +62,12 @@ func processK8sAuditLog(l *log.Log, extractor k8saudit.K8sAuditLogExtractor) (*k
 		cs.SetSeverity(inspectioncore.SeverityInfo)
 		summary = fmt.Sprintf("%s %s", k8sFieldSet.VerbString(), k8sFieldSet.RequestURI)
 	}
+	switch {
+	case k8sFieldSet.IsStarting():
+		summary = "【Start】" + summary
+	case k8sFieldSet.IsEnding():
+		summary = "【End】" + summary
+	}
 	if k8sFieldSet.IsDryRun {
 		summary = "【DryRun】" + summary
 	}

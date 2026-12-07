@@ -128,6 +128,127 @@ func TestProcessK8sAuditLog(t *testing.T) {
 					HasSummary("【DryRun】【Conflict(409)】Create /api/v1/namespaces/default/pods/test-pod")
 			},
 		},
+		// Formats a VerbGet entry with the Get label and no lifecycle prefix when neither boundary flag is set.
+		{
+			name: "get log ingestion",
+			input: testlog.NewMockLog(
+				testTime,
+				k8saudit.K8sAuditLogFieldSet{
+					APIVersion:      "core/v1",
+					PluralKind:      "pods",
+					Namespace:       "default",
+					ResourceName:    "test-pod",
+					SubresourceName: "exec",
+					RequestURI:      "/api/v1/namespaces/default/pods/test-pod/exec",
+					Verb:            k8saudit.VerbGet,
+				},
+			),
+			assert: func(t *testing.T, cs *khifilev6.LogChangeSet) {
+				testchangeset.AssertLog(t, cs).
+					HasTimestamp(testTime).
+					HasSeverity(inspectioncore.SeverityInfo).
+					HasLogType(k8saudit.LogTypeAudit).
+					HasSummary("Get /api/v1/namespaces/default/pods/test-pod/exec")
+			},
+		},
+		// Prepends the Start marker to the opening entry of a long-running operation.
+		{
+			name: "starting long-running log ingestion",
+			input: testlog.NewMockLog(
+				testTime,
+				k8saudit.K8sAuditLogFieldSet{
+					APIVersion:      "core/v1",
+					PluralKind:      "pods",
+					Namespace:       "default",
+					ResourceName:    "test-pod",
+					SubresourceName: "exec",
+					RequestURI:      "/api/v1/namespaces/default/pods/test-pod/exec",
+					Verb:            k8saudit.VerbGet,
+					IsFirst:         true,
+				},
+			),
+			assert: func(t *testing.T, cs *khifilev6.LogChangeSet) {
+				testchangeset.AssertLog(t, cs).
+					HasTimestamp(testTime).
+					HasSeverity(inspectioncore.SeverityInfo).
+					HasLogType(k8saudit.LogTypeAudit).
+					HasSummary("【Start】Get /api/v1/namespaces/default/pods/test-pod/exec")
+			},
+		},
+		// Prepends the End marker to the closing entry of a long-running operation.
+		{
+			name: "ending long-running log ingestion",
+			input: testlog.NewMockLog(
+				testTime,
+				k8saudit.K8sAuditLogFieldSet{
+					APIVersion:      "core/v1",
+					PluralKind:      "pods",
+					Namespace:       "default",
+					ResourceName:    "test-pod",
+					SubresourceName: "exec",
+					RequestURI:      "/api/v1/namespaces/default/pods/test-pod/exec",
+					Verb:            k8saudit.VerbGet,
+					IsLast:          true,
+				},
+			),
+			assert: func(t *testing.T, cs *khifilev6.LogChangeSet) {
+				testchangeset.AssertLog(t, cs).
+					HasTimestamp(testTime).
+					HasSeverity(inspectioncore.SeverityInfo).
+					HasLogType(k8saudit.LogTypeAudit).
+					HasSummary("【End】Get /api/v1/namespaces/default/pods/test-pod/exec")
+			},
+		},
+		// Omits lifecycle markers for immediate operations where both IsFirst and IsLast are true.
+		{
+			name: "immediate first-and-last log ingestion",
+			input: testlog.NewMockLog(
+				testTime,
+				k8saudit.K8sAuditLogFieldSet{
+					APIVersion:      "core/v1",
+					PluralKind:      "pods",
+					Namespace:       "default",
+					ResourceName:    "test-pod",
+					SubresourceName: "exec",
+					RequestURI:      "/api/v1/namespaces/default/pods/test-pod/exec",
+					Verb:            k8saudit.VerbCreate,
+					IsFirst:         true,
+					IsLast:          true,
+				},
+			),
+			assert: func(t *testing.T, cs *khifilev6.LogChangeSet) {
+				testchangeset.AssertLog(t, cs).
+					HasTimestamp(testTime).
+					HasSeverity(inspectioncore.SeverityInfo).
+					HasLogType(k8saudit.LogTypeAudit).
+					HasSummary("Create /api/v1/namespaces/default/pods/test-pod/exec")
+			},
+		},
+		// Prepends the DryRun marker outside the Start marker when both flags apply.
+		{
+			name: "dry run starting log ingestion",
+			input: testlog.NewMockLog(
+				testTime,
+				k8saudit.K8sAuditLogFieldSet{
+					APIVersion:      "core/v1",
+					PluralKind:      "pods",
+					Namespace:       "default",
+					ResourceName:    "test-pod",
+					SubresourceName: "exec",
+					RequestURI:      "/api/v1/namespaces/default/pods/test-pod/exec",
+					Verb:            k8saudit.VerbGet,
+					IsFirst:         true,
+					IsDryRun:        true,
+				},
+			),
+			assert: func(t *testing.T, cs *khifilev6.LogChangeSet) {
+				testchangeset.AssertLog(t, cs).
+					HasTimestamp(testTime).
+					HasSeverity(inspectioncore.SeverityInfo).
+					HasLogType(k8saudit.LogTypeAudit).
+					HasSummary("【DryRun】【Start】Get /api/v1/namespaces/default/pods/test-pod/exec")
+			},
+		},
 	}
 
 	for _, tc := range testCases {

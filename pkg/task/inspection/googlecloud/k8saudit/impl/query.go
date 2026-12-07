@@ -78,7 +78,8 @@ func generateK8sAuditStructuredQuery(cluster k8scommon.GoogleCloudClusterIdentit
 		logestimator.ResourceLabel("project_id", logestimator.Exact(cluster.ProjectID)),
 		logestimator.ResourceLabel("location", logestimator.Exact(cluster.Location)),
 		logestimator.ResourceLabel("cluster_name", logestimator.Exact(cluster.NameFor(k8scommon.ClusterNameUsageK8sCluster))),
-		logestimator.CustomFilter(`protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete")`),
+		// Include interactive pod subresource GET methods used for WebSocket streaming without matching general reads.
+		logestimator.CustomFilter(`protoPayload.methodName: ("create" OR "update" OR "patch" OR "delete" OR "pods.exec.get" OR "pods.attach.get" OR "pods.portforward.get")`),
 	}
 
 	if kindFilterMatcher := generateAuditKindFilter(auditKindFilter); kindFilterMatcher != nil {

@@ -187,9 +187,32 @@ func GetSingularKindName(pluralKind string) string {
 	return pluralKind
 }
 
+// IsInteractivePodSubresource reports whether the target refers to an interactive streaming subresource on a core/v1 Pod.
+func IsInteractivePodSubresource(apiVersion, kind, subresource string) bool {
+	if apiVersion != "core/v1" || GetSingularKindName(kind) != "pod" {
+		return false
+	}
+	switch subresource {
+	case "exec", "attach", "portforward":
+		return true
+	default:
+		return false
+	}
+}
+
 // LongRunning returns true if the log is a long-running operation.
 func (k *K8sAuditLogFieldSet) LongRunning() bool {
 	return (k.IsFirst && !k.IsLast) || (!k.IsFirst && k.IsLast)
+}
+
+// IsStarting reports whether the log is the opening entry of a multi-log operation.
+func (k *K8sAuditLogFieldSet) IsStarting() bool {
+	return k.IsFirst && !k.IsLast
+}
+
+// IsEnding reports whether the log is the closing entry of a multi-log operation.
+func (k *K8sAuditLogFieldSet) IsEnding() bool {
+	return k.IsLast && !k.IsFirst
 }
 
 // VerbString returns the string representation of the verb.

@@ -24,6 +24,9 @@ import (
 	commonk8saudit "github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 )
 
+// grpcStatusCodeUnknown is the gRPC UNKNOWN status code recorded with an empty message by GKE Cloud Audit Logs for streaming attach and portforward upgrades.
+const grpcStatusCodeUnknown = 2
+
 var (
 	pathOperationID         = structured.CompileFieldPath("operation.id")
 	pathOperationFirst      = structured.CompileFieldPath("operation.first")
@@ -55,7 +58,20 @@ func ExtractGCPK8sAuditLogError(reader *structured.NodeReader) (bool, error) {
 	if mock, ok := structured.GetMock[*commonk8saudit.K8sAuditLogFieldSet](reader); ok {
 		return mock.IsError, nil
 	}
-	return reader.ReadIntOrDefault(pathProtoStatusCode, 0) != 0, nil
+	statusCode := reader.ReadIntOrDefault(pathProtoStatusCode, 0)
+	if statusCode == 0 {
+		return false, nil
+	}
+	if statusCode != grpcStatusCodeUnknown {
+		return true, nil
+	}
+	statusMessage := reader.ReadStringOrDefault(pathProtoStatusMessage, "")
+	isLongRunning := reader.ReadBoolOrDefault(pathOperationFirst, false) != reader.ReadBoolOrDefault(pathOperationLast, false)
+	resourceName := reader.ReadStringOrDefault(pathProtoResourceName, "")
+	methodName := reader.ReadStringOrDefault(pathProtoMethodName, "")
+	apiVersion, pluralKind, _, _, subResourceName := parseResourceTarget(resourceName, isNamespaceOperation(methodName))
+	isInteractive := commonk8saudit.IsInteractivePodSubresource(apiVersion, pluralKind, subResourceName)
+	return isGCPAuditLogError(statusCode, statusMessage, isLongRunning, isInteractive), nil
 }
 
 // ExtractGCPK8sAuditLog extracts Kubernetes audit log data from a GCP Cloud Logging NodeReader.
@@ -88,7 +104,8 @@ func ExtractGCPK8sAuditLog(reader *structured.NodeReader) (*commonk8saudit.K8sAu
 	result.Principal = reader.ReadStringOrDefault(pathProtoPrincipal, "")
 	result.StatusCode = reader.ReadIntOrDefault(pathProtoStatusCode, 0)
 	result.StatusMessage = reader.ReadStringOrDefault(pathProtoStatusMessage, "")
-	result.IsError = result.StatusCode != 0
+	isInteractive := commonk8saudit.IsInteractivePodSubresource(result.APIVersion, result.PluralKind, result.SubresourceName)
+	result.IsError = isGCPAuditLogError(result.StatusCode, result.StatusMessage, result.LongRunning(), isInteractive)
 	result.Request, _ = reader.GetReader(pathProtoRequest)
 	result.Response, _ = reader.GetReader(pathProtoResponse)
 	result.ResourceName = commonk8saudit.ResolveResourceName(name, result.Request, result.Response)
@@ -97,6 +114,20 @@ func ExtractGCPK8sAuditLog(reader *structured.NodeReader) (*commonk8saudit.K8sAu
 
 	structured.SetCache(reader, commonk8saudit.K8sAuditLogCacheKey, result)
 	return result, nil
+}
+
+// isGCPAuditLogError reports whether a GCP Kubernetes audit log entry represents an error.
+// GKE Cloud Audit Logs record gRPC status code 2 (UNKNOWN) with an empty message for
+// streaming attach and portforward upgrades, so empty-message code 2 entries on
+// long-running interactive pod subresources are treated as non-errors.
+func isGCPAuditLogError(statusCode int, statusMessage string, isLongRunning, isInteractivePodSubresource bool) bool {
+	if statusCode == 0 {
+		return false
+	}
+	if statusCode == grpcStatusCodeUnknown && statusMessage == "" && isLongRunning && isInteractivePodSubresource {
+		return false
+	}
+	return true
 }
 
 // extractMutatingWebhookResults parses mutating webhook execution results recorded in the log labels.
@@ -207,6 +238,8 @@ func parseVerb(methodName string) *pb.Verb {
 		verbStr = methodName[lastDot+1:]
 	}
 	switch verbStr {
+	case "get":
+		return commonk8saudit.VerbGet
 	case "create":
 		return commonk8saudit.VerbCreate
 	case "update":

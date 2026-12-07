@@ -57,6 +57,8 @@ type resourceRevisionLogToTimelineMapperState struct {
 	fallbackCreationTime time.Time
 	// hasFallbackCreationTime is true if fallbackCreationTime was recorded.
 	hasFallbackCreationTime bool
+	// sessions tracks long-running interactive pod subresource operations; lazily initialized when first used.
+	sessions *interactiveSessionTracker
 }
 
 // resourceRevisionLogToTimelineMapperTaskSetting is the setting for the resource revision timeline mapper task.
@@ -97,24 +99,26 @@ func (r *resourceRevisionLogToTimelineMapperTaskSetting) PreProcessLog(ctx conte
 	if prevGroupData == nil {
 		prevGroupData = newResourceRevisionLogToTimelineMapperState()
 	}
-	if event.GroupRole != "target" {
+	if event.GroupRole != "target" || isInteractivePodIdentity(event.ResourceIdentity) {
 		return prevGroupData, nil
 	}
 
 	bodyReader, hasBody := event.GetLastBodyReader(event.GroupRole)
-	if hasBody && bodyReader != nil {
-		creationTime, found := GetCreationTimestamp(bodyReader)
-		if found {
-			if !prevGroupData.hasFallbackCreationTime {
-				prevGroupData.fallbackCreationTime = creationTime
-				prevGroupData.hasFallbackCreationTime = true
-			}
-			uid, ok := GetUID(bodyReader)
-			if ok && uid != "" {
-				if _, exists := prevGroupData.creationTimePerUID[uid]; !exists {
-					prevGroupData.creationTimePerUID[uid] = creationTime
-				}
-			}
+	if !hasBody || bodyReader == nil {
+		return prevGroupData, nil
+	}
+	creationTime, found := GetCreationTimestamp(bodyReader)
+	if !found {
+		return prevGroupData, nil
+	}
+	if !prevGroupData.hasFallbackCreationTime {
+		prevGroupData.fallbackCreationTime = creationTime
+		prevGroupData.hasFallbackCreationTime = true
+	}
+	uid, ok := GetUID(bodyReader)
+	if ok && uid != "" {
+		if _, exists := prevGroupData.creationTimePerUID[uid]; !exists {
+			prevGroupData.creationTimePerUID[uid] = creationTime
 		}
 	}
 	return prevGroupData, nil
@@ -135,13 +139,13 @@ func (r *resourceRevisionLogToTimelineMapperTaskSetting) ResolveRelatedGroupSets
 			})
 			continue
 		case k8saudit.Subresource:
-			parentGroup := groupedLogs[group.Resource.ParentIdentity().String()]
-			result = append(result, k8saudit.RelatedGroupSet{
-				Roles: map[string]*k8saudit.ResourceManifestLogGroup{
-					"source": parentGroup,
-					"target": group,
-				},
-			})
+			roles := map[string]*k8saudit.ResourceManifestLogGroup{
+				"target": group,
+			}
+			if !isInteractivePodIdentity(group.Resource) {
+				roles["source"] = groupedLogs[group.Resource.ParentIdentity().String()]
+			}
+			result = append(result, k8saudit.RelatedGroupSet{Roles: roles})
 		default:
 			panic(fmt.Sprintf("unknown resource type: %v", group.Resource.Type()))
 		}
@@ -167,6 +171,19 @@ func (r *resourceRevisionLogToTimelineMapperTaskSetting) processLog(ctx context.
 		r.handleParentChangeForSubresource(ctx, event, cs)
 		return cs, prevGroupData
 	default:
+		k8sFieldSet, _ := k8saudit.ExtractK8sAuditLog(event.Log.NodeReader, nil)
+		if isInteractivePodIdentity(event.ResourceIdentity) {
+			if prevGroupData.sessions == nil {
+				prevGroupData.sessions = newInteractiveSessionTracker()
+			}
+			subresourcePath := MustResolveTimelinePath(ctx, k8sFieldSet.ClusterName, event.ResourceIdentity)
+			prevGroupData.sessions.recordLog(ctx, cs, subresourcePath, k8sFieldSet, event.Log.Timestamp)
+			return cs, prevGroupData
+		}
+		if k8sFieldSet.Verb == k8saudit.VerbGet {
+			cs.AddEvent(MustResolveTimelinePath(ctx, k8sFieldSet.ClusterName, event.ResourceIdentity))
+			return cs, prevGroupData
+		}
 		nextState := r.handleTargetChange(ctx, event, cs, prevGroupData, initialStateProvider)
 		return cs, nextState
 	}
@@ -177,7 +194,7 @@ func (r *resourceRevisionLogToTimelineMapperTaskSetting) handleParentChangeForSu
 	switch event.EventType {
 	case k8saudit.ChangeEventTypeDeletion:
 		targetGroup, found := event.GroupSet.Roles["target"]
-		if !found || targetGroup == nil {
+		if !found || targetGroup == nil || isInteractivePodIdentity(targetGroup.Resource) {
 			return
 		}
 		k8sFieldSet, _ := k8saudit.ExtractK8sAuditLog(event.Log.NodeReader, nil)
@@ -403,4 +420,9 @@ func newResourceRevisionLogToTimelineMapperState() *resourceRevisionLogToTimelin
 	return &resourceRevisionLogToTimelineMapperState{
 		creationTimePerUID: make(map[string]time.Time),
 	}
+}
+
+// isInteractivePodIdentity reports whether identity targets an interactive streaming subresource on a core/v1 Pod.
+func isInteractivePodIdentity(identity *k8saudit.ResourceIdentity) bool {
+	return k8saudit.IsInteractivePodSubresource(identity.APIVersion, identity.Kind, identity.SubresourceName)
 }
