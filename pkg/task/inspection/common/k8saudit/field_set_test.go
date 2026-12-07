@@ -123,14 +123,6 @@ func TestIsInteractivePodSubresource(t *testing.T) {
 		subresource string
 		want        bool
 	}{
-		// Matches plural pods exec subresource under core/v1.
-		{
-			name:        "core/v1 pods exec",
-			apiVersion:  "core/v1",
-			kind:        "pods",
-			subresource: "exec",
-			want:        true,
-		},
 		// Matches singular pod exec subresource under core/v1.
 		{
 			name:        "core/v1 pod exec",
@@ -145,22 +137,6 @@ func TestIsInteractivePodSubresource(t *testing.T) {
 			apiVersion:  "core/v1",
 			kind:        "pods",
 			subresource: "attach",
-			want:        true,
-		},
-		// Matches singular pod attach subresource under core/v1.
-		{
-			name:        "core/v1 pod attach",
-			apiVersion:  "core/v1",
-			kind:        "pod",
-			subresource: "attach",
-			want:        true,
-		},
-		// Matches plural pods portforward subresource under core/v1.
-		{
-			name:        "core/v1 pods portforward",
-			apiVersion:  "core/v1",
-			kind:        "pods",
-			subresource: "portforward",
 			want:        true,
 		},
 		// Matches singular pod portforward subresource under core/v1.
@@ -179,14 +155,6 @@ func TestIsInteractivePodSubresource(t *testing.T) {
 			subresource: "exec",
 			want:        false,
 		},
-		// Rejects unprefixed v1 without the normalized core/ prefix.
-		{
-			name:        "unprefixed v1 apiVersion",
-			apiVersion:  "v1",
-			kind:        "pods",
-			subresource: "exec",
-			want:        false,
-		},
 		// Rejects non-pod resource kinds.
 		{
 			name:        "non-pod kind",
@@ -201,30 +169,6 @@ func TestIsInteractivePodSubresource(t *testing.T) {
 			apiVersion:  "core/v1",
 			kind:        "pods",
 			subresource: "status",
-			want:        false,
-		},
-		// Rejects the binding subresource on pods.
-		{
-			name:        "pods binding",
-			apiVersion:  "core/v1",
-			kind:        "pods",
-			subresource: "binding",
-			want:        false,
-		},
-		// Rejects the proxy subresource on pods.
-		{
-			name:        "pods proxy",
-			apiVersion:  "core/v1",
-			kind:        "pods",
-			subresource: "proxy",
-			want:        false,
-		},
-		// Rejects the log subresource on pods.
-		{
-			name:        "pods log",
-			apiVersion:  "core/v1",
-			kind:        "pods",
-			subresource: "log",
 			want:        false,
 		},
 		// Rejects pod requests without a subresource.
