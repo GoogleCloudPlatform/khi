@@ -98,7 +98,7 @@ var (
 		"Interactive streaming sessions associated with a Kubernetes subresource",
 		"cable",
 		0.6,
-		style.ColorWhite,
+		style.Color{R: 0.941, G: 0.941, B: 0.941, A: 1.0},
 		style.ColorBlack,
 		style.ColorBlack,
 		style.ColorWhite,
