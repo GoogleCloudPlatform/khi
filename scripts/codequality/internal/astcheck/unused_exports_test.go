@@ -355,3 +355,17 @@ func TestCheckUnusedExportsErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestAllUnusedExportRules verifies the deterministic list of exported Go unused-export rule identifiers.
+func TestAllUnusedExportRules(t *testing.T) {
+	want := []string{
+		RuleUnregisteredImplTask,
+		RuleUnusedExportedDecl,
+	}
+
+	got := AllUnusedExportRules()
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("AllUnusedExportRules() mismatch (-want +got):\n%s", diff)
+	}
+}

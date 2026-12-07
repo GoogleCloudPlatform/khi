@@ -114,8 +114,9 @@ func TestCheckAndQAConventionViolationsAndEnvelopes(t *testing.T) {
 	}
 	filteredUnused, filterErr := evaluateUnusedExportsForQA(unusedRepo, []string{"pkg/b"})
 	wantFilteredID := "unused_exports:unused-exported-decl:pkg/b/unused_b.go:4:1"
-	if filterErr != nil || len(filteredUnused) != 1 || filteredUnused[0].File != "pkg/b/unused_b.go" || filteredUnused[0].ID != wantFilteredID || filteredUnused[0].Summary == "" || filteredUnused[0].Detail == "" {
-		t.Fatalf("evaluateUnusedExportsForQA(pkg/b) = (%+v, %v), want 1 item with ID %q", filteredUnused, filterErr, wantFilteredID)
+	wantManual := ".agents/skills/codequality_triage/references/unused-exported-decl.md"
+	if filterErr != nil || len(filteredUnused) != 1 || filteredUnused[0].File != "pkg/b/unused_b.go" || filteredUnused[0].ID != wantFilteredID || filteredUnused[0].Summary == "" || filteredUnused[0].Detail == "" || filteredUnused[0].Manual != wantManual {
+		t.Fatalf("evaluateUnusedExportsForQA(pkg/b) = (%+v, %v), want 1 item with ID %q and Manual %q", filteredUnused, filterErr, wantFilteredID, wantManual)
 	}
 	catchAllUnused, catchAllErr := evaluateUnusedExportsForQA(unusedRepo, []string{"."})
 	if catchAllErr != nil || len(catchAllUnused) != 2 {
