@@ -29,6 +29,10 @@ vec4 genQuadPosition(){
   return vec4(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// Maps selection state (0=None, 1=Hover, 2=Selected) to depth priority.
+// Keep hovered revisions above selected ones so a selected item does not block picking overlapping neighbors.
+const uint SELECTION_STATE_TO_DEPTH_PRIORITY[3] = uint[](0u, 2u, 1u);
+
 void main(){
   vec4 pos = genQuadPosition();
   
@@ -87,9 +91,9 @@ void main(){
   float rawOffset = (float(clippedDiffTime.x) * 1e+3 + float(clippedDiffTime.y) * 1e-6) * vs.pixelsPerMs;
   revisionClippedStripeOffsetsPx = vec2(mod(rawOffset, rls.borderStripePitch), mod(rawOffset, rls.bodyStripePitch));
   
-  // Layer active, selected, and hovered revisions ahead of neighbors while staying behind events (Z <= -0.5).
+  // Layer active, hovered, and selected revisions ahead of neighbors while staying behind events (Z <= -0.5).
   float filterPriority = -0.1 * float(revisionModel.filterStatus);
-  float selectionPriority = -0.01 * float(revisionModel.selectionStatus);
+  float selectionPriority = -0.01 * float(SELECTION_STATE_TO_DEPTH_PRIORITY[revisionModel.selectionStatus]);
   pos.z = filterPriority + selectionPriority;
   gl_Position = pos;
 }
