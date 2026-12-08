@@ -19,7 +19,7 @@ uniform highp usampler2D u_highlightBitset;
 out vec2 uv;                // UV coordinates for the quad (0.0 to 1.0).
 out vec2 revisionScreenSize; // The dimensions of the revision box in pixels.
 flat out RevisionModel revisionModel; // The revision data model passed to fragment shader.
-flat out float revisionClippedOffsetPx; // The clipped left edge offset of the revision in screen pixels.
+flat out vec2 revisionClippedStripeOffsetsPx; // Clipped left-edge offsets modulo stripe pitches: x=border, y=body.
 
 // Generates the position of the vertex based on gl_VertexID.
 vec4 genQuadPosition(){
@@ -28,6 +28,10 @@ vec4 genQuadPosition(){
 
   return vec4(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
 }
+
+// Maps selection state (0=None, 1=Hover, 2=Selected) to depth priority.
+// Keep hovered revisions above selected ones so a selected item does not block picking overlapping neighbors.
+const uint SELECTION_STATE_TO_DEPTH_PRIORITY[3] = uint[](0u, 2u, 1u);
 
 void main(){
   vec4 pos = genQuadPosition();
@@ -85,8 +89,11 @@ void main(){
   revisionScreenSize = vec2(durationXScreen, targetHeight);
   ivec2 clippedDiffTime = ivec2(cappedTime.xy - time.xy);
   float rawOffset = (float(clippedDiffTime.x) * 1e+3 + float(clippedDiffTime.y) * 1e-6) * vs.pixelsPerMs;
-  revisionClippedOffsetPx = mod(rawOffset, rls.borderStripePitch);
+  revisionClippedStripeOffsetsPx = vec2(mod(rawOffset, rls.borderStripePitch), mod(rawOffset, rls.bodyStripePitch));
   
-  // Z=0.0 is the default depth for revisions.
+  // Layer active, hovered, and selected revisions ahead of neighbors while staying behind events (Z <= -0.5).
+  float filterPriority = -0.1 * float(revisionModel.filterStatus);
+  float selectionPriority = -0.01 * float(SELECTION_STATE_TO_DEPTH_PRIORITY[revisionModel.selectionStatus]);
+  pos.z = filterPriority + selectionPriority;
   gl_Position = pos;
 }

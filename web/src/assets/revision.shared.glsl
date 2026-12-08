@@ -27,7 +27,7 @@ layout(std140) uniform RevisionLayerStyles {
     float borderThickness;             // Thickness of the revision box border.
     vec2 fontPaddingInPx;              // Padding for the revision index text.
     float fontSizeInPx;                // Font size for the revision index.
-    float fontThicknessBySelectionType[3]; // SDF font thickness/weight adjustment: [None, Selected, Highlighted]
+    float fontThicknessBySelectionType[3]; // SDF font thickness/weight adjustment: [None, Highlighted, Selected].
     float fontAntialias;               // Antialiasing factor for the font.
     float fontStepInPx;                // Horizontal spacing per digit character.
     vec3 selectionBorderColor;         // Color of the border when selected.
@@ -36,7 +36,7 @@ layout(std140) uniform RevisionLayerStyles {
     float highlightBorderThickness;    // Thickness of the border when highlighted.
     float iconSizeInPx;                // Size of the state icon in pixels.
     vec2 iconPaddingInPx;              // Padding for the state icon.
-    float iconThicknessBySelectionType[3]; // SDF icon thickness/weight adjustment: [None, Selected, Highlighted]
+    float iconThicknessBySelectionType[3]; // SDF icon thickness/weight adjustment: [None, Highlighted, Selected].
     float iconAntialias;               // Antialiasing factor for the icon.
     float borderStripePitch;           // Pitch of the stripe pattern on the border.
     float bodyStripePitch;             // Pitch of the stripe pattern on the body.

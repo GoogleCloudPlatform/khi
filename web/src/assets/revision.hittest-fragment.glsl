@@ -10,7 +10,7 @@ precision highp int;
 flat in RevisionModel revisionModel;
 in vec2 uv;
 in vec2 revisionScreenSize;
-flat in float revisionClippedOffsetPx;
+flat in vec2 revisionClippedStripeOffsetsPx;
 
 
 // Output for picking / hit testing.
