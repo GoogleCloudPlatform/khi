@@ -25,6 +25,8 @@ const MONDAY_EPOCH_OFFSET_DAYS = 4n;
 const MIN_BOUNDARY_DATE_SPACING_PX = 210;
 const MIN_SINGLE_DATE_SPACING_PX = 120;
 const YEAR_STRIDE_BASES = [1, 2, 5];
+// Caps year stepping below ECMAScript Date's ±275,760-year span so extreme zoom-out never overflows to Infinity.
+const MAX_YEAR_STRIDE = 100_000;
 
 /** Half width in CSS pixels of a centered paired date-boundary badge, used for edge clipping checks. */
 export const BOUNDARY_DATE_LABEL_HALF_WIDTH_PX = 88;
@@ -51,13 +53,16 @@ interface DateCadence {
   readonly kind: DateLabelKind;
   readonly unit: DateCadenceUnit;
   readonly stride: number;
-  readonly minDays: number;
   readonly alignmentOffsetDays: bigint;
+}
+
+interface SingleDateCadenceRule extends DateCadence {
+  readonly minDays: number;
 }
 
 // Minimum Gregorian span lengths guarantee adjacent labels stay at least MIN_SINGLE_DATE_SPACING_PX apart,
 // even across shorter months such as February in non-leap years.
-const SINGLE_DATE_CADENCES: readonly DateCadence[] = [
+const SINGLE_DATE_CADENCES: readonly SingleDateCadenceRule[] = [
   {
     kind: DateLabelKind.Single,
     unit: DateCadenceUnit.Day,
@@ -136,13 +141,21 @@ function floorDiv(a: bigint, b: bigint): bigint {
   return r !== 0n && a < 0n !== b < 0n ? q - 1n : q;
 }
 
+function createYearCadence(yearStride: number): DateCadence {
+  return {
+    kind: DateLabelKind.Single,
+    unit: DateCadenceUnit.Month,
+    stride: yearStride * Number(MONTHS_PER_YEAR),
+    alignmentOffsetDays: 0n,
+  };
+}
+
 function selectDateCadence(dayWidthPx: number): DateCadence {
   if (dayWidthPx >= MIN_BOUNDARY_DATE_SPACING_PX) {
     return {
       kind: DateLabelKind.Boundary,
       unit: DateCadenceUnit.Day,
       stride: 1,
-      minDays: 1,
       alignmentOffsetDays: 0n,
     };
   }
@@ -154,21 +167,16 @@ function selectDateCadence(dayWidthPx: number): DateCadence {
   }
   const minYears = MIN_SINGLE_DATE_SPACING_PX / (365 * dayWidthPx);
   let magnitude = 1;
-  while (true) {
+  while (magnitude < MAX_YEAR_STRIDE) {
     for (const base of YEAR_STRIDE_BASES) {
       const yearStride = base * magnitude;
       if (yearStride >= minYears) {
-        return {
-          kind: DateLabelKind.Single,
-          unit: DateCadenceUnit.Month,
-          stride: yearStride * Number(MONTHS_PER_YEAR),
-          minDays: yearStride * 365,
-          alignmentOffsetDays: 0n,
-        };
+        return createYearCadence(yearStride);
       }
     }
     magnitude *= 10;
   }
+  return createYearCadence(MAX_YEAR_STRIDE);
 }
 
 function createDateLabel(
@@ -325,7 +333,8 @@ export function calculateDateLabels(
     return [];
   }
   const dayWidthPx = Number(DAY_NS) * pixelsPerNs;
-  if (!Number.isFinite(dayWidthPx) || dayWidthPx <= 0) {
+  // Number(DAY_NS) > 1, so a positive finite pixelsPerNs can only overflow to Infinity here.
+  if (!Number.isFinite(dayWidthPx)) {
     return [];
   }
   const cadence = selectDateCadence(dayWidthPx);

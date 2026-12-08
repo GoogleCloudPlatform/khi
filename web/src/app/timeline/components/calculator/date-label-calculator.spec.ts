@@ -225,13 +225,130 @@ describe('calculateDateLabels', () => {
     expect(shiftedDates.slice(0, sharedInitial.length)).toEqual(sharedInitial);
   });
 
-  // Returns an empty array instead of looping when zoom scale or duration is non-positive.
+  // Returns an empty array instead of looping when zoom scale or duration is invalid, while allowing zero duration.
   it('should return an empty list for degenerate scale or negative duration', () => {
     const leftEdgeTimeNs =
       BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
 
     expect(calculateDateLabels(leftEdgeTimeNs, DAY_NS, 0, 0)).toEqual([]);
     expect(calculateDateLabels(leftEdgeTimeNs, DAY_NS, -1, 0)).toEqual([]);
+    expect(
+      calculateDateLabels(leftEdgeTimeNs, DAY_NS, Number.MAX_VALUE, 0),
+    ).toEqual([]);
     expect(calculateDateLabels(leftEdgeTimeNs, -1n, 1e-6, 0)).toEqual([]);
+    expect(
+      calculateDateLabels(leftEdgeTimeNs, 0n, 1e-6, 0).map(
+        (label) => label.labelRight,
+      ),
+    ).toEqual(['2026/01/01']);
+  });
+
+  // Transitions from single to paired boundary labels across the 210px-per-day threshold (adjacent IEEE-754 floats straddle 210).
+  it('should switch to paired boundary labels right across the 210px-per-day threshold', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const justBelow210Px = 2.4305555555555554e-12;
+    const justAbove210Px = 2.4305555555555558e-12;
+
+    const belowLabels = calculateDateLabels(
+      leftEdgeTimeNs,
+      DAY_NS,
+      justBelow210Px,
+      0,
+    );
+    const aboveLabels = calculateDateLabels(
+      leftEdgeTimeNs,
+      DAY_NS,
+      justAbove210Px,
+      0,
+    );
+
+    expect(belowLabels.map((label) => label.kind)).toEqual([
+      DateLabelKind.Single,
+      DateLabelKind.Single,
+    ]);
+    expect(aboveLabels.map((label) => label.kind)).toEqual([
+      DateLabelKind.Boundary,
+      DateLabelKind.Boundary,
+    ]);
+  });
+
+  // Starts monthly labels from the shifted local month and includes a boundary landing exactly on the right edge.
+  it('should align non-January monthly labels using local timezone offset and inclusive right edge', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-06-30T18:00:00Z')) * 1_000_000n; // 2026-07-01T03:00:00+09:00
+    const rightEdgeTimeNs =
+      BigInt(Date.parse('2026-08-31T15:00:00Z')) * 1_000_000n; // 2026-09-01T00:00:00+09:00
+    const pixelsPerNs = 1248 / Number(DAY_NS * 365n);
+
+    const labels = calculateDateLabels(
+      leftEdgeTimeNs,
+      rightEdgeTimeNs - leftEdgeTimeNs,
+      pixelsPerNs,
+      9,
+    );
+
+    expect(labels.map((label) => label.labelRight)).toEqual([
+      '2026/07/01',
+      '2026/09/01',
+    ]);
+  });
+
+  // Scales decade cadences using base * 10^n multiples at the exact 50-year float64 threshold.
+  it('should pick a 50-year stride at the exact multi-decade spacing threshold', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const rightEdgeTimeNs =
+      BigInt(Date.parse('2060-01-01T00:00:00Z')) * 1_000_000n;
+    // Yields 120 / (365 * (Number(DAY_NS) * pixelsPerNs)) === 50 exactly in IEEE-754 float64.
+    const pixelsPerNs = 7.6103500761035e-17;
+
+    const labels = calculateDateLabels(
+      leftEdgeTimeNs,
+      rightEdgeTimeNs - leftEdgeTimeNs,
+      pixelsPerNs,
+      0,
+    );
+
+    expect(labels.map((label) => label.labelRight)).toEqual([
+      '2000/01/01',
+      '2050/01/01',
+    ]);
+  });
+
+  // Caps year stepping to avoid Infinity-to-BigInt overflow at ultra-small zoom scales and handles out-of-range Date timestamps.
+  it('should cap year cadence and terminate safely for extreme zoom-out and timestamps beyond Date bounds', () => {
+    const year100kDate = new Date(0);
+    year100kDate.setUTCFullYear(100_000, 0, 1);
+    const year100kNs = BigInt(year100kDate.getTime()) * 1_000_000n;
+    const beyondCapPixelsPerNs = 120 / (365 * 200_000) / Number(DAY_NS);
+
+    const cappedLabels = calculateDateLabels(
+      year100kNs,
+      DAY_NS * 365n * 200_000n,
+      beyondCapPixelsPerNs,
+      0,
+    );
+    const subnormalLabels = calculateDateLabels(
+      year100kNs,
+      DAY_NS,
+      Number.MIN_VALUE,
+      0,
+    );
+    const outOfRangeDateLabels = calculateDateLabels(
+      10n ** 22n,
+      DAY_NS * 365n,
+      1248 / Number(DAY_NS * 365n),
+      0,
+    );
+
+    expect(cappedLabels.map((label) => label.labelRight)).toEqual([
+      '100000/01/01',
+      '200000/01/01',
+    ]);
+    expect(subnormalLabels.map((label) => label.labelRight)).toEqual([
+      '100000/01/01',
+    ]);
+    expect(outOfRangeDateLabels).toEqual([]);
   });
 });

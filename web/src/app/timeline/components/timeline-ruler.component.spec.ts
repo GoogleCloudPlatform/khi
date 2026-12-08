@@ -724,7 +724,7 @@ describe('TimelineRulerComponent', () => {
     fixture.componentRef.setInput('leftEdgeTime', startNs);
     fixture.componentRef.setInput('pixelsPerNs', pixelsPerNs);
     fixture.componentRef.setInput('viewportLeftTimeNs', startNs);
-    fixture.componentRef.setInput('viewportWidthPx', 650);
+    fixture.componentRef.setInput('viewportWidthPx', 540);
     fixture.componentRef.setInput('staticExport', true);
     fixture.detectChanges();
 
@@ -737,6 +737,51 @@ describe('TimelineRulerComponent', () => {
       '2026/01/02',
       '2026/01/03',
       '2026/01/04',
+    ]);
+  });
+
+  // Retains paired boundary date labels on or inside the 88px horizontal inset and drops labels outside in staticExport mode.
+  it('should filter paired boundary date labels by half-width inset in staticExport mode', () => {
+    const startNs = BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const nsPerPx = DAY_NS / 250n;
+    const pixelsPerNs = 1 / Number(nsPerPx);
+    const boundaryViewModel: TimelineRulerViewModel = {
+      tickTimeNs: DAY_NS,
+      histogramBucketTimeNs: DAY_NS,
+      histogramBeginTimeNs: startNs,
+      histogramBuckets: Array.from({ length: 5 }, () => ({
+        all: {},
+        highlighted: {},
+      })),
+      ticks: [],
+      timeLabels: [],
+    };
+    fixture.componentRef.setInput('viewModel', boundaryViewModel);
+    fixture.componentRef.setInput('leftEdgeTime', startNs);
+    fixture.componentRef.setInput('pixelsPerNs', pixelsPerNs);
+    // Visible window [162, 838] places boundaries at 250 and 750 exactly on the 88px inset edges.
+    fixture.componentRef.setInput(
+      'viewportLeftTimeNs',
+      startNs + 162n * nsPerPx,
+    );
+    fixture.componentRef.setInput('viewportWidthPx', 676);
+    fixture.componentRef.setInput('staticExport', true);
+    fixture.detectChanges();
+
+    const dateLabels = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.date-container:not(.single-date)',
+      ),
+    ).map((container) =>
+      Array.from(
+        (container as HTMLElement).querySelectorAll('.date-label'),
+      ).map((el) => el.textContent?.trim()),
+    );
+
+    expect(dateLabels).toEqual([
+      ['2026/01/01', '2026/01/02'],
+      ['2026/01/02', '2026/01/03'],
+      ['2026/01/03', '2026/01/04'],
     ]);
   });
 });

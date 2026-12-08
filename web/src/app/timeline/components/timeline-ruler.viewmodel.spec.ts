@@ -165,5 +165,22 @@ describe('RulerViewModelBuilder', () => {
 
       expect(viewModel.timeLabels.length).toBeGreaterThan(0);
     });
+
+    // Falls back to highMultiplier when two or fewer major ticks fit and omits labels at the exact one-day interval.
+    it('omits sub-day time labels at the exact one-day interval on a narrow viewport', () => {
+      const narrowBuilder = new RulerViewModelBuilder(0, 10);
+      const pixelsPerNs = 50 / Number(DAY_NS);
+
+      const viewModel = narrowBuilder.generateRulerViewModel(
+        0n,
+        pixelsPerNs,
+        50,
+        0,
+        mockAllLogsHistogramCache,
+        mockFilteredLogsHistogramCache,
+      );
+
+      expect(viewModel.timeLabels).toEqual([]);
+    });
   });
 });
