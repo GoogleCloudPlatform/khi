@@ -3,6 +3,8 @@ precision highp float;
 precision highp int;
 
 #define MAX_REVISION_INDEX_DIGITS 5
+// Matches distanceField.distanceRange emitted by scripts/msdf-generator/index.js.
+#define MSDF_PIXEL_RANGE 4.0
 
 #include "shared.glsl"
 #include "revision.shared.glsl"
@@ -19,54 +21,68 @@ float median(vec3 c){
    return max(min(c.r, c.g), min(max(c.r, c.g), c.b));
 }
 
-// Samples the number SDF texture to get the distance value for a specific digit.
-float numberSDF(vec2 uv, int digit){
+// Converts a median MSDF distance into physical-pixel-antialiased alpha using the atlas texel range.
+// Clamps the smoothing half-width inside [0, 1] margins so low thresholds never tint empty glyph box pixels.
+float msdfToAlpha(sampler2D atlas, vec2 texCoord, float sdf, float threshold){
+  vec2 unitRange = vec2(MSDF_PIXEL_RANGE) / vec2(textureSize(atlas, 0));
+  vec2 screenTexSize = vec2(1.0) / max(fwidth(texCoord), vec2(1e-6));
+  float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
+  float maxSafeAntialias = max(min(threshold, 1.0 - threshold) * 0.98, 0.01);
+  float antialias = min(0.5 / screenPxRange, maxSafeAntialias);
+  return smoothstep(threshold - antialias, threshold + antialias, sdf);
+}
+
+// Samples the number MSDF texture and returns antialiased glyph coverage for a specific digit.
+float numberGlyphAlpha(vec2 uv, int digit, float threshold){
   vec4 digitUV = numberMSDFAtlasParam.digitUVs[digit];
   vec4 digitOffsets = numberMSDFAtlasParam.digitOffsets[digit];
   uv.y = 1. - uv.y; // Flip Y coordinate for texture sampling.
   vec2 uvInDigit = digitOffsets.xy + digitUV.xy + uv * digitUV.zw;
   vec4 msdf = texture(numbersMSDFTexture, uvInDigit);
-  return median(msdf.rgb);
+  return msdfToAlpha(numbersMSDFTexture, uvInDigit, median(msdf.rgb), threshold);
 }
 
-// Samples the icon SDF texture.
-float iconSDF(vec2 uv, vec4 offsetSizes){
+// Samples the icon MSDF texture and returns antialiased glyph coverage.
+float iconGlyphAlpha(vec2 uv, vec4 offsetSizes, float threshold){
   uv.y = 1. - uv.y; // Flip Y coordinate.
   vec2 uvInIcon = offsetSizes.xy + uv * offsetSizes.zw;
   vec4 msdf = texture(iconsMSDFTexture, uvInIcon);
-  return median(msdf.rgb);
+  return msdfToAlpha(iconsMSDFTexture, uvInIcon, median(msdf.rgb), threshold);
 }
 
-// Converts a raw SDF value to an alpha value with antialiasing.
-float sdfToAlpha(float sdf, float threshold,float antialias){
-  return smoothstep(threshold-antialias, threshold+antialias, sdf);
-}
-
-// Checks if the current pixel is within the border region.
-float isBorder(float borderThickness){
-  vec2 distFromEdge = min(uv, 1.0 - uv);
-  vec2 borderThresholdUV = vec2(borderThickness/2.0, borderThickness) / revisionScreenSize;
-  vec2 isBorderByAxis = step(distFromEdge, borderThresholdUV);
+// Computes antialiased border coverage with 1-physical-pixel edge smoothing.
+float isBorder(float borderThickness, float halfPx){
+  vec2 distPx = max(min(uv, 1.0 - uv) * revisionScreenSize, vec2(0.0));
+  vec2 borderThresholdPx = vec2(borderThickness / 2.0, borderThickness);
+  vec2 isBorderByAxis = vec2(1.0) - smoothstep(borderThresholdPx - vec2(halfPx), borderThresholdPx + vec2(halfPx), distPx);
   return max(isBorderByAxis.x, isBorderByAxis.y);
 }
 
-// Returns 1.0 when the pixel lies within [innerStartPx, outerEndPx) of any box edge in logical pixels.
-float isUniformEdgeBand(float innerStartPx, float outerEndPx){
-  vec2 distPx = min(uv, 1.0 - uv) * revisionScreenSize;
-  float edge = max(min(distPx.x, distPx.y), 0.0);
-  return step(innerStartPx, edge) * (1.0 - step(outerEndPx, edge));
+// Computes antialiased coverage within thicknessPx of any box edge in logical pixels.
+float isUniformEdgeBorder(float thicknessPx, float halfPx){
+  vec2 distPx = max(min(uv, 1.0 - uv) * revisionScreenSize, vec2(0.0));
+  float edge = min(distPx.x, distPx.y);
+  return 1.0 - smoothstep(thicknessPx - halfPx, thicknessPx + halfPx, edge);
 }
 
-// Generates a boolean value for a diagonal stripe pattern.
-float stripePattern(float pitch){
+// Evaluates a continuous 50% duty-cycle stripe antialiased across one physical pixel and damped near Nyquist.
+float antialiasedStripe(float coord, float pitch, float gradientMag, float halfPx){
+  float safePitch = max(pitch, 1e-6);
+  float halfWidthPhase = (halfPx * gradientMag) / safePitch;
+  float triangle = abs(fract(coord / safePitch - 0.25) - 0.5);
+  float stripe = smoothstep(0.25 - halfWidthPhase, 0.25 + halfWidthPhase, triangle);
+  return mix(stripe, 0.5, smoothstep(0.20, 0.50, halfWidthPhase));
+}
+
+// Generates an antialiased diagonal stripe pattern.
+float stripePattern(float pitch, float halfPx){
   vec2 revisionRelativeUV = uv * revisionScreenSize;
   float diagonalVal = revisionClippedStripeOffsetsPx.y + revisionRelativeUV.x + revisionRelativeUV.y;
-  float stripeVal = mod(diagonalVal, pitch);
-  return step(stripeVal, pitch / 2.0);
+  return antialiasedStripe(diagonalVal, pitch, SQRT2, halfPx);
 }
 
-// Generates a boolean value for a straight dashed pattern along the border.
-float borderStripePattern(float pitch){
+// Generates an antialiased dashed pattern along the border.
+float borderStripePattern(float pitch, float halfPx){
   vec2 revisionRelativeUV = uv * revisionScreenSize;  
   vec2 distFromEdge = min(revisionRelativeUV, revisionScreenSize - revisionRelativeUV);
 
@@ -74,8 +90,7 @@ float borderStripePattern(float pitch){
 
   float posAlongBorder = mix(revisionClippedStripeOffsetsPx.x + revisionRelativeUV.x, revisionRelativeUV.y, isVerticalEdge);
 
-  float stripeVal = mod(posAlongBorder, pitch);
-  return step(stripeVal, pitch / 2.0);
+  return antialiasedStripe(posAlongBorder, pitch, 1.0, halfPx);
 }
 
 // maskUVIn01 returns 1.0 if uv is in [0,1]^2, 0.0 otherwise.
@@ -107,7 +122,7 @@ vec2 revisionIndexFontAlphaAndRemainingXRatio(){
     localFontUV.x = 1. - localFontUV.x;
     
     // Accumulate alpha for the current digit.
-    alpha += sdfToAlpha(numberSDF(localFontUV, int(digit)), rls.fontThicknessBySelectionType[revisionModel.selectionStatus], rls.fontAntialias) * maskUVIn01(localFontUV);
+    alpha += numberGlyphAlpha(localFontUV, int(digit), rls.fontThicknessBySelectionType[revisionModel.selectionStatus]) * maskUVIn01(localFontUV);
     
     screenPositionFromFontRightBottom.x -= rls.fontStepInPx;
     remainingX -= rls.fontStepInPx;
@@ -125,7 +140,7 @@ float revisionIconAlpha(){
   vec2 screenPositionRelativeToIconLeft = screenPositionRelativeToLeftRevision - rls.iconPaddingInPx;
   float iconAspectRatio = revisionModel.iconUVSize.z / revisionModel.iconUVSize.w;
   vec2 iconUV = screenPositionRelativeToIconLeft / vec2(rls.iconSizeInPx * iconAspectRatio, rls.iconSizeInPx);
-  return sdfToAlpha(iconSDF(iconUV, revisionModel.iconUVSize),rls.iconThicknessBySelectionType[revisionModel.selectionStatus], rls.iconAntialias) * maskUVIn01(iconUV);
+  return iconGlyphAlpha(iconUV, revisionModel.iconUVSize, rls.iconThicknessBySelectionType[revisionModel.selectionStatus]) * maskUVIn01(iconUV);
 }
 
 
@@ -140,16 +155,18 @@ void main(){
   // Use a neutral focus ring with an inner hairline for selection so state hues remain legible without loud accent colors.
   const vec3 selectionFocusColor = vec3(0.14, 0.16, 0.19);
   const vec3 selectionInnerLineColor = vec3(0.98);
-  float borderStripeAlpha = mix(1.0, borderStripePattern(rls.borderStripePitch), float(revisionModel.borderStripePatten));
-  float bodyStripeAlpha = mix(1.0, stripePattern(rls.bodyStripePitch), float(revisionModel.bodyStripePattern));
+  float halfPx = 0.5 / max(vs.devicePixelRatio, 1.0);
+  float borderStripeAlpha = mix(1.0, borderStripePattern(rls.borderStripePitch, halfPx), float(revisionModel.borderStripePatten));
+  float bodyStripeAlpha = mix(1.0, stripePattern(rls.bodyStripePitch, halfPx), float(revisionModel.bodyStripePattern));
   float isSelected = step(1.5, float(revisionModel.selectionStatus));
   float isHovered = step(0.5, float(revisionModel.selectionStatus)) * (1.0 - isSelected);
   float isUnselected = 1.0 - max(isSelected, isHovered);
   float hasRoomForInnerLine = step(8.0, min(revisionScreenSize.x, revisionScreenSize.y));
-  float normalBorderAlpha = isBorder(rls.borderThickness) * borderStripeAlpha * isUnselected;
-  float hoverBorderAlpha = isBorder(rls.borderThickness * 1.05) * borderStripeAlpha * isHovered;
-  float selectionOuterAlpha = isUniformEdgeBand(0.0, 1.5) * isSelected;
-  float selectionInnerAlpha = isUniformEdgeBand(1.5, 2.5) * isSelected * hasRoomForInnerLine;
+  float normalBorderAlpha = isBorder(rls.borderThickness, halfPx) * borderStripeAlpha * isUnselected;
+  float hoverBorderAlpha = isBorder(rls.borderThickness * 1.05, halfPx) * borderStripeAlpha * isHovered;
+  // Layer the 2.5px inner hairline region beneath the 1.5px outer ring so antialiased edges meet without baseColor bleed.
+  float selectionOuterAlpha = isUniformEdgeBorder(1.5, halfPx) * isSelected;
+  float selectionInnerAlpha = isUniformEdgeBorder(2.5, halfPx) * isSelected * hasRoomForInnerLine;
   float alphaScale = 1.0 + isSelected * 0.40 + isHovered * 0.25;
   float baseAlpha = min(0.85, revisionModel.alphaTransparency * alphaScale) * mix(0.5, 1.0, bodyStripeAlpha);
 

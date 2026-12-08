@@ -7,34 +7,38 @@ precision highp int;
 
 layout(location = 0) out vec4 fragColor;
 
-in vec2 uv;
+in vec2 localPx;
 in vec2 uvAfterRotation;
 in float eventScreenSize;
 
 flat in EventModel eventModel;
 
-// Calculates the border intensity based on UV coordinates and screen size.
-// Returns a value between 0.0 (center) and 1.0 (edge).
-float isBorder(float borderThickness,float antialias){
-  vec2 distFromEdge = min(uv, 1.0 - uv);
-  vec2 borderThresholdUV = vec2(borderThickness, borderThickness) / eventScreenSize;
-  // Use smoothstep for antialiased border edges.
-  vec2 isBorderByAxis = vec2(1.0) - smoothstep(borderThresholdUV - vec2(antialias), borderThresholdUV + vec2(antialias), distFromEdge);
-  return max(isBorderByAxis.x, isBorderByAxis.y);
+// Computes antialiased border coverage in logical pixels scaled by 1/SQRT2 to match the prior rotated-UV width.
+float isBorder(float borderThickness, float sdfPx, float halfPx){
+  float borderPx = borderThickness / SQRT2;
+  return 1.0 - smoothstep(borderPx - halfPx, borderPx + halfPx, -sdfPx);
 }
 
 void main(){
-  // Calculate border factors for different states.
-  float hoverBorderAlpha = isBorder(els.hoverBorderThickness,els.borderAntialias);
-  float selectionBorderAlpha = isBorder(els.selectionBorderThickness,els.borderAntialias);
-  float borderAlpha = isBorder(els.borderThickness,els.borderAntialias);
+  float halfPx = 0.5 / max(vs.devicePixelRatio, 1.0);
+  float sdfPx = diamondSignedDistancePx(localPx, eventScreenSize);
+  float outerAlpha = 1.0 - smoothstep(-halfPx, halfPx, sdfPx);
+  // Discard transparent quad apron pixels so they do not write to the depth buffer.
+  if(outerAlpha <= 0.0){
+    discard;
+  }
 
-  // split colors to logType / logSeverity.
-  // The bottom part of diamond is logTypeColor, and the top part is logSeverityColor.
+  // Calculate border factors for different states using physical-pixel smoothing.
+  float hoverBorderAlpha = isBorder(els.hoverBorderThickness, sdfPx, halfPx);
+  float selectionBorderAlpha = isBorder(els.selectionBorderThickness, sdfPx, halfPx);
+  float borderAlpha = isBorder(els.borderThickness, sdfPx, halfPx);
+
+  // Split colors between logType (bottom) and logSeverity (top) with physical-pixel antialiasing.
+  float splitOffsetPx = (uvAfterRotation.y - els.severityColorRatio) * eventScreenSize;
   vec3 baseColor = mix(
     eventModel.logTypeColor.rgb,
     eventModel.logSeverityColor.rgb,
-    step(els.severityColorRatio, uvAfterRotation.y)
+    smoothstep(-halfPx, halfPx, splitOffsetPx)
   );
 
   // Apply borders based on selection status (Hover, Selected, or None).
@@ -53,6 +57,6 @@ void main(){
   );
 
   fragColor.rgb = colorWithBorder;
-  fragColor.a = mix(0.9,1.0,borderAlpha) * mix(0.2,1.0,float(eventModel.filterStatus));
+  fragColor.a = mix(0.9, 1.0, borderAlpha) * mix(0.2, 1.0, float(eventModel.filterStatus)) * outerAlpha;
   fragColor.rgb *= fragColor.a; // Canvas expects premultiplied alpha.
 }
