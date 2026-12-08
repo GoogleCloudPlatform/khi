@@ -41,13 +41,16 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
 
   $indent-unit: 4px;
   $base-padding: 4px;
+  // Keep a fixed toggle column width so vertical tree guides stay aligned across rows of different heights.
+  --toggle-slot-width: 16px;
+  --toggle-icon-size: clamp(12px, calc(0.64 * var(--timeline-height)), 16px);
   --icon-size: clamp(12px, calc(0.64 * var(--timeline-height)), 18px);
 
   height: var(--timeline-height);
   background-color: var(--timeline-bg-color);
   color: var(--timeline-fg-color);
   padding-left: calc(
-    #{$base-padding} + (var(--timeline-layer) - 1) * #{$indent-unit}
+    #{$base-padding} + var(--timeline-layer) * #{$indent-unit}
   );
   padding-right: var(--timeline-right-padding, 8px);
   font-weight: 400;
@@ -55,19 +58,20 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
 
   grid-template:
     'toggle icon label menu' 1fr
-    / var(--icon-size) var(--icon-size) 1fr auto;
+    / var(--toggle-slot-width) var(--icon-size) 1fr auto;
   gap: 0 4px;
 
   &.static-export {
     grid-template:
       'toggle icon label' 1fr
-      / var(--icon-size) var(--icon-size) 1fr;
+      / var(--toggle-slot-width) var(--icon-size) 1fr;
   }
 
   .tree-guide {
     position: absolute;
     left: calc(
-      (var(--guide-level) - 1) * #{$indent-unit} + var(--icon-size) / 2
+      #{$base-padding} + var(--guide-level) * #{$indent-unit} +
+        var(--toggle-slot-width) / 2
     );
     top: 0;
     width: 1px;
@@ -98,7 +102,8 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
         height: 50%;
 
         &::after {
-          top: 100%;
+          top: auto;
+          bottom: 0;
         }
       }
     }
@@ -137,7 +142,7 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
     }
 
     .toggle-icon {
-      @include common.adjust-mat-icon-size(var(--icon-size));
+      @include common.adjust-mat-icon-size(var(--toggle-icon-size));
     }
   }
 

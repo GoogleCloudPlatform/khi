@@ -34,6 +34,12 @@ interface TreeGuideViewModel {
   readonly isLastChild: boolean;
 }
 
+interface TimelineTreeMeta {
+  readonly isNextChildren: boolean;
+  readonly isLastChild: boolean;
+  readonly futureSiblingMask: bigint;
+}
+
 interface TimelineIndexViewModel {
   /** The resource timeline data associated with this row. */
   timeline: Timeline;
@@ -49,7 +55,7 @@ interface TimelineIndexViewModel {
   subLabel: string;
   /** The name of the layer this row belongs to (e.g., 'cluster', 'node', 'pod'). */
   layerName: string;
-  /** The depth level of the layer (0-indexed or 1-indexed, e.g., Kind=1, Namespace=2). */
+  /** Zero-based nesting depth of this timeline (0 for a root timeline with no parent). */
   layer: number;
   /** Sibling level guide configurations. */
   levels: TreeGuideViewModel[];
@@ -89,7 +95,13 @@ interface TimelineIndexViewModel {
 })
 export class TimelineIndexComponent {
   /** The list of resource timelines to display in the index. */
-  timelines = input<ReadonlyDomainElement<Timeline[]>>([]);
+  timelines = input<readonly ReadonlyDomainElement<Timeline>[]>([]);
+
+  /**
+   * Full flattened list of visible timelines prior to virtual-scroll or sticky-header slicing.
+   * When provided, tree continuation guides and boundary flags are derived against this list instead of the slice.
+   */
+  allTimelines = input<readonly ReadonlyDomainElement<Timeline>[] | null>(null);
 
   /** Current set of collapsed timeline IDs. */
   collapsedTimelineIds = input<ReadonlySet<number>>(new Set());
@@ -106,10 +118,16 @@ export class TimelineIndexComponent {
   /** Extra right-side padding in CSS pixels per timeline ID reserved for overlaid role badges. */
   rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
 
+  private readonly treeMetaById = computed<
+    ReadonlyMap<number, TimelineTreeMeta>
+  >(() => {
+    return this.buildTreeMetaById(this.allTimelines() ?? this.timelines());
+  });
+
   /** Computed view models for rendering the timeline index rows. */
   timelineVMs = computed<TimelineIndexViewModel[]>(() => {
     this.styleStore()?.stylesUpdated?.();
-    return this.toViewModelType(this.timelines());
+    return this.toViewModelType(this.timelines(), this.treeMetaById());
   });
 
   /** Emits the timeline when the user hovers over a row. */
@@ -157,18 +175,21 @@ export class TimelineIndexComponent {
    * @returns An array of TimelineIndexViewModel objects.
    */
   toViewModelType(
-    timelines: ReadonlyDomainElement<Timeline[]>,
+    timelines: readonly ReadonlyDomainElement<Timeline>[],
+    treeMetaById: ReadonlyMap<
+      number,
+      TimelineTreeMeta
+    > = this.buildTreeMetaById(timelines),
   ): TimelineIndexViewModel[] {
     const highlights = this.highlights();
     const styleStore = this.styleStore();
     const collapsedSet = this.collapsedTimelineIds();
     const rightInsets = this.rowRightInsets();
-    return timelines.map((timeline, i, arr) => {
+    return timelines.map((timeline) => {
       const timelineType =
         styleStore?.getTimelineType(timeline.type.id) ?? timeline.type;
-      const nextTimeline = arr[i + 1];
-      const isNextChildren =
-        nextTimeline && nextTimeline.layer > timeline.layer;
+      const treeMeta = treeMetaById.get(timeline.id);
+      const isNextChildren = treeMeta?.isNextChildren ?? false;
       const containerClasses = [timelineType.label];
       if (isNextChildren) {
         containerClasses.push('is-next-children');
@@ -221,22 +242,14 @@ export class TimelineIndexComponent {
       if (reservedRightPx > 0) {
         style['--timeline-right-padding'] = `${reservedRightPx}px`;
       }
-      const isLastChild = !nextTimeline || nextTimeline.layer < timeline.layer;
+      const isLastChild = treeMeta?.isLastChild ?? true;
+      const futureSiblingMask = treeMeta?.futureSiblingMask ?? 0n;
 
       const levels: TreeGuideViewModel[] = [];
       for (let d = 0; d < timeline.layer; d++) {
         const isParent = d === timeline.layer - 1;
-        let hasFutureSibling = false;
-        for (let j = i + 1; j < timelines.length; j++) {
-          const next = timelines[j];
-          if (next.layer === d + 1) {
-            hasFutureSibling = true;
-            break;
-          }
-          if (next.layer < d + 1) {
-            break;
-          }
-        }
+        const hasFutureSibling =
+          (futureSiblingMask & (1n << BigInt(d + 1))) !== 0n;
         if (isParent || hasFutureSibling) {
           levels.push({
             level: d,
@@ -263,5 +276,30 @@ export class TimelineIndexComponent {
         style: style,
       } as TimelineIndexViewModel;
     });
+  }
+
+  private buildTreeMetaById(
+    timelines: readonly ReadonlyDomainElement<Timeline>[],
+  ): Map<number, TimelineTreeMeta> {
+    const result = new Map<number, TimelineTreeMeta>();
+    // Bit k is set while a following timeline exists at layer k before any timeline returns above layer k.
+    let activeSiblingMask = 0n;
+    let nextLayer = -1;
+    for (let i = timelines.length - 1; i >= 0; i--) {
+      const timeline = timelines[i];
+      const layer = timeline.layer;
+      result.set(timeline.id, {
+        isNextChildren: nextLayer > layer,
+        isLastChild: nextLayer < layer,
+        futureSiblingMask: activeSiblingMask,
+      });
+      if (layer >= 0) {
+        const keepMask = (1n << BigInt(layer + 1)) - 1n;
+        activeSiblingMask =
+          (activeSiblingMask & keepMask) | (1n << BigInt(layer));
+      }
+      nextLayer = layer;
+    }
+    return result;
   }
 }

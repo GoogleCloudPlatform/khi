@@ -100,6 +100,7 @@
         <khi-timeline-index
           class="index-content"
           [timelines]="visibleTimelines()"
+          [allTimelines]="timelines()"
           [collapsedTimelineIds]="collapsedTimelineIds()"
           [rowRightInsets]="rowRightInsets()"
           [staticExport]="staticExport()"
@@ -225,6 +226,7 @@
           <khi-timeline-index
             class="index-content"
             [timelines]="stickyTimelines()"
+            [allTimelines]="timelines()"
             [collapsedTimelineIds]="collapsedTimelineIds()"
             [rowRightInsets]="rowRightInsets()"
             [staticExport]="staticExport()"
