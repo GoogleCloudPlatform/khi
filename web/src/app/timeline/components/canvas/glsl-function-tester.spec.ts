@@ -211,7 +211,7 @@ describe('GLSLFunctionTester', () => {
       it('correctly reads selectedLogIndex and viewport values from ViewState block', async () => {
         const gl = tester.gl;
         const uboBuffer = gl.createBuffer()!;
-        const source = new ArrayBuffer(32);
+        const source = new ArrayBuffer(48);
         const floatView = new Float32Array(source);
         const uintView = new Uint32Array(source);
 
@@ -229,6 +229,12 @@ describe('GLSLFunctionTester', () => {
         uintView[6] = 12345;
         // padding -> offset 28
         uintView[7] = 0;
+        // visibleViewportXRangePx: vec2(100.0, 700.0) -> offset 32
+        floatView[8] = 100.0;
+        floatView[9] = 700.0;
+        // padding2 -> offset 40
+        floatView[10] = 0.0;
+        floatView[11] = 0.0;
 
         gl.bindBuffer(gl.UNIFORM_BUFFER, uboBuffer);
         gl.bufferData(gl.UNIFORM_BUFFER, source, gl.STATIC_DRAW);

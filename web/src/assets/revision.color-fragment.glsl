@@ -5,6 +5,10 @@ precision highp int;
 #define MAX_REVISION_INDEX_DIGITS 5
 // Matches distanceField.distanceRange emitted by scripts/msdf-generator/index.js.
 #define MSDF_PIXEL_RANGE 4.0
+// Minimum clearance in logical pixels kept beside sticky labels before hiding them.
+#define LABEL_MIN_GAP_PX 4.0
+// Width span in logical pixels over which sticky digits and icons smoothly fade out.
+#define LABEL_FADE_RANGE_PX 8.0
 
 #include "shared.glsl"
 #include "revision.shared.glsl"
@@ -13,6 +17,7 @@ flat in RevisionModel revisionModel;
 in vec2 uv;
 in vec2 revisionScreenSize;
 flat in vec2 revisionClippedStripeOffsetsPx;
+flat in vec2 revisionVisibleRangePx;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -101,55 +106,63 @@ float maskUVIn01(vec2 uv){
   return minMask.x * minMask.y * maxMask.x * maxMask.y;
 }
 
-// Renders the revision index text.
+// Renders the revision index text pinned to the visible right edge of the revision.
 // Returns a vec2 where:
-// x: Accumulate alpha of the text.
-// y: Remaining X space ratio (used to determine if there is enough space for the icon).
-vec2 revisionIndexFontAlphaAndRemainingXRatio(){
-  float alpha = .0;
-  // Start rendering from the top-right corner.
-  vec2 screenPosition = vec2(1. - uv.x,uv.y) * revisionScreenSize;
-  vec2 screenPositionFromFontRightBottom = screenPosition - rls.fontPaddingInPx;
+// x: Faded alpha coverage of the index digits.
+// y: Remaining visible logical pixel width to the left of the rendered digits.
+vec2 revisionIndexFontAlphaAndRemainingXPx(float viewportXPx, float localYPx, float visibleWidthPx){
+  float alpha = 0.0;
+  vec2 screenPositionFromRight = vec2(revisionVisibleRangePx.y - viewportXPx, localYPx);
+  vec2 screenPositionFromFontRightBottom = screenPositionFromRight - rls.fontPaddingInPx;
   uint revisionIndex = revisionModel.revisionIndex;
-  float remainingX = revisionScreenSize.x - rls.fontPaddingInPx.x;
-  
-  // Iterate through digits of the revision index.
+  float textWidthPx = 0.0;
+
+  // Iterate through digits of the revision index from right to left.
   for(int i = 0; i < MAX_REVISION_INDEX_DIGITS; i++){
-    uint digit = revisionIndex % uint(10);
+    uint digit = revisionIndex % 10u;
     float fontAspectRatio = numberMSDFAtlasParam.digitUVs[digit].z / numberMSDFAtlasParam.digitUVs[digit].w;
-    vec2 fontOffset = vec2(rls.fontPaddingInPx.x, rls.fontPaddingInPx.y + rls.fontStepInPx * float(i));
-    vec2 localFontUV = screenPositionFromFontRightBottom / (vec2(rls.fontSizeInPx * fontAspectRatio, rls.fontSizeInPx));
-    localFontUV.x = 1. - localFontUV.x;
-    
+    float glyphWidthPx = rls.fontSizeInPx * fontAspectRatio;
+    vec2 localFontUV = screenPositionFromFontRightBottom / vec2(glyphWidthPx, rls.fontSizeInPx);
+    localFontUV.x = 1.0 - localFontUV.x;
+
     // Accumulate alpha for the current digit.
     alpha += numberGlyphAlpha(localFontUV, int(digit), rls.fontThicknessBySelectionType[revisionModel.selectionStatus]) * maskUVIn01(localFontUV);
-    
+    textWidthPx = max(textWidthPx, float(i) * rls.fontStepInPx + glyphWidthPx);
+
     screenPositionFromFontRightBottom.x -= rls.fontStepInPx;
-    remainingX -= rls.fontStepInPx;
-    revisionIndex /= uint(10);
-    if(revisionIndex == uint(0)){
+    revisionIndex /= 10u;
+    if(revisionIndex == 0u){
       break;
     }
   }
-  return vec2(alpha, remainingX / revisionScreenSize.x);
+  float minFontWidthPx = rls.fontPaddingInPx.x + textWidthPx + LABEL_MIN_GAP_PX;
+  float fontVisibility = smoothstep(minFontWidthPx, minFontWidthPx + LABEL_FADE_RANGE_PX, visibleWidthPx);
+  float remainingLeftPx = visibleWidthPx - rls.fontPaddingInPx.x - textWidthPx;
+  return vec2(alpha * fontVisibility, remainingLeftPx);
 }
 
-// Renders the revision state icon on the left side.
-float revisionIconAlpha(){
-  vec2 screenPositionRelativeToLeftRevision = uv * revisionScreenSize;
-  vec2 screenPositionRelativeToIconLeft = screenPositionRelativeToLeftRevision - rls.iconPaddingInPx;
-  float iconAspectRatio = revisionModel.iconUVSize.z / revisionModel.iconUVSize.w;
-  vec2 iconUV = screenPositionRelativeToIconLeft / vec2(rls.iconSizeInPx * iconAspectRatio, rls.iconSizeInPx);
-  return iconGlyphAlpha(iconUV, revisionModel.iconUVSize, rls.iconThicknessBySelectionType[revisionModel.selectionStatus]) * maskUVIn01(iconUV);
+// Renders the revision state icon pinned to the visible left edge when space remains beside the index.
+float revisionIconAlpha(float viewportXPx, float localYPx, float remainingLeftPx){
+  if(revisionModel.iconUVSize.z <= 0.0 || revisionModel.iconUVSize.w <= 0.0){
+    return 0.0;
+  }
+  vec2 screenPositionFromIconLeft = vec2(viewportXPx - revisionVisibleRangePx.x, localYPx) - rls.iconPaddingInPx;
+  float iconWidthPx = rls.iconSizeInPx * (revisionModel.iconUVSize.z / revisionModel.iconUVSize.w);
+  float minIconSpacePx = rls.iconPaddingInPx.x + iconWidthPx + LABEL_MIN_GAP_PX;
+  float iconVisibility = smoothstep(minIconSpacePx, minIconSpacePx + LABEL_FADE_RANGE_PX, remainingLeftPx);
+  vec2 iconUV = screenPositionFromIconLeft / vec2(iconWidthPx, rls.iconSizeInPx);
+  return iconGlyphAlpha(iconUV, revisionModel.iconUVSize, rls.iconThicknessBySelectionType[revisionModel.selectionStatus]) * maskUVIn01(iconUV) * iconVisibility;
 }
 
 
 void main(){
-  // 1. Render Text and Icon
-  vec2 fontAlphaAndRemainingX = revisionIndexFontAlphaAndRemainingXRatio();
+  // 1. Render sticky text and icon anchored to the visible horizontal span.
+  float viewportXPx = gl_FragCoord.x / max(vs.devicePixelRatio, 1e-6);
+  float localYPx = uv.y * revisionScreenSize.y;
+  float visibleWidthPx = revisionVisibleRangePx.y - revisionVisibleRangePx.x;
+  vec2 fontAlphaAndRemainingX = revisionIndexFontAlphaAndRemainingXPx(viewportXPx, localYPx, visibleWidthPx);
   float fontAlpha = fontAlphaAndRemainingX.x;
-  // Only render icon if there is enough space (based on remaining X from text).
-  float iconAlpha = revisionIconAlpha() * step(0.5,fontAlphaAndRemainingX.y);
+  float iconAlpha = revisionIconAlpha(viewportXPx, localYPx, fontAlphaAndRemainingX.y);
   
   // 2. Compute stripe patterns and state borders.
   // Use a neutral focus ring with an inner hairline for selection so state hues remain legible without loud accent colors.
@@ -182,7 +195,9 @@ void main(){
   vec3 colorWithBorder = mix(baseColor, baseColor * 0.76, hoverBorderAlpha);
   colorWithBorder = mix(colorWithBorder, selectionInnerLineColor, selectionInnerAlpha);
   colorWithBorder = mix(colorWithBorder, selectionFocusColor, selectionOuterAlpha);
-  fragColor.rgb = mix(colorWithBorder, baseColor * (0.6 - isSelected * 0.15), glyphAlpha);
-  fragColor.a = mix(baseAlpha, 1.0, darkAlpha) * mix(0.2, 1.0, float(revisionModel.filterStatus));
+  float filterActive = float(revisionModel.filterStatus);
+  vec3 finalRgb = mix(colorWithBorder, baseColor * (0.6 - isSelected * 0.15), glyphAlpha);
+  fragColor.rgb = adjustSaturation(finalRgb, mix(FILTERED_OUT_SATURATION, 1.0, filterActive));
+  fragColor.a = mix(baseAlpha, 1.0, darkAlpha) * mix(FILTERED_OUT_ALPHA, 1.0, filterActive);
   fragColor.rgb *= fragColor.a;
 }

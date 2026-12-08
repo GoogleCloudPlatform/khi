@@ -209,6 +209,7 @@ export class TimelineFrameComponent implements AfterViewInit {
       this.currentAction = 'moving';
       container.nativeElement.scrollTop = 0;
       container.nativeElement.scrollLeft = targetScrollLeft;
+      this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
       this.viewportScrollTop.set(0);
       this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
         this.currentAction = 'none';
@@ -848,6 +849,10 @@ export class TimelineFrameComponent implements AfterViewInit {
    */
   protected readonly viewportHeight = signal(0);
   /**
+   * The actual horizontal scroll position of the scroll container (after browser clamping) in logical pixels.
+   */
+  protected readonly viewportScrollLeft = signal(0);
+  /**
    * The current vertical scroll position of the viewport. Updated by scroll event listener.
    */
   protected readonly viewportScrollTop = signal(0);
@@ -980,6 +985,21 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
+   * Left edge of the actually visible chart viewport in rendered canvas logical pixels.
+   * Derived from the clamped DOM scrollLeft rather than viewportLeftTimeNs so sticky labels stay pinned at scroll boundaries.
+   */
+  protected readonly visibleViewportLeftPx = computed(() => {
+    return this.viewportScrollLeft() - this.contentHorizontalOffset();
+  });
+
+  /**
+   * Non-negative visible width of the chart viewport in logical pixels.
+   */
+  protected readonly visibleViewportWidthPx = computed(() => {
+    return Math.max(0, this.viewportWidth());
+  });
+
+  /**
    * The horizontal offset of the visible content from the left of the container.
    * Used for virtual scrolling translation.
    */
@@ -1080,6 +1100,7 @@ export class TimelineFrameComponent implements AfterViewInit {
           return;
         }
         container.nativeElement.scrollLeft = targetScrollLeft;
+        this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
         if (
           Math.abs(container.nativeElement.scrollLeft - targetScrollLeft) < 1
         ) {
@@ -1288,6 +1309,7 @@ export class TimelineFrameComponent implements AfterViewInit {
           // Update signals inside rendering loop to ensure it runs before the next frame
           this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
             this.indexAreaWidthPixels.set(entry.contentRect.width);
+            this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
           });
         }
       });
@@ -1301,6 +1323,7 @@ export class TimelineFrameComponent implements AfterViewInit {
               entry.contentRect.height - this.HEADER_HEIGHT,
             );
             this.containerWidth.set(entry.contentRect.width);
+            this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
           });
         }
       });
@@ -1328,6 +1351,12 @@ export class TimelineFrameComponent implements AfterViewInit {
       });
 
       const onContainerScroll = () => {
+        this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
+          const actualScrollLeft = container.nativeElement.scrollLeft;
+          if (this.viewportScrollLeft() !== actualScrollLeft) {
+            this.viewportScrollLeft.set(actualScrollLeft);
+          }
+        });
         if (this.shiftStatus() || this.currentAction !== 'none') {
           return;
         }
@@ -1496,6 +1525,7 @@ export class TimelineFrameComponent implements AfterViewInit {
             this.pixelsPerNs(),
           );
         el.scrollLeft = targetScrollLeft;
+        this.viewportScrollLeft.set(el.scrollLeft);
         if (Math.abs(el.scrollLeft - targetScrollLeft) < 1) {
           this.currentScrollEventID++;
           this.currentAction = 'none';

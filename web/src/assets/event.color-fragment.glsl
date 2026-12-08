@@ -56,7 +56,8 @@ void main(){
     selectionBorderAlpha * step(1.5, float(eventModel.selectionStatus)) // Apply selection border if Selected.
   );
 
-  fragColor.rgb = colorWithBorder;
-  fragColor.a = mix(0.9, 1.0, borderAlpha) * mix(0.2, 1.0, float(eventModel.filterStatus)) * outerAlpha;
+  float filterActive = float(eventModel.filterStatus);
+  fragColor.rgb = adjustSaturation(colorWithBorder, mix(FILTERED_OUT_SATURATION, 1.0, filterActive));
+  fragColor.a = mix(0.9, 1.0, borderAlpha) * mix(FILTERED_OUT_ALPHA, 1.0, filterActive) * outerAlpha;
   fragColor.rgb *= fragColor.a; // Canvas expects premultiplied alpha.
 }

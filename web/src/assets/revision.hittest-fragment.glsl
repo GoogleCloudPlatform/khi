@@ -11,6 +11,7 @@ flat in RevisionModel revisionModel;
 in vec2 uv;
 in vec2 revisionScreenSize;
 flat in vec2 revisionClippedStripeOffsetsPx;
+flat in vec2 revisionVisibleRangePx;
 
 
 // Output for picking / hit testing.
