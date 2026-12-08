@@ -15,6 +15,7 @@
  */
 
 import {
+  DAY_NS,
   getMinTimeSpanForHistogram,
   getRulerStep,
   getTickTimeNs,
@@ -57,6 +58,17 @@ describe('human-friendly-tick', () => {
       // Should pick 100ms (100_000_000n)
       const step = getRulerStep(1e-6, 75);
       expect(step.low).toBe(100_000_000n);
+    });
+
+    // Selects multi-day tick intervals with weekly multipliers when zoomed out across a full year.
+    it('should select a weekly low tick interval for year-scale zoom levels', () => {
+      const pixelsPerNs = 1248 / Number(DAY_NS * 365n);
+
+      const step = getRulerStep(pixelsPerNs, 10);
+
+      expect(step.low).toBe(7n * DAY_NS);
+      expect(step.middleMultiplier).toBe(2n);
+      expect(step.highMultiplier).toBe(4n);
     });
   });
 

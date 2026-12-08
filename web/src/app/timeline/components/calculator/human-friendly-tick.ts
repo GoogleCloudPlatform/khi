@@ -73,7 +73,8 @@ const SEC = 1000n * MS;
 const MIN = 60n * SEC;
 const HOUR = 60n * MIN;
 
-const DAY = 24n * HOUR;
+/** Duration of one fixed 24-hour day in nanoseconds. */
+export const DAY_NS = 24n * HOUR;
 
 const HUMAN_FRIENDLY_STEPS: HumanFriendlyStep[] = [
   // ms
@@ -142,7 +143,27 @@ const HUMAN_FRIENDLY_STEPS: HumanFriendlyStep[] = [
     labelConverter: formatHHMM,
     minimumTimeLabelSpaceInPx: 200,
   },
-  { ns: 1n * DAY, labelConverter: formatHHMM, minimumTimeLabelSpaceInPx: 200 },
+  {
+    ns: 1n * DAY_NS,
+    labelConverter: formatHHMM,
+    minimumTimeLabelSpaceInPx: 200,
+  },
+  // Each multi-day interval divides the next evenly so RulerStepDefinition multipliers stay integral.
+  {
+    ns: 7n * DAY_NS,
+    labelConverter: formatHHMM,
+    minimumTimeLabelSpaceInPx: 200,
+  },
+  {
+    ns: 14n * DAY_NS,
+    labelConverter: formatHHMM,
+    minimumTimeLabelSpaceInPx: 200,
+  },
+  {
+    ns: 28n * DAY_NS,
+    labelConverter: formatHHMM,
+    minimumTimeLabelSpaceInPx: 200,
+  },
 ];
 
 /**

@@ -16,6 +16,7 @@
 
 import { HistogramCache } from './misc/histogram-cache';
 import {
+  DAY_NS,
   getRulerStep,
   NsTimeToLabelConverter,
 } from './calculator/human-friendly-tick';
@@ -189,6 +190,7 @@ export class RulerViewModelBuilder {
     const timeLabels = this.generateTimeLabels(
       leftEdgeTimeNs,
       tickTimeNs,
+      step.highMultiplier,
       pixelsPerNs,
       timezoneShiftHours,
       ticks,
@@ -212,6 +214,7 @@ export class RulerViewModelBuilder {
   private generateTimeLabels(
     leftEdgeTimeNs: bigint,
     windowTimeNs: bigint,
+    highMultiplier: bigint,
     pixelsPerNs: number,
     timezoneShiftHours: number,
     ticks: RulerTickViewModel[],
@@ -242,9 +245,15 @@ export class RulerViewModelBuilder {
     );
     const decimateRatio = BigInt(
       Math.max(1, Math.ceil(Math.log2(labels.length / maxLabelCount))),
-    ); // 2^decimateRatio is the ratio to decimate
+    );
+    const stride =
+      labels.length > 2 ? labelIndices[1] - labelIndices[0] : highMultiplier;
+    // Omit time-of-day badges once labeled ticks are at least a full day apart because dates carry the axis cadence
+    // and sub-day text would only repeat or drift across non-UTC offsets.
+    if (stride * decimateRatio * windowTimeNs >= DAY_NS) {
+      return [];
+    }
     if (labels.length > 2) {
-      const stride = labelIndices[1] - labelIndices[0];
       labels = labels.filter(
         (_, index) => labelIndices[index] % (stride * decimateRatio) === 0n,
       );

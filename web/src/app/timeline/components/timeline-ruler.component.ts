@@ -36,7 +36,12 @@ import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registrati
 import { RenderingLoopManager } from './canvas/rendering-loop-manager';
 import { TimelineRulerViewModel } from './timeline-ruler.viewmodel';
 import { TimelineRulerStyle } from 'src/app/timeline/components/style-model';
-import { calculateDateLabels } from './calculator/date-label-calculator';
+import {
+  BOUNDARY_DATE_LABEL_HALF_WIDTH_PX,
+  calculateDateLabels,
+  DateLabelKind,
+  SINGLE_DATE_LABEL_WIDTH_PX,
+} from 'src/app/timeline/components/calculator/date-label-calculator';
 import {
   TimeRangeDragMode,
   TimeRangeNs,
@@ -57,6 +62,7 @@ import {
   styleUrls: ['./timeline-ruler.component.scss'],
 })
 export class TimelineRulerComponent implements AfterViewInit {
+  protected readonly DateLabelKind = DateLabelKind;
   protected readonly TimeRangeDragMode = TimeRangeDragMode;
 
   private readonly container =
@@ -201,12 +207,18 @@ export class TimelineRulerComponent implements AfterViewInit {
       Number(this.viewportLeftTimeNs() - this.leftEdgeTime()) *
       this.pixelsPerNs();
     const visibleEndPx = visibleStartPx + this.viewportWidthPx();
-    const dateHalfWidthPx = 88;
-    return labels.filter(
-      (label) =>
-        label.offsetX >= visibleStartPx + dateHalfWidthPx &&
-        label.offsetX <= visibleEndPx - dateHalfWidthPx,
-    );
+    return labels.filter((label) => {
+      if (label.kind === DateLabelKind.Single) {
+        return (
+          label.offsetX >= visibleStartPx &&
+          label.offsetX <= visibleEndPx - SINGLE_DATE_LABEL_WIDTH_PX
+        );
+      }
+      return (
+        label.offsetX >= visibleStartPx + BOUNDARY_DATE_LABEL_HALF_WIDTH_PX &&
+        label.offsetX <= visibleEndPx - BOUNDARY_DATE_LABEL_HALF_WIDTH_PX
+      );
+    });
   });
 
   /**

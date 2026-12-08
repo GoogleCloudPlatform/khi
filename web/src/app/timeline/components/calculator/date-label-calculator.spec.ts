@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { calculateDateLabels } from './date-label-calculator';
+import { calculateDateLabels, DateLabelKind } from './date-label-calculator';
 
 describe('calculateDateLabels', () => {
   const DAY_NS = 24n * 60n * 60n * 1_000_000_000n;
@@ -97,5 +97,141 @@ describe('calculateDateLabels', () => {
     expect(labels[1].labelLeft).toBe('2026/03/11');
     expect(labels[1].labelRight).toBe('2026/03/12');
     expect(labels[1].offsetX).toBe(Number(expectedOffsetTimeNs) * pixelsPerNs);
+  });
+
+  // Switches from paired boundary labels to single daily labels when one day fits a single badge but not a pair.
+  it('should emit single daily labels when day width is between 120px and 210px', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const pixelsPerNs = 160 / Number(DAY_NS);
+
+    const labels = calculateDateLabels(
+      leftEdgeTimeNs,
+      DAY_NS * 3n,
+      pixelsPerNs,
+      0,
+    );
+
+    expect(labels.map((label) => label.kind)).toEqual([
+      DateLabelKind.Single,
+      DateLabelKind.Single,
+      DateLabelKind.Single,
+      DateLabelKind.Single,
+    ]);
+    expect(labels.map((label) => label.labelLeft)).toEqual(['', '', '', '']);
+    expect(labels.map((label) => label.labelRight)).toEqual([
+      '2026/01/01',
+      '2026/01/02',
+      '2026/01/03',
+      '2026/01/04',
+    ]);
+  });
+
+  // Decimates labels across multi-week and multi-month spans so consecutive dates keep at least 120px spacing.
+  it('should space single labels by at least 120px across long durations', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const spansInDays = [7, 14, 30, 90, 180, 365, 1825];
+
+    for (const days of spansInDays) {
+      const durationNs = DAY_NS * BigInt(days);
+      const pixelsPerNs = 1200 / Number(durationNs);
+      const labels = calculateDateLabels(
+        leftEdgeTimeNs,
+        durationNs,
+        pixelsPerNs,
+        0,
+      );
+
+      expect(labels.length).toBeGreaterThan(1);
+      for (let i = 1; i < labels.length; i++) {
+        expect(
+          labels[i].offsetX - labels[i - 1].offsetX,
+        ).toBeGreaterThanOrEqual(119.9);
+      }
+    }
+  });
+
+  // Aligns 7-day cadence markers to local Monday midnights independent of the viewport start day.
+  it('should align weekly labels to Monday boundaries', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const pixelsPerNs = 20 / Number(DAY_NS);
+
+    const labels = calculateDateLabels(
+      leftEdgeTimeNs,
+      DAY_NS * 21n,
+      pixelsPerNs,
+      0,
+    );
+
+    expect(labels.map((label) => label.labelRight)).toEqual([
+      '2025/12/29',
+      '2026/01/05',
+      '2026/01/12',
+      '2026/01/19',
+    ]);
+  });
+
+  // Aligns annual-scale ranges to two-month calendar boundaries starting on the first of the month.
+  it('should select calendar month boundaries on year-long spans with timezone offset', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const pixelsPerNs = 1248 / Number(DAY_NS * 365n);
+    const jstShiftHours = 9;
+
+    const labels = calculateDateLabels(
+      leftEdgeTimeNs,
+      DAY_NS * 180n,
+      pixelsPerNs,
+      jstShiftHours,
+    );
+
+    expect(labels.map((label) => label.labelRight)).toEqual([
+      '2026/01/01',
+      '2026/03/01',
+      '2026/05/01',
+    ]);
+    const expectedMarchMidnightNs =
+      BigInt(Date.parse('2026-02-28T15:00:00Z')) * 1_000_000n;
+    expect(labels[1].offsetX).toBeCloseTo(
+      Number(expectedMarchMidnightNs - leftEdgeTimeNs) * pixelsPerNs,
+    );
+  });
+
+  // Keeps chosen boundary dates identical when panning within the same zoom scale.
+  it('should anchor decimated dates globally while panning horizontally', () => {
+    const baseLeftNs = BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const shiftedLeftNs = baseLeftNs + DAY_NS + DAY_NS / 3n;
+    const pixelsPerNs = 40 / Number(DAY_NS);
+
+    const initialDates = calculateDateLabels(
+      baseLeftNs,
+      DAY_NS * 12n,
+      pixelsPerNs,
+      0,
+    ).map((label) => label.labelRight);
+    const shiftedDates = calculateDateLabels(
+      shiftedLeftNs,
+      DAY_NS * 12n,
+      pixelsPerNs,
+      0,
+    ).map((label) => label.labelRight);
+
+    const sharedInitial = initialDates.filter((date) =>
+      shiftedDates.includes(date),
+    );
+    expect(sharedInitial.length).toBeGreaterThanOrEqual(4);
+    expect(shiftedDates.slice(0, sharedInitial.length)).toEqual(sharedInitial);
+  });
+
+  // Returns an empty array instead of looping when zoom scale or duration is non-positive.
+  it('should return an empty list for degenerate scale or negative duration', () => {
+    const leftEdgeTimeNs =
+      BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+
+    expect(calculateDateLabels(leftEdgeTimeNs, DAY_NS, 0, 0)).toEqual([]);
+    expect(calculateDateLabels(leftEdgeTimeNs, DAY_NS, -1, 0)).toEqual([]);
+    expect(calculateDateLabels(leftEdgeTimeNs, -1n, 1e-6, 0)).toEqual([]);
   });
 });
