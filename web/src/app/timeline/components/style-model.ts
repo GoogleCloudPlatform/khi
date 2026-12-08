@@ -277,8 +277,8 @@ export function getRevisionStyleForHeight(
     fontSizeInPx,
     fontThicknessBySelectionType: {
       [TimelineChartItemHighlightType.None]: 0.7,
-      [TimelineChartItemHighlightType.Selected]: 0.4,
-      [TimelineChartItemHighlightType.Hovered]: 0.2,
+      [TimelineChartItemHighlightType.Selected]: 0.2,
+      [TimelineChartItemHighlightType.Hovered]: 0.4,
     },
     iconSizeInPx,
     iconPaddingInPx,

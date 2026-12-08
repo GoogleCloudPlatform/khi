@@ -46,7 +46,7 @@ mat3 genTranslationScaleMatrixAffineSpace2D(vec2 translation,vec2 scale){
 
 // Maps selection state (0=None, 1=Hover, 2=Selected) to depth priority.
 // Selected items should be rendered on top.
-const uint SELECTION_STATE_TO_DEPTH_PRIORITY[3] = uint[](0u,2u,1u);
+const uint SELECTION_STATE_TO_DEPTH_PRIORITY[3] = uint[](0u, 1u, 2u);
 
 void main(){
   // 1. Generate local quad geometry
@@ -92,7 +92,7 @@ void main(){
   // Importance criteria 1: active > filtered out
   // Importance criteria 2: Selected > Hover > None
   // Importance criteria 3: severity (higher severity -> closer to camera)
-  // baseOffset ensures these events are rendered behind other UI elements (like revisions on Z=0).
+  // baseOffset ensures these events are rendered in front of revisions (Z in [-0.12, 0.0]).
   float baseOffset = -0.5;
   float filterPriority = - 0.1 * float(eventModel.filterStatus);
   float selectionPriority = - 0.01 * float(SELECTION_STATE_TO_DEPTH_PRIORITY[eventModel.selectionStatus]);

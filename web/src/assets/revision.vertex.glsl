@@ -19,7 +19,7 @@ uniform highp usampler2D u_highlightBitset;
 out vec2 uv;                // UV coordinates for the quad (0.0 to 1.0).
 out vec2 revisionScreenSize; // The dimensions of the revision box in pixels.
 flat out RevisionModel revisionModel; // The revision data model passed to fragment shader.
-flat out float revisionClippedOffsetPx; // The clipped left edge offset of the revision in screen pixels.
+flat out vec2 revisionClippedStripeOffsetsPx; // Clipped left-edge offsets modulo stripe pitches: x=border, y=body.
 
 // Generates the position of the vertex based on gl_VertexID.
 vec4 genQuadPosition(){
@@ -85,8 +85,11 @@ void main(){
   revisionScreenSize = vec2(durationXScreen, targetHeight);
   ivec2 clippedDiffTime = ivec2(cappedTime.xy - time.xy);
   float rawOffset = (float(clippedDiffTime.x) * 1e+3 + float(clippedDiffTime.y) * 1e-6) * vs.pixelsPerMs;
-  revisionClippedOffsetPx = mod(rawOffset, rls.borderStripePitch);
+  revisionClippedStripeOffsetsPx = vec2(mod(rawOffset, rls.borderStripePitch), mod(rawOffset, rls.bodyStripePitch));
   
-  // Z=0.0 is the default depth for revisions.
+  // Layer active, selected, and hovered revisions ahead of neighbors while staying behind events (Z <= -0.5).
+  float filterPriority = -0.1 * float(revisionModel.filterStatus);
+  float selectionPriority = -0.01 * float(revisionModel.selectionStatus);
+  pos.z = filterPriority + selectionPriority;
   gl_Position = pos;
 }

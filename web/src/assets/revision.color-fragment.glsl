@@ -10,7 +10,7 @@ precision highp int;
 flat in RevisionModel revisionModel;
 in vec2 uv;
 in vec2 revisionScreenSize;
-flat in float revisionClippedOffsetPx;
+flat in vec2 revisionClippedStripeOffsetsPx;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -50,10 +50,17 @@ float isBorder(float borderThickness){
   return max(isBorderByAxis.x, isBorderByAxis.y);
 }
 
+// Returns 1.0 when the pixel lies within [innerStartPx, outerEndPx) of any box edge in logical pixels.
+float isUniformEdgeBand(float innerStartPx, float outerEndPx){
+  vec2 distPx = min(uv, 1.0 - uv) * revisionScreenSize;
+  float edge = max(min(distPx.x, distPx.y), 0.0);
+  return step(innerStartPx, edge) * (1.0 - step(outerEndPx, edge));
+}
+
 // Generates a boolean value for a diagonal stripe pattern.
 float stripePattern(float pitch){
   vec2 revisionRelativeUV = uv * revisionScreenSize;
-  float diagonalVal = revisionRelativeUV.x + revisionRelativeUV.y;
+  float diagonalVal = revisionClippedStripeOffsetsPx.y + revisionRelativeUV.x + revisionRelativeUV.y;
   float stripeVal = mod(diagonalVal, pitch);
   return step(stripeVal, pitch / 2.0);
 }
@@ -65,7 +72,7 @@ float borderStripePattern(float pitch){
 
   float isVerticalEdge = step(distFromEdge.x, distFromEdge.y);
 
-  float posAlongBorder = mix(revisionClippedOffsetPx + revisionRelativeUV.x, revisionRelativeUV.y, isVerticalEdge);
+  float posAlongBorder = mix(revisionClippedStripeOffsetsPx.x + revisionRelativeUV.x, revisionRelativeUV.y, isVerticalEdge);
 
   float stripeVal = mod(posAlongBorder, pitch);
   return step(stripeVal, pitch / 2.0);
@@ -129,22 +136,36 @@ void main(){
   // Only render icon if there is enough space (based on remaining X from text).
   float iconAlpha = revisionIconAlpha() * step(0.5,fontAlphaAndRemainingX.y);
   
-  // 2. Compute stripe patterns
+  // 2. Compute stripe patterns and state borders.
+  // Use a neutral focus ring with an inner hairline for selection so state hues remain legible without loud accent colors.
+  const vec3 selectionFocusColor = vec3(0.14, 0.16, 0.19);
+  const vec3 selectionInnerLineColor = vec3(0.98);
   float borderStripeAlpha = mix(1.0, borderStripePattern(rls.borderStripePitch), float(revisionModel.borderStripePatten));
   float bodyStripeAlpha = mix(1.0, stripePattern(rls.bodyStripePitch), float(revisionModel.bodyStripePattern));
-  float isSelected = step(1.5,float(revisionModel.selectionStatus));
+  float isSelected = step(1.5, float(revisionModel.selectionStatus));
   float isHovered = step(0.5, float(revisionModel.selectionStatus)) * (1.0 - isSelected);
-  float borderScale = 1.0 + isSelected * 0.5 + isHovered * 0.1;
-  float borderAlpha = isBorder(rls.borderThickness * borderScale) * borderStripeAlpha;
-  float alphaScale = 1.0 + isSelected * 0.3 + isHovered * 0.1;
-  float baseAlpha = revisionModel.alphaTransparency * alphaScale * mix(0.5, 1.0, bodyStripeAlpha);
+  float isUnselected = 1.0 - max(isSelected, isHovered);
+  float hasRoomForInnerLine = step(8.0, min(revisionScreenSize.x, revisionScreenSize.y));
+  float normalBorderAlpha = isBorder(rls.borderThickness) * borderStripeAlpha * isUnselected;
+  float hoverBorderAlpha = isBorder(rls.borderThickness * 1.05) * borderStripeAlpha * isHovered;
+  float selectionOuterAlpha = isUniformEdgeBand(0.0, 1.5) * isSelected;
+  float selectionInnerAlpha = isUniformEdgeBand(1.5, 2.5) * isSelected * hasRoomForInnerLine;
+  float alphaScale = 1.0 + isSelected * 0.40 + isHovered * 0.25;
+  float baseAlpha = min(0.85, revisionModel.alphaTransparency * alphaScale) * mix(0.5, 1.0, bodyStripeAlpha);
 
-  // 3. Combine Alphas for "Dark" elements (Text, Icon, Border)
-  float darkAlpha = max(fontAlpha, max(iconAlpha, borderAlpha));
-  
-  // 4. Compose Final Color
+  // 3. Combine opaque element coverage (text, icon, and borders).
+  float glyphAlpha = clamp(max(fontAlpha, iconAlpha), 0.0, 1.0);
+  float darkAlpha = max(
+    glyphAlpha,
+    max(normalBorderAlpha, max(hoverBorderAlpha, max(selectionOuterAlpha, selectionInnerAlpha * 0.95)))
+  );
+
+  // 4. Compose final premultiplied color.
   vec3 baseColor = revisionModel.baseColor.rgb;
-  fragColor.rgb = mix(baseColor, baseColor * 0.6, max(fontAlpha, iconAlpha)); // Darken text and icon
+  vec3 colorWithBorder = mix(baseColor, baseColor * 0.76, hoverBorderAlpha);
+  colorWithBorder = mix(colorWithBorder, selectionInnerLineColor, selectionInnerAlpha);
+  colorWithBorder = mix(colorWithBorder, selectionFocusColor, selectionOuterAlpha);
+  fragColor.rgb = mix(colorWithBorder, baseColor * (0.6 - isSelected * 0.15), glyphAlpha);
   fragColor.a = mix(baseAlpha, 1.0, darkAlpha) * mix(0.2, 1.0, float(revisionModel.filterStatus));
-  fragColor.rgb *= fragColor.a; // Pre-multiplied alpha
+  fragColor.rgb *= fragColor.a;
 }
