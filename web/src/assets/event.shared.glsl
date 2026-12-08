@@ -34,3 +34,8 @@ struct EventModel{
   uint selectionStatus;   // Selection state: 0=None, 1=Hover, 2=Selected.
   uint filterStatus;      // Filter state: 0 = filtered out, 1 = non filtered.
 };
+
+// Computes the perpendicular signed distance in logical pixels from the 45-degree diamond edge (negative inside).
+float diamondSignedDistancePx(vec2 localPx, float eventScreenSize){
+  return (abs(localPx.x) + abs(localPx.y) - eventScreenSize * 0.5) / SQRT2;
+}

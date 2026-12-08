@@ -14,8 +14,8 @@ uniform highp usampler2D u_filterBitset;
 uniform highp usampler2D u_highlightBitset;
 
 // Outputs to the fragment shader.
-out vec2 uv;                // UV coordinates for the quad (0.0 to 1.0).
-out vec2 uvAfterRotation;   // UV coordinates after 45-degree rotation (used for diamond shape).
+out vec2 localPx;           // Offset from the diamond center in logical pixels.
+out vec2 uvAfterRotation;   // Normalized coordinates aligned with the unrotated screen axes (0.0 to 1.0 across eventScreenSize).
 out float eventScreenSize;  // The size of the event in screen pixels.
 flat out EventModel eventModel; // The event data model passed to fragment shader.
 
@@ -26,13 +26,6 @@ vec4 genQuadPosition(){
   float y = float((gl_VertexID >> 1) & 1);
 
   return vec4(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
-}
-
-// Generates a 2D rotation matrix for the given angle.
-mat2 genRotationMatrix2D(float angle){
-  float c = cos(angle);
-  float s = sin(angle);
-  return mat2(c, -s, s, c);
 }
 
 // Generates a 2D affine transformation matrix for translation and scaling.
@@ -49,15 +42,10 @@ mat3 genTranslationScaleMatrixAffineSpace2D(vec2 translation,vec2 scale){
 const uint SELECTION_STATE_TO_DEPTH_PRIORITY[3] = uint[](0u, 2u, 1u);
 
 void main(){
-  // 1. Generate local quad geometry
+  // 1. Generate an unrotated local quad; fragment shaders evaluate the exact diamond SDF.
   vec4 pos = genQuadPosition();
-  uv = pos.xy * 0.5 + 0.5;
 
-  // 2. Rotate the quad by 45 degrees to create a diamond shape
-  pos.xy = genRotationMatrix2D(PI / 4.0) * pos.xy / SQRT2;
-  uvAfterRotation = pos.xy * 0.5 + 0.5;
-
-  // 3. Compute dynamic selection and filter states
+  // 2. Compute dynamic selection and filter states.
   uint logIndex = intStaticMeta.z;
   uint logId = intStaticMeta.w;
 
@@ -73,10 +61,14 @@ void main(){
   eventModel.selectionStatus = selectionStatus;
   eventModel.filterStatus = filterStatus;
 
-  // 5. Calculate the screen size of the event
+  // 4. Calculate the screen size and pad the quad so outer SDF antialiasing does not clip at polygon edges.
   // If the event is not selected/hovered (selectionStatus < 0.5), it is slightly smaller.
-  eventScreenSize = els.timelineHeight - 2.0 * els.verticalPadding * mix(1.0,0.7, step(0.5, float(eventModel.selectionStatus)));
-  vec2 scale = vec2(eventScreenSize) / vec2(vs.canvasResolution.x,els.timelineHeight);
+  eventScreenSize = els.timelineHeight - 2.0 * els.verticalPadding * mix(1.0, 0.7, step(0.5, float(eventModel.selectionStatus)));
+  float aaPadPx = 1.5 / max(vs.devicePixelRatio, 1.0);
+  float paddedSize = eventScreenSize + 2.0 * aaPadPx;
+  localPx = pos.xy * (paddedSize * 0.5);
+  uvAfterRotation = localPx / max(eventScreenSize, 1e-6) + 0.5;
+  vec2 scale = vec2(paddedSize) / vec2(vs.canvasResolution.x, els.timelineHeight);
 
   // 6. Calculate the position of the event on the timeline
   ivec2 leftEdgeRelativeTime = ivec2(time.xy - vs.leftEdgeTime);
