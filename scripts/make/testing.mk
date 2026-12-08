@@ -64,8 +64,11 @@ coverage-web-container: build-builder ## Run frontend tests and generate coverag
 		$(BUILDER_IMAGE) \
 		make coverage-web USE_CONTAINER=false
 
+# Pre-populate the on-demand covdata tool before concurrent `go test -cover ./...`
+# to avoid intermittent ETXTBSY failures (https://github.com/golang/go/issues/78204).
 .PHONY: coverage-go
 coverage-go: $(GENERATE_BACKEND_DUMMY) $(BACKEND_TEST_SRCS) $(FRONTEND_ARTIFACT_FILES_DUMMY)## Run backend tests and generate coverage report
+	go tool -n covdata >/dev/null
 	KHI_SKIP_CLOUD_LOGGING=true go test -cover ./... -coverprofile=./go-cover.output
 	go tool cover -html=./go-cover.output -o=go-cover.html
 
