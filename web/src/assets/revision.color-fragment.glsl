@@ -9,6 +9,8 @@ precision highp int;
 #define LABEL_MIN_GAP_PX 4.0
 // Width span in logical pixels over which sticky digits and icons smoothly fade out.
 #define LABEL_FADE_RANGE_PX 8.0
+// Maximum corner radius in logical pixels applied when a revision is wide enough to stay sharp.
+#define CORNER_RADIUS_PX 2.0
 
 #include "shared.glsl"
 #include "revision.shared.glsl"
@@ -55,19 +57,33 @@ float iconGlyphAlpha(vec2 uv, vec4 offsetSizes, float threshold){
   return msdfToAlpha(iconsMSDFTexture, uvInIcon, median(msdf.rgb), threshold);
 }
 
-// Computes antialiased border coverage with 1-physical-pixel edge smoothing.
-float isBorder(float borderThickness, float halfPx){
-  vec2 distPx = max(min(uv, 1.0 - uv) * revisionScreenSize, vec2(0.0));
-  vec2 borderThresholdPx = vec2(borderThickness / 2.0, borderThickness);
-  vec2 isBorderByAxis = vec2(1.0) - smoothstep(borderThresholdPx - vec2(halfPx), borderThresholdPx + vec2(halfPx), distPx);
-  return max(isBorderByAxis.x, isBorderByAxis.y);
+// Computes signed distance in logical pixels to an axis-aligned rounded box spanning [0, sizePx].
+float roundedBoxSignedDistancePx(vec2 localPosPx, vec2 sizePx, float radiusPx){
+  vec2 halfSize = sizePx * 0.5;
+  vec2 q = abs(localPosPx - halfSize) - (halfSize - vec2(radiusPx));
+  return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radiusPx;
 }
 
-// Computes antialiased coverage within thicknessPx of any box edge in logical pixels.
-float isUniformEdgeBorder(float thicknessPx, float halfPx){
-  vec2 distPx = max(min(uv, 1.0 - uv) * revisionScreenSize, vec2(0.0));
-  float edge = min(distPx.x, distPx.y);
-  return 1.0 - smoothstep(thicknessPx - halfPx, thicknessPx + halfPx, edge);
+// Computes antialiased border coverage with 1-physical-pixel edge smoothing aligned to rounded corners.
+float isBorder(vec2 localPosPx, float borderThickness, float cornerRadiusPx, float insetPx, float halfPx){
+  vec2 halfSize = revisionScreenSize * 0.5;
+  vec2 distPx = max(min(localPosPx, revisionScreenSize - localPosPx), vec2(0.0));
+  vec2 borderThresholdPx = vec2(borderThickness * 0.5, borderThickness);
+  vec2 isBorderByAxis = vec2(1.0) - smoothstep(borderThresholdPx - vec2(halfPx), borderThresholdPx + vec2(halfPx), distPx);
+  float axisBorder = max(isBorderByAxis.x, isBorderByAxis.y);
+  vec2 cornerOffset = max(abs(localPosPx - halfSize) - (halfSize - vec2(cornerRadiusPx)), vec2(0.0));
+  if(cornerOffset.x > 0.0 && cornerOffset.y > 0.0){
+    float verticalWeight = cornerOffset.y / (cornerOffset.x + cornerOffset.y);
+    float cornerThresholdPx = mix(borderThickness * 0.5, borderThickness, verticalWeight);
+    float cornerBorder = 1.0 - smoothstep(cornerThresholdPx - halfPx, cornerThresholdPx + halfPx, insetPx);
+    return max(axisBorder, cornerBorder);
+  }
+  return axisBorder;
+}
+
+// Computes antialiased coverage within thicknessPx of the rounded outer silhouette in logical pixels.
+float isUniformEdgeBorder(float insetPx, float thicknessPx, float halfPx){
+  return 1.0 - smoothstep(thicknessPx - halfPx, thicknessPx + halfPx, insetPx);
 }
 
 // Evaluates a continuous 50% duty-cycle stripe antialiased across one physical pixel and damped near Nyquist.
@@ -164,24 +180,53 @@ void main(){
   float fontAlpha = fontAlphaAndRemainingX.x;
   float iconAlpha = revisionIconAlpha(viewportXPx, localYPx, fontAlphaAndRemainingX.y);
   
-  // 2. Compute stripe patterns and state borders.
+  // 2. Compute rounded silhouette, stripe patterns, and state borders.
   // Use a neutral focus ring with an inner hairline for selection so state hues remain legible without loud accent colors.
   const vec3 selectionFocusColor = vec3(0.14, 0.16, 0.19);
   const vec3 selectionInnerLineColor = vec3(0.98);
+  vec2 localPosPx = uv * revisionScreenSize;
   float halfPx = 0.5 / max(vs.devicePixelRatio, 1.0);
+  // Ramp off rounding and inner highlights on narrow bars so thin slivers stay crisp vertical markers.
+  float depthEffectMask = smoothstep(4.0, 10.0, revisionScreenSize.x);
+  float cornerRadiusPx = min(CORNER_RADIUS_PX, min(revisionScreenSize.x, revisionScreenSize.y) * 0.25) * depthEffectMask;
+  float boxSdfPx = roundedBoxSignedDistancePx(localPosPx, revisionScreenSize, cornerRadiusPx);
+  float insetPx = -boxSdfPx;
+  float outerAlpha = 1.0 - smoothstep(-halfPx, halfPx, boxSdfPx);
   float borderStripeAlpha = mix(1.0, borderStripePattern(rls.borderStripePitch, halfPx), float(revisionModel.borderStripePatten));
   float bodyStripeAlpha = mix(1.0, stripePattern(rls.bodyStripePitch, halfPx), float(revisionModel.bodyStripePattern));
   float isSelected = step(1.5, float(revisionModel.selectionStatus));
   float isHovered = step(0.5, float(revisionModel.selectionStatus)) * (1.0 - isSelected);
   float isUnselected = 1.0 - max(isSelected, isHovered);
   float hasRoomForInnerLine = step(8.0, min(revisionScreenSize.x, revisionScreenSize.y));
-  float normalBorderAlpha = isBorder(rls.borderThickness, halfPx) * borderStripeAlpha * isUnselected;
-  float hoverBorderAlpha = isBorder(rls.borderThickness * 1.05, halfPx) * borderStripeAlpha * isHovered;
+  float normalBorderAlpha = isBorder(localPosPx, rls.borderThickness, cornerRadiusPx, insetPx, halfPx) * borderStripeAlpha * isUnselected;
+  float hoverBorderAlpha = isBorder(localPosPx, rls.borderThickness * 1.05, cornerRadiusPx, insetPx, halfPx) * borderStripeAlpha * isHovered;
   // Layer the 2.5px inner hairline region beneath the 1.5px outer ring so antialiased edges meet without baseColor bleed.
-  float selectionOuterAlpha = isUniformEdgeBorder(1.5, halfPx) * isSelected;
-  float selectionInnerAlpha = isUniformEdgeBorder(2.5, halfPx) * isSelected * hasRoomForInnerLine;
+  float selectionOuterAlpha = isUniformEdgeBorder(insetPx, 1.5, halfPx) * isSelected;
+  float selectionInnerAlpha = isUniformEdgeBorder(insetPx, 2.5, halfPx) * isSelected * hasRoomForInnerLine;
   float alphaScale = 1.0 + isSelected * 0.40 + isHovered * 0.25;
   float baseAlpha = min(0.85, revisionModel.alphaTransparency * alphaScale) * mix(0.5, 1.0, bodyStripeAlpha);
+
+  // Compute subtle top-lit inner highlight and bottom/side border shading to separate adjacent revisions.
+  float distFromBottomPx = max(localPosPx.y, 0.0);
+  float distFromTopPx = max(revisionScreenSize.y - localPosPx.y, 0.0);
+  float distFromSidePx = max(min(localPosPx.x, revisionScreenSize.x - localPosPx.x), 0.0);
+  float sideBorderThicknessPx = rls.borderThickness * 0.5;
+  float topBorderEdgePx = mix(rls.borderThickness, rls.borderThickness * 1.05, isHovered);
+  float topHighlightMask =
+    smoothstep(topBorderEdgePx - halfPx, topBorderEdgePx + halfPx, distFromTopPx) *
+    (1.0 - smoothstep(topBorderEdgePx + 1.0 - halfPx, topBorderEdgePx + 1.0 + halfPx, distFromTopPx));
+  float sideInteriorMask = smoothstep(sideBorderThicknessPx, sideBorderThicknessPx + 1.5, distFromSidePx);
+  float topHighlightAlpha =
+    topHighlightMask *
+    sideInteriorMask *
+    depthEffectMask *
+    smoothstep(10.0, 16.0, revisionScreenSize.y) *
+    (1.0 - isSelected);
+  float topRimWeight = 1.0 - smoothstep(rls.borderThickness - halfPx, rls.borderThickness + halfPx, distFromTopPx);
+  float bottomRimWeight = 1.0 - smoothstep(rls.borderThickness - halfPx, rls.borderThickness + halfPx, distFromBottomPx);
+  float sideRimWeight =
+    (1.0 - smoothstep(sideBorderThicknessPx - halfPx, sideBorderThicknessPx + halfPx, distFromSidePx)) *
+    (1.0 - max(topRimWeight, bottomRimWeight));
 
   // 3. Combine opaque element coverage (text, icon, and borders).
   float glyphAlpha = clamp(max(fontAlpha, iconAlpha), 0.0, 1.0);
@@ -191,13 +236,23 @@ void main(){
   );
 
   // 4. Compose final premultiplied color.
+  // Discard outside the rounded silhouette after derivative-based glyph sampling so transparent corners do not occlude depth neighbors.
+  if(outerAlpha <= 0.0){
+    discard;
+  }
   vec3 baseColor = revisionModel.baseColor.rgb;
-  vec3 colorWithBorder = mix(baseColor, baseColor * 0.76, hoverBorderAlpha);
+  vec3 bodyColor = mix(baseColor, vec3(1.0), smoothstep(0.45, 1.0, uv.y) * 0.14);
+  bodyColor *= 1.0 - smoothstep(0.55, 0.0, uv.y) * 0.12;
+  vec3 surfaceColor = mix(bodyColor, vec3(1.0), topHighlightAlpha * 0.45);
+  vec3 normalBorderColor = baseColor * (1.0 - bottomRimWeight * 0.16 - sideRimWeight * 0.12);
+  vec3 colorWithBorder = mix(surfaceColor, normalBorderColor, normalBorderAlpha);
+  colorWithBorder = mix(colorWithBorder, baseColor * 0.76, hoverBorderAlpha);
   colorWithBorder = mix(colorWithBorder, selectionInnerLineColor, selectionInnerAlpha);
   colorWithBorder = mix(colorWithBorder, selectionFocusColor, selectionOuterAlpha);
   float filterActive = float(revisionModel.filterStatus);
   vec3 finalRgb = mix(colorWithBorder, baseColor * (0.6 - isSelected * 0.15), glyphAlpha);
+  float bodyAlpha = max(baseAlpha, topHighlightAlpha * 0.55);
   fragColor.rgb = adjustSaturation(finalRgb, mix(FILTERED_OUT_SATURATION, 1.0, filterActive));
-  fragColor.a = mix(baseAlpha, 1.0, darkAlpha) * mix(FILTERED_OUT_ALPHA, 1.0, filterActive);
+  fragColor.a = mix(bodyAlpha, 1.0, darkAlpha) * mix(FILTERED_OUT_ALPHA, 1.0, filterActive) * outerAlpha;
   fragColor.rgb *= fragColor.a;
 }
