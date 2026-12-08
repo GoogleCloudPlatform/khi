@@ -15,10 +15,7 @@
 FROM golang:1.27-trixie AS golang
 # Pre-build covdata into GOTOOLDIR so concurrent `go test -cover` invocations
 # do not race on Go's on-demand tool cache (https://github.com/golang/go/issues/78204).
-RUN tool_dir="$(go env GOTOOLDIR)" && \
-    if [ ! -x "${tool_dir}/covdata" ]; then \
-      go build -C "$(go env GOROOT)/src/cmd" -o "${tool_dir}/covdata" ./covdata; \
-    fi
+RUN go build -C "$(go env GOROOT)/src/cmd" -o "$(go env GOTOOLDIR)/covdata" ./covdata
 
 FROM node:26-trixie
 
