@@ -35,6 +35,7 @@ import { InternPoolStore } from 'src/app/store/domain/intern-pool-store';
 import { StyleStore } from 'src/app/store/domain/style-store';
 import { generateDefaultRulerStyle } from 'src/app/timeline/components/style-model';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
+import { getMinTimeSpanForHistogram } from './calculator/human-friendly-tick';
 
 @Component({
   selector: 'khi-rendering-loop-starter',
@@ -161,6 +162,7 @@ function generateMockLogs(
   count: number,
   severityRatio: { [severity in MockSeverity]?: number },
   seed = 1,
+  durationNs: bigint = DURATION_NS,
 ): Log[] {
   const random = createSeededRandom(seed);
   const internPool = InternPoolStore.create();
@@ -180,7 +182,7 @@ function generateMockLogs(
 
   const logDataList = [];
   for (let i = 0; i < count; i++) {
-    const offsetNs = BigInt(Math.floor(random() * Number(DURATION_NS)));
+    const offsetNs = BigInt(Math.floor(random() * Number(durationNs)));
     const timeNs = START_TIME_NS + offsetNs;
     const rand = random();
     let severity: MockSeverity = MockSeverity.Info;
@@ -212,34 +214,73 @@ function generateMockLogs(
 function generateViewModel(
   logs: Log[],
   filterLogIds: IdBitset = IdBitset.fromAll(logs.map((l) => l.id)),
+  durationNs: bigint = DURATION_NS,
+  timezoneShiftHours = 0,
 ): TimelineRulerViewModel {
   const calculator = new RulerViewModelBuilder();
   const allLogIds = IdBitset.fromAll(logs.map((l) => l.id));
+  const minBucketTimeNs =
+    durationNs === DURATION_NS
+      ? 1_000_000_000n
+      : getMinTimeSpanForHistogram(
+          10000,
+          START_TIME_NS,
+          START_TIME_NS + durationNs,
+        );
   const allLogsCache = new HistogramCache(
     sharedStyleStore.severities,
     logs,
     allLogIds,
-    1_000_000_000n,
+    minBucketTimeNs,
     START_TIME_NS,
-    START_TIME_NS + DURATION_NS,
-  ); // 1s bucket
+    START_TIME_NS + durationNs,
+  );
   const filteredLogsCache = new HistogramCache(
     sharedStyleStore.severities,
     logs,
     filterLogIds,
-    1_000_000_000n,
+    minBucketTimeNs,
     START_TIME_NS,
-    START_TIME_NS + DURATION_NS,
+    START_TIME_NS + durationNs,
   );
 
   return calculator.generateRulerViewModel(
     START_TIME_NS,
-    VIEWPORT_WIDTH / Number(DURATION_NS), // pixelsPerNs
+    VIEWPORT_WIDTH / Number(durationNs), // pixelsPerNs
     VIEWPORT_WIDTH, // viewportWidth
-    0, // timezoneShiftHours
+    timezoneShiftHours,
     allLogsCache,
     filteredLogsCache,
   );
+}
+
+function createLongRangeStory(days: number, timezoneShiftHours = 0): Story {
+  const durationNs = DURATION_NS * BigInt(days);
+  const logs = generateMockLogs(
+    4000,
+    {
+      [MockSeverity.Unknown]: 1,
+      [MockSeverity.Info]: 4,
+      [MockSeverity.Warning]: 2,
+      [MockSeverity.Error]: 1,
+      [MockSeverity.Fatal]: 1,
+    },
+    days,
+    durationNs,
+  );
+  return {
+    args: {
+      viewModel: generateViewModel(
+        logs,
+        undefined,
+        durationNs,
+        timezoneShiftHours,
+      ),
+      leftEdgeTime: START_TIME_NS,
+      pixelsPerNs: VIEWPORT_WIDTH / Number(durationNs),
+      timezoneShift: timezoneShiftHours,
+    },
+  };
 }
 
 function filterLogs(
@@ -344,3 +385,17 @@ export const WithActiveTimeRange: Story = {
     },
   },
 };
+
+export const ThreeDays: Story = createLongRangeStory(3);
+
+export const SevenDays: Story = createLongRangeStory(7);
+
+export const FourteenDays: Story = createLongRangeStory(14);
+
+export const ThirtyDays: Story = createLongRangeStory(30);
+
+export const ThirtyDaysJST: Story = createLongRangeStory(30, 9);
+
+export const NinetyDays: Story = createLongRangeStory(90);
+
+export const OneYear: Story = createLongRangeStory(365);

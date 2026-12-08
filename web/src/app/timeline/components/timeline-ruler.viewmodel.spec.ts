@@ -15,6 +15,7 @@
  */
 
 import { RulerViewModelBuilder } from './timeline-ruler.viewmodel';
+import { DAY_NS } from './calculator/human-friendly-tick';
 import { HistogramCache, HistogramInfo } from './misc/histogram-cache';
 import { Severity as StyleSeverity } from 'src/app/store/domain/style';
 
@@ -131,6 +132,55 @@ describe('RulerViewModelBuilder', () => {
       expect(viewModel.histogramBuckets[1].all[Severity.SeverityWarning]).toBe(
         0.5,
       );
+    });
+
+    // Omits sub-day HH:MM labels when zoomed out so labeled major ticks are at least one day apart.
+    it('omits sub-day time labels on multi-week timelines', () => {
+      const pixelsPerNs = 1248 / Number(DAY_NS * 30n);
+
+      const viewModel = builder.generateRulerViewModel(
+        0n,
+        pixelsPerNs,
+        1248,
+        9,
+        mockAllLogsHistogramCache,
+        mockFilteredLogsHistogramCache,
+      );
+
+      expect(viewModel.timeLabels).toEqual([]);
+    });
+
+    // Keeps sub-day HH:MM labels when viewing a single day with multi-hour tick spacing.
+    it('retains sub-day time labels on single-day timelines', () => {
+      const pixelsPerNs = 1248 / Number(DAY_NS);
+
+      const viewModel = builder.generateRulerViewModel(
+        0n,
+        pixelsPerNs,
+        1248,
+        0,
+        mockAllLogsHistogramCache,
+        mockFilteredLogsHistogramCache,
+      );
+
+      expect(viewModel.timeLabels.length).toBeGreaterThan(0);
+    });
+
+    // Falls back to highMultiplier when two or fewer major ticks fit and omits labels at the exact one-day interval.
+    it('omits sub-day time labels at the exact one-day interval on a narrow viewport', () => {
+      const narrowBuilder = new RulerViewModelBuilder(0, 10);
+      const pixelsPerNs = 50 / Number(DAY_NS);
+
+      const viewModel = narrowBuilder.generateRulerViewModel(
+        0n,
+        pixelsPerNs,
+        50,
+        0,
+        mockAllLogsHistogramCache,
+        mockFilteredLogsHistogramCache,
+      );
+
+      expect(viewModel.timeLabels).toEqual([]);
     });
   });
 });

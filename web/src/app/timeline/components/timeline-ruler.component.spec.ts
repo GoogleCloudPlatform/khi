@@ -20,6 +20,7 @@ import { TimelineRulerViewModel } from './timeline-ruler.viewmodel';
 import { generateDefaultRulerStyle } from 'src/app/timeline/components/style-model';
 import { RenderingLoopManager } from './canvas/rendering-loop-manager';
 import { TimeRangeNs } from './interaction-model';
+import { DAY_NS } from 'src/app/timeline/components/calculator/human-friendly-tick';
 
 describe('TimelineRulerComponent', () => {
   let fixture: ComponentFixture<TimelineRulerComponent>;
@@ -702,5 +703,85 @@ describe('TimelineRulerComponent', () => {
     expect(offsets[0]).toBeGreaterThan(120 + 30);
     expect(offsets[1]).toBe(500);
     expect(offsets[2]).toBeLessThan(1120 - 30);
+  });
+
+  // Renders left-anchored single date badges and drops badges that would clip at viewport edges in staticExport mode.
+  it('should render single-date badges without right-edge clipping in staticExport mode for long ranges', () => {
+    const startNs = BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const pixelsPerNs = 150 / Number(DAY_NS);
+    const longRangeViewModel: TimelineRulerViewModel = {
+      tickTimeNs: DAY_NS,
+      histogramBucketTimeNs: DAY_NS,
+      histogramBeginTimeNs: startNs,
+      histogramBuckets: Array.from({ length: 7 }, () => ({
+        all: {},
+        highlighted: {},
+      })),
+      ticks: [],
+      timeLabels: [],
+    };
+    fixture.componentRef.setInput('viewModel', longRangeViewModel);
+    fixture.componentRef.setInput('leftEdgeTime', startNs);
+    fixture.componentRef.setInput('pixelsPerNs', pixelsPerNs);
+    fixture.componentRef.setInput('viewportLeftTimeNs', startNs);
+    fixture.componentRef.setInput('viewportWidthPx', 540);
+    fixture.componentRef.setInput('staticExport', true);
+    fixture.detectChanges();
+
+    const dateContainers = Array.from(
+      fixture.nativeElement.querySelectorAll('.date-container.single-date'),
+    ) as HTMLElement[];
+
+    expect(dateContainers.map((el) => el.textContent?.trim())).toEqual([
+      '2026/01/01',
+      '2026/01/02',
+      '2026/01/03',
+      '2026/01/04',
+    ]);
+  });
+
+  // Retains paired boundary date labels on or inside the 88px horizontal inset and drops labels outside in staticExport mode.
+  it('should filter paired boundary date labels by half-width inset in staticExport mode', () => {
+    const startNs = BigInt(Date.parse('2026-01-01T00:00:00Z')) * 1_000_000n;
+    const nsPerPx = DAY_NS / 250n;
+    const pixelsPerNs = 1 / Number(nsPerPx);
+    const boundaryViewModel: TimelineRulerViewModel = {
+      tickTimeNs: DAY_NS,
+      histogramBucketTimeNs: DAY_NS,
+      histogramBeginTimeNs: startNs,
+      histogramBuckets: Array.from({ length: 5 }, () => ({
+        all: {},
+        highlighted: {},
+      })),
+      ticks: [],
+      timeLabels: [],
+    };
+    fixture.componentRef.setInput('viewModel', boundaryViewModel);
+    fixture.componentRef.setInput('leftEdgeTime', startNs);
+    fixture.componentRef.setInput('pixelsPerNs', pixelsPerNs);
+    // Visible window [162, 838] places boundaries at 250 and 750 exactly on the 88px inset edges.
+    fixture.componentRef.setInput(
+      'viewportLeftTimeNs',
+      startNs + 162n * nsPerPx,
+    );
+    fixture.componentRef.setInput('viewportWidthPx', 676);
+    fixture.componentRef.setInput('staticExport', true);
+    fixture.detectChanges();
+
+    const dateLabels = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.date-container:not(.single-date)',
+      ),
+    ).map((container) =>
+      Array.from(
+        (container as HTMLElement).querySelectorAll('.date-label'),
+      ).map((el) => el.textContent?.trim()),
+    );
+
+    expect(dateLabels).toEqual([
+      ['2026/01/01', '2026/01/02'],
+      ['2026/01/02', '2026/01/03'],
+      ['2026/01/03', '2026/01/04'],
+    ]);
   });
 });

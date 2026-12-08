@@ -200,6 +200,14 @@ $cursor-color: #0f0;
   display: flex;
   gap: 0 5px;
   align-items: center;
+  white-space: nowrap;
+
+  &.single-date {
+    // Shift left by half the border width so the divider sits directly on the midnight offset.
+    transform: translateX(-1px);
+    border-left: 2px solid $date-color;
+    padding: 0 4px;
+  }
 
   mat-icon {
     @include common.adjust-mat-icon-size(14px);

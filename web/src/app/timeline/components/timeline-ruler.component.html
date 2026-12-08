@@ -59,16 +59,26 @@
         [style.--range-width.px]="previewStyle.width"
       ></div>
     }
-    @for (label of dateLabels(); track label.offsetX) {
-      <div class="date-container" [style.--offset-x.px]="label.offsetX">
-        <p class="date-label">
-          {{ label.labelLeft }}
-        </p>
-        <mat-icon>arrows_outward</mat-icon>
-        <p class="date-label">
-          {{ label.labelRight }}
-        </p>
-        <div class="date-label-divider"></div>
+    @for (label of dateLabels(); track label.labelRight) {
+      <div
+        class="date-container"
+        [class.single-date]="label.kind === DateLabelKind.Single"
+        [style.--offset-x.px]="label.offsetX"
+      >
+        @if (label.kind === DateLabelKind.Boundary) {
+          <p class="date-label">
+            {{ label.labelLeft }}
+          </p>
+          <mat-icon>arrows_outward</mat-icon>
+          <p class="date-label">
+            {{ label.labelRight }}
+          </p>
+          <div class="date-label-divider"></div>
+        } @else {
+          <p class="date-label">
+            {{ label.labelRight }}
+          </p>
+        }
       </div>
     }
     @for (label of displayedTimeLabels(); let index = $index; track index) {
