@@ -63,6 +63,8 @@ interface HitTestRequest {
 export interface TimelineRendererRenderArgs {
   leftEdgeTime: bigint;
   pixelsPerNs: number;
+  visibleViewportLeftPx: number | null;
+  visibleViewportWidthPx: number | null;
 }
 
 /**
@@ -214,6 +216,25 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const hasExplicitViewport =
+      args.visibleViewportLeftPx !== null &&
+      args.visibleViewportWidthPx !== null;
+    const rawViewportLeftPx = hasExplicitViewport
+      ? args.visibleViewportLeftPx!
+      : 0;
+    const clampedWidthPx = hasExplicitViewport
+      ? Math.max(0, args.visibleViewportWidthPx!)
+      : this.width;
+    const visibleViewportLeftPx = Math.min(
+      this.width,
+      Math.max(0, rawViewportLeftPx),
+    );
+    const visibleViewportRightPx = hasExplicitViewport
+      ? Math.min(
+          this.width,
+          Math.max(visibleViewportLeftPx, rawViewportLeftPx + clampedWidthPx),
+        )
+      : this.width;
     this.timelineSharedResource.beforeRender(gl, {
       width: this.width,
       height: this.height,
@@ -221,6 +242,8 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
       pixelsPerNs: args.pixelsPerNs,
       leftEdgeTime: args.leftEdgeTime,
       selectedLogIndex: this.selectedLogIndex,
+      visibleViewportLeftPx,
+      visibleViewportRightPx,
     });
     this.revisionSharedResource.beforeRender(
       gl,

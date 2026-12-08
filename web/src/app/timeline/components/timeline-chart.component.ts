@@ -115,9 +115,19 @@ export class TimelineChartComponent implements AfterViewInit {
   readonly timelineHighlights = input<TimelineHighlight>({});
 
   /**
-   * The current time at the left edge of the viewport (scroll position) in nanoseconds.
+   * The current time at the left edge of the rendered canvas in nanoseconds (including horizontal overdraw).
    */
   readonly leftEdgeTime = input<bigint>(0n);
+
+  /**
+   * Left edge of the visible chart viewport in canvas logical pixels, or null to treat the full canvas width as visible.
+   */
+  readonly visibleViewportLeftPx = input<number | null>(null);
+
+  /**
+   * Width of the visible chart viewport in canvas logical pixels, or null to treat the full canvas width as visible.
+   */
+  readonly visibleViewportWidthPx = input<number | null>(null);
 
   /**
    * The current zoom level in pixels per nanosecond.
@@ -194,6 +204,8 @@ export class TimelineChartComponent implements AfterViewInit {
         this.timelineRenderer.invalidateStyles();
       }
       this.leftEdgeTime();
+      this.visibleViewportLeftPx();
+      this.visibleViewportWidthPx();
       this.pixelsPerNs();
       this.filteredLogIds();
       this.selectedLogIndex();
@@ -254,6 +266,8 @@ export class TimelineChartComponent implements AfterViewInit {
       this.contextManager.render({
         leftEdgeTime: this.leftEdgeTime(),
         pixelsPerNs: this.pixelsPerNs(),
+        visibleViewportLeftPx: this.visibleViewportLeftPx(),
+        visibleViewportWidthPx: this.visibleViewportWidthPx(),
       });
       this.backgroundRenderer.render(this.leftEdgeTime(), this.pixelsPerNs());
       this.invalidate = false;
