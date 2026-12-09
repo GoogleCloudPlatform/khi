@@ -21,6 +21,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"unsafe"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/worker"
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
@@ -101,6 +102,33 @@ func (s *SearchIndex) MaxTimelineID() uint32 {
 		return 0
 	}
 	return s.maxTimelineID
+}
+
+// EstimatedMemoryBytes returns the estimated in-memory footprint of indexed logs, timelines, and lookup maps in bytes, excluding the shared TrigramIndex.
+func (s *SearchIndex) EstimatedMemoryBytes() int64 {
+	const (
+		pointerBytes     = 8
+		uint32Bytes      = 4
+		mapEntryEstimate = 32
+	)
+	total := int64(cap(s.Logs)) * int64(unsafe.Sizeof(cel.LogData{}))
+	total += int64(cap(s.Timelines)) * pointerBytes
+	total += int64(len(s.TimelineMap)) * mapEntryEstimate
+	for _, tl := range s.Timelines {
+		if tl == nil {
+			continue
+		}
+		total += int64(unsafe.Sizeof(cel.TimelineData{})) +
+			int64(len(tl.Name)) +
+			int64(len(tl.TimelineType)) +
+			int64(cap(tl.Events))*int64(unsafe.Sizeof(cel.EventInfo{})) +
+			int64(cap(tl.Revisions))*int64(unsafe.Sizeof(cel.RevisionInfo{})) +
+			int64(cap(tl.ChildrenIDs))*uint32Bytes
+	}
+	if s.LogTimelineIndex != nil {
+		total += s.LogTimelineIndex.EstimatedMemoryBytes()
+	}
+	return total
 }
 
 // BuildBaseSearchIndex constructs the base in-memory SearchIndex containing timelines, logs, and hierarchy mappings.

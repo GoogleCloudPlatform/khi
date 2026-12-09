@@ -15,6 +15,7 @@
 package parameters
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"strings"
@@ -25,18 +26,33 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil"
 )
 
-// TestServerParameters verifies default values, CLI flag parsing, environment variable fallbacks, and validation for ServerParameters.
-func TestServerParameters(t *testing.T) {
-	prevAllowedHosts, hadAllowedHosts := os.LookupEnv("KHI_ALLOWED_HOSTS")
-	if err := os.Unsetenv("KHI_ALLOWED_HOSTS"); err != nil {
-		t.Fatalf("os.Unsetenv(KHI_ALLOWED_HOSTS) failed: %v", err)
+func unsetEnvForTest(t *testing.T, key string) {
+	t.Helper()
+	prev, had := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("os.Unsetenv(%s) failed: %v", key, err)
 	}
 	t.Cleanup(func() {
-		if hadAllowedHosts {
-			_ = os.Setenv("KHI_ALLOWED_HOSTS", prevAllowedHosts)
-		} else {
-			_ = os.Unsetenv("KHI_ALLOWED_HOSTS")
+		if had {
+			if err := os.Setenv(key, prev); err != nil {
+				t.Errorf("os.Setenv(%s) cleanup failed: %v", key, err)
+			}
+			return
 		}
+		if err := os.Unsetenv(key); err != nil {
+			t.Errorf("os.Unsetenv(%s) cleanup failed: %v", key, err)
+		}
+	})
+}
+
+// TestServerParameters verifies default values, CLI flag parsing, environment variable fallbacks, and validation for ServerParameters.
+func TestServerParameters(t *testing.T) {
+	unsetEnvForTest(t, "KHI_ALLOWED_HOSTS")
+	unsetEnvForTest(t, "KHI_MAX_LOADED_WORKBENCH_MEMORY_MB")
+
+	origDetectTotalMemory := detectTotalMemoryBytes
+	t.Cleanup(func() {
+		detectTotalMemoryBytes = origDetectTotalMemory
 	})
 
 	testCases := []struct {
@@ -45,23 +61,23 @@ func TestServerParameters(t *testing.T) {
 		wantErrContains string
 		before          func(t *testing.T)
 	}{
-		// Uses default ServerParameters values when no flags or environment variables are set.
+		// Uses default ServerParameters values with 1/4 of detected 16 GiB host memory (4096 MiB) when no flags or environment variables are set.
 		{
 			before: func(t *testing.T) {
 				os.Args = []string{os.Args[0]}
 				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 			},
-			name: "default",
+			name: "default resolves to one quarter of host memory",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P(""),
-				BasePath:                 testutil.P("/"),
-				FrontendResourceBasePath: testutil.P("/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(3),
-				MCPDisableRenderer:       testutil.P(false),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(4096),
+				MCPDisableRenderer:         testutil.P(false),
 			},
 		},
 		// Sets FrontendResourceBasePath from BasePath and appends a trailing slash when omitted.
@@ -72,15 +88,15 @@ func TestServerParameters(t *testing.T) {
 			},
 			name: "FrontendResourceBasePath uses BasePath when not set",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P(""),
-				BasePath:                 testutil.P("/foo/bar/"),
-				FrontendResourceBasePath: testutil.P("/foo/bar/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(3),
-				MCPDisableRenderer:       testutil.P(false),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/foo/bar/"),
+				FrontendResourceBasePath:   testutil.P("/foo/bar/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(4096),
+				MCPDisableRenderer:         testutil.P(false),
 			},
 		},
 		// Appends a trailing slash to an explicit FrontendResourceBasePath independently of BasePath.
@@ -91,34 +107,98 @@ func TestServerParameters(t *testing.T) {
 			},
 			name: "FrontendResourceBasePath should complement the last /",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P(""),
-				BasePath:                 testutil.P("/foo/bar/"),
-				FrontendResourceBasePath: testutil.P("/foo/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(3),
-				MCPDisableRenderer:       testutil.P(false),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/foo/bar/"),
+				FrontendResourceBasePath:   testutil.P("/foo/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(4096),
+				MCPDisableRenderer:         testutil.P(false),
 			},
 		},
-		// Accepts the minimum valid MaxLoadedInspections boundary value of 1.
+		// Accepts an explicit positive --max-loaded-workbench-memory-mb CLI value.
 		{
 			before: func(t *testing.T) {
-				os.Args = []string{os.Args[0], "--max-loaded-inspections", "1"}
+				os.Args = []string{os.Args[0], "--max-loaded-workbench-memory-mb", "512"}
 				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 			},
-			name: "MaxLoadedInspections accepts 1",
+			name: "MaxLoadedWorkbenchMemoryMB accepts explicit positive value",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P(""),
-				BasePath:                 testutil.P("/"),
-				FrontendResourceBasePath: testutil.P("/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(1),
-				MCPDisableRenderer:       testutil.P(false),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(512),
+				MCPDisableRenderer:         testutil.P(false),
+			},
+		},
+		// Reads KHI_MAX_LOADED_WORKBENCH_MEMORY_MB when the CLI flag is omitted.
+		{
+			before: func(t *testing.T) {
+				t.Setenv("KHI_MAX_LOADED_WORKBENCH_MEMORY_MB", "2048")
+				os.Args = []string{os.Args[0]}
+				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+			},
+			name: "MaxLoadedWorkbenchMemoryMB reads environment variable",
+			want: &ServerParameters{
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(2048),
+				MCPDisableRenderer:         testutil.P(false),
+			},
+		},
+		// Falls back to 1024 MiB when host total memory detection returns an error.
+		{
+			before: func(t *testing.T) {
+				detectTotalMemoryBytes = func() (uint64, error) {
+					return 0, errors.New("mem detection unavailable")
+				}
+				os.Args = []string{os.Args[0]}
+				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+			},
+			name: "MaxLoadedWorkbenchMemoryMB falls back when memory detection fails",
+			want: &ServerParameters{
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(1024),
+				MCPDisableRenderer:         testutil.P(false),
+			},
+		},
+		// Clamps the auto-computed default to 256 MiB when 1/4 of host memory is smaller.
+		{
+			before: func(t *testing.T) {
+				detectTotalMemoryBytes = func() (uint64, error) {
+					return 512 * 1024 * 1024, nil
+				}
+				os.Args = []string{os.Args[0]}
+				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+			},
+			name: "MaxLoadedWorkbenchMemoryMB clamps small auto default to minimum",
+			want: &ServerParameters{
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(256),
+				MCPDisableRenderer:         testutil.P(false),
 			},
 		},
 		// Enables MCPDisableRenderer when --mcp-disable-renderer is passed on the CLI.
@@ -129,15 +209,15 @@ func TestServerParameters(t *testing.T) {
 			},
 			name: "MCPDisableRenderer can be enabled via flag",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P(""),
-				BasePath:                 testutil.P("/"),
-				FrontendResourceBasePath: testutil.P("/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(3),
-				MCPDisableRenderer:       testutil.P(true),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(4096),
+				MCPDisableRenderer:         testutil.P(true),
 			},
 		},
 		// Parses --allowed-hosts CLI flag into ServerParameters.AllowedHosts.
@@ -148,15 +228,15 @@ func TestServerParameters(t *testing.T) {
 			},
 			name: "AllowedHosts can be configured via flag",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P("khi.example.com,*.proxy.example.com"),
-				BasePath:                 testutil.P("/"),
-				FrontendResourceBasePath: testutil.P("/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(3),
-				MCPDisableRenderer:       testutil.P(false),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P("khi.example.com,*.proxy.example.com"),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(4096),
+				MCPDisableRenderer:         testutil.P(false),
 			},
 		},
 		// Reads KHI_ALLOWED_HOSTS into ServerParameters.AllowedHosts when the --allowed-hosts flag is omitted.
@@ -168,30 +248,33 @@ func TestServerParameters(t *testing.T) {
 			},
 			name: "AllowedHosts falls back to KHI_ALLOWED_HOSTS environment variable",
 			want: &ServerParameters{
-				Port:                     testutil.P(8080),
-				Host:                     testutil.P("127.0.0.1"),
-				AllowedHosts:             testutil.P("app.example.com,*-dot-app.example.com"),
-				BasePath:                 testutil.P("/"),
-				FrontendResourceBasePath: testutil.P("/"),
-				FrontendAssetFolder:      testutil.P(""),
-				MaxUploadFileSizeInBytes: testutil.P(1024 * 1024 * 1024),
-				MaxLoadedInspections:     testutil.P(3),
-				MCPDisableRenderer:       testutil.P(false),
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P("app.example.com,*-dot-app.example.com"),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(4096),
+				MCPDisableRenderer:         testutil.P(false),
 			},
 		},
-		// Rejects MaxLoadedInspections values below 1 with a validation error during PostProcess.
+		// Rejects negative MaxLoadedWorkbenchMemoryMB values with a validation error during PostProcess.
 		{
 			before: func(t *testing.T) {
-				os.Args = []string{os.Args[0], "--max-loaded-inspections", "0"}
+				os.Args = []string{os.Args[0], "--max-loaded-workbench-memory-mb", "-1"}
 				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 			},
-			name:            "MaxLoadedInspections rejects values below 1",
-			wantErrContains: "--max-loaded-inspections must be 1 or greater",
+			name:            "MaxLoadedWorkbenchMemoryMB rejects negative values",
+			wantErrContains: "--max-loaded-workbench-memory-mb must be 0 or greater",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			detectTotalMemoryBytes = func() (uint64, error) {
+				return 16 * 1024 * 1024 * 1024, nil
+			}
 			prepareFlagParsingTest(t)
 			store := &ServerParameters{}
 			tc.before(t)

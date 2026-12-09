@@ -319,3 +319,60 @@ func TestReadonlyInternPool_ResolveStructStringField(t *testing.T) {
 		})
 	}
 }
+
+// TestReadonlyInternPool_EstimatedMemoryBytes verifies that EstimatedMemoryBytes reports zero for an empty pool and increases as strings, field path sets, and structs are ingested.
+func TestReadonlyInternPool_EstimatedMemoryBytes(t *testing.T) {
+	testCases := []struct {
+		name    string
+		chunk   *pbv6.InterningPoolChunk
+		wantMin int64
+		wantMax int64
+	}{
+		// Reports zero bytes for a freshly initialized empty pool.
+		{
+			name:    "empty pool reports zero bytes",
+			chunk:   nil,
+			wantMin: 0,
+			wantMax: 0,
+		},
+		// Counts client strings, server strings, field path sets, and flat struct storage.
+		{
+			name: "populated pool reports positive memory footprint",
+			chunk: &pbv6.InterningPoolChunk{
+				Strings: []*pbv6.InternString{
+					{Id: proto.Uint32(1), Value: proto.String("client-string-payload")},
+					{Id: proto.Uint32(id.ServerStringIDBase + 1), Value: proto.String("server-string-payload")},
+				},
+				FieldPathSets: []*pbv6.InternFieldPathSet{
+					{Id: proto.Uint32(1), FieldPathStringIds: []uint32{1}},
+				},
+				Structs: []*pb.InternedStruct{
+					{
+						Id:             proto.Uint32(1),
+						FieldPathSetId: proto.Uint32(1),
+						Values: []*pb.InternedValue{
+							{Kind: &pb.InternedValue_StringValue{StringValue: 1}},
+						},
+					},
+				},
+			},
+			wantMin: int64(len("client-string-payload") + len("server-string-payload")),
+			wantMax: 1024 * 1024,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := NewReadonlyInternPool()
+			if tc.chunk != nil {
+				pool.IngestChunk(tc.chunk)
+			}
+
+			got := pool.EstimatedMemoryBytes()
+
+			if got < tc.wantMin || got > tc.wantMax {
+				t.Errorf("EstimatedMemoryBytes() = %d, want in range [%d, %d]", got, tc.wantMin, tc.wantMax)
+			}
+		})
+	}
+}

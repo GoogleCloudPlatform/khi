@@ -637,7 +637,7 @@ func setupEvidenceManifestFixture(t *testing.T, baseTime time.Time) evidenceMani
 	t.Helper()
 	srv, inspectionID := inspectionserver.NewServerWithInspection(t, newEvidenceManifestPopulateTask(baseTime))
 	indexMgr := workbench.NewInspectionIndexManager(srv, t.TempDir())
-	mgr := workbench.NewWorkbenchManager(srv, indexMgr, 5)
+	mgr := workbench.NewWorkbenchManager(srv, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 
 	fakePNG := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}

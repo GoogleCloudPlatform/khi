@@ -15,18 +15,29 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
+	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/logger"
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
+	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
 )
 
@@ -36,11 +47,13 @@ func createTestInspectionServer(t *testing.T) (*coreinspection.InspectionTaskSer
 	return inspectionserver.NewServerWithInspection(t, inspectionserver.FeatureTask())
 }
 
+const testDefaultWorkbenchMemoryBytes int64 = 64 * 1024 * 1024
+
 // newTestManager creates a manager whose background indexing is awaited before the test's temporary directories are removed.
-func newTestManager(t *testing.T, inspectionServer *coreinspection.InspectionTaskServer, maxWorkbenches int) *WorkbenchManager {
+func newTestManager(t *testing.T, inspectionServer *coreinspection.InspectionTaskServer, maxMemoryBytes int64) *WorkbenchManager {
 	t.Helper()
 	indexMgr := NewInspectionIndexManager(inspectionServer, t.TempDir())
-	mgr := NewWorkbenchManager(inspectionServer, indexMgr, maxWorkbenches)
+	mgr := NewWorkbenchManager(inspectionServer, indexMgr, maxMemoryBytes)
 	t.Cleanup(func() {
 		mgr.mu.Lock()
 		var loaded []*Workbench
@@ -112,7 +125,7 @@ func TestWorkbenchManager_Open(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			mgr := newTestManager(t, inspectionServer, 3)
+			mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 
 			var stages []apiv1.OpenWorkbenchResponse_Stage
 			wb, err := mgr.Open(context.Background(), tc.inspectionID, AccessorBrowser, func(stage apiv1.OpenWorkbenchResponse_Stage, pct float64, msg string) error {
@@ -143,7 +156,7 @@ func TestWorkbenchManager_Open(t *testing.T) {
 
 func TestWorkbenchManager_SharesWorkbenchAcrossBrowsersAndMCP(t *testing.T) {
 	inspectionServer, inspectionID := createTestInspectionServer(t)
-	mgr := newTestManager(t, inspectionServer, 3)
+	mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 
 	accessors := []Accessor{AccessorBrowser, AccessorBrowser, AccessorMCP}
 	handles := make([]*LoadHandle, len(accessors))
@@ -186,8 +199,9 @@ func TestWorkbenchManager_EvictsOnNewLoadOverLimit(t *testing.T) {
 		longAgo = 24 * time.Hour
 	)
 	type seed struct {
-		id      string
-		loading bool
+		id          string
+		loading     bool
+		memoryBytes int64
 		// Each duration is how long before the new load the corresponding access happened.
 		lastAccessAgo  time.Duration
 		browserSeenAgo time.Duration
@@ -195,87 +209,119 @@ func TestWorkbenchManager_EvictsOnNewLoadOverLimit(t *testing.T) {
 	}
 	testCases := []struct {
 		name           string
-		maxWorkbenches int
+		maxMemoryBytes int64
 		seeds          []seed
 		wantRemaining  []string
 	}{
+		// Evicts the least recently accessed idle workbench when total memory hits the budget.
 		{
 			name:           "evicts the least recently accessed workbench that is not in use",
-			maxWorkbenches: 2,
+			maxMemoryBytes: 1000,
 			seeds: []seed{
-				{id: "older", lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
-				{id: "newer", lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "older", memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "newer", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
 			},
 			wantRemaining: []string{"newer"},
 		},
+		// Keeps a workbench currently shown in a browser and evicts the idle workbench instead.
 		{
 			name:           "keeps a workbench shown in a browser",
-			maxWorkbenches: 2,
+			maxMemoryBytes: 1000,
 			seeds: []seed{
-				{id: "shown", lastAccessAgo: 10 * time.Minute, browserSeenAgo: 10 * time.Second, mcpUsedAgo: longAgo},
-				{id: "idle", lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "shown", memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: 10 * time.Second, mcpUsedAgo: longAgo},
+				{id: "idle", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
 			},
 			wantRemaining: []string{"shown"},
 		},
+		// Evicts a workbench whose browser heartbeat expired ahead of a more recently accessed idle workbench.
 		{
 			name:           "evicts a workbench whose browser stopped sending heartbeats",
-			maxWorkbenches: 2,
+			maxMemoryBytes: 1000,
 			seeds: []seed{
-				{id: "hidden-tab", lastAccessAgo: 10 * time.Minute, browserSeenAgo: time.Minute, mcpUsedAgo: longAgo},
-				{id: "idle", lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "hidden-tab", memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: time.Minute, mcpUsedAgo: longAgo},
+				{id: "idle", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
 			},
 			wantRemaining: []string{"idle"},
 		},
+		// Keeps a workbench recently accessed by MCP and evicts the idle workbench instead.
 		{
 			name:           "keeps a workbench recently used by MCP",
-			maxWorkbenches: 2,
+			maxMemoryBytes: 1000,
 			seeds: []seed{
-				{id: "mcp", lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: time.Minute},
-				{id: "idle", lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "mcp", memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: time.Minute},
+				{id: "idle", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
 			},
 			wantRemaining: []string{"mcp"},
 		},
+		// Falls back to evicting the oldest in-use workbench when every loaded workbench is in use.
 		{
 			name:           "falls back to the least recently accessed workbench when all are in use",
-			maxWorkbenches: 2,
+			maxMemoryBytes: 1000,
 			seeds: []seed{
-				{id: "older", lastAccessAgo: 10 * time.Minute, browserSeenAgo: recent, mcpUsedAgo: longAgo},
-				{id: "newer", lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: recent},
+				{id: "older", memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: recent, mcpUsedAgo: longAgo},
+				{id: "newer", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: recent},
 			},
 			wantRemaining: []string{"newer"},
 		},
+		// Never evicts a workbench that is still loading even if it is the oldest entry.
 		{
 			name:           "never evicts a workbench that is still loading",
-			maxWorkbenches: 2,
+			maxMemoryBytes: 1000,
 			seeds: []seed{
-				{id: "loading", loading: true, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
-				{id: "loaded", lastAccessAgo: 5 * time.Minute, browserSeenAgo: recent, mcpUsedAgo: recent},
+				{id: "loading", loading: true, memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "loaded", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: recent, mcpUsedAgo: recent},
 			},
 			wantRemaining: []string{"loading"},
 		},
+		// Allows the budget to be exceeded temporarily when only in-flight loads exist.
 		{
 			name:           "exceeds the limit when only loading workbenches remain",
-			maxWorkbenches: 1,
+			maxMemoryBytes: 500,
 			seeds: []seed{
-				{id: "loading", loading: true, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "loading", loading: true, memoryBytes: 500, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
 			},
 			wantRemaining: []string{"loading"},
 		},
+		// Does not evict entries while total estimated memory stays below the budget.
 		{
 			name:           "does not evict below the limit even after long inactivity",
-			maxWorkbenches: 3,
+			maxMemoryBytes: 1500,
 			seeds: []seed{
-				{id: "a", lastAccessAgo: 30 * 24 * time.Hour, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
-				{id: "b", lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "a", memoryBytes: 500, lastAccessAgo: 30 * 24 * time.Hour, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "b", memoryBytes: 500, lastAccessAgo: 5 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
 			},
 			wantRemaining: []string{"a", "b"},
+		},
+		// Keeps more than three small workbenches resident when their combined memory stays below budget.
+		{
+			name:           "keeps arbitrary number of small workbenches within memory budget",
+			maxMemoryBytes: 1000,
+			seeds: []seed{
+				{id: "a", memoryBytes: 100, lastAccessAgo: 50 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "b", memoryBytes: 100, lastAccessAgo: 40 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "c", memoryBytes: 100, lastAccessAgo: 30 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "d", memoryBytes: 100, lastAccessAgo: 20 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "e", memoryBytes: 100, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+			},
+			wantRemaining: []string{"a", "b", "c", "d", "e"},
+		},
+		// Evicts multiple old entries when needed until remaining memory falls under the budget.
+		{
+			name:           "evicts multiple entries until total memory falls below budget",
+			maxMemoryBytes: 1000,
+			seeds: []seed{
+				{id: "oldest", memoryBytes: 400, lastAccessAgo: 30 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "middle", memoryBytes: 400, lastAccessAgo: 20 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+				{id: "newest", memoryBytes: 600, lastAccessAgo: 10 * time.Minute, browserSeenAgo: longAgo, mcpUsedAgo: longAgo},
+			},
+			wantRemaining: []string{"newest"},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			inspectionServer, _ := createTestInspectionServer(t)
-			mgr := newTestManager(t, inspectionServer, tc.maxWorkbenches)
+			mgr := newTestManager(t, inspectionServer, tc.maxMemoryBytes)
 			clock := newFakeClock(mgr)
 			now := clock.Now()
 
@@ -289,6 +335,7 @@ func TestWorkbenchManager_EvictsOnNewLoadOverLimit(t *testing.T) {
 				}
 				mgr.entries[s.id] = &entry{
 					load:          h,
+					memoryBytes:   s.memoryBytes,
 					lastAccess:    now.Add(-s.lastAccessAgo),
 					browserSeenAt: now.Add(-s.browserSeenAgo),
 					mcpUsedAt:     now.Add(-s.mcpUsedAgo),
@@ -320,7 +367,7 @@ func TestWorkbenchManager_EvictsOnNewLoadOverLimit(t *testing.T) {
 
 func TestWorkbenchManager_LoadContinuesAfterCallerCancel(t *testing.T) {
 	inspectionServer, inspectionID := createTestInspectionServer(t)
-	mgr := newTestManager(t, inspectionServer, 3)
+	mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -342,7 +389,7 @@ func TestWorkbenchManager_LoadContinuesAfterCallerCancel(t *testing.T) {
 
 func TestWorkbenchManager_RetriesFailedLoad(t *testing.T) {
 	inspectionServer, _ := createTestInspectionServer(t)
-	mgr := newTestManager(t, inspectionServer, 3)
+	mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 
 	first := mgr.Load("missing-inspection", AccessorMCP)
 	if _, err := first.Wait(context.Background(), noopProgress); !errors.Is(err, ErrInspectionNotFound) {
@@ -410,7 +457,7 @@ func TestWorkbenchManager_Heartbeat(t *testing.T) {
 
 func TestWorkbenchManager_Get(t *testing.T) {
 	inspectionServer, inspectionID := createTestInspectionServer(t)
-	mgr := newTestManager(t, inspectionServer, 3)
+	mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 	wb, err := mgr.Open(context.Background(), inspectionID, AccessorBrowser, noopProgress)
 	if err != nil {
 		t.Fatalf("Open() unexpected error: %v", err)
@@ -451,7 +498,7 @@ func TestWorkbenchManager_MarkBrowserClosedMakesWorkbenchEvictable(t *testing.T)
 	inspectionServer, closedInspectionID := createTestInspectionServer(t)
 	shownInspectionID := inspectionserver.RunInspection(t, inspectionServer)
 	newInspectionID := inspectionserver.RunInspection(t, inspectionServer)
-	mgr := newTestManager(t, inspectionServer, 2)
+	mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 	clock := newFakeClock(mgr)
 
 	shown, err := mgr.Open(context.Background(), shownInspectionID, AccessorBrowser, noopProgress)
@@ -463,6 +510,14 @@ func TestWorkbenchManager_MarkBrowserClosedMakesWorkbenchEvictable(t *testing.T)
 	if err != nil {
 		t.Fatalf("Open(closed) unexpected error: %v", err)
 	}
+
+	// Set the budget so two workbenches fit (including the incoming pre-load estimate), while adding a third forces one eviction.
+	mgr.mu.Lock()
+	mgr.maxLoadedMemoryBytes = max(
+		shown.EstimatedMemoryBytes()+closed.EstimatedMemoryBytes(),
+		shown.EstimatedMemoryBytes()+mgr.estimateIncomingMemoryBytes(newInspectionID),
+	)
+	mgr.mu.Unlock()
 
 	mgr.MarkBrowserClosed(closedInspectionID)
 	if closed.IsClosed() {
@@ -499,7 +554,7 @@ func TestWorkbenchManager_WithInspectionIndexManager(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			inspectionServer, validInspectionID := createTestInspectionServer(t)
-			wbMgr := newTestManager(t, inspectionServer, 3)
+			wbMgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
 
 			if tc.withPrebuiltIndex {
 				wbMgr.indexManager.StartAsyncIndexing(context.Background(), validInspectionID)
@@ -534,5 +589,181 @@ func TestNewWorkbenchManager_PanicsOnNilIndexManager(t *testing.T) {
 			t.Errorf("expected panic when indexManager is nil, got none")
 		}
 	}()
-	NewWorkbenchManager(inspectionServer, nil, 3)
+	NewWorkbenchManager(inspectionServer, nil, testDefaultWorkbenchMemoryBytes)
+}
+
+// TestNewWorkbenchManager_PanicsOnNonPositiveMemoryBudget verifies that NewWorkbenchManager rejects zero or negative memory budgets.
+func TestNewWorkbenchManager_PanicsOnNonPositiveMemoryBudget(t *testing.T) {
+	testCases := []struct {
+		name           string
+		maxMemoryBytes int64
+	}{
+		// Panics when the memory budget is zero.
+		{
+			name:           "zero memory budget",
+			maxMemoryBytes: 0,
+		},
+		// Panics when the memory budget is negative.
+		{
+			name:           "negative memory budget",
+			maxMemoryBytes: -1024,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			inspectionServer, _ := createTestInspectionServer(t)
+			indexMgr := NewInspectionIndexManager(inspectionServer, t.TempDir())
+			t.Cleanup(indexMgr.Wait)
+
+			didPanic := false
+			func() {
+				defer func() {
+					if recover() != nil {
+						didPanic = true
+					}
+				}()
+				NewWorkbenchManager(inspectionServer, indexMgr, tc.maxMemoryBytes)
+			}()
+
+			if !didPanic {
+				t.Errorf("NewWorkbenchManager(..., %d) did not panic, want panic", tc.maxMemoryBytes)
+			}
+		})
+	}
+}
+
+// TestWorkbenchManager_RetainsSoleWorkbenchOverBudget verifies that a single workbench exceeding the memory budget still loads and remains active.
+func TestWorkbenchManager_RetainsSoleWorkbenchOverBudget(t *testing.T) {
+	inspectionServer, inspectionID := createTestInspectionServer(t)
+	mgr := newTestManager(t, inspectionServer, 1)
+
+	wb, err := mgr.Open(context.Background(), inspectionID, AccessorMCP, noopProgress)
+	if err != nil {
+		t.Fatalf("Open() unexpected error: %v", err)
+	}
+
+	if wb.IsClosed() {
+		t.Errorf("sole workbench over budget was closed, want open")
+	}
+	got, err := mgr.Get(inspectionID, AccessorMCP)
+	if err != nil {
+		t.Fatalf("Get() unexpected error: %v", err)
+	}
+	if got != wb {
+		t.Errorf("Get() = %p, want %p", got, wb)
+	}
+}
+
+// TestWorkbenchManager_RetainsManyWorkbenchesWithinBudget verifies that more than three inspections stay loaded simultaneously when total estimated memory fits within the budget.
+func TestWorkbenchManager_RetainsManyWorkbenchesWithinBudget(t *testing.T) {
+	inspectionServer, firstID := createTestInspectionServer(t)
+	ids := []string{firstID}
+	for range 4 {
+		ids = append(ids, inspectionserver.RunInspection(t, inspectionServer))
+	}
+	mgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
+
+	opened := make([]*Workbench, len(ids))
+	for i, id := range ids {
+		wb, err := mgr.Open(context.Background(), id, AccessorMCP, noopProgress)
+		if err != nil {
+			t.Fatalf("Open(%q) unexpected error: %v", id, err)
+		}
+		opened[i] = wb
+	}
+
+	for i, id := range ids {
+		if opened[i].IsClosed() {
+			t.Errorf("workbench %q was unexpectedly closed", id)
+		}
+		got, err := mgr.Get(id, AccessorMCP)
+		if err != nil {
+			t.Errorf("Get(%q) unexpected error: %v", id, err)
+		}
+		if got != opened[i] {
+			t.Errorf("Get(%q) = %p, want %p", id, got, opened[i])
+		}
+	}
+}
+
+// TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate verifies that post-load eviction removes older workbenches when a loaded workbench's measured memory exceeds its pre-load estimate.
+func TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate(t *testing.T) {
+	inspectionServer := inspectionserver.NewServer(t)
+	inspectionID := "compressible-inspection"
+	archivePath := filepath.Join(t.TempDir(), inspectionID+".khi")
+	var buf bytes.Buffer
+	writer, err := khifilev6model.NewWriter(&buf)
+	if err != nil {
+		t.Fatalf("NewWriter() unexpected error: %v", err)
+	}
+	gen := id.NewGenerator()
+	builder := khifilev6model.NewBuilder(gen, writer)
+	payload := strings.Repeat("compressible-payload-", 4096)
+	bodyNode := structured.NewStandardMap([]string{"msg"}, []structured.Node{structured.NewStandardScalarNode(payload)})
+	at := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	entryLog := log.NewLogWithTimestamp(gen, structured.NewNodeReader(bodyNode), at)
+	if err := builder.LogAccumulator.AddLog(&khifilev6model.StagingLog{
+		Log:       entryLog,
+		Summary:   payload,
+		Timestamp: at,
+		Severity:  inspectioncore.SeverityInfo,
+		LogType:   k8saudit.LogTypeAudit,
+	}); err != nil {
+		t.Fatalf("AddLog() unexpected error: %v", err)
+	}
+	if err := builder.Build(context.Background()); err != nil {
+		t.Fatalf("Build() unexpected error: %v", err)
+	}
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0600); err != nil {
+		t.Fatalf("os.WriteFile() unexpected error: %v", err)
+	}
+	store := inspectioncore.NewFileSystemInspectionResultRepository(archivePath)
+	inspectionServer.RegisterImportedInspection(inspectionID, store, typedmap.NewTypedMap().AsReadonly())
+
+	probeMgr := newTestManager(t, inspectionServer, testDefaultWorkbenchMemoryBytes)
+	probeWB, err := probeMgr.Open(context.Background(), inspectionID, AccessorMCP, noopProgress)
+	if err != nil {
+		t.Fatalf("probe Open() unexpected error: %v", err)
+	}
+	actualBytes := probeWB.EstimatedMemoryBytes()
+	preEstimate := probeMgr.estimateIncomingMemoryBytes(inspectionID)
+	if actualBytes <= preEstimate {
+		t.Fatalf("expected actualBytes (%d) > preEstimate (%d) for compressible archive", actualBytes, preEstimate)
+	}
+
+	// Budget fits seeded + preEstimate (so pre-load eviction does not fire), while seeded + actualBytes exceeds budget (triggering post-load eviction).
+	budget := actualBytes + 1024
+	seededBytes := budget - preEstimate
+	mgr := newTestManager(t, inspectionServer, budget)
+	clock := newFakeClock(mgr)
+	now := clock.Now()
+	seededWB := NewWorkbench("seeded", "seeded")
+	seededHandle := newLoadHandle()
+	seededHandle.finish(seededWB, nil)
+	mgr.mu.Lock()
+	mgr.entries["seeded"] = &entry{
+		load:          seededHandle,
+		memoryBytes:   seededBytes,
+		lastAccess:    now.Add(-10 * time.Minute),
+		browserSeenAt: now.Add(-24 * time.Hour),
+		mcpUsedAt:     now.Add(-24 * time.Hour),
+	}
+	needsPreEvict := mgr.needsPreLoadEvictionLocked(preEstimate)
+	mgr.mu.Unlock()
+	if needsPreEvict {
+		t.Fatalf("expected pre-load eviction check to be false (seeded=%d, preEstimate=%d, budget=%d)", seededBytes, preEstimate, budget)
+	}
+
+	loaded, err := mgr.Open(context.Background(), inspectionID, AccessorMCP, noopProgress)
+	if err != nil {
+		t.Fatalf("Open() unexpected error: %v", err)
+	}
+
+	if loaded.IsClosed() {
+		t.Errorf("newly loaded workbench was closed, want open")
+	}
+	if !seededWB.IsClosed() {
+		t.Errorf("seeded workbench was not evicted once measured memory exceeded budget")
+	}
 }

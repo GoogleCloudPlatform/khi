@@ -73,7 +73,8 @@ var WorkbenchServiceInitializer = &coreinit.Initializer{
 		serverParams := coreinit.MustGet(ctx, ServerParametersKey)
 		connectOpts, _ := coreinit.Get(ctx, ConnectHandlerOptionsKey)
 
-		workbenchManager := workbench.NewWorkbenchManager(inspectionServer, indexManager, *serverParams.MaxLoadedInspections)
+		maxLoadedMemoryBytes := int64(*serverParams.MaxLoadedWorkbenchMemoryMB) * 1024 * 1024
+		workbenchManager := workbench.NewWorkbenchManager(inspectionServer, indexManager, maxLoadedMemoryBytes)
 		coreinit.Set(ctx, WorkbenchManagerKey, workbenchManager)
 
 		workbenchPath, workbenchHandler := apiv1connect.NewWorkbenchServiceHandler(apiv1impl.NewWorkbenchServiceServer(workbenchManager), connectOpts...)

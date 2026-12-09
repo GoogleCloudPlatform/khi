@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
@@ -62,18 +64,19 @@ type Workbench struct {
 	mu           sync.RWMutex
 	closed       bool
 
-	metadataChunks    []*khifilev6.MetadataChunk
-	internPool        *khifilev6model.ReadonlyInternPool
-	styleChunk        *khifilev6.TimelineStyleChunk
-	styles            *styleMaps
-	indexedLogBatches [][]cel.LogData
-	maxLogID          uint32
-	logChunks         []*khifilev6.LogChunk
-	timelineChunks    []*khifilev6.TimelineChunk
-	rawTimelines      []rawTimeline
-	rawTimelineItems  map[uint32]*rawTimelineItems
-	seenTimelineIDs   map[uint32]bool
-	searchIndex       *SearchIndex
+	metadataChunks       []*khifilev6.MetadataChunk
+	internPool           *khifilev6model.ReadonlyInternPool
+	styleChunk           *khifilev6.TimelineStyleChunk
+	styles               *styleMaps
+	indexedLogBatches    [][]cel.LogData
+	maxLogID             uint32
+	logChunks            []*khifilev6.LogChunk
+	timelineChunks       []*khifilev6.TimelineChunk
+	rawTimelines         []rawTimeline
+	rawTimelineItems     map[uint32]*rawTimelineItems
+	seenTimelineIDs      map[uint32]bool
+	searchIndex          *SearchIndex
+	estimatedMemoryBytes int64
 
 	indexMu          sync.RWMutex
 	indexState       IndexState
@@ -172,6 +175,31 @@ func (w *Workbench) SearchIndex() *SearchIndex {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.searchIndex
+}
+
+// EstimatedMemoryBytes returns the estimated in-memory footprint of this workbench in bytes, or 0 when closed.
+func (w *Workbench) EstimatedMemoryBytes() int64 {
+	w.mu.RLock()
+	if w.closed {
+		w.mu.RUnlock()
+		return 0
+	}
+	if w.estimatedMemoryBytes > 0 {
+		cached := w.estimatedMemoryBytes
+		w.mu.RUnlock()
+		return cached
+	}
+	w.mu.RUnlock()
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return 0
+	}
+	if w.estimatedMemoryBytes == 0 {
+		w.estimatedMemoryBytes = w.computeEstimatedMemoryBytesLocked()
+	}
+	return w.estimatedMemoryBytes
 }
 
 // ReadStructYAMLs decodes the interned structs matching the given structIDs and returns a map of struct ID to YAML string representation.
@@ -427,6 +455,7 @@ func (w *Workbench) Close() {
 	w.logChunks = nil
 	w.timelineChunks = nil
 	w.searchIndex = nil
+	w.estimatedMemoryBytes = 0
 	w.mu.Unlock()
 
 	w.indexMu.Lock()
@@ -468,4 +497,25 @@ func (w *Workbench) notifyIndexSubscribersLocked(event IndexProgressEvent) {
 		default:
 		}
 	}
+}
+
+// computeEstimatedMemoryBytesLocked estimates the in-memory footprint of this workbench in bytes.
+// Caller must hold w.mu (either read or write lock).
+func (w *Workbench) computeEstimatedMemoryBytesLocked() int64 {
+	var total int64
+	if w.internPool != nil {
+		total += w.internPool.EstimatedMemoryBytes()
+	}
+	if w.searchIndex != nil {
+		total += w.searchIndex.EstimatedMemoryBytes()
+	}
+	if w.styleChunk != nil {
+		total += int64(proto.Size(w.styleChunk))
+	}
+	for _, chunk := range w.metadataChunks {
+		if chunk != nil {
+			total += int64(proto.Size(chunk))
+		}
+	}
+	return total
 }

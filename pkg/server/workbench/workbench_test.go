@@ -313,3 +313,75 @@ func TestWorkbench_GetTimelineIDsForLogs(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkbench_EstimatedMemoryBytes verifies that EstimatedMemoryBytes reflects indexed workbench data and returns 0 once closed.
+func TestWorkbench_EstimatedMemoryBytes(t *testing.T) {
+	testCases := []struct {
+		name      string
+		setupWb   func() *Workbench
+		wantExact int64
+		wantMin   int64
+	}{
+		// Reports zero bytes for an empty workbench without ingested data.
+		{
+			name: "empty workbench reports zero bytes",
+			setupWb: func() *Workbench {
+				return NewWorkbench("wb-empty", "insp-empty")
+			},
+			wantExact: 0,
+		},
+		// Reports positive bytes for a workbench containing indexed logs, timelines, and style data.
+		{
+			name: "indexed workbench reports positive memory footprint",
+			setupWb: func() *Workbench {
+				logs := []cel.LogData{
+					{ID: 1, Timestamp: 1000},
+					{ID: 2, Timestamp: 2000},
+				}
+				timelines := []*cel.TimelineData{
+					{
+						ID:           1,
+						Name:         "default/pod-a",
+						TimelineType: "pod",
+						Events:       []cel.EventInfo{{LogID: 1, Timestamp: 1000}},
+						Revisions:    []cel.RevisionInfo{{LogID: 2, ChangedTime: 2000}},
+					},
+				}
+				return newTestIndexedWorkbench(logs, timelines, []*khifilev6.Severity{testSeverityInfo})
+			},
+			wantMin: 1,
+		},
+		// Reports zero bytes after Close releases all in-memory references.
+		{
+			name: "closed workbench reports zero bytes",
+			setupWb: func() *Workbench {
+				wb := newTestIndexedWorkbench(
+					[]cel.LogData{{ID: 1, Timestamp: 1000}},
+					[]*cel.TimelineData{{ID: 1, Name: "default/pod-a"}},
+					[]*khifilev6.Severity{testSeverityInfo},
+				)
+				wb.Close()
+				return wb
+			},
+			wantExact: 0,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			wb := tc.setupWb()
+
+			got := wb.EstimatedMemoryBytes()
+
+			if tc.wantMin > 0 {
+				if got < tc.wantMin {
+					t.Errorf("EstimatedMemoryBytes() = %d, want >= %d", got, tc.wantMin)
+				}
+				return
+			}
+			if got != tc.wantExact {
+				t.Errorf("EstimatedMemoryBytes() = %d, want %d", got, tc.wantExact)
+			}
+		})
+	}
+}
