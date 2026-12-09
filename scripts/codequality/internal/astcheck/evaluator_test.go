@@ -27,7 +27,6 @@ import (
 
 func TestEvaluateRulesRatchetAndSuppression(t *testing.T) {
 	th := rule.DefaultThresholds()
-	th.Limits[rule.RuleFileCodeLines] = 4
 	th.Limits[rule.RuleFuncCognitive] = 2
 	th.Limits[rule.RuleTRunCognitive] = 1
 	th.Limits[rule.RuleTestHelperCognitive] = 1
@@ -235,16 +234,6 @@ func RegressedLegacy(x int) int {
 			After:   1,
 			Limit:   0,
 			Detail:  `file "new_util.go" uses catch-all suffix "_util.go"; group code into domain-named files`,
-		},
-		{
-			Rule:    rule.RuleFileCodeLines,
-			Kind:    rule.ViolationHardLimit,
-			File:    "pkg/svc/new_util.go",
-			Line:    1,
-			EndLine: 1,
-			Subject: "<file>",
-			After:   31,
-			Limit:   4,
 		},
 		{
 			Rule:      rule.RuleFuncCognitive,

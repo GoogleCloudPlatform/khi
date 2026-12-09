@@ -69,8 +69,8 @@ func TestMutantOperatorMethods(t *testing.T) {
 
 func TestLookupRuleSpecAndThresholds(t *testing.T) {
 	specs := AllRuleSpecs()
-	if len(specs) != 19 {
-		t.Fatalf("len(AllRuleSpecs()) = %d, want 19", len(specs))
+	if len(specs) != 18 {
+		t.Fatalf("len(AllRuleSpecs()) = %d, want 18", len(specs))
 	}
 
 	th := DefaultThresholds()

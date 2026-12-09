@@ -61,7 +61,6 @@ Local `make qa-*` text and JSON outputs print the exact `Manual` path alongside 
 | `func_statements` | [func_statements.md](references/func_statements.md) | Go production function statement count |
 | `func_params` | [func_params.md](references/func_params.md) | Go production function parameter count |
 | `func_results` | [func_results.md](references/func_results.md) | Go production function return value count |
-| `file_code_lines` | [file_code_lines.md](references/file_code_lines.md) | Go production file length |
 | `catchall_filename` | [catchall_filename.md](references/catchall_filename.md) | Generic Go catch-all filenames |
 | `code_clone` | [code_clone.md](references/code_clone.md) | Duplicated Go statement blocks |
 | `trun_cognitive` | [trun_cognitive.md](references/trun_cognitive.md) | Complexity inside `t.Run` / `b.Run` subtests |
