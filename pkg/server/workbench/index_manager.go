@@ -102,6 +102,14 @@ func (m *InspectionIndexManager) GetTrigramIndex(inspectionID string) (*cel.Trig
 	return nil, false
 }
 
+// GetCachedTrigramIndex returns the TrigramIndex for inspectionID if it is already resident in memory, without reading from disk.
+func (m *InspectionIndexManager) GetCachedTrigramIndex(inspectionID string) (*cel.TrigramIndex, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	idx, ok := m.memoryCache[inspectionID]
+	return idx, ok && idx != nil
+}
+
 // StartAsyncIndexing initiates asynchronous background Trigram index construction if not already built or building.
 func (m *InspectionIndexManager) StartAsyncIndexing(ctx context.Context, inspectionID string) {
 	if _, ok := m.GetTrigramIndex(inspectionID); ok {

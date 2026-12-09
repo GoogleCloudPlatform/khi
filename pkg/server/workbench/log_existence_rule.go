@@ -21,6 +21,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/RoaringBitmap/roaring/v2"
+
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
@@ -33,20 +35,46 @@ const (
 	minCompositePartLen = 2
 )
 
-var _ ValidationRule = (*LogExistenceRule)(nil)
+var (
+	_ ValidationRule    = (*LogExistenceRule)(nil)
+	_ ValidationSession = (*logExistenceSession)(nil)
+)
 
 // LogExistenceRule verifies that inline code spans in a Markdown report exist in the inspection logs.
 type LogExistenceRule struct{}
 
-type spanValidationOutcome struct {
-	grounded bool
-	message  string
+type compositePart struct {
+	label      string
+	searchTerm string
+	grounded   bool
+}
+
+type spanCandidate struct {
+	text           string
+	grounded       bool
+	globPattern    string
+	globRegexp     *regexp.Regexp
+	isComposite    bool
+	compositeParts []compositePart
+}
+
+type logExistenceSession struct {
+	ruleID          string
+	spans           []md.InlineCodeSpan
+	candidates      []*spanCandidate
+	byText          map[string]*spanCandidate
+	unresolvedCount int
+}
+
+type trigramLookupResult struct {
+	grounded      bool
+	unconstrained bool
 }
 
 type logTermMatcher struct {
-	index      *SearchIndex
+	source     *LogSource
 	serializer *khifilev6model.DirectYAMLSerializer
-	termCache  map[string]bool
+	termCache  map[string]trigramLookupResult
 	yamlCache  map[uint32]string
 }
 
@@ -65,87 +93,428 @@ func (r *LogExistenceRule) Description() string {
 	return "Inline code spans (`...`) must exist in the inspection logs."
 }
 
-// Validate checks every inline code span in report against the workbench's search index and trigram index.
-func (r *LogExistenceRule) Validate(ctx context.Context, report string, wb *Workbench) ([]ValidationFinding, error) {
-	index, _, err := wb.readyIndex()
-	if err != nil {
-		return nil, err
-	}
+// NewSession extracts inline code spans from report and prepares reusable state across one or more log sources.
+func (r *LogExistenceRule) NewSession(report string) ValidationSession {
 	spans := md.ExtractInlineCodeSpans(report)
-	if len(spans) == 0 {
-		return nil, nil
-	}
-
-	matcher := newLogTermMatcher(index)
-	spanCache := make(map[string]spanValidationOutcome)
-	var findings []ValidationFinding
-
+	candidates := make([]*spanCandidate, 0, len(spans))
+	byText := make(map[string]*spanCandidate, len(spans))
 	for _, span := range spans {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if _, exists := byText[span.Text]; exists {
+			continue
 		}
-		outcome, ok := spanCache[span.Text]
-		if !ok {
-			outcome = matcher.evaluateSpan(span.Text)
-			spanCache[span.Text] = outcome
-		}
-		if !outcome.grounded {
-			findings = append(findings, ValidationFinding{
-				RuleID:  r.ID(),
-				Line:    span.Line,
-				Target:  span.Text,
-				Message: outcome.message,
-			})
-		}
+		cand := newSpanCandidate(span.Text)
+		candidates = append(candidates, cand)
+		byText[span.Text] = cand
 	}
-
-	return findings, nil
+	return &logExistenceSession{
+		ruleID:          r.ID(),
+		spans:           spans,
+		candidates:      candidates,
+		byText:          byText,
+		unresolvedCount: len(candidates),
+	}
 }
 
-func newLogTermMatcher(index *SearchIndex) *logTermMatcher {
+func (s *logExistenceSession) Inspect(ctx context.Context, source *LogSource) error {
+	if s.unresolvedCount == 0 {
+		return nil
+	}
+	if source.TrigramIndex != nil {
+		return s.inspectWithTrigram(ctx, source)
+	}
+	return s.inspectStreaming(ctx, source)
+}
+
+func (s *logExistenceSession) HasUnresolved() bool {
+	return s.unresolvedCount > 0
+}
+
+func (s *logExistenceSession) CandidateLogs(trigram *cel.TrigramIndex) (*roaring.Bitmap, bool) {
+	if s.unresolvedCount == 0 {
+		return nil, false
+	}
+	combined := roaring.New()
+	seenPatterns := make(map[string]struct{})
+	for _, cand := range s.candidates {
+		if cand.grounded {
+			continue
+		}
+		if unionCandidateForSpan(trigram, cand, seenPatterns, combined) {
+			return nil, true
+		}
+	}
+	if combined.IsEmpty() {
+		return nil, false
+	}
+	return combined, false
+}
+
+func (s *logExistenceSession) Finalize() []ValidationFinding {
+	if s.unresolvedCount == 0 {
+		return nil
+	}
+	var findings []ValidationFinding
+	for _, span := range s.spans {
+		cand := s.byText[span.Text]
+		if cand.grounded {
+			continue
+		}
+		findings = append(findings, ValidationFinding{
+			RuleID:  s.ruleID,
+			Line:    span.Line,
+			Target:  span.Text,
+			Message: cand.ungroundedMessage(),
+		})
+	}
+	return findings
+}
+
+func (s *logExistenceSession) inspectWithTrigram(ctx context.Context, source *LogSource) error {
+	matcher := newLogTermMatcher(source)
+	needsStreamingFallback := false
+	for _, cand := range s.candidates {
+		if cand.grounded {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		grounded, unconstrained := s.evaluateCandidateWithTrigram(matcher, cand)
+		if grounded {
+			cand.grounded = true
+			s.unresolvedCount--
+			if s.unresolvedCount == 0 {
+				return nil
+			}
+			continue
+		}
+		if unconstrained {
+			needsStreamingFallback = true
+		}
+	}
+	if needsStreamingFallback && s.unresolvedCount > 0 {
+		return s.inspectStreaming(ctx, source)
+	}
+	return nil
+}
+
+func (s *logExistenceSession) evaluateCandidateWithTrigram(matcher *logTermMatcher, cand *spanCandidate) (grounded bool, unconstrained bool) {
+	exactRes := matcher.lookupTerm(cand.text)
+	if exactRes.grounded {
+		return true, false
+	}
+	unconstrained = exactRes.unconstrained
+
+	if cand.globRegexp != nil {
+		globRes := matcher.lookupCompiledGlob(cand.globPattern, cand.globRegexp)
+		if globRes.grounded {
+			return true, false
+		}
+		unconstrained = unconstrained || globRes.unconstrained
+	}
+
+	if !cand.isComposite {
+		return false, unconstrained
+	}
+
+	allGrounded := true
+	for i := range cand.compositeParts {
+		if cand.compositeParts[i].grounded {
+			continue
+		}
+		partRes := matcher.lookupTerm(cand.compositeParts[i].searchTerm)
+		if partRes.grounded {
+			cand.compositeParts[i].grounded = true
+		} else {
+			allGrounded = false
+			unconstrained = unconstrained || partRes.unconstrained
+		}
+	}
+	return allGrounded, unconstrained
+}
+
+func (s *logExistenceSession) inspectStreaming(ctx context.Context, source *LogSource) error {
+	// Pass 1: check log summaries without YAML serialization.
+	if err := s.inspectStreamingSummaries(ctx, source); err != nil {
+		return err
+	}
+	if s.unresolvedCount == 0 {
+		return nil
+	}
+	// Pass 2: serialize each unique log body struct once using a single reused buffer.
+	return s.inspectStreamingBodies(ctx, source)
+}
+
+func (s *logExistenceSession) inspectStreamingSummaries(ctx context.Context, source *LogSource) error {
+	for i := range source.Logs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		l := &source.Logs[i]
+		if l.ID == 0 || l.SummaryStringID == 0 {
+			continue
+		}
+		s.matchText(source.InternPool.ResolveStringFromID(l.SummaryStringID))
+		if s.unresolvedCount == 0 {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *logExistenceSession) inspectStreamingBodies(ctx context.Context, source *LogSource) error {
+	seenStructs := make(map[uint32]struct{})
+	serializer := khifilev6model.NewDirectYAMLSerializer()
+	for i := range source.Logs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		l := &source.Logs[i]
+		if l.ID == 0 || l.BodyStructID == 0 {
+			continue
+		}
+		if _, seen := seenStructs[l.BodyStructID]; seen {
+			continue
+		}
+		seenStructs[l.BodyStructID] = struct{}{}
+		yamlStr, err := serializer.SerializeFlatStruct(l.BodyStructID, source.InternPool)
+		if err != nil {
+			continue
+		}
+		s.matchText(yamlStr)
+		if s.unresolvedCount == 0 {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *logExistenceSession) matchText(text string) {
+	for _, cand := range s.candidates {
+		if cand.grounded {
+			continue
+		}
+		if matchCandidateInText(cand, text) {
+			cand.grounded = true
+			s.unresolvedCount--
+			if s.unresolvedCount == 0 {
+				return
+			}
+		}
+	}
+}
+
+func (c *spanCandidate) ungroundedMessage() string {
+	if !c.isComposite {
+		return "Not found in inspection logs."
+	}
+	var missing []string
+	for _, p := range c.compositeParts {
+		if !p.grounded {
+			missing = append(missing, p.label)
+		}
+	}
+	return formatCompositeMissingMessage(missing)
+}
+
+func newLogTermMatcher(source *LogSource) *logTermMatcher {
 	return &logTermMatcher{
-		index:      index,
+		source:     source,
 		serializer: khifilev6model.NewDirectYAMLSerializer(),
-		termCache:  make(map[string]bool),
+		termCache:  make(map[string]trigramLookupResult),
 		yamlCache:  make(map[uint32]string),
 	}
 }
 
-func (m *logTermMatcher) evaluateSpan(text string) spanValidationOutcome {
-	if m.isTermGrounded(text) || m.matchesWildcardGlob(text) {
-		return spanValidationOutcome{grounded: true}
+func (m *logTermMatcher) lookupTerm(term string) trigramLookupResult {
+	if cached, ok := m.termCache[term]; ok {
+		return cached
 	}
-	if outcome, handled := m.evaluateCompositeSpan(text); handled {
-		return outcome
+	candidates := m.source.TrigramIndex.FindCandidateLogs(regexp.QuoteMeta(term))
+	if candidates == nil {
+		res := trigramLookupResult{unconstrained: true}
+		m.termCache[term] = res
+		return res
 	}
-	return spanValidationOutcome{
-		grounded: false,
-		message:  "Not found in inspection logs.",
+	found := false
+	it := candidates.Iterator()
+	for it.HasNext() {
+		if m.logMatches(it.Next(), func(text string) bool {
+			return strings.Contains(text, term)
+		}) {
+			found = true
+			break
+		}
+	}
+	res := trigramLookupResult{grounded: found}
+	m.termCache[term] = res
+	return res
+}
+
+func (m *logTermMatcher) lookupCompiledGlob(pattern string, re *regexp.Regexp) trigramLookupResult {
+	candidates := m.source.TrigramIndex.FindCandidateLogs(pattern)
+	if candidates == nil {
+		return trigramLookupResult{unconstrained: true}
+	}
+	it := candidates.Iterator()
+	for it.HasNext() {
+		if m.logMatches(it.Next(), re.MatchString) {
+			return trigramLookupResult{grounded: true}
+		}
+	}
+	return trigramLookupResult{}
+}
+
+func (m *logTermMatcher) logMatches(logID uint32, match func(string) bool) bool {
+	l := lookupLogByID(m.source.Logs, logID)
+	if l == nil || l.ID == 0 {
+		return false
+	}
+	if l.SummaryStringID != 0 {
+		if match(m.source.InternPool.ResolveStringFromID(l.SummaryStringID)) {
+			return true
+		}
+	}
+	if l.BodyStructID != 0 {
+		if yamlStr, ok := m.resolveStructYAML(l.BodyStructID); ok && match(yamlStr) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *logTermMatcher) resolveStructYAML(structID uint32) (string, bool) {
+	if cached, ok := m.yamlCache[structID]; ok {
+		return cached, cached != ""
+	}
+	yamlStr, err := m.serializer.SerializeFlatStruct(structID, m.source.InternPool)
+	if err != nil {
+		m.yamlCache[structID] = ""
+		return "", false
+	}
+	m.yamlCache[structID] = yamlStr
+	return yamlStr, true
+}
+
+func newSpanCandidate(text string) *spanCandidate {
+	cand := &spanCandidate{
+		text: text,
+	}
+	if pattern, re, ok := compileWildcardGlob(text); ok {
+		cand.globPattern = pattern
+		cand.globRegexp = re
+	}
+	if parts, ok := parseCompositeSpanParts(text); ok {
+		cand.isComposite = true
+		cand.compositeParts = parts
+	}
+	return cand
+}
+
+func parseCompositeSpanParts(text string) ([]compositePart, bool) {
+	if strings.ContainsAny(text, " \t\r\n") {
+		return nil, false
+	}
+	switch {
+	case strings.Contains(text, "/"):
+		return buildCompositeParts(splitNonEmpty(text, "/"), "")
+	case strings.Count(text, "=") == 1 && !strings.ContainsAny(text, "<>!~"):
+		k, v, _ := strings.Cut(text, "=")
+		return buildCompositeParts([]string{k, v}, "")
+	case strings.Contains(text, "."):
+		keys, ok := parseDottedFieldPath(text)
+		if !ok {
+			return nil, false
+		}
+		return buildCompositeParts(keys, ":")
+	default:
+		return nil, false
 	}
 }
 
-// matchesWildcardGlob compiles a single-token wildcard glob (e.g. `frontend-pod-*`) into a regex
-// and verifies that at least one inspection log summary or YAML body matches the pattern.
-func (m *logTermMatcher) matchesWildcardGlob(text string) bool {
-	pattern, re, ok := compileWildcardGlob(text)
-	if !ok {
+func buildCompositeParts(raw []string, termSuffix string) ([]compositePart, bool) {
+	if len(raw) < 2 {
+		return nil, false
+	}
+	parts := make([]compositePart, len(raw))
+	for i, p := range raw {
+		if utf8.RuneCountInString(p) < minCompositePartLen {
+			return nil, false
+		}
+		parts[i] = compositePart{
+			label:      p,
+			searchTerm: p + termSuffix,
+		}
+	}
+	return parts, true
+}
+
+func matchCandidateInText(cand *spanCandidate, text string) bool {
+	if strings.Contains(text, cand.text) {
+		return true
+	}
+	if cand.globRegexp != nil && cand.globRegexp.MatchString(text) {
+		return true
+	}
+	if !cand.isComposite {
 		return false
 	}
-	if m.index.TrigramIndex != nil {
-		if candidates := m.index.TrigramIndex.FindCandidateLogs(pattern); candidates != nil {
-			it := candidates.Iterator()
-			for it.HasNext() {
-				if m.logMatchesPattern(m.index.GetLog(it.Next()), re) {
-					return true
-				}
-			}
-			return false
+	allGrounded := true
+	for i := range cand.compositeParts {
+		if cand.compositeParts[i].grounded {
+			continue
+		}
+		if strings.Contains(text, cand.compositeParts[i].searchTerm) {
+			cand.compositeParts[i].grounded = true
+		} else {
+			allGrounded = false
 		}
 	}
-	for i := range m.index.Logs {
-		if m.logMatchesPattern(&m.index.Logs[i], re) {
+	return allGrounded
+}
+
+func unionCandidateForSpan(
+	trigram *cel.TrigramIndex,
+	cand *spanCandidate,
+	seenPatterns map[string]struct{},
+	combined *roaring.Bitmap,
+) bool {
+	if unionPatternCandidates(trigram, regexp.QuoteMeta(cand.text), seenPatterns, combined) {
+		return true
+	}
+	if cand.globRegexp != nil && unionPatternCandidates(trigram, cand.globPattern, seenPatterns, combined) {
+		return true
+	}
+	if !cand.isComposite {
+		return false
+	}
+	for _, part := range cand.compositeParts {
+		if part.grounded {
+			continue
+		}
+		if unionPatternCandidates(trigram, regexp.QuoteMeta(part.searchTerm), seenPatterns, combined) {
 			return true
 		}
+	}
+	return false
+}
+
+func unionPatternCandidates(
+	trigram *cel.TrigramIndex,
+	pattern string,
+	seenPatterns map[string]struct{},
+	combined *roaring.Bitmap,
+) bool {
+	if _, seen := seenPatterns[pattern]; seen {
+		return false
+	}
+	seenPatterns[pattern] = struct{}{}
+	bm := trigram.FindCandidateLogs(pattern)
+	if bm == nil {
+		return true
+	}
+	if !bm.IsEmpty() {
+		combined.Or(bm)
 	}
 	return false
 }
@@ -197,59 +566,6 @@ func buildWildcardGlobPattern(text string) (string, bool) {
 func isGlobChar(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
 		c == '-' || c == '_' || c == '.' || c == '/' || c == ':' || c == '*'
-}
-
-func (m *logTermMatcher) evaluateCompositeSpan(text string) (spanValidationOutcome, bool) {
-	if strings.ContainsAny(text, " \t\r\n") {
-		return spanValidationOutcome{}, false
-	}
-	switch {
-	case strings.Contains(text, "/"):
-		return m.evaluateCompositeParts(splitNonEmpty(text, "/"), m.isTermGrounded)
-	case strings.Count(text, "=") == 1 && !strings.ContainsAny(text, "<>!~"):
-		k, v, _ := strings.Cut(text, "=")
-		return m.evaluateCompositeParts([]string{k, v}, m.isTermGrounded)
-	case strings.Contains(text, "."):
-		keys, ok := parseDottedFieldPath(text)
-		if !ok {
-			return spanValidationOutcome{}, false
-		}
-		return m.evaluateCompositeParts(keys, m.isYAMLKeyGrounded)
-	default:
-		return spanValidationOutcome{}, false
-	}
-}
-
-func (m *logTermMatcher) evaluateCompositeParts(parts []string, checkPart func(string) bool) (spanValidationOutcome, bool) {
-	grounded, missing, ok := checkCompositeParts(parts, checkPart)
-	if !ok {
-		return spanValidationOutcome{}, false
-	}
-	if grounded {
-		return spanValidationOutcome{grounded: true}, true
-	}
-	return spanValidationOutcome{
-		grounded: false,
-		message:  formatCompositeMissingMessage(missing),
-	}, true
-}
-
-// checkCompositeParts checks whether parts form a valid multi-segment expression (at least 2 parts, each >= 2 runes) and verifies each part with checkPart.
-func checkCompositeParts(parts []string, checkPart func(string) bool) (grounded bool, missing []string, validComposite bool) {
-	if len(parts) < 2 {
-		return false, nil, false
-	}
-	for _, p := range parts {
-		if utf8.RuneCountInString(p) < minCompositePartLen {
-			return false, nil, false
-		}
-	}
-	for _, p := range parts {
-		if !checkPart(p) {
-			missing = append(missing, p)
-		}
-	}
-	return len(missing) == 0, missing, true
 }
 
 // parseDottedFieldPath splits a dotted YAML/JSON field path (with optional leading `$.` and array subscripts like `[0]` or `[*]`)
@@ -320,100 +636,6 @@ func isASCIIDigits(s string) bool {
 		}
 	}
 	return true
-}
-
-func (m *logTermMatcher) isYAMLKeyGrounded(key string) bool {
-	return m.isTermGrounded(key + ":")
-}
-
-// isTermGrounded checks whether term appears in any log summary or serialized log YAML body using the trigram index for candidate filtering.
-func (m *logTermMatcher) isTermGrounded(term string) bool {
-	if term == "" {
-		return true
-	}
-	if cached, ok := m.termCache[term]; ok {
-		return cached
-	}
-
-	found := m.searchLogsForTerm(term)
-	m.termCache[term] = found
-	return found
-}
-
-func (m *logTermMatcher) searchLogsForTerm(term string) bool {
-	// TrigramIndex is nil when only the base SearchIndex has been built without async indexing;
-	// FindCandidateLogs also returns nil when the query is shorter than 3 bytes (no trigrams).
-	// In both cases we fall back to scanning all logs.
-	if m.index.TrigramIndex != nil {
-		if candidates := m.index.TrigramIndex.FindCandidateLogs(regexp.QuoteMeta(term)); candidates != nil {
-			it := candidates.Iterator()
-			for it.HasNext() {
-				logID := it.Next()
-				if m.logContainsTerm(m.index.GetLog(logID), term) {
-					return true
-				}
-			}
-			return false
-		}
-	}
-
-	for i := range m.index.Logs {
-		if m.logContainsTerm(&m.index.Logs[i], term) {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *logTermMatcher) logContainsTerm(l *cel.LogData, term string) bool {
-	if l == nil || l.ID == 0 {
-		return false
-	}
-	if l.SummaryStringID != 0 {
-		summary := m.index.InternPool.ResolveStringFromID(l.SummaryStringID)
-		if strings.Contains(summary, term) {
-			return true
-		}
-	}
-	if l.BodyStructID != 0 {
-		yamlStr, ok := m.resolveStructYAML(l.BodyStructID)
-		if ok && strings.Contains(yamlStr, term) {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *logTermMatcher) logMatchesPattern(l *cel.LogData, re *regexp.Regexp) bool {
-	if l == nil || l.ID == 0 {
-		return false
-	}
-	if l.SummaryStringID != 0 {
-		summary := m.index.InternPool.ResolveStringFromID(l.SummaryStringID)
-		if re.MatchString(summary) {
-			return true
-		}
-	}
-	if l.BodyStructID != 0 {
-		yamlStr, ok := m.resolveStructYAML(l.BodyStructID)
-		if ok && re.MatchString(yamlStr) {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *logTermMatcher) resolveStructYAML(structID uint32) (string, bool) {
-	if cached, ok := m.yamlCache[structID]; ok {
-		return cached, cached != ""
-	}
-	yamlStr, err := m.serializer.SerializeFlatStruct(structID, m.index.InternPool)
-	if err != nil {
-		m.yamlCache[structID] = ""
-		return "", false
-	}
-	m.yamlCache[structID] = yamlStr
-	return yamlStr, true
 }
 
 func splitNonEmpty(s, sep string) []string {

@@ -297,3 +297,33 @@ func TestInspectionIndexManager_SubscribeInitialState(t *testing.T) {
 		t.Fatalf("timed out waiting for initial event")
 	}
 }
+
+// TestInspectionIndexManager_GetCachedTrigramIndex verifies that GetCachedTrigramIndex only returns memory-resident indexes without reading from disk.
+func TestInspectionIndexManager_GetCachedTrigramIndex(t *testing.T) {
+	tempDir := t.TempDir()
+	const inspectionID = "cached-trigram-test"
+	createTestKhiFile(t, tempDir, inspectionID)
+
+	builderMgr := NewInspectionIndexManager(nil, tempDir)
+	builderMgr.StartAsyncIndexing(context.Background(), inspectionID)
+	builderMgr.Wait()
+
+	coldMgr := NewInspectionIndexManager(nil, tempDir)
+
+	if idx, ok := coldMgr.GetCachedTrigramIndex(inspectionID); ok {
+		t.Fatalf("GetCachedTrigramIndex() before disk load = (%v, true), want (nil, false)", idx)
+	}
+
+	loadedIdx, ok := coldMgr.GetTrigramIndex(inspectionID)
+	if !ok {
+		t.Fatalf("GetTrigramIndex() ok = false, want true")
+	}
+
+	gotIdx, gotOK := coldMgr.GetCachedTrigramIndex(inspectionID)
+	if !gotOK {
+		t.Fatalf("GetCachedTrigramIndex() after memory population ok = false, want true")
+	}
+	if gotIdx != loadedIdx {
+		t.Errorf("GetCachedTrigramIndex() = %p, want %p", gotIdx, loadedIdx)
+	}
+}

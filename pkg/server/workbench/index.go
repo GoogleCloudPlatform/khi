@@ -82,10 +82,10 @@ type styleMaps struct {
 
 // GetLog retrieves a log entry by its 1-based log ID in O(1) time.
 func (s *SearchIndex) GetLog(id uint32) *cel.LogData {
-	if s == nil || id == 0 || uint64(id) > uint64(len(s.Logs)) {
+	if s == nil {
 		return nil
 	}
-	return &s.Logs[id-1]
+	return lookupLogByID(s.Logs, id)
 }
 
 // GetTimelineIDsForLog returns the timeline IDs associated with the specified log ID in O(1) time.
@@ -539,4 +539,12 @@ func (s *styleMaps) ResolveSeverity(id uint32) uint32 {
 		return 0
 	}
 	return s.severityOrderMap[id]
+}
+
+// lookupLogByID retrieves a log by its 1-based ID from a densely indexed logs slice (where Logs[id-1] holds log ID id).
+func lookupLogByID(logs []cel.LogData, id uint32) *cel.LogData {
+	if id == 0 || uint64(id) > uint64(len(logs)) {
+		return nil
+	}
+	return &logs[id-1]
 }

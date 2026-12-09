@@ -1,4 +1,8 @@
 # Report validation
+{{- if .InspectionIDs }}
+
+Inspections checked: {{ range $i, $id := .InspectionIDs }}{{ if $i }}, {{ end }}{{ code $id }}{{ end }}
+{{- end }}
 {{ if eq (len .Findings) 0 }}
 Found 0 issues.
 {{- else }}
@@ -12,7 +16,7 @@ Found {{ len .Findings }} potential grounding issues.
 {{- if .Findings }}
 
 ## Findings
-Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the inspection.
+Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.
 
 | Line | Rule | Target | Message |
 | --- | --- | --- | --- |
