@@ -687,8 +687,8 @@ func TestWorkbenchManager_RetainsManyWorkbenchesWithinBudget(t *testing.T) {
 	}
 }
 
-// TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate verifies that post-load eviction removes older workbenches when a loaded workbench's measured memory exceeds its pre-load estimate.
-func TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate(t *testing.T) {
+func registerCompressibleInspection(t *testing.T) (*coreinspection.InspectionTaskServer, string, int64, int64) {
+	t.Helper()
 	inspectionServer := inspectionserver.NewServer(t)
 	inspectionID := "compressible-inspection"
 	archivePath := filepath.Join(t.TempDir(), inspectionID+".khi")
@@ -731,6 +731,12 @@ func TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate(t *testing.T
 	if actualBytes <= preEstimate {
 		t.Fatalf("expected actualBytes (%d) > preEstimate (%d) for compressible archive", actualBytes, preEstimate)
 	}
+	return inspectionServer, inspectionID, actualBytes, preEstimate
+}
+
+// TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate verifies that post-load eviction removes older workbenches when a loaded workbench's measured memory exceeds its pre-load estimate.
+func TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate(t *testing.T) {
+	inspectionServer, inspectionID, actualBytes, preEstimate := registerCompressibleInspection(t)
 
 	// Budget fits seeded + preEstimate (so pre-load eviction does not fire), while seeded + actualBytes exceeds budget (triggering post-load eviction).
 	budget := actualBytes + 1024
@@ -765,5 +771,45 @@ func TestWorkbenchManager_PostLoadEvictionWhenActualExceedsEstimate(t *testing.T
 	}
 	if !seededWB.IsClosed() {
 		t.Errorf("seeded workbench was not evicted once measured memory exceeded budget")
+	}
+}
+
+// TestWorkbenchManager_PostLoadKeepsEntriesAtExactBudget verifies that post-load eviction does not evict existing workbenches when total measured memory equals the budget exactly.
+func TestWorkbenchManager_PostLoadKeepsEntriesAtExactBudget(t *testing.T) {
+	inspectionServer, inspectionID, actualBytes, preEstimate := registerCompressibleInspection(t)
+
+	// Because preEstimate < actualBytes, seeded + preEstimate < budget while seeded + actualBytes == budget exactly.
+	seededBytes := actualBytes
+	budget := seededBytes + actualBytes
+	mgr := newTestManager(t, inspectionServer, budget)
+	clock := newFakeClock(mgr)
+	now := clock.Now()
+	seededWB := NewWorkbench("seeded", "seeded")
+	seededHandle := newLoadHandle()
+	seededHandle.finish(seededWB, nil)
+	mgr.mu.Lock()
+	mgr.entries["seeded"] = &entry{
+		load:          seededHandle,
+		memoryBytes:   seededBytes,
+		lastAccess:    now.Add(-10 * time.Minute),
+		browserSeenAt: now.Add(-24 * time.Hour),
+		mcpUsedAt:     now.Add(-24 * time.Hour),
+	}
+	needsPreEvict := mgr.needsPreLoadEvictionLocked(preEstimate)
+	mgr.mu.Unlock()
+	if needsPreEvict {
+		t.Fatalf("expected pre-load eviction check to be false (seeded=%d, preEstimate=%d, budget=%d)", seededBytes, preEstimate, budget)
+	}
+
+	loaded, err := mgr.Open(context.Background(), inspectionID, AccessorMCP, noopProgress)
+	if err != nil {
+		t.Fatalf("Open() unexpected error: %v", err)
+	}
+
+	if loaded.IsClosed() {
+		t.Errorf("newly loaded workbench was closed, want open")
+	}
+	if seededWB.IsClosed() {
+		t.Errorf("seeded workbench was evicted at exact memory budget (%d == %d), want retained", seededBytes+actualBytes, budget)
 	}
 }

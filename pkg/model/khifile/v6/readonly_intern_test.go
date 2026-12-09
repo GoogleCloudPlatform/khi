@@ -320,58 +320,69 @@ func TestReadonlyInternPool_ResolveStructStringField(t *testing.T) {
 	}
 }
 
-// TestReadonlyInternPool_EstimatedMemoryBytes verifies that EstimatedMemoryBytes reports zero for an empty pool and increases as strings, field path sets, and structs are ingested.
+// TestReadonlyInternPool_EstimatedMemoryBytes verifies that EstimatedMemoryBytes reports exact byte footprints for empty and populated pools including client/server strings, field sets, and flat structs.
 func TestReadonlyInternPool_EstimatedMemoryBytes(t *testing.T) {
 	testCases := []struct {
-		name    string
-		chunk   *pbv6.InterningPoolChunk
-		wantMin int64
-		wantMax int64
+		name      string
+		buildPool func() (*ReadonlyInternPool, int64)
 	}{
 		// Reports zero bytes for a freshly initialized empty pool.
 		{
-			name:    "empty pool reports zero bytes",
-			chunk:   nil,
-			wantMin: 0,
-			wantMax: 0,
+			name: "empty pool reports zero bytes",
+			buildPool: func() (*ReadonlyInternPool, int64) {
+				return NewReadonlyInternPool(), 0
+			},
 		},
-		// Counts client strings, server strings, field path sets, and flat struct storage.
+		// Counts client strings, server strings, field path sets, and flat struct storage accurately.
 		{
-			name: "populated pool reports positive memory footprint",
-			chunk: &pbv6.InterningPoolChunk{
-				Strings: []*pbv6.InternString{
-					{Id: proto.Uint32(1), Value: proto.String("client-string-payload")},
-					{Id: proto.Uint32(id.ServerStringIDBase + 1), Value: proto.String("server-string-payload")},
-				},
-				FieldPathSets: []*pbv6.InternFieldPathSet{
-					{Id: proto.Uint32(1), FieldPathStringIds: []uint32{1}},
-				},
-				Structs: []*pb.InternedStruct{
-					{
-						Id:             proto.Uint32(1),
-						FieldPathSetId: proto.Uint32(1),
-						Values: []*pb.InternedValue{
-							{Kind: &pb.InternedValue_StringValue{StringValue: 1}},
+			name: "populated pool reports exact memory footprint",
+			buildPool: func() (*ReadonlyInternPool, int64) {
+				pool := NewReadonlyInternPool()
+				pool.IngestChunk(&pbv6.InterningPoolChunk{
+					Strings: []*pbv6.InternString{
+						{Id: proto.Uint32(1), Value: proto.String("client-string-payload")},
+						{Id: proto.Uint32(id.ServerStringIDBase + 1), Value: proto.String("server-string-payload")},
+					},
+					FieldPathSets: []*pbv6.InternFieldPathSet{
+						{Id: proto.Uint32(1), FieldPathStringIds: []uint32{1, 2}},
+					},
+					Structs: []*pb.InternedStruct{
+						{
+							Id:             proto.Uint32(1),
+							FieldPathSetId: proto.Uint32(1),
+							Values: []*pb.InternedValue{
+								{Kind: &pb.InternedValue_StringValue{StringValue: 1}},
+								{Kind: &pb.InternedValue_Int64Value{Int64Value: 42}},
+							},
 						},
 					},
-				},
+				})
+				want := int64(cap(pool.clientStrings))*16 +
+					int64(len("client-string-payload")) +
+					int64(cap(pool.serverStrings))*16 +
+					int64(len("server-string-payload")) +
+					int64(cap(pool.fieldSets))*24 +
+					int64(cap(pool.fieldSets[1]))*4 +
+					int64(cap(pool.flatStructs.structFieldPathSetIDs))*4 +
+					int64(cap(pool.flatStructs.structValueOffsets))*4 +
+					int64(cap(pool.flatStructs.structValueCounts))*4 +
+					int64(cap(pool.flatStructs.structPresent)) +
+					int64(cap(pool.flatStructs.valueKinds)) +
+					int64(cap(pool.flatStructs.valueData))*8 +
+					int64(cap(pool.flatStructs.valueAux))*4
+				return pool, want
 			},
-			wantMin: int64(len("client-string-payload") + len("server-string-payload")),
-			wantMax: 1024 * 1024,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			pool := NewReadonlyInternPool()
-			if tc.chunk != nil {
-				pool.IngestChunk(tc.chunk)
-			}
+			pool, want := tc.buildPool()
 
 			got := pool.EstimatedMemoryBytes()
 
-			if got < tc.wantMin || got > tc.wantMax {
-				t.Errorf("EstimatedMemoryBytes() = %d, want in range [%d, %d]", got, tc.wantMin, tc.wantMax)
+			if got != want {
+				t.Errorf("EstimatedMemoryBytes() = %d, want %d", got, want)
 			}
 		})
 	}

@@ -268,6 +268,28 @@ func TestServerParameters(t *testing.T) {
 			name:            "MaxLoadedWorkbenchMemoryMB rejects negative values",
 			wantErrContains: "--max-loaded-workbench-memory-mb must be 0 or greater",
 		},
+		// Falls back to 1024 MiB when host memory detection succeeds but reports 0 bytes.
+		{
+			before: func(t *testing.T) {
+				detectTotalMemoryBytes = func() (uint64, error) {
+					return 0, nil
+				}
+				os.Args = []string{os.Args[0]}
+				flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+			},
+			name: "MaxLoadedWorkbenchMemoryMB falls back when detected memory is zero",
+			want: &ServerParameters{
+				Port:                       testutil.P(8080),
+				Host:                       testutil.P("127.0.0.1"),
+				AllowedHosts:               testutil.P(""),
+				BasePath:                   testutil.P("/"),
+				FrontendResourceBasePath:   testutil.P("/"),
+				FrontendAssetFolder:        testutil.P(""),
+				MaxUploadFileSizeInBytes:   testutil.P(1024 * 1024 * 1024),
+				MaxLoadedWorkbenchMemoryMB: testutil.P(1024),
+				MCPDisableRenderer:         testutil.P(false),
+			},
+		},
 	}
 
 	for _, tc := range testCases {

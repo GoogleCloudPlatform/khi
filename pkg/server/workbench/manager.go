@@ -281,7 +281,9 @@ func (m *WorkbenchManager) Load(inspectionID string, accessor Accessor) *LoadHan
 		m.mu.Unlock()
 		return e.load
 	}
-	evicted := m.evictForNewLoadLocked(now, incomingEstimate)
+	evicted := m.evictWhileLocked(now, "", func() bool {
+		return m.needsPreLoadEvictionLocked(incomingEstimate)
+	})
 	e := &entry{
 		load:        newLoadHandle(),
 		memoryBytes: incomingEstimate,
@@ -459,26 +461,12 @@ func (m *WorkbenchManager) CreateMaskedInspection(
 	}, nil
 }
 
-// evictForNewLoadLocked removes loaded workbenches until total estimated memory plus incomingEstimate fits in the memory budget, and returns them for closing.
-// Workbenches still loading are never evicted, so the budget can be exceeded temporarily when many loads run at once.
-func (m *WorkbenchManager) evictForNewLoadLocked(now time.Time, incomingEstimate int64) []*Workbench {
+// evictWhileLocked removes loaded workbenches other than excludeID while shouldEvict returns true, and returns them for closing.
+// Workbenches still loading are never evicted, and excluding a newly loaded ID guarantees at least one loaded workbench remains resident.
+func (m *WorkbenchManager) evictWhileLocked(now time.Time, excludeID string, shouldEvict func() bool) []*Workbench {
 	var evicted []*Workbench
-	for m.needsPreLoadEvictionLocked(incomingEstimate) {
-		victimID, inUse := m.pickEvictionVictimLocked(now, "")
-		if victimID == "" {
-			break
-		}
-		evicted = append(evicted, m.removeVictimLocked(victimID, inUse))
-	}
-	return evicted
-}
-
-// evictOverBudgetLocked removes loaded workbenches other than protectID until total estimated memory fits in the memory budget.
-// Excluding protectID guarantees at least one loaded workbench remains resident even if it alone exceeds the budget.
-func (m *WorkbenchManager) evictOverBudgetLocked(now time.Time, protectID string) []*Workbench {
-	var evicted []*Workbench
-	for m.totalMemoryBytesLocked() > m.maxLoadedMemoryBytes {
-		victimID, inUse := m.pickEvictionVictimLocked(now, protectID)
+	for shouldEvict() {
+		victimID, inUse := m.pickEvictionVictimLocked(now, excludeID)
 		if victimID == "" {
 			break
 		}
@@ -579,7 +567,9 @@ func (m *WorkbenchManager) runLoad(inspectionID string, e *entry) {
 	if m.entries[inspectionID] == e {
 		e.memoryBytes = wb.EstimatedMemoryBytes()
 	}
-	evicted := m.evictOverBudgetLocked(m.now(), inspectionID)
+	evicted := m.evictWhileLocked(m.now(), inspectionID, func() bool {
+		return m.totalMemoryBytesLocked() > m.maxLoadedMemoryBytes
+	})
 	m.mu.Unlock()
 
 	for _, victim := range evicted {

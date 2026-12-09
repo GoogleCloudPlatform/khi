@@ -17,6 +17,7 @@ package workbench
 import (
 	"errors"
 	"testing"
+	"unsafe"
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
@@ -314,73 +315,91 @@ func TestWorkbench_GetTimelineIDsForLogs(t *testing.T) {
 	}
 }
 
-// TestWorkbench_EstimatedMemoryBytes verifies that EstimatedMemoryBytes reflects indexed workbench data and returns 0 once closed.
+// TestWorkbench_EstimatedMemoryBytes verifies that EstimatedMemoryBytes accurately totals indexed logs, timelines, CSR index, style and metadata chunks, caches the value, and resets to 0 on Close.
 func TestWorkbench_EstimatedMemoryBytes(t *testing.T) {
 	testCases := []struct {
-		name      string
-		setupWb   func() *Workbench
-		wantExact int64
-		wantMin   int64
+		name    string
+		buildWb func(t *testing.T) (*Workbench, int64, bool)
 	}{
 		// Reports zero bytes for an empty workbench without ingested data.
 		{
 			name: "empty workbench reports zero bytes",
-			setupWb: func() *Workbench {
-				return NewWorkbench("wb-empty", "insp-empty")
+			buildWb: func(_ *testing.T) (*Workbench, int64, bool) {
+				return NewWorkbench("wb-empty", "insp-empty"), 0, false
 			},
-			wantExact: 0,
 		},
-		// Reports positive bytes for a workbench containing indexed logs, timelines, and style data.
+		// Totals logs, timelines, events, revisions, child IDs, CSR index, style chunk, and metadata chunks accurately.
 		{
-			name: "indexed workbench reports positive memory footprint",
-			setupWb: func() *Workbench {
+			name: "indexed workbench reports exact memory footprint",
+			buildWb: func(_ *testing.T) (*Workbench, int64, bool) {
 				logs := []cel.LogData{
 					{ID: 1, Timestamp: 1000},
 					{ID: 2, Timestamp: 2000},
 				}
-				timelines := []*cel.TimelineData{
-					{
-						ID:           1,
-						Name:         "default/pod-a",
-						TimelineType: "pod",
-						Events:       []cel.EventInfo{{LogID: 1, Timestamp: 1000}},
-						Revisions:    []cel.RevisionInfo{{LogID: 2, ChangedTime: 2000}},
+				tl := &cel.TimelineData{
+					ID:           1,
+					Name:         "default/pod-a",
+					TimelineType: "pod",
+					Events:       []cel.EventInfo{{LogID: 1, Timestamp: 1000}},
+					Revisions:    []cel.RevisionInfo{{LogID: 2, ChangedTime: 2000}},
+					ChildrenIDs:  []uint32{2, 3},
+				}
+				wb := newTestIndexedWorkbench(logs, []*cel.TimelineData{tl}, []*khifilev6.Severity{testSeverityInfo})
+				metaChunk := &khifilev6.MetadataChunk{
+					Metadata: []*khifilev6.MetadataItem{
+						{
+							Payload: &khifilev6.MetadataItem_Header{
+								Header: &khifilev6.HeaderMetadata{InspectionName: proto.String("cluster-a")},
+							},
+						},
 					},
 				}
-				return newTestIndexedWorkbench(logs, timelines, []*khifilev6.Severity{testSeverityInfo})
+				wb.metadataChunks = []*khifilev6.MetadataChunk{metaChunk}
+
+				csr := wb.searchIndex.LogTimelineIndex
+				wantSearch := int64(cap(logs))*int64(unsafe.Sizeof(cel.LogData{})) +
+					int64(cap(wb.searchIndex.Timelines))*8 +
+					int64(len(wb.searchIndex.TimelineMap))*32 +
+					int64(unsafe.Sizeof(cel.TimelineData{})) +
+					int64(len(tl.Name)) +
+					int64(len(tl.TimelineType)) +
+					int64(cap(tl.Events))*int64(unsafe.Sizeof(cel.EventInfo{})) +
+					int64(cap(tl.Revisions))*int64(unsafe.Sizeof(cel.RevisionInfo{})) +
+					int64(cap(tl.ChildrenIDs))*4 +
+					int64(cap(csr.offsets)+cap(csr.timelineIDs))*4
+				want := wantSearch + int64(proto.Size(wb.styleChunk)) + int64(proto.Size(metaChunk))
+				return wb, want, false
 			},
-			wantMin: 1,
 		},
-		// Reports zero bytes after Close releases all in-memory references.
+		// Clears cached memory estimate and reports zero bytes once Close releases all in-memory references.
 		{
-			name: "closed workbench reports zero bytes",
-			setupWb: func() *Workbench {
+			name: "closed workbench clears cached estimate and reports zero bytes",
+			buildWb: func(t *testing.T) (*Workbench, int64, bool) {
 				wb := newTestIndexedWorkbench(
 					[]cel.LogData{{ID: 1, Timestamp: 1000}},
 					[]*cel.TimelineData{{ID: 1, Name: "default/pod-a"}},
 					[]*khifilev6.Severity{testSeverityInfo},
 				)
+				if before := wb.EstimatedMemoryBytes(); before <= 0 {
+					t.Fatalf("EstimatedMemoryBytes() before Close = %d, want > 0", before)
+				}
 				wb.Close()
-				return wb
+				return wb, 0, true
 			},
-			wantExact: 0,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			wb := tc.setupWb()
+			wb, want, wantClosedZeroCache := tc.buildWb(t)
 
 			got := wb.EstimatedMemoryBytes()
 
-			if tc.wantMin > 0 {
-				if got < tc.wantMin {
-					t.Errorf("EstimatedMemoryBytes() = %d, want >= %d", got, tc.wantMin)
-				}
-				return
+			if got != want {
+				t.Errorf("EstimatedMemoryBytes() = %d, want %d", got, want)
 			}
-			if got != tc.wantExact {
-				t.Errorf("EstimatedMemoryBytes() = %d, want %d", got, tc.wantExact)
+			if wantClosedZeroCache && wb.estimatedMemoryBytes != 0 {
+				t.Errorf("wb.estimatedMemoryBytes after Close = %d, want 0", wb.estimatedMemoryBytes)
 			}
 		})
 	}
