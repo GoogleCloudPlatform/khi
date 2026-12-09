@@ -390,7 +390,13 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 	mux.HandleFunc("PUT /api/v1/file-upload/{urlToken}", func(w http.ResponseWriter, r *http.Request) {
 		uploadHandler.ServeUpload(w, r, r.PathValue("urlToken"))
 	})
-	mux.Handle("/mcp", NewServer(NewInspectionHandler(server, issuer, "")).HTTPHandler())
+	assetStore := NewAssetStore(ts.URL+"/api/v1/mcp-assets/", DefaultAssetTTL)
+	serveAsset := func(w http.ResponseWriter, r *http.Request) {
+		assetStore.ServeAsset(w, r, r.PathValue("fileName"))
+	}
+	mux.HandleFunc("GET /api/v1/mcp-assets/{fileName}", serveAsset)
+	mux.HandleFunc("HEAD /api/v1/mcp-assets/{fileName}", serveAsset)
+	mux.Handle("/mcp", NewServer(NewInspectionHandler(server, issuer, assetStore, "")).HTTPHandler())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
@@ -423,6 +429,7 @@ func TestInspectionTools_InspectionNotFound(t *testing.T) {
 		{tool: "run_inspection", args: map[string]any{"inspectionId": "nonexistent-id"}},
 		{tool: "wait_inspection", args: map[string]any{"inspectionId": "nonexistent-id"}},
 		{tool: "cancel_inspection", args: map[string]any{"inspectionId": "nonexistent-id"}},
+		{tool: "export_inspection", args: map[string]any{"inspectionId": "nonexistent-id"}},
 	}
 
 	for _, tc := range testCases {
@@ -504,7 +511,7 @@ func TestInspectionTools_NamedInspectionLifecycle(t *testing.T) {
 	t.Run("not started", func(t *testing.T) {
 		requireInspectionID(t, id)
 		want := "Error: INSPECTION_NOT_STARTED\n\n- Call `run_inspection` to start the inspection."
-		for _, tool := range []string{"wait_inspection", "cancel_inspection"} {
+		for _, tool := range []string{"wait_inspection", "cancel_inspection", "export_inspection"} {
 			t.Run(tool, func(t *testing.T) {
 				text, isError := callTool(t, env.ctx, env.session, tool, map[string]any{"inspectionId": id})
 				checkToolResult(t, tool, text, isError, want, true)

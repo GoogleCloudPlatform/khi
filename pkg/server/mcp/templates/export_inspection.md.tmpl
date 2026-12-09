@@ -1,0 +1,11 @@
+# Export URL for {{ code .ID }}
+
+- URL: {{ code .URL }}
+- Method: GET
+- Suggested filename: {{ code .FileName }}
+- Size: {{ .SizeBytes }} bytes
+- Expires at: {{ time .ExpiresAt }}
+
+Download the `.khi` archive before it expires. The URL supports repeated downloads and HTTP Range requests:
+
+{{ fence "sh" (printf "curl --fail-with-body -o %s '%s'" .ShellFileName .URL) }}

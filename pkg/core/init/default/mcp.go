@@ -98,7 +98,7 @@ var MCPServerInitializer = &coreinit.Initializer{
 		}
 
 		srv := mcp.NewServer(
-			mcp.NewInspectionHandler(inspectionServer, uploadURLIssuer, basePath),
+			mcp.NewInspectionHandler(inspectionServer, uploadURLIssuer, assetStore, basePath),
 			mcp.NewWorkbenchHandler(workbenchManager, timelineRenderer, assetStore, sceneStore, baseURL),
 		)
 		coreinit.Set(ctx, MCPServerKey, srv)
