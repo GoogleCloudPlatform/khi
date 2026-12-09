@@ -33,7 +33,7 @@ func setupTestMaskServer(t *testing.T) (*httptest.Server, apiv1connect.Workbench
 	inspectionServer, validInspID := createTestInspectionServerForWorkbench(t)
 
 	indexMgr := workbench.NewInspectionIndexManager(inspectionServer, t.TempDir())
-	manager := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 3)
+	manager := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 64*1024*1024)
 	t.Cleanup(func() {
 		if wb, err := manager.Get(validInspID, workbench.AccessorBrowser); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -295,7 +295,7 @@ metadata:
 
 	srv, inspectionID := inspectionserver.NewServerWithInspection(t, populateTask)
 	indexMgr := workbench.NewInspectionIndexManager(srv, t.TempDir())
-	mgr := workbench.NewWorkbenchManager(srv, indexMgr, 5)
+	mgr := workbench.NewWorkbenchManager(srv, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 
 	ctx := context.Background()

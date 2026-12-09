@@ -177,6 +177,32 @@ func (p *ReadonlyInternPool) ServerStrings() []string {
 	return out
 }
 
+// EstimatedMemoryBytes returns the estimated in-memory footprint of interned strings, field path sets, and flat structs in bytes.
+func (p *ReadonlyInternPool) EstimatedMemoryBytes() int64 {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	const (
+		stringHeaderBytes = 16
+		sliceHeaderBytes  = 24
+		uint32Bytes       = 4
+	)
+
+	total := int64(cap(p.clientStrings))*stringHeaderBytes + int64(cap(p.serverStrings))*stringHeaderBytes
+	for _, s := range p.clientStrings {
+		total += int64(len(s))
+	}
+	for _, s := range p.serverStrings {
+		total += int64(len(s))
+	}
+	total += int64(cap(p.fieldSets)) * sliceHeaderBytes
+	for _, fs := range p.fieldSets {
+		total += int64(cap(fs)) * uint32Bytes
+	}
+	total += p.flatStructs.EstimatedMemoryBytes()
+	return total
+}
+
 // resolveFlatStructSpan locates the FlatStructStore span for structID in this pool.
 func (p *ReadonlyInternPool) resolveFlatStructSpan(structID uint32) (flatStructSpan, bool) {
 	fieldSetID, offset, count, ok := p.flatStructs.GetValueSpan(structID)

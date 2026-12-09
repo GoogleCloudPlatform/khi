@@ -167,7 +167,7 @@ func newDetailToolSession(t *testing.T, padding string) *mcpsdk.ClientSession {
 	store := inspectioncore.NewFileSystemInspectionResultRepository(path)
 	inspectionServer.RegisterImportedInspection(detailInspectionID, store, typedmap.NewTypedMap().AsReadonly())
 	indexManager := workbench.NewInspectionIndexManager(inspectionServer, t.TempDir())
-	manager := workbench.NewWorkbenchManager(inspectionServer, indexManager, 5)
+	manager := workbench.NewWorkbenchManager(inspectionServer, indexManager, 64*1024*1024)
 	t.Cleanup(indexManager.Wait)
 	t.Cleanup(func() {
 		if wb, err := manager.Get(detailInspectionID, workbench.AccessorMCP); err == nil {

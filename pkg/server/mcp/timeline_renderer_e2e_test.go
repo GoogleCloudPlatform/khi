@@ -254,7 +254,7 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 
 	inspectionServer, inspectionID := setupRealisticTimelineTestServer(t)
 	indexMgr := workbench.NewInspectionIndexManager(inspectionServer, t.TempDir())
-	workbenchMgr := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 5)
+	workbenchMgr := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 
 	ginEngine := gin.New()

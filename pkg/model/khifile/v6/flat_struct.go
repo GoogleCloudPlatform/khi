@@ -277,6 +277,20 @@ func (s *FlatStructStore) ResolveStruct(id uint32) *pb.InternedStruct {
 	}
 }
 
+// EstimatedMemoryBytes returns the estimated in-memory footprint of the flat struct storage in bytes.
+func (s *FlatStructStore) EstimatedMemoryBytes() int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return int64(cap(s.structFieldPathSetIDs))*4 +
+		int64(cap(s.structValueOffsets))*4 +
+		int64(cap(s.structValueCounts))*4 +
+		int64(cap(s.structPresent)) +
+		int64(cap(s.valueKinds)) +
+		int64(cap(s.valueData))*8 +
+		int64(cap(s.valueAux))*4
+}
+
 // ensureStructCapacity expands struct metadata slices to accommodate the specified struct ID.
 func (s *FlatStructStore) ensureStructCapacity(id uint32) {
 	required := int(id) + 1

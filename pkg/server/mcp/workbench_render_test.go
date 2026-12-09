@@ -493,7 +493,7 @@ func extractRenderedSceneMetadata(t *testing.T, markdown string) (sceneID, image
 func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testing.T) {
 	inspectionServer, inspectionID := setupRealisticTimelineTestServer(t)
 	indexMgr := workbench.NewInspectionIndexManager(inspectionServer, t.TempDir())
-	mgr := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 5)
+	mgr := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 
 	ctx := context.Background()

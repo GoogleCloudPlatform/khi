@@ -85,7 +85,7 @@ func setupTestWorkbenchServer(t *testing.T) (*httptest.Server, apiv1connect.Work
 	inspectionServer, validInspID := createTestInspectionServerForWorkbench(t)
 
 	indexMgr := workbench.NewInspectionIndexManager(inspectionServer, t.TempDir())
-	manager := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 3)
+	manager := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 64*1024*1024)
 	// Background indexing writes into the temporary directories, so it must finish before they are removed.
 	t.Cleanup(func() {
 		if wb, err := manager.Get(validInspID, workbench.AccessorBrowser); err == nil {

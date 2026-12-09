@@ -16,14 +16,33 @@ package parameters
 
 import (
 	"fmt"
+	"log/slog"
+
+	"github.com/shirou/gopsutil/v3/mem"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/flag"
+)
+
+const (
+	// fallbackMaxLoadedWorkbenchMemoryMB is used when total physical memory cannot be detected.
+	fallbackMaxLoadedWorkbenchMemoryMB = 1024
+	// minAutoMaxLoadedWorkbenchMemoryMB clamps auto-computed defaults on very small hosts.
+	minAutoMaxLoadedWorkbenchMemoryMB = 256
+	bytesPerMiB                       = 1024 * 1024
 )
 
 // Server holds the singleton instance of ServerParameters.
 var Server *ServerParameters = &ServerParameters{}
 
 var _ ParameterStore = (*ServerParameters)(nil)
+
+var detectTotalMemoryBytes = func() (uint64, error) {
+	v, err := mem.VirtualMemory()
+	if err != nil {
+		return 0, err
+	}
+	return v.Total, nil
+}
 
 // ServerParameters stores parameters for configuring the KHI HTTP server.
 type ServerParameters struct {
@@ -41,8 +60,9 @@ type ServerParameters struct {
 	FrontendAssetFolder *string
 	// MaxUploadFileSizeInBytes is the maximum limit of uploaded file. Server returns 400 when the request exceeds it.
 	MaxUploadFileSizeInBytes *int
-	// MaxLoadedInspections is the maximum number of inspections kept loaded in memory for the browser and MCP at the same time.
-	MaxLoadedInspections *int
+	// MaxLoadedWorkbenchMemoryMB is the maximum total estimated memory in MiB for workbenches kept loaded in memory at the same time.
+	// A value of 0 resolves to 1/4 of total host physical memory during PostProcess.
+	MaxLoadedWorkbenchMemoryMB *int
 	// MCPDisableRenderer disables the headless Chrome renderer and omits the render_timelines MCP tool when true.
 	MCPDisableRenderer *bool
 }
@@ -54,8 +74,11 @@ func (s *ServerParameters) PostProcess() error {
 		*s.FrontendResourceBasePath = *s.BasePath
 	}
 	ensureEndsWithSlash(s.FrontendResourceBasePath)
-	if *s.MaxLoadedInspections < 1 {
-		return fmt.Errorf("--max-loaded-inspections must be 1 or greater, got %d", *s.MaxLoadedInspections)
+	if *s.MaxLoadedWorkbenchMemoryMB < 0 {
+		return fmt.Errorf("--max-loaded-workbench-memory-mb must be 0 or greater, got %d", *s.MaxLoadedWorkbenchMemoryMB)
+	}
+	if *s.MaxLoadedWorkbenchMemoryMB == 0 {
+		*s.MaxLoadedWorkbenchMemoryMB = defaultMaxLoadedWorkbenchMemoryMB()
 	}
 	return nil
 }
@@ -69,9 +92,24 @@ func (s *ServerParameters) Prepare() error {
 	s.FrontendResourceBasePath = flag.String("frontend-resource-base-path", "", "Another base address only for frontend assets. If this value is not set, this uses `--base-path` value by default.", "KHI_FRONTEND_RESOURCE_PATH")
 	s.FrontendAssetFolder = flag.String("frontend-asset-folder", "", "The root folder of the assets used in frontend including index.html. If this value is not set, the assets embedded into the executable are used.", "KHI_FRONTEND_ASSET_FOLDER")
 	s.MaxUploadFileSizeInBytes = flag.Int("max-upload-file-size-in-bytes", 1024*1024*1024, "The maximum limit of uploaded file. Server returns 400 when the request exceeds it.", "")
-	s.MaxLoadedInspections = flag.Int("max-loaded-inspections", 3, "The maximum number of inspections kept loaded in memory at the same time. When loading another inspection would exceed it, the least recently used inspection that is not in use is released from memory.", "KHI_MAX_LOADED_INSPECTIONS")
+	s.MaxLoadedWorkbenchMemoryMB = flag.Int("max-loaded-workbench-memory-mb", 0, "The maximum total estimated memory in MiB for workbenches kept loaded in memory at the same time (0 defaults to 1/4 of total system memory). At least one workbench is always kept loaded.", "KHI_MAX_LOADED_WORKBENCH_MEMORY_MB")
 	s.MCPDisableRenderer = flag.Bool("mcp-disable-renderer", false, "Disable the headless Chrome renderer and omit the render_timelines MCP tool.", "KHI_MCP_DISABLE_RENDERER")
 	return nil
+}
+
+func defaultMaxLoadedWorkbenchMemoryMB() int {
+	totalBytes, err := detectTotalMemoryBytes()
+	if err != nil || totalBytes == 0 {
+		slog.Warn("failed to detect host total memory; using fallback workbench memory budget",
+			"error", err,
+			"fallbackMB", fallbackMaxLoadedWorkbenchMemoryMB)
+		return fallbackMaxLoadedWorkbenchMemoryMB
+	}
+	quarterMB := int(totalBytes / 4 / bytesPerMiB)
+	if quarterMB < minAutoMaxLoadedWorkbenchMemoryMB {
+		return minAutoMaxLoadedWorkbenchMemoryMB
+	}
+	return quarterMB
 }
 
 func ensureEndsWithSlash(v *string) {

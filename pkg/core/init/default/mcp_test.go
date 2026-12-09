@@ -217,7 +217,7 @@ func TestMCPServerInitializer(t *testing.T) {
 			coreinit.Set(ctx, InspectionTaskServerKey, taskServer)
 
 			indexMgr := workbench.NewInspectionIndexManager(taskServer, t.TempDir())
-			workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 3)
+			workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024)
 			coreinit.Set(ctx, WorkbenchManagerKey, workbenchMgr)
 			coreinit.Set(ctx, UploadURLIssuerKey, uploadurl.NewIssuer("http://127.0.0.1:8080/api/v1/file-upload/", 1024, uploadurl.DefaultTTL))
 
@@ -490,7 +490,7 @@ func startMCPOriginTestServer(t *testing.T, basePath string) *httptest.Server {
 	coreinit.Set(ctx, InspectionTaskServerKey, taskServer)
 
 	indexMgr := workbench.NewInspectionIndexManager(taskServer, t.TempDir())
-	workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 3)
+	workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024)
 	coreinit.Set(ctx, WorkbenchManagerKey, workbenchMgr)
 	coreinit.Set(ctx, UploadURLIssuerKey, uploadurl.NewIssuer("http://127.0.0.1:8080/api/v1/file-upload/", 1024, uploadurl.DefaultTTL))
 

@@ -531,7 +531,7 @@ func startFullStackMCPTestServer(t *testing.T, listenHost string, allowedHosts s
 	coreinit.Set(ctx, InspectionTaskServerKey, taskServer)
 
 	indexMgr := workbench.NewInspectionIndexManager(taskServer, t.TempDir())
-	workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 3)
+	workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024)
 	coreinit.Set(ctx, WorkbenchManagerKey, workbenchMgr)
 	coreinit.Set(ctx, UploadURLIssuerKey, uploadurl.NewIssuer("http://127.0.0.1:8080/api/v1/file-upload/", 1024, uploadurl.DefaultTTL))
 

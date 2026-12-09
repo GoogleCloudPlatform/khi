@@ -112,3 +112,9 @@ func (idx *LogTimelineCSRIndex) GetTimelineIDs(logID uint32) []uint32 {
 	}
 	return idx.timelineIDs[start:end]
 }
+
+// EstimatedMemoryBytes returns the estimated in-memory footprint of the CSR reverse index in bytes.
+func (idx *LogTimelineCSRIndex) EstimatedMemoryBytes() int64 {
+	const uint32Bytes = 4
+	return int64(cap(idx.offsets)+cap(idx.timelineIDs)) * uint32Bytes
+}

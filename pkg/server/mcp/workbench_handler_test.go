@@ -67,7 +67,7 @@ func newTestWorkbenchManager(t *testing.T) (*workbench.WorkbenchManager, string)
 	t.Helper()
 	server, inspectionID := inspectionserver.NewServerWithInspection(t, inspectionserver.FeatureTask())
 	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
-	mgr := workbench.NewWorkbenchManager(server, indexMgr, 5)
+	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 	return mgr, inspectionID
 }
@@ -88,7 +88,7 @@ func newBlockingTestWorkbenchManager(t *testing.T) (*workbench.WorkbenchManager,
 	blockedInspectionID := inspectionID + "-blocked"
 	server.RegisterImportedInspection(blockedInspectionID, store, typedmap.NewTypedMap().AsReadonly())
 	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
-	mgr := workbench.NewWorkbenchManager(server, indexMgr, 5)
+	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 
 	var once sync.Once

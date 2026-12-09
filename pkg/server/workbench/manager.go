@@ -48,6 +48,8 @@ const (
 	// mcpUseWindow is how long an MCP request keeps a workbench in use.
 	// MCP clients call tools intermittently, so the window is longer than the browser one to avoid reloading between calls.
 	mcpUseWindow = 5 * time.Minute
+	// defaultArchiveMemoryExpansionFactor approximates the uncompressed in-memory Workbench footprint relative to the gzip-compressed .khi archive size for pre-load eviction.
+	defaultArchiveMemoryExpansionFactor = 4
 )
 
 var (
@@ -85,13 +87,13 @@ type LoadHandle struct {
 }
 
 // WorkbenchManager keeps one shared Workbench per inspection ID for the browser and MCP.
-// Workbenches stay loaded without any time limit and are evicted only when loading another inspection would exceed the retention limit.
+// Workbenches stay loaded without any time limit and are evicted only when total estimated memory exceeds the configured memory budget, while always retaining at least one loaded workbench.
 type WorkbenchManager struct {
 	mu                   sync.Mutex
 	entries              map[string]*entry
 	inspectionServer     *coreinspection.InspectionTaskServer
 	indexManager         *InspectionIndexManager
-	maxLoadedInspections int
+	maxLoadedMemoryBytes int64
 	now                  func() time.Time
 	openJobs             *streamingutil.AsyncJobManager[*apiv1.OpenWorkbenchSyncResponse, string]
 	maskedIDGen          idgenerator.IDGenerator
@@ -115,6 +117,9 @@ type MaskedExportProgressCallback func(progressPercentage float64, message strin
 // entry is the manager's bookkeeping for one inspection.
 type entry struct {
 	load *LoadHandle
+	// memoryBytes is the estimated in-memory footprint of this workbench in bytes.
+	// While loading, it holds a pre-load estimate; once loaded, it stores wb.EstimatedMemoryBytes().
+	memoryBytes int64
 	// lastAccess is the last time a request used the workbench. It orders eviction candidates.
 	lastAccess time.Time
 	// browserSeenAt is the last time a browser opened the workbench, sent a heartbeat or made a request.
@@ -225,16 +230,19 @@ func (h *LoadHandle) isLoaded() bool {
 	}
 }
 
-// NewWorkbenchManager creates a WorkbenchManager that keeps at most maxLoadedInspections inspections loaded, except while loads are still in progress.
-func NewWorkbenchManager(inspectionServer *coreinspection.InspectionTaskServer, indexManager *InspectionIndexManager, maxLoadedInspections int) *WorkbenchManager {
+// NewWorkbenchManager creates a WorkbenchManager that keeps loaded workbenches within maxLoadedMemoryBytes, while always retaining at least one loaded workbench and never evicting loads in progress.
+func NewWorkbenchManager(inspectionServer *coreinspection.InspectionTaskServer, indexManager *InspectionIndexManager, maxLoadedMemoryBytes int64) *WorkbenchManager {
 	if indexManager == nil {
 		panic("indexManager is required")
+	}
+	if maxLoadedMemoryBytes <= 0 {
+		panic("maxLoadedMemoryBytes must be positive")
 	}
 	return &WorkbenchManager{
 		entries:              make(map[string]*entry),
 		inspectionServer:     inspectionServer,
 		indexManager:         indexManager,
-		maxLoadedInspections: maxLoadedInspections,
+		maxLoadedMemoryBytes: maxLoadedMemoryBytes,
 		now:                  time.Now,
 		openJobs:             streamingutil.NewAsyncJobManager[*apiv1.OpenWorkbenchSyncResponse, string](15*time.Second, 1*time.Minute),
 		maskedIDGen:          idgenerator.NewPrefixIDGenerator("inspection-masked-"),
@@ -252,7 +260,7 @@ func (m *WorkbenchManager) OpenJobManager() *streamingutil.AsyncJobManager[*apiv
 }
 
 // Load returns the handle of the workbench for the inspection without blocking.
-// It starts loading when the inspection is neither loaded nor loading, evicting other workbenches first if the retention limit is reached.
+// It starts loading when the inspection is neither loaded nor loading, evicting other workbenches first if total estimated memory would exceed the memory budget.
 // Loading runs detached from any caller, so it continues after the caller returns.
 func (m *WorkbenchManager) Load(inspectionID string, accessor Accessor) *LoadHandle {
 	m.mu.Lock()
@@ -262,8 +270,24 @@ func (m *WorkbenchManager) Load(inspectionID string, accessor Accessor) *LoadHan
 		m.mu.Unlock()
 		return e.load
 	}
-	evicted := m.evictForNewLoadLocked(now)
-	e := &entry{load: newLoadHandle()}
+	m.mu.Unlock()
+
+	incomingEstimate := m.estimateIncomingMemoryBytes(inspectionID)
+
+	m.mu.Lock()
+	now = m.now()
+	if e, ok := m.entries[inspectionID]; ok {
+		e.touch(accessor, now)
+		m.mu.Unlock()
+		return e.load
+	}
+	evicted := m.evictWhileLocked(now, "", func() bool {
+		return m.needsPreLoadEvictionLocked(incomingEstimate)
+	})
+	e := &entry{
+		load:        newLoadHandle(),
+		memoryBytes: incomingEstimate,
+	}
 	e.touch(accessor, now)
 	m.entries[inspectionID] = e
 	m.mu.Unlock()
@@ -437,35 +461,56 @@ func (m *WorkbenchManager) CreateMaskedInspection(
 	}, nil
 }
 
-// evictForNewLoadLocked removes loaded workbenches until one more load fits in the retention limit, and returns them for closing.
-// Workbenches still loading are never evicted, so the limit can be exceeded temporarily when many loads run at once.
-func (m *WorkbenchManager) evictForNewLoadLocked(now time.Time) []*Workbench {
+// evictWhileLocked removes loaded workbenches other than excludeID while shouldEvict returns true, and returns them for closing.
+// Workbenches still loading are never evicted, and excluding a newly loaded ID guarantees at least one loaded workbench remains resident.
+func (m *WorkbenchManager) evictWhileLocked(now time.Time, excludeID string, shouldEvict func() bool) []*Workbench {
 	var evicted []*Workbench
-	for len(m.entries) >= m.maxLoadedInspections {
-		victimID, inUse := m.pickEvictionVictimLocked(now)
+	for shouldEvict() {
+		victimID, inUse := m.pickEvictionVictimLocked(now, excludeID)
 		if victimID == "" {
 			break
 		}
-		victim := m.entries[victimID]
-		delete(m.entries, victimID)
-		evicted = append(evicted, victim.load.wb)
-		slog.Info("evicted a workbench to load another inspection",
-			"inspectionID", victimID,
-			"reason", evictionReason(inUse),
-			"lastAccess", victim.lastAccess,
-			"maxLoadedInspections", m.maxLoadedInspections)
+		evicted = append(evicted, m.removeVictimLocked(victimID, inUse))
 	}
 	return evicted
 }
 
-// pickEvictionVictimLocked returns the loaded entry with the oldest last access, preferring entries that are not in use.
+func (m *WorkbenchManager) needsPreLoadEvictionLocked(incomingEstimate int64) bool {
+	total := m.totalMemoryBytesLocked()
+	if incomingEstimate > 0 {
+		return total+incomingEstimate > m.maxLoadedMemoryBytes
+	}
+	return total >= m.maxLoadedMemoryBytes
+}
+
+func (m *WorkbenchManager) totalMemoryBytesLocked() int64 {
+	var total int64
+	for _, e := range m.entries {
+		total += e.memoryBytes
+	}
+	return total
+}
+
+func (m *WorkbenchManager) removeVictimLocked(victimID string, inUse bool) *Workbench {
+	victim := m.entries[victimID]
+	delete(m.entries, victimID)
+	slog.Info("evicted a workbench to load another inspection",
+		"inspectionID", victimID,
+		"reason", evictionReason(inUse),
+		"lastAccess", victim.lastAccess,
+		"memoryBytes", victim.memoryBytes,
+		"maxLoadedMemoryBytes", m.maxLoadedMemoryBytes)
+	return victim.load.wb
+}
+
+// pickEvictionVictimLocked returns the loaded entry other than excludeID with the oldest last access, preferring entries that are not in use.
 // It falls back to an entry in use because refusing the load would stop users from opening another inspection.
-// It returns an empty ID when no entry is loaded.
-func (m *WorkbenchManager) pickEvictionVictimLocked(now time.Time) (victimID string, inUse bool) {
+// It returns an empty ID when no eligible entry is loaded.
+func (m *WorkbenchManager) pickEvictionVictimLocked(now time.Time, excludeID string) (victimID string, inUse bool) {
 	var idleID, busyID string
 	var idleAccess, busyAccess time.Time
 	for id, e := range m.entries {
-		if !e.load.isLoaded() {
+		if id == excludeID || !e.load.isLoaded() {
 			continue
 		}
 		if e.inUse(now) {
@@ -484,7 +529,27 @@ func (m *WorkbenchManager) pickEvictionVictimLocked(now time.Time) (victimID str
 	return busyID, busyID != ""
 }
 
-// runLoad loads the inspection for the entry and publishes the result to its handle.
+// estimateIncomingMemoryBytes approximates the memory footprint of an inspection before loading from its compressed archive size.
+func (m *WorkbenchManager) estimateIncomingMemoryBytes(inspectionID string) int64 {
+	if m.inspectionServer == nil {
+		return 0
+	}
+	task := m.inspectionServer.GetInspection(inspectionID)
+	if task == nil {
+		return 0
+	}
+	result, err := task.Result()
+	if err != nil || result == nil || result.ResultStore == nil {
+		return 0
+	}
+	size, err := result.ResultStore.GetInspectionResultSizeInBytes()
+	if err != nil || size <= 0 {
+		return 0
+	}
+	return int64(size) * defaultArchiveMemoryExpansionFactor
+}
+
+// runLoad loads the inspection for the entry, trims entries over the memory budget using its measured footprint, and publishes the result to its handle.
 // A failed load removes the entry so that the next request starts a fresh load.
 func (m *WorkbenchManager) runLoad(inspectionID string, e *entry) {
 	wb, err := m.loadWorkbench(inspectionID, e.load.report)
@@ -494,8 +559,23 @@ func (m *WorkbenchManager) runLoad(inspectionID string, e *entry) {
 			delete(m.entries, inspectionID)
 		}
 		m.mu.Unlock()
+		e.load.finish(wb, err)
+		return
 	}
-	e.load.finish(wb, err)
+
+	m.mu.Lock()
+	if m.entries[inspectionID] == e {
+		e.memoryBytes = wb.EstimatedMemoryBytes()
+	}
+	evicted := m.evictWhileLocked(m.now(), inspectionID, func() bool {
+		return m.totalMemoryBytesLocked() > m.maxLoadedMemoryBytes
+	})
+	m.mu.Unlock()
+
+	for _, victim := range evicted {
+		victim.Close()
+	}
+	e.load.finish(wb, nil)
 }
 
 // loadWorkbench reads the inspection result into a new Workbench and starts building its search index.
@@ -559,7 +639,7 @@ func (e *entry) touch(accessor Accessor, now time.Time) {
 
 func evictionReason(inUse bool) string {
 	if inUse {
-		return "retention limit reached and every loaded workbench is in use; evicted the least recently accessed one"
+		return "memory budget exceeded and every loaded workbench is in use; evicted the least recently accessed one"
 	}
-	return "retention limit reached; evicted the least recently accessed workbench not in use"
+	return "memory budget exceeded; evicted the least recently accessed workbench not in use"
 }
