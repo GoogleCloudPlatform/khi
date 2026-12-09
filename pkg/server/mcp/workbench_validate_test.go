@@ -127,11 +127,11 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 				"| 1 | `log-existence` | `hallucinated-pod-xyz` | Not found in inspection logs. |",
 			}, "\n")),
 		},
-		// Deduplicates repeated inspection IDs while preserving first-seen order in the rendered report.
+		// Trims whitespace and deduplicates repeated inspection IDs while preserving first-seen order in the rendered report.
 		{
-			name: "deduplicates repeated inspectionIds",
+			name: "trims and deduplicates repeated inspectionIds",
 			input: ValidateReportInput{
-				InspectionIDs: []string{inspectionID, inspectionID},
+				InspectionIDs: []string{" " + inspectionID + " ", inspectionID},
 				Report:        "No inline code spans here.",
 			},
 			want: wantTextResult(strings.Join([]string{

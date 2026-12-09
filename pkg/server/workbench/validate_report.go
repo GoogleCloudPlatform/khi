@@ -45,7 +45,7 @@ type InspectionValidationError struct {
 type LogSource struct {
 	// InspectionID identifies the inspection represented by this log source.
 	InspectionID string
-	// Logs holds the indexed log entries.
+	// Logs holds the log entries; densely indexed by 1-based ID-1 when TrigramIndex is non-nil, and sparse/sequential when streamed from a cold archive with TrigramIndex == nil.
 	Logs []cel.LogData
 	// InternPool resolves log summary strings and structured log bodies.
 	InternPool *khifilev6model.ReadonlyInternPool

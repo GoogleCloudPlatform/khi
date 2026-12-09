@@ -541,6 +541,7 @@ func (s *styleMaps) ResolveSeverity(id uint32) uint32 {
 	return s.severityOrderMap[id]
 }
 
+// lookupLogByID retrieves a log by its 1-based ID from a densely indexed logs slice (where Logs[id-1] holds log ID id).
 func lookupLogByID(logs []cel.LogData, id uint32) *cel.LogData {
 	if id == 0 || uint64(id) > uint64(len(logs)) {
 		return nil

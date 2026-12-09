@@ -69,15 +69,16 @@ func normalizeInspectionIDs(rawIDs []string) ([]string, *mcpsdk.CallToolResult, 
 	seen := make(map[string]struct{}, len(rawIDs))
 	ids := make([]string, 0, len(rawIDs))
 	for _, id := range rawIDs {
-		if strings.TrimSpace(id) == "" {
+		trimmed := strings.TrimSpace(id)
+		if trimmed == "" {
 			res, _, err := mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionIds must not contain empty inspection IDs.")
 			return nil, res, err
 		}
-		if _, dup := seen[id]; dup {
+		if _, dup := seen[trimmed]; dup {
 			continue
 		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
+		seen[trimmed] = struct{}{}
+		ids = append(ids, trimmed)
 	}
 	return ids, nil, nil
 }

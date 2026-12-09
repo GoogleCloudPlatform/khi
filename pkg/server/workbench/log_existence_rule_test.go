@@ -432,33 +432,44 @@ func TestLogExistenceRule_MultiWorkbench(t *testing.T) {
 		wantFindings   []ValidationFinding
 		wantUnresolved bool
 	}{
-		// Grounds disjoint verbatim tokens, wildcard globs, and composite spans split across both workbenches.
+		// Grounds disjoint verbatim tokens, summary and body wildcard globs, and composite spans split across both workbenches.
 		{
 			name: "grounds disjoint tokens globs and cross-workbench composites",
 			report: strings.Join([]string{
 				"1. Pods `frontend-pod-7f8b9c` (`abc123valid`) and `worker-pod-2` (`second999valid`).",
-				"2. Globs `frontend-pod-*` and `worker-pod-*` match across inspections.",
+				"2. Globs `frontend-pod-*`, `worker-pod-*`, and body glob `second999*` match across inspections.",
 				"3. Cross-inspection composites `default/worker-pod-2`, `app=staging`, and `status.image` pass.",
 			}, "\n"),
 			wantFindings:   nil,
 			wantUnresolved: false,
 		},
-		// Grounds short unconstrained tokens, composite parts, unconstrained globs, and body-only globs while flagging absent short tokens.
+		// Grounds a short (<3 rune) verbatim token via streaming fallback while flagging an absent short token.
 		{
-			name: "grounds short unconstrained spans and body globs via streaming fallback",
-			report: strings.Join([]string{
-				"1. Short `v2`, composite `default/v2`, glob `wo*er`, and body glob `second999*`.",
-				"2. Absent short token `zz`.",
-			}, "\n"),
+			name:   "grounds short verbatim token via streaming fallback",
+			report: "Short `v2` and absent `zz`.",
 			wantFindings: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
-					Line:    2,
+					Line:    1,
 					Target:  "zz",
 					Message: "Not found in inspection logs.",
 				},
 			},
 			wantUnresolved: true,
+		},
+		// Grounds an unconstrained wildcard glob (no 3-rune literal run) via streaming fallback.
+		{
+			name:           "grounds unconstrained wildcard glob via streaming fallback",
+			report:         "Worker glob `wo*er`.",
+			wantFindings:   nil,
+			wantUnresolved: false,
+		},
+		// Grounds a cross-workbench composite whose remaining component is shorter than 3 runes via streaming fallback.
+		{
+			name:           "grounds composite with short unconstrained part via streaming fallback",
+			report:         "Composite `default/v2`.",
+			wantFindings:   nil,
+			wantUnresolved: false,
 		},
 		// Flags only tokens and composite components absent from all workbenches, preserving every line occurrence.
 		{
@@ -598,10 +609,10 @@ func TestLogExistenceRule_CandidateLogs(t *testing.T) {
 				NeedsFullScan: true,
 			},
 		},
-		// Skips already-grounded composite parts so a partially matched composite only queries remaining missing parts.
+		// Skips already-grounded composite parts (even when the grounded part also exists in wb1) so only remaining missing parts are queried.
 		{
 			name:           "composite with already grounded part prunes missing part",
-			report:         "Pod `staging/hallucinated-pod-xyz`.",
+			report:         "Pod `metadata/hallucinated-pod-xyz`.",
 			preInspectSrc2: true,
 			want: candidateExpectation{
 				CandidateIDs:  nil,
@@ -618,10 +629,10 @@ func TestLogExistenceRule_CandidateLogs(t *testing.T) {
 				NeedsFullScan: false,
 			},
 		},
-		// Skips already-grounded spans when collecting candidates for remaining unresolved spans.
+		// Skips already-grounded spans (even when the grounded token also exists in wb1) when collecting candidates for remaining unresolved spans.
 		{
 			name:           "already grounded span does not add candidates for second inspection",
-			report:         "Grounded `worker-pod-2` and absent `hallucinated-pod-xyz`.",
+			report:         "Grounded `metadata` and absent `hallucinated-pod-xyz`.",
 			preInspectSrc2: true,
 			want: candidateExpectation{
 				CandidateIDs:  nil,

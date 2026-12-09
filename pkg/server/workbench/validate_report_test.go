@@ -399,6 +399,17 @@ func TestWorkbenchManager_ValidateReport_Errors(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("empty inspectionIDs returns error", func(t *testing.T) {
+		fx := setupValidateReportManagerFixture(t, false)
+		_, err := fx.mgr.ValidateReport(context.Background(), nil, "Pod `pod-alpha`.")
+		if err == nil {
+			t.Fatal("ValidateReport(nil) error = nil, want error")
+		}
+		if !strings.Contains(err.Error(), "at least one inspection ID is required") {
+			t.Errorf("ValidateReport(nil) error = %q, want substring %q", err.Error(), "at least one inspection ID is required")
+		}
+	})
 }
 
 // TestWorkbench_LogSource verifies non-blocking TrigramIndex resolution across ready, warm-cached, and test-populated index states.
