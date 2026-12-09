@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/oauth"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/ratelimit"
 )
@@ -68,6 +69,25 @@ func OAuth(server *oauth.OAuthServer) googlecloud.ClientFactoryOption {
 		opts = append(opts, option.WithTokenSource(server.TokenSource()))
 		return opts, nil
 	})
+}
+
+// AccessTokenOverride returns a googlecloud.ClientFactoryOption that snapshots the active runtime override token
+// when the ClientFactory is constructed and injects it via oauth2.StaticTokenSource, preserving native ADC behavior when unset.
+func AccessTokenOverride(store *accesstoken.Store) googlecloud.ClientFactoryOption {
+	return func(s *googlecloud.ClientFactory) error {
+		if store == nil {
+			return nil
+		}
+		tok, overridden, _ := store.Snapshot()
+		if !overridden {
+			return nil
+		}
+		staticSource := oauth2.StaticTokenSource(tok)
+		s.ClientOptions = append(s.ClientOptions, func(opts []option.ClientOption, _ googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+			return append(opts, option.WithTokenSource(staticSource)), nil
+		})
+		return nil
+	}
 }
 
 // QuotaProject returns a googlecloud.ClientFactoryOption that configures the client to use the specified quota project.

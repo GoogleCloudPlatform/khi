@@ -18,19 +18,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
-	"cloud.google.com/go/auth"
 	"github.com/google/go-cmp/cmp"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
-	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
-	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/upload"
 )
 
@@ -942,63 +935,6 @@ func TestFileUploadStatus(t *testing.T) {
 	}
 }
 
-func TestIsGoogleCloudAuthError(t *testing.T) {
-	taskErr := func(err error) error {
-		return &coretask.TaskError{TaskID: taskid.NewDefaultImplementationID[any]("query-task"), Err: err}
-	}
-	tokenErr := func(statusCode int) error {
-		return &url.Error{Op: "Post", URL: "https://oauth2.googleapis.com/token", Err: &auth.Error{
-			Response: &http.Response{StatusCode: statusCode},
-			Body:     []byte(`{"error":"invalid_grant"}`),
-		}}
-	}
-	testCases := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{
-			name: "gRPC unauthenticated status from a failed token fetch",
-			err:  taskErr(status.Error(codes.Unauthenticated, "transport: per-RPC creds failed due to error: auth: cannot fetch token: 400")),
-			want: true,
-		},
-		{
-			name: "REST token error with a 4xx response",
-			err:  taskErr(fmt.Errorf("failed to list regions: %w", tokenErr(http.StatusBadRequest))),
-			want: true,
-		},
-		{
-			name: "REST token error with a 5xx response",
-			err:  taskErr(tokenErr(http.StatusServiceUnavailable)),
-			want: false,
-		},
-		{
-			name: "default credentials missing",
-			err:  taskErr(fmt.Errorf("credentials: could not find default credentials. See https://cloud.google.com/docs/authentication/external/set-up-adc for more information")),
-			want: true,
-		},
-		{
-			name: "gRPC permission denied status",
-			err:  taskErr(status.Error(codes.PermissionDenied, "logging.logEntries.list denied")),
-			want: false,
-		},
-		{
-			name: "untyped non-ADC error message",
-			err:  taskErr(errors.New("oauth2: cannot fetch token: 400 Bad Request invalid_grant")),
-			want: false,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := isGoogleCloudAuthError(tc.err)
-			if got != tc.want {
-				t.Errorf("isGoogleCloudAuthError(%v) = %v, want %v", tc.err, got, tc.want)
-			}
-		})
-	}
-}
-
 // runInspection starts the inspection and fails the test if run_inspection does not report RUNNING.
 // It checks only the header because the parameters list depends on the enabled features.
 // TestInspectionTools_RunInspection checks the full response.
@@ -1097,9 +1033,12 @@ func TestInspectionTools_GoogleCloudAuthError(t *testing.T) {
 		{
 			tool: "run_inspection",
 			want: "Error: GOOGLE_CLOUD_AUTH\n\n" +
-				"- The application default credentials have expired.\n" +
-				"- Run this command in your local terminal:\n\n" +
+				"- Google Cloud authentication failed or credentials have expired.\n" +
+				"- If KHI is running locally, refresh Application Default Credentials in your local terminal:\n\n" +
 				"  ```sh\n  gcloud auth application-default login\n  ```\n\n" +
+				"- If KHI is running remotely or in a headless environment, submit a fresh OAuth2 access token to `/api.v1.AccessTokenService/UpdateAccessToken` without printing or logging the token:\n\n" +
+				"  ```sh\n  gcloud auth print-access-token | jq -Rs '{accessToken: sub(\"\\n$\"; \"\")}' | curl --fail-with-body -sS -X POST -H 'Content-Type: application/json' --data-binary @- '<KHI_BASE_URL>/api.v1.AccessTokenService/UpdateAccessToken'\n  ```\n\n" +
+				"- Never paste or print raw access tokens in chat or logs.\n" +
 				"- Then call `run_inspection` again.",
 		},
 	}

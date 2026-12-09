@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -31,6 +32,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 )
@@ -64,6 +66,12 @@ func (m *mockTokenExchanger) Exchange(ctx context.Context, code string) (*oauth2
 // newTestOAuthServer creates a new OAuthServer with a mock token exchanger for testing.
 func newTestOAuthServer(t *testing.T, exchanger tokenExchanger) (*OAuthServer, *gin.Engine) {
 	t.Helper()
+	return newTestOAuthServerWithOverride(t, exchanger, nil)
+}
+
+// newTestOAuthServerWithOverride creates a new OAuthServer wired with an optional runtime access token override store.
+func newTestOAuthServerWithOverride(t *testing.T, exchanger tokenExchanger, overrideStore *accesstoken.Store) (*OAuthServer, *gin.Engine) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	// Reset the popup status
 	popup.Instance = popup.NewPopupManager()
@@ -80,7 +88,7 @@ func newTestOAuthServer(t *testing.T, exchanger tokenExchanger) (*OAuthServer, *
 		},
 	}
 
-	server := NewOAuthServer(engine, conf, testRedirectPath, testStateSuffix)
+	server := NewOAuthServer(engine, conf, testRedirectPath, testStateSuffix, overrideStore)
 	// Inject the mock exchanger for test purposes.
 	if exchanger != nil {
 		server.tokenExchanger = exchanger
@@ -450,5 +458,235 @@ func TestStatusOkWithCloseHTML(t *testing.T) {
 	}
 	if !strings.Contains(body, "Authentication successful") {
 		t.Errorf("body does not contain 'Authentication successful'")
+	}
+}
+
+// TestOAuthServer_AccessTokenOverride verifies that a runtime override bypasses interactive OAuth and cached OAuth tokens, and Clear restores OAuth.
+func TestOAuthServer_AccessTokenOverride(t *testing.T) {
+	// Returns the override token immediately without opening an OAuth popup when set beforehand.
+	t.Run("override set before token fetch skips popup", func(t *testing.T) {
+		store := accesstoken.NewStore()
+		if err := store.Update("override-first"); err != nil {
+			t.Fatalf("store.Update() unexpected error: %v", err)
+		}
+		server, _ := newTestOAuthServerWithOverride(t, nil, store)
+
+		tok, err := server.TokenSource().Token()
+
+		if err != nil {
+			t.Fatalf("TokenSource().Token() unexpected error: %v", err)
+		}
+		if tok.AccessToken != "override-first" {
+			t.Errorf("AccessToken = %q, want %q", tok.AccessToken, "override-first")
+		}
+		if cp := popup.Instance.GetCurrentPopup(); cp != nil {
+			t.Errorf("GetCurrentPopup() = %v, want nil", cp)
+		}
+	})
+
+	// Aborts requestToken immediately without opening a popup if an override becomes active before requestToken runs.
+	t.Run("requestToken aborts immediately when override is already set", func(t *testing.T) {
+		store := accesstoken.NewStore()
+		if err := store.Update("override-race"); err != nil {
+			t.Fatalf("store.Update() unexpected error: %v", err)
+		}
+		server, _ := newTestOAuthServerWithOverride(t, nil, store)
+
+		tok, err := server.requestToken()
+
+		if tok != nil || !errors.Is(err, errOverriddenByAccessToken) {
+			t.Errorf("requestToken() = (%v, %v), want (nil, %v)", tok, err, errOverriddenByAccessToken)
+		}
+		if cp := popup.Instance.GetCurrentPopup(); cp != nil {
+			t.Errorf("GetCurrentPopup() = %v, want nil", cp)
+		}
+	})
+
+	// Overrides a previously cached OAuth token and restores the cached OAuth token after Clear.
+	t.Run("override supersedes cached oauth token and clear restores oauth", func(t *testing.T) {
+		store := accesstoken.NewStore()
+		server, _ := newTestOAuthServerWithOverride(t, nil, store)
+		oauthToken := &oauth2.Token{
+			AccessToken: "cached-oauth-token",
+			TokenType:   "Bearer",
+			Expiry:      time.Now().Add(time.Hour),
+		}
+		events, unsubscribe := popup.Instance.Subscribe()
+		defer unsubscribe()
+		<-events
+
+		tokenCh := make(chan *oauth2.Token, 1)
+		errCh := make(chan error, 1)
+		go func() {
+			tok, err := server.TokenSource().Token()
+			if err != nil {
+				errCh <- err
+				return
+			}
+			tokenCh <- tok
+		}()
+
+		ev := <-events
+		if ev.Type != popup.PopupEventTypeOpened {
+			t.Fatalf("event type = %v, want %v", ev.Type, popup.PopupEventTypeOpened)
+		}
+		server.resolvedToken <- oauthToken
+
+		select {
+		case err := <-errCh:
+			t.Fatalf("initial OAuth Token() error: %v", err)
+		case got := <-tokenCh:
+			if got.AccessToken != "cached-oauth-token" {
+				t.Fatalf("initial AccessToken = %q, want %q", got.AccessToken, "cached-oauth-token")
+			}
+		}
+
+		if err := store.Update("override-second"); err != nil {
+			t.Fatalf("store.Update() unexpected error: %v", err)
+		}
+		gotOverride, err := server.TokenSource().Token()
+		if err != nil {
+			t.Fatalf("Token() while overridden error: %v", err)
+		}
+		if gotOverride.AccessToken != "override-second" {
+			t.Errorf("overridden AccessToken = %q, want %q", gotOverride.AccessToken, "override-second")
+		}
+
+		store.Clear()
+		gotRestored, err := server.TokenSource().Token()
+		if err != nil {
+			t.Fatalf("Token() after Clear() error: %v", err)
+		}
+		if gotRestored.AccessToken != "cached-oauth-token" {
+			t.Errorf("restored AccessToken = %q, want %q", gotRestored.AccessToken, "cached-oauth-token")
+		}
+	})
+}
+
+// TestOAuthServer_AccessTokenOverrideInterruptsPendingPopup verifies that updating the override token dismisses an active OAuth popup and proceeds without caching the override in OAuthServer.
+func TestOAuthServer_AccessTokenOverrideInterruptsPendingPopup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := accesstoken.NewStore()
+		server, _ := newTestOAuthServerWithOverride(t, nil, store)
+
+		events, unsubscribe := popup.Instance.Subscribe()
+		defer unsubscribe()
+		<-events
+
+		firstResultCh := startAsyncTokenFetch(server.TokenSource())
+		expectPopupEvent(t, events, popup.PopupEventTypeOpened)
+
+		if err := store.Update("override-unblocks-popup"); err != nil {
+			t.Fatalf("store.Update() unexpected error: %v", err)
+		}
+		expectPopupEvent(t, events, popup.PopupEventTypeDismissed)
+		expectAsyncToken(t, firstResultCh, "override-unblocks-popup")
+		if cp := popup.Instance.GetCurrentPopup(); cp != nil {
+			t.Errorf("GetCurrentPopup() = %v, want nil after override", cp)
+		}
+
+		// Clearing the override must revert to interactive OAuth because the override token was not cached by ReuseTokenSource.
+		store.Clear()
+		secondResultCh := startAsyncTokenFetch(server.TokenSource())
+		expectPopupEvent(t, events, popup.PopupEventTypeOpened)
+		server.resolvedToken <- &oauth2.Token{AccessToken: "fresh-oauth-token", TokenType: "Bearer"}
+		expectPopupEvent(t, events, popup.PopupEventTypeDismissed)
+		expectAsyncToken(t, secondResultCh, "fresh-oauth-token")
+	})
+}
+
+type asyncTokenResult struct {
+	tok *oauth2.Token
+	err error
+}
+
+// startAsyncTokenFetch invokes ts.Token() in a goroutine and delivers the outcome on a buffered channel.
+func startAsyncTokenFetch(ts oauth2.TokenSource) <-chan asyncTokenResult {
+	ch := make(chan asyncTokenResult, 1)
+	go func() {
+		tok, err := ts.Token()
+		ch <- asyncTokenResult{tok: tok, err: err}
+	}()
+	return ch
+}
+
+// expectPopupEvent receives the next popup event and fails the test if its type differs from wantType.
+func expectPopupEvent(t *testing.T, events <-chan popup.PopupEvent, wantType popup.PopupEventType) {
+	t.Helper()
+	ev := <-events
+	if ev.Type != wantType {
+		t.Fatalf("popup event type = %v, want %v", ev.Type, wantType)
+	}
+}
+
+// expectAsyncToken receives a token result and verifies it succeeded with wantAccessToken.
+func expectAsyncToken(t *testing.T, ch <-chan asyncTokenResult, wantAccessToken string) {
+	t.Helper()
+	res := <-ch
+	if res.err != nil {
+		t.Fatalf("TokenSource().Token() unexpected error: %v", res.err)
+	}
+	if res.tok.AccessToken != wantAccessToken {
+		t.Errorf("AccessToken = %q, want %q", res.tok.AccessToken, wantAccessToken)
+	}
+}
+
+// TestWaitForPopupOpen verifies that waiting for the OAuth popup handles early termination and ignores unrelated events.
+func TestWaitForPopupOpen(t *testing.T) {
+	const wantURL = "https://accounts.google.com/o/oauth2/auth?state=target"
+
+	testCases := []struct {
+		name   string
+		setup  func(events chan popup.PopupEvent, popupDone chan struct{})
+		wantID string
+	}{
+		// Ignores non-open events even with matching URL and open events for other URLs before returning the matching popup ID.
+		{
+			name: "returns popup ID after ignoring dismissed and other-URL events",
+			setup: func(events chan popup.PopupEvent, _ chan struct{}) {
+				events <- popup.PopupEvent{
+					Type: popup.PopupEventTypeDismissed,
+					Form: newoauthTokenPopup(wantURL).BuildProtoForm("popup-dismissed"),
+				}
+				events <- popup.PopupEvent{
+					Type: popup.PopupEventTypeOpened,
+					Form: newoauthTokenPopup("https://accounts.google.com/o/oauth2/auth?state=other").BuildProtoForm("popup-other"),
+				}
+				events <- popup.PopupEvent{
+					Type: popup.PopupEventTypeOpened,
+					Form: newoauthTokenPopup(wantURL).BuildProtoForm("popup-target"),
+				}
+			},
+			wantID: "popup-target",
+		},
+		// Exits cleanly without blocking when ShowPopup returns early and closes popupDone.
+		{
+			name: "returns empty string when popupDone closes early",
+			setup: func(_ chan popup.PopupEvent, popupDone chan struct{}) {
+				close(popupDone)
+			},
+			wantID: "",
+		},
+		// Exits cleanly when the popup event subscriber stream closes before any matching popup opens.
+		{
+			name: "returns empty string when events channel closes",
+			setup: func(events chan popup.PopupEvent, _ chan struct{}) {
+				close(events)
+			},
+			wantID: "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			events := make(chan popup.PopupEvent, 4)
+			popupDone := make(chan struct{})
+			tc.setup(events, popupDone)
+
+			gotID := waitForPopupOpen(events, popupDone, wantURL)
+			if gotID != tc.wantID {
+				t.Errorf("waitForPopupOpen() = %q, want %q", gotID, tc.wantID)
+			}
+		})
 	}
 }
