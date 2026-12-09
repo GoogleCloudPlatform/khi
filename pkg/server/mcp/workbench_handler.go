@@ -119,7 +119,7 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{
 		Name:        "validate_report",
-		Description: "Validate a Markdown troubleshooting report or writeup against the inspection data to detect potential hallucinations, such as inline code spans (`...`) containing IDs, resource names, or values that do not exist in the inspection logs.",
+		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections to detect potential hallucinations, such as inline code spans (`...`) containing IDs, resource names, or values that do not exist in any of the specified inspection logs. Pass all inspectionIds consulted while writing the report.",
 	}, h.handleValidateReport)
 }
 

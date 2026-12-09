@@ -15,19 +15,86 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
+	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
+	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
+	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
+	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
 )
 
+func registerTestValidateArchive(
+	t *testing.T,
+	server *coreinspection.InspectionTaskServer,
+	inspectionID string,
+	summary string,
+	fields map[string]string,
+) {
+	t.Helper()
+	var buf bytes.Buffer
+	writer, err := khifilev6model.NewWriter(&buf)
+	if err != nil {
+		t.Fatalf("NewWriter() unexpected error: %v", err)
+	}
+	gen := id.NewGenerator()
+	builder := khifilev6model.NewBuilder(gen, writer)
+	keys := make([]string, 0, len(fields))
+	vals := make([]structured.Node, 0, len(fields))
+	for k, v := range fields {
+		keys = append(keys, k)
+		vals = append(vals, structured.NewStandardScalarNode(v))
+	}
+	bodyNode := structured.NewStandardMap(keys, vals)
+	at := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	entryLog := log.NewLogWithTimestamp(gen, structured.NewNodeReader(bodyNode), at)
+	if err := builder.LogAccumulator.AddLog(&khifilev6model.StagingLog{
+		Log:       entryLog,
+		Summary:   summary,
+		Timestamp: at,
+		Severity:  inspectioncore.SeverityInfo,
+		LogType:   k8saudit.LogTypeAudit,
+	}); err != nil {
+		t.Fatalf("AddLog() unexpected error: %v", err)
+	}
+	if err := builder.Build(context.Background()); err != nil {
+		t.Fatalf("Build() unexpected error: %v", err)
+	}
+
+	archivePath := filepath.Join(t.TempDir(), inspectionID+".khi")
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0600); err != nil {
+		t.Fatalf("os.WriteFile() unexpected error: %v", err)
+	}
+	store := inspectioncore.NewFileSystemInspectionResultRepository(archivePath)
+	server.RegisterImportedInspection(inspectionID, store, typedmap.NewTypedMap().AsReadonly())
+}
+
 func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
-	mgr, inspectionID := newTestWorkbenchManager(t)
+	server, inspectionID := inspectionserver.NewServerWithInspection(t, inspectionserver.FeatureTask())
+	unstartedID, err := server.CreateInspection(inspectionserver.TypeID)
+	if err != nil {
+		t.Fatalf("CreateInspection() unexpected error = %v", err)
+	}
+	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
+	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
+	t.Cleanup(indexMgr.Wait)
 	handler := NewWorkbenchHandler(mgr, nil, nil, nil, "")
 
 	testCases := []struct {
@@ -35,14 +102,17 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 		input ValidateReportInput
 		want  *mcpsdk.CallToolResult
 	}{
+		// Flags an ungrounded inline code span against a single inspection ID and lists the checked inspection.
 		{
 			name: "flags ungrounded inline code spans in report",
 			input: ValidateReportInput{
-				InspectionID: inspectionID,
-				Report:       "Pod `hallucinated-pod-xyz` failed.",
+				InspectionIDs: []string{inspectionID},
+				Report:        "Pod `hallucinated-pod-xyz` failed.",
 			},
 			want: wantTextResult(strings.Join([]string{
 				"# Report validation",
+				"",
+				fmt.Sprintf("Inspections checked: `%s`", inspectionID),
 				"",
 				"Found 1 potential grounding issues.",
 				"",
@@ -50,28 +120,83 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
 				"",
 				"## Findings",
-				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the inspection.",
+				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
 				"",
 				"| Line | Rule | Target | Message |",
 				"| --- | --- | --- | --- |",
 				"| 1 | `log-existence` | `hallucinated-pod-xyz` | Not found in inspection logs. |",
 			}, "\n")),
 		},
+		// Deduplicates repeated inspection IDs while preserving first-seen order in the rendered report.
 		{
-			name: "missing inspectionId returns INVALID_ARGUMENT",
+			name: "deduplicates repeated inspectionIds",
 			input: ValidateReportInput{
-				InspectionID: "",
-				Report:       "Report text",
+				InspectionIDs: []string{inspectionID, inspectionID},
+				Report:        "No inline code spans here.",
 			},
-			want: wantErrorResult("INVALID_ARGUMENT", "inspectionId is required."),
+			want: wantTextResult(strings.Join([]string{
+				"# Report validation",
+				"",
+				fmt.Sprintf("Inspections checked: `%s`", inspectionID),
+				"",
+				"Found 0 issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
+			}, "\n")),
 		},
+		// Rejects an empty inspectionIds slice with INVALID_ARGUMENT.
+		{
+			name: "empty inspectionIds returns INVALID_ARGUMENT",
+			input: ValidateReportInput{
+				InspectionIDs: nil,
+				Report:        "Report text",
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "inspectionIds must contain at least one inspection ID."),
+		},
+		// Rejects inspectionIds containing blank or whitespace-only entries with INVALID_ARGUMENT.
+		{
+			name: "blank element in inspectionIds returns INVALID_ARGUMENT",
+			input: ValidateReportInput{
+				InspectionIDs: []string{inspectionID, "   "},
+				Report:        "Report text",
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "inspectionIds must not contain empty inspection IDs."),
+		},
+		// Rejects an empty or whitespace-only report with INVALID_ARGUMENT.
 		{
 			name: "empty report returns INVALID_ARGUMENT",
 			input: ValidateReportInput{
-				InspectionID: inspectionID,
-				Report:       "   ",
+				InspectionIDs: []string{inspectionID},
+				Report:        "   ",
 			},
 			want: wantErrorResult("INVALID_ARGUMENT", "report is required."),
+		},
+		// Returns INSPECTION_NOT_FOUND identifying the missing inspection ID when any ID is unknown.
+		{
+			name: "unknown inspectionId returns INSPECTION_NOT_FOUND",
+			input: ValidateReportInput{
+				InspectionIDs: []string{inspectionID, "unknown-id"},
+				Report:        "Report text",
+			},
+			want: wantErrorResult(
+				"INSPECTION_NOT_FOUND",
+				"Inspection `unknown-id` not found.",
+				"Read `khi://inspections` to see existing inspections.",
+			),
+		},
+		// Returns INSPECTION_NOT_READY when a target inspection has not finished running yet.
+		{
+			name: "not ready inspection returns INSPECTION_NOT_READY",
+			input: ValidateReportInput{
+				InspectionIDs: []string{inspectionID, unstartedID},
+				Report:        "Report text",
+			},
+			want: wantErrorResult(
+				"INSPECTION_NOT_READY",
+				fmt.Sprintf("Inspection `%s` is not ready for report validation yet.", unstartedID),
+				fmt.Sprintf("Read `khi://inspections/%s` or call `wait_inspection` until it completes.", unstartedID),
+			),
 		},
 	}
 
@@ -86,6 +211,231 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWorkbenchHandler_HandleValidateReport_MultipleInspections verifies multi-inspection grounding across distinct archives under a minimal workbench memory budget.
+func TestWorkbenchHandler_HandleValidateReport_MultipleInspections(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	registerTestValidateArchive(t, server, "insp-1", "Pod pod-alpha crashed in ns-alpha", map[string]string{
+		"insertId": "alpha111",
+		"pod":      "pod-alpha",
+	})
+	registerTestValidateArchive(t, server, "insp-2", "Pod pod-beta started in ns-beta", map[string]string{
+		"insertId": "beta222",
+		"pod":      "pod-beta",
+	})
+	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
+	// Use a 1-byte budget to confirm multi-inspection validation succeeds without eviction errors.
+	mgr := workbench.NewWorkbenchManager(server, indexMgr, 1)
+	t.Cleanup(indexMgr.Wait)
+	handler := NewWorkbenchHandler(mgr, nil, nil, nil, "")
+
+	testCases := []struct {
+		name  string
+		input ValidateReportInput
+		want  *mcpsdk.CallToolResult
+	}{
+		// Passes with zero issues when spans come from both inspections and composite parts span both archives.
+		{
+			name: "grounds tokens and composite spans across two inspections",
+			input: ValidateReportInput{
+				InspectionIDs: []string{"insp-1", "insp-2"},
+				Report:        "Correlated `pod-alpha` (`alpha111`) with `pod-beta` (`beta222`) and `ns-alpha/pod-beta`.",
+			},
+			want: wantTextResult(strings.Join([]string{
+				"# Report validation",
+				"",
+				"Inspections checked: `insp-1`, `insp-2`",
+				"",
+				"Found 0 issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
+			}, "\n")),
+		},
+		// Flags tokens exclusive to insp-2 when only insp-1 is passed.
+		{
+			name: "flags tokens from omitted second inspection",
+			input: ValidateReportInput{
+				InspectionIDs: []string{"insp-1"},
+				Report:        "Saw `pod-alpha` and `pod-beta`.",
+			},
+			want: wantTextResult(strings.Join([]string{
+				"# Report validation",
+				"",
+				"Inspections checked: `insp-1`",
+				"",
+				"Found 1 potential grounding issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
+				"",
+				"## Findings",
+				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
+				"",
+				"| Line | Rule | Target | Message |",
+				"| --- | --- | --- | --- |",
+				"| 1 | `log-existence` | `pod-beta` | Not found in inspection logs. |",
+			}, "\n")),
+		},
+		// Flags only tokens missing from both inspections when both IDs are provided.
+		{
+			name: "flags only tokens absent from all checked inspections",
+			input: ValidateReportInput{
+				InspectionIDs: []string{"insp-1", "insp-2"},
+				Report:        "Valid `pod-alpha` and `pod-beta`, invalid `ghost-pod`.",
+			},
+			want: wantTextResult(strings.Join([]string{
+				"# Report validation",
+				"",
+				"Inspections checked: `insp-1`, `insp-2`",
+				"",
+				"Found 1 potential grounding issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
+				"",
+				"## Findings",
+				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
+				"",
+				"| Line | Rule | Target | Message |",
+				"| --- | --- | --- | --- |",
+				"| 1 | `log-existence` | `ghost-pod` | Not found in inspection logs. |",
+			}, "\n")),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, _, err := handler.handleValidateReport(context.Background(), nil, tc.input)
+			if err != nil {
+				t.Fatalf("handleValidateReport() unexpected error = %v", err)
+			}
+			if diff := cmp.Diff(tc.want, res, ignoreMCPUnexported); diff != "" {
+				t.Errorf("handleValidateReport() result mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestWorkbenchHandler_ValidateReportToolSchema verifies that MCP ListTools advertises inspectionIds as a required array without legacy inspectionId and accepts end-to-end CallTool requests.
+func TestWorkbenchHandler_ValidateReportToolSchema(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	registerTestValidateArchive(t, server, "insp-a", "Pod pod-a failed", map[string]string{"pod": "pod-a"})
+	registerTestValidateArchive(t, server, "insp-b", "Pod pod-b recovered", map[string]string{"pod": "pod-b"})
+	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
+	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
+	t.Cleanup(indexMgr.Wait)
+
+	mcpServer := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
+	NewWorkbenchHandler(mgr, nil, nil, nil, "").Register(mcpServer)
+	clientTransport, serverTransport := mcpsdk.NewInMemoryTransports()
+	serverSession, err := mcpServer.Connect(t.Context(), serverTransport, nil)
+	if err != nil {
+		t.Fatalf("mcpServer.Connect() failed: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := serverSession.Close(); closeErr != nil {
+			t.Errorf("serverSession.Close() failed: %v", closeErr)
+		}
+	})
+	clientSession := connectClient(t, t.Context(), clientTransport)
+
+	toolsRes, err := clientSession.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("ListTools() failed: %v", err)
+	}
+	var validateTool *mcpsdk.Tool
+	for _, tl := range toolsRes.Tools {
+		if tl.Name == "validate_report" {
+			validateTool = tl
+			break
+		}
+	}
+	if validateTool == nil {
+		t.Fatalf("validate_report tool not registered")
+	}
+
+	assertValidateReportSchema(t, validateTool)
+
+	callRes, err := clientSession.CallTool(t.Context(), &mcpsdk.CallToolParams{
+		Name: "validate_report",
+		Arguments: map[string]any{
+			"inspectionIds": []string{"insp-a", "insp-b"},
+			"report":        "Observed `pod-a` and `pod-b`.",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(validate_report) failed: %v", err)
+	}
+	gotText, isErr := toolResultText(t, "validate_report", callRes)
+	if isErr {
+		t.Fatalf("CallTool(validate_report) returned IsError=true: %s", gotText)
+	}
+	wantText := strings.Join([]string{
+		"# Report validation",
+		"",
+		"Inspections checked: `insp-a`, `insp-b`",
+		"",
+		"Found 0 issues.",
+		"",
+		"## Rules checked",
+		"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
+	}, "\n")
+	if diff := cmp.Diff(wantText, gotText); diff != "" {
+		t.Errorf("CallTool(validate_report) output mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func assertValidateReportSchema(t *testing.T, validateTool *mcpsdk.Tool) {
+	t.Helper()
+	schema, ok := validateTool.InputSchema.(map[string]any)
+	if !ok {
+		t.Fatalf("InputSchema type = %T, want map[string]any", validateTool.InputSchema)
+	}
+	props, ok := schema["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("InputSchema.properties type = %T, want map[string]any", schema["properties"])
+	}
+	if _, hasLegacy := props["inspectionId"]; hasLegacy {
+		t.Errorf("validate_report InputSchema still exposes legacy inspectionId property")
+	}
+	inspIDsProp, ok := props["inspectionIds"].(map[string]any)
+	if !ok {
+		t.Fatalf("validate_report InputSchema missing inspectionIds property")
+	}
+	if !schemaTypeAllowsArray(inspIDsProp["type"]) {
+		t.Errorf("inspectionIds schema type = %v, want array type", inspIDsProp["type"])
+	}
+	items, ok := inspIDsProp["items"].(map[string]any)
+	if !ok || items["type"] != "string" {
+		t.Errorf("inspectionIds schema items = %v, want string items", inspIDsProp["items"])
+	}
+	rawReq, ok := schema["required"].([]any)
+	if !ok {
+		t.Fatalf("InputSchema.required type = %T, want []any", schema["required"])
+	}
+	var reqNames []string
+	for _, r := range rawReq {
+		if s, isStr := r.(string); isStr {
+			reqNames = append(reqNames, s)
+		}
+	}
+	slices.Sort(reqNames)
+	if diff := cmp.Diff([]string{"inspectionIds", "report"}, reqNames); diff != "" {
+		t.Errorf("validate_report required fields mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func schemaTypeAllowsArray(schemaType any) bool {
+	if s, ok := schemaType.(string); ok {
+		return s == "array"
+	}
+	list, ok := schemaType.([]any)
+	if !ok {
+		return false
+	}
+	return slices.Contains(list, any("array"))
 }
 
 func TestWorkbenchValidate_Template(t *testing.T) {
@@ -109,6 +459,30 @@ func TestWorkbenchValidate_Template(t *testing.T) {
 			},
 			want: strings.Join([]string{
 				"# Report validation",
+				"",
+				"Found 0 issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
+			}, "\n"),
+		},
+		// Renders multiple checked inspection IDs in order above the validation summary.
+		{
+			name: "multiple inspections checked",
+			data: &workbench.ReportValidationResult{
+				InspectionIDs: []string{"insp-1", "insp-2"},
+				Rules: []workbench.ValidationRuleSummary{
+					{
+						ID:           workbench.RuleIDLogExistence,
+						Description:  "Inline code spans (`...`) must exist in the inspection logs.",
+						FindingCount: 0,
+					},
+				},
+			},
+			want: strings.Join([]string{
+				"# Report validation",
+				"",
+				"Inspections checked: `insp-1`, `insp-2`",
 				"",
 				"Found 0 issues.",
 				"",
@@ -150,7 +524,7 @@ func TestWorkbenchValidate_Template(t *testing.T) {
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (2 findings)",
 				"",
 				"## Findings",
-				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the inspection.",
+				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
 				"",
 				"| Line | Rule | Target | Message |",
 				"| --- | --- | --- | --- |",

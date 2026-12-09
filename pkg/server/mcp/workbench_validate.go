@@ -16,38 +16,74 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
 // ValidateReportInput defines the input parameters for the validate_report MCP tool.
 type ValidateReportInput struct {
-	// InspectionID is the unique identifier of the target inspection.
-	InspectionID string `json:"inspectionId" jsonschema:"The target inspection ID."`
+	// InspectionIDs lists one or more unique identifiers of the target inspections to validate against.
+	InspectionIDs []string `json:"inspectionIds" jsonschema:"One or more target inspection IDs to validate the report against."`
 	// Report is the Markdown troubleshooting report or writeup to validate against the inspection data.
 	Report string `json:"report" jsonschema:"The Markdown report or writeup to validate against the inspection data."`
 }
 
 func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.CallToolRequest, input ValidateReportInput) (*mcpsdk.CallToolResult, any, error) {
-	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+	inspectionIDs, errRes, err := normalizeInspectionIDs(input.InspectionIDs)
+	if err != nil || errRes != nil {
+		return errRes, nil, err
 	}
 	if strings.TrimSpace(input.Report) == "" {
 		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "report is required.")
 	}
 
-	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)
-	if err != nil || errRes != nil {
-		return errRes, nil, err
-	}
-
-	res, err := wb.ValidateReport(ctx, input.Report)
+	res, err := h.manager.ValidateReport(ctx, inspectionIDs, input.Report)
 	if err != nil {
+		var valErr *workbench.InspectionValidationError
+		if errors.As(err, &valErr) {
+			if errors.Is(err, workbench.ErrInspectionNotFound) {
+				return inspectionNotFoundResult(valErr.InspectionID)
+			}
+			if errors.Is(err, workbench.ErrInspectionNotReady) {
+				return inspectionNotReadyResult(valErr.InspectionID)
+			}
+		}
 		return nil, nil, err
 	}
 
 	return h.templates.ToolResult("validate_report.md.tmpl", res)
+}
+
+func normalizeInspectionIDs(rawIDs []string) ([]string, *mcpsdk.CallToolResult, error) {
+	if len(rawIDs) == 0 {
+		res, _, err := mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionIds must contain at least one inspection ID.")
+		return nil, res, err
+	}
+	seen := make(map[string]struct{}, len(rawIDs))
+	ids := make([]string, 0, len(rawIDs))
+	for _, id := range rawIDs {
+		if strings.TrimSpace(id) == "" {
+			res, _, err := mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionIds must not contain empty inspection IDs.")
+			return nil, res, err
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil, nil
+}
+
+func inspectionNotReadyResult(id string) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult("INSPECTION_NOT_READY",
+		fmt.Sprintf("Inspection %s is not ready for report validation yet.", md.Code(id)),
+		fmt.Sprintf("Read `khi://inspections/%s` or call `wait_inspection` until it completes.", id))
 }
