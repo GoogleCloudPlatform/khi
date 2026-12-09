@@ -110,7 +110,7 @@ func TestIsGoogleCloudAuthError(t *testing.T) {
 
 // TestInspectionHandler_GoogleCloudAuthError_CustomBasePath verifies that GOOGLE_CLOUD_AUTH guidance prefixes the AccessTokenService endpoint with the configured basePath.
 func TestInspectionHandler_GoogleCloudAuthError_CustomBasePath(t *testing.T) {
-	handler := NewInspectionHandler(nil, nil, "/khi/")
+	handler := NewInspectionHandler(nil, nil, nil, "/khi/")
 
 	res, _, err := handler.googleCloudAuthErrorResult("dry_run_inspection")
 

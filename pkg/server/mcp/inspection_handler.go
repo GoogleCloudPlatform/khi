@@ -44,6 +44,7 @@ var _ DomainHandler = (*InspectionHandler)(nil)
 type InspectionHandler struct {
 	server                  *coreinspection.InspectionTaskServer
 	uploadURLIssuer         *uploadurl.Issuer
+	assetStore              *AssetStore
 	accessTokenEndpointPath string
 	templates               *mdtemplate.Set
 	summaryCache            map[string]string
@@ -88,12 +89,13 @@ type inspectionSummaryData struct {
 }
 
 // NewInspectionHandler creates a new InspectionHandler using the provided InspectionTaskServer.
-// uploadURLIssuer issues the URLs that agents upload files for file form fields to.
-// basePath is the normalized HTTP base path prefix (empty or leading slash without trailing slash) used to build AccessTokenService guidance paths.
-func NewInspectionHandler(server *coreinspection.InspectionTaskServer, uploadURLIssuer *uploadurl.Issuer, basePath string) *InspectionHandler {
+// uploadURLIssuer issues upload URLs for file form fields, assetStore serves exported .khi archives over HTTP,
+// and basePath is the normalized HTTP base path prefix (empty or leading slash without trailing slash) used to build AccessTokenService guidance paths.
+func NewInspectionHandler(server *coreinspection.InspectionTaskServer, uploadURLIssuer *uploadurl.Issuer, assetStore *AssetStore, basePath string) *InspectionHandler {
 	return &InspectionHandler{
 		server:                  server,
 		uploadURLIssuer:         uploadURLIssuer,
+		assetStore:              assetStore,
 		accessTokenEndpointPath: strings.TrimSuffix(basePath, "/") + apiv1connect.AccessTokenServiceUpdateAccessTokenProcedure,
 		templates:               mdtemplate.MustParse(templateFS, "templates/*.md.tmpl"),
 		summaryCache:            make(map[string]string),
@@ -157,6 +159,11 @@ func (h *InspectionHandler) Register(srv *mcpsdk.Server) {
 		Name:        "cancel_inspection",
 		Description: "Cancel a running inspection.",
 	}, h.handleCancelInspection)
+
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{
+		Name:        "export_inspection",
+		Description: "Get a short-lived HTTP GET URL to download the .khi archive of a completed (DONE) inspection, such as with curl. Works for both executed and imported inspections. The URL supports repeated downloads and HTTP Range requests until it expires.",
+	}, h.handleExportInspection)
 }
 
 func (h *InspectionHandler) handleListInspectionTypes(ctx context.Context, req *mcpsdk.ReadResourceRequest) (*mcpsdk.ReadResourceResult, error) {

@@ -15,6 +15,7 @@
 package defaultinit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -43,14 +44,20 @@ type mcpOriginOutcome struct {
 	AllowedReachable bool
 }
 
+type testStreamAsset struct {
+	data []byte
+}
+
 func TestMCPServerInitializer(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	khiBytes := []byte("KHI-STREAM-ARCHIVE")
 
 	type assetServeResult struct {
 		GetStatus       int
 		GetContentType  string
+		GetDisposition  string
 		GetBody         []byte
 		HeadStatus      int
 		HeadBodyByteLen int
@@ -69,8 +76,10 @@ func TestMCPServerInitializer(t *testing.T) {
 		HasAssetStore            bool
 		HasSceneStore            bool
 		AssetServe               *assetServeResult
+		StreamAssetServe         *assetServeResult
 		SceneServe               *sceneServeResult
 		HasRenderToolByTransport map[string]bool
+		HasExportToolByTransport map[string]bool
 		ProbeStatuses            map[string]int
 	}
 
@@ -105,6 +114,14 @@ func TestMCPServerInitializer(t *testing.T) {
 					HeadStatus:      http.StatusOK,
 					HeadBodyByteLen: 0,
 				},
+				StreamAssetServe: &assetServeResult{
+					GetStatus:       http.StatusOK,
+					GetContentType:  "application/octet-stream",
+					GetDisposition:  "attachment; filename=cluster.khi",
+					GetBody:         khiBytes,
+					HeadStatus:      http.StatusOK,
+					HeadBodyByteLen: 0,
+				},
 				SceneServe: &sceneServeResult{
 					GetStatus:       http.StatusOK,
 					GetContentType:  "application/json; charset=utf-8",
@@ -115,6 +132,10 @@ func TestMCPServerInitializer(t *testing.T) {
 				HasRenderToolByTransport: map[string]bool{
 					"streamable": false,
 					"sse":        false,
+				},
+				HasExportToolByTransport: map[string]bool{
+					"streamable": true,
+					"sse":        true,
 				},
 			},
 		},
@@ -133,6 +154,14 @@ func TestMCPServerInitializer(t *testing.T) {
 					HeadStatus:      http.StatusOK,
 					HeadBodyByteLen: 0,
 				},
+				StreamAssetServe: &assetServeResult{
+					GetStatus:       http.StatusOK,
+					GetContentType:  "application/octet-stream",
+					GetDisposition:  "attachment; filename=cluster.khi",
+					GetBody:         khiBytes,
+					HeadStatus:      http.StatusOK,
+					HeadBodyByteLen: 0,
+				},
 				SceneServe: &sceneServeResult{
 					GetStatus:       http.StatusOK,
 					GetContentType:  "application/json; charset=utf-8",
@@ -141,6 +170,10 @@ func TestMCPServerInitializer(t *testing.T) {
 					HeadBodyByteLen: 0,
 				},
 				HasRenderToolByTransport: map[string]bool{
+					"streamable": true,
+					"sse":        true,
+				},
+				HasExportToolByTransport: map[string]bool{
 					"streamable": true,
 					"sse":        true,
 				},
@@ -167,6 +200,14 @@ func TestMCPServerInitializer(t *testing.T) {
 					HeadStatus:      http.StatusOK,
 					HeadBodyByteLen: 0,
 				},
+				StreamAssetServe: &assetServeResult{
+					GetStatus:       http.StatusOK,
+					GetContentType:  "application/octet-stream",
+					GetDisposition:  "attachment; filename=cluster.khi",
+					GetBody:         khiBytes,
+					HeadStatus:      http.StatusOK,
+					HeadBodyByteLen: 0,
+				},
 				SceneServe: &sceneServeResult{
 					GetStatus:       http.StatusOK,
 					GetContentType:  "application/json; charset=utf-8",
@@ -175,6 +216,10 @@ func TestMCPServerInitializer(t *testing.T) {
 					HeadBodyByteLen: 0,
 				},
 				HasRenderToolByTransport: map[string]bool{
+					"streamable": true,
+					"sse":        true,
+				},
+				HasExportToolByTransport: map[string]bool{
 					"streamable": true,
 					"sse":        true,
 				},
@@ -253,9 +298,29 @@ func TestMCPServerInitializer(t *testing.T) {
 				got.AssetServe = &assetServeResult{
 					GetStatus:       getRec.Code,
 					GetContentType:  getRec.Header().Get("Content-Type"),
+					GetDisposition:  getRec.Header().Get("Content-Disposition"),
 					GetBody:         getRec.Body.Bytes(),
 					HeadStatus:      headRec.Code,
 					HeadBodyByteLen: headRec.Body.Len(),
+				}
+
+				streamGrant := assetStore.IssueStream(testStreamAsset{data: khiBytes}, "application/octet-stream", ".khi", "cluster.khi")
+
+				streamGetReq := httptest.NewRequest(http.MethodGet, streamGrant.URL, nil)
+				streamGetRec := httptest.NewRecorder()
+				ginEngine.ServeHTTP(streamGetRec, streamGetReq)
+
+				streamHeadReq := httptest.NewRequest(http.MethodHead, streamGrant.URL, nil)
+				streamHeadRec := httptest.NewRecorder()
+				ginEngine.ServeHTTP(streamHeadRec, streamHeadReq)
+
+				got.StreamAssetServe = &assetServeResult{
+					GetStatus:       streamGetRec.Code,
+					GetContentType:  streamGetRec.Header().Get("Content-Type"),
+					GetDisposition:  streamGetRec.Header().Get("Content-Disposition"),
+					GetBody:         streamGetRec.Body.Bytes(),
+					HeadStatus:      streamHeadRec.Code,
+					HeadBodyByteLen: streamHeadRec.Body.Len(),
 				}
 			}
 
@@ -323,6 +388,7 @@ func TestMCPServerInitializer(t *testing.T) {
 				}
 
 				got.HasRenderToolByTransport = make(map[string]bool, len(transports))
+				got.HasExportToolByTransport = make(map[string]bool, len(transports))
 				for _, tr := range transports {
 					clientCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					client := mcpsdk.NewClient(&mcpsdk.Implementation{
@@ -345,6 +411,9 @@ func TestMCPServerInitializer(t *testing.T) {
 
 					got.HasRenderToolByTransport[tr.name] = slices.ContainsFunc(tools.Tools, func(tool *mcpsdk.Tool) bool {
 						return tool.Name == "render_timelines"
+					})
+					got.HasExportToolByTransport[tr.name] = slices.ContainsFunc(tools.Tools, func(tool *mcpsdk.Tool) bool {
+						return tool.Name == "export_inspection"
 					})
 				}
 			}
@@ -541,4 +610,13 @@ func readMCPOriginOutcome(t *testing.T, resp *http.Response) mcpOriginOutcome {
 	return mcpOriginOutcome{
 		AllowedReachable: resp.StatusCode != http.StatusNotFound && resp.StatusCode < http.StatusInternalServerError,
 	}
+}
+
+func (a testStreamAsset) Size() (int64, error) {
+	return int64(len(a.data)), nil
+}
+
+func (a testStreamAsset) OpenRange(offset, length int64) (io.ReadCloser, error) {
+	end := min(offset+length, int64(len(a.data)))
+	return io.NopCloser(bytes.NewReader(a.data[offset:end])), nil
 }
