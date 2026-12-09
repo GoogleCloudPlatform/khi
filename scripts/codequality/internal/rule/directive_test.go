@@ -36,7 +36,7 @@ func Dispatch(x int) int {
 	}
 	return a
 }
-// CODEQUALITY_ALLOW(file_code_lines, dispatch): trailing comment at EOF`
+// CODEQUALITY_ALLOW(func_statements, dispatch): trailing comment at EOF`
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "sample.go", src, parser.ParseComments)
 	if err != nil {
@@ -85,7 +85,7 @@ func Dispatch(x int) int {
 		{
 			CommentLine:  14,
 			TargetLine:   14,
-			Rule:         RuleFileCodeLines,
+			Rule:         RuleFuncStatements,
 			Category:     CategoryDispatch,
 			AllOperators: true,
 			Reason:       "trailing comment at EOF",
@@ -102,13 +102,13 @@ func Dispatch(x int) int {
   if (cached) {
     return v; // CODEQUALITY_ALLOW(func_surviving_mutants, equivalent, BLR): fallback
   }
-  /* CODEQUALITY_ALLOW(file_code_lines, dispatch): trailing block directive */
+  /* CODEQUALITY_ALLOW(func_statements, dispatch): trailing block directive */
   /* trailing non-directive block comment */`
 	tsDirs, tsErrs := ParseDirectivesFromComments("sample.ts", []RawComment{
 		{Line: 0, Text: "// synthetic header comment"},
 		{Line: 1, Text: "/* CODEQUALITY_ALLOW(func_surviving_mutants, perf): memoized cache check */"},
 		{Line: 5, Text: "// CODEQUALITY_ALLOW(func_surviving_mutants, equivalent, BLR): fallback"},
-		{Line: 7, Text: "/* CODEQUALITY_ALLOW(file_code_lines, dispatch): trailing block directive */"},
+		{Line: 7, Text: "/* CODEQUALITY_ALLOW(func_statements, dispatch): trailing block directive */"},
 		{Line: 8, Text: "/* trailing non-directive block comment */"},
 	}, []byte(tsSrc))
 	if len(tsErrs) != 0 || len(tsDirs) != 3 || tsDirs[0].TargetLine != 4 || tsDirs[1].TargetLine != 5 || tsDirs[2].TargetLine != 7 {

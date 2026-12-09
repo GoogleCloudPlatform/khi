@@ -152,7 +152,6 @@ func (s *evalSession) evaluateProdFile(relPath string) error {
 	changed := s.opts.ChangedProdLinesByFile[relPath]
 	s.markEvaluatedLines(relPath, fm.PkgLine, changed)
 	s.checkCatchAllFilename(relPath)
-	s.checkFileSize(fm, rule.RuleFileCodeLines)
 	evaluateFileStyleIssues(s, fm, fileStyleRules)
 
 	targetHashes := ExtractFuncTokenHashes(relPath, src)
@@ -306,26 +305,6 @@ func (s *evalSession) checkCatchAllFilename(relPath string) {
 		After:     sample.After,
 		Limit:     sample.Limit,
 		Detail:    detail,
-	})
-}
-
-func (s *evalSession) checkFileSize(fm *FileMetrics, ruleID rule.RuleID) {
-	baseFM, hasBase := s.base.FileMetrics(fm.File)
-	before := 0
-	if hasBase {
-		before = baseFM.CodeLines
-	}
-	s.recordCheck(fm, checkInput{
-		ruleID:   ruleID,
-		declLine: fm.PkgLine,
-		endLine:  fm.PkgLine,
-		subject:  "<file>",
-		sample: rule.Sample{
-			After:     fm.CodeLines,
-			Limit:     s.opts.Thresholds.Limit(ruleID),
-			Before:    before,
-			HasBefore: hasBase,
-		},
 	})
 }
 

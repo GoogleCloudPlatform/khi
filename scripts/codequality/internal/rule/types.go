@@ -34,8 +34,6 @@ const (
 	RuleFuncParams RuleID = "func_params"
 	// RuleFuncResults bounds return value count on a production function.
 	RuleFuncResults RuleID = "func_results"
-	// RuleFileCodeLines bounds non-blank, non-comment, non-import code lines in a production Go file.
-	RuleFileCodeLines RuleID = "file_code_lines"
 	// RuleCatchAllFilename forbids low-cohesion catch-all filenames such as util.go or helpers.go.
 	RuleCatchAllFilename RuleID = "catchall_filename"
 	// RuleCodeClone bounds contiguous normalized AST statements duplicated across production functions.
@@ -177,15 +175,6 @@ var ruleSpecs = []RuleSpec{
 		AllowedCategories: []AllowCategory{CategoryProtocol},
 		Why:               "Returning >3 positional values makes call sites brittle and ambiguous.",
 		Fix:               "Return a named result struct + error instead of positional tuples.",
-	},
-	{
-		ID:                RuleFileCodeLines,
-		Stage:             StageAST,
-		Label:             "Production file code lines",
-		DefaultLimit:      450,
-		AllowedCategories: []AllowCategory{CategoryDispatch, CategoryProtocol},
-		Why:               "Monolithic files accumulate unrelated responsibilities and degrade code navigation.",
-		Fix:               "Split types and functions into separate domain-named files within the same package (avoid util.go).",
 	},
 	{
 		ID:                RuleCatchAllFilename,
