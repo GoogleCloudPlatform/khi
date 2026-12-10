@@ -218,6 +218,80 @@ func TestLogCELFilter(t *testing.T) {
 	}
 }
 
+// TestLogQueryMatcher verifies NewLogQueryMatcher compiles log CEL queries and evaluates individual indexed log IDs.
+func TestLogQueryMatcher(t *testing.T) {
+	wb := createSampleWorkbench()
+
+	testCases := []struct {
+		name           string
+		query          string
+		logIDs         []uint32
+		wantCompileErr bool
+		wantMatches    []bool
+	}{
+		// Matches a log whose severity satisfies the compiled log CEL predicate.
+		{
+			name:        "matches log satisfying severity predicate",
+			query:       `severity >= ERROR`,
+			logIDs:      []uint32{2},
+			wantMatches: []bool{true},
+		},
+		// Rejects a log whose severity does not satisfy the compiled log CEL predicate.
+		{
+			name:        "does not match log excluded by severity predicate",
+			query:       `severity >= ERROR`,
+			logIDs:      []uint32{1},
+			wantMatches: []bool{false},
+		},
+		// Matches existing logs when the log CEL expression is empty.
+		{
+			name:        "empty query matches existing log",
+			query:       "",
+			logIDs:      []uint32{1},
+			wantMatches: []bool{true},
+		},
+		// Returns false when the requested log ID is zero or missing from the search index.
+		{
+			name:        "missing or zero log IDs return false",
+			query:       `severity >= INFO`,
+			logIDs:      []uint32{0, 999},
+			wantMatches: []bool{false, false},
+		},
+		// Fails compilation when the log CEL expression has invalid syntax.
+		{
+			name:           "invalid query returns compile error",
+			query:          `severity ==`,
+			wantCompileErr: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			matcher, err := NewLogQueryMatcher(wb.searchIndex, tc.query)
+
+			if (err != nil) != tc.wantCompileErr {
+				t.Fatalf("NewLogQueryMatcher() error = %v, wantCompileErr = %v", err, tc.wantCompileErr)
+			}
+			if tc.wantCompileErr {
+				return
+			}
+
+			got := make([]bool, len(tc.logIDs))
+			for i, logID := range tc.logIDs {
+				matched, evalErr := matcher.Matches(context.Background(), logID)
+				if evalErr != nil {
+					t.Fatalf("Matches(%d) unexpected error: %v", logID, evalErr)
+				}
+				got[i] = matched
+			}
+
+			if diff := cmp.Diff(tc.wantMatches, got); diff != "" {
+				t.Errorf("Matches(%v) mismatch (-want +got):\n%s", tc.logIDs, diff)
+			}
+		})
+	}
+}
+
 func TestIncludeAncestorsFilter(t *testing.T) {
 	wb := createSampleWorkbench()
 	testCases := []struct {

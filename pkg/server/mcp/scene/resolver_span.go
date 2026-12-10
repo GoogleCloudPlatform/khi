@@ -67,7 +67,7 @@ func (rc *sceneContext) resolveSingleSpan(
 		return ResolvedSpan{}, errRes, nil
 	}
 
-	bounds, errRes, err := rc.resolveSpanBounds(fieldPath, s)
+	bounds, errRes, err := rc.resolveSpanBounds(ctx, fieldPath, s)
 	if err != nil || errRes != nil {
 		return ResolvedSpan{}, errRes, err
 	}
@@ -145,14 +145,15 @@ func validateSpanStyle(reg *paletteRegistry, fieldPath string, s *SpanAnnotation
 
 // resolveSpanBounds resolves start and end anchors, enforces chronological order, and registers auto-included timelines.
 func (rc *sceneContext) resolveSpanBounds(
+	ctx context.Context,
 	fieldPath string,
 	s *SpanAnnotation,
 ) (spanBounds, *mcpsdk.CallToolResult, error) {
-	startPt, errRes, err := resolveAnchor(rc.wb, rc.inspectionID, rc.applied, rc.spec.Filter, fieldPath+".start", s.Start)
+	startPt, errRes, err := rc.resolveAnchor(ctx, fieldPath+".start", s.Start)
 	if err != nil || errRes != nil {
 		return spanBounds{}, errRes, err
 	}
-	endPt, errRes, err := resolveAnchor(rc.wb, rc.inspectionID, rc.applied, rc.spec.Filter, fieldPath+".end", s.End)
+	endPt, errRes, err := rc.resolveAnchor(ctx, fieldPath+".end", s.End)
 	if err != nil || errRes != nil {
 		return spanBounds{}, errRes, err
 	}

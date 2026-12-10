@@ -45,9 +45,11 @@ var (
 
 type sceneContext struct {
 	wb           *workbench.Workbench
+	idx          *workbench.SearchIndex
 	inspectionID string
 	spec         *Spec
 	applied      workbench.AppliedFilter
+	logMatcher   *workbench.LogQueryMatcher
 	paletteReg   *paletteRegistry
 	autoInclude  *roaring.Bitmap
 	overlay      *Overlay
@@ -65,6 +67,27 @@ func Resolve(
 	if spec == nil || spec.Annotations == nil || isAnnotationsEmpty(spec.Annotations) {
 		return nil, nil, nil
 	}
+	rc, errRes, err := newSceneContext(wb, inspectionID, spec, applied)
+	if err != nil || errRes != nil {
+		return nil, errRes, err
+	}
+	if errRes, err := rc.resolveLayers(ctx); err != nil || errRes != nil {
+		return nil, errRes, err
+	}
+
+	assignInheritedPaletteIDs(rc.overlay, rc.paletteReg)
+	if !rc.autoInclude.IsEmpty() {
+		rc.overlay.AutoIncludeTimelineIDs = rc.autoInclude.ToArray()
+	}
+	return rc.overlay, nil, nil
+}
+
+func newSceneContext(
+	wb *workbench.Workbench,
+	inspectionID string,
+	spec *Spec,
+	applied workbench.AppliedFilter,
+) (*sceneContext, *mcpsdk.CallToolResult, error) {
 	ann := spec.Annotations
 	paletteReg, errRes := buildPaletteRegistry(ann.Palette)
 	if errRes != nil {
@@ -73,48 +96,178 @@ func Resolve(
 	if errRes := validateAnnotationCounts(ann); errRes != nil {
 		return nil, errRes, nil
 	}
-
-	autoInclude := roaring.NewBitmap()
-	overlay := &Overlay{
-		DimUnlistedRows: ann.DimUnlistedRows != nil && *ann.DimUnlistedRows,
+	idx := wb.SearchIndex()
+	if idx == nil {
+		return nil, nil, fmt.Errorf("search index is not ready")
 	}
-	rc := &sceneContext{
-		wb:           wb,
-		inspectionID: inspectionID,
-		spec:         spec,
-		applied:      applied,
-		paletteReg:   paletteReg,
-		autoInclude:  autoInclude,
-		overlay:      overlay,
-	}
-
-	pendingMarkers, errRes, err := rc.resolveMarkerAnchors()
+	logMatcher, errRes, err := compileSceneLogQuery(idx, applied.LogQuery)
 	if err != nil || errRes != nil {
 		return nil, errRes, err
 	}
+	return &sceneContext{
+		wb:           wb,
+		idx:          idx,
+		inspectionID: inspectionID,
+		spec:         spec,
+		applied:      applied,
+		logMatcher:   logMatcher,
+		paletteReg:   paletteReg,
+		autoInclude:  roaring.NewBitmap(),
+		overlay: &Overlay{
+			DimUnlistedRows: ann.DimUnlistedRows != nil && *ann.DimUnlistedRows,
+		},
+	}, nil, nil
+}
+
+func (rc *sceneContext) resolveLayers(ctx context.Context) (*mcpsdk.CallToolResult, error) {
+	pendingMarkers, errRes, err := rc.resolveMarkerAnchors(ctx)
+	if err != nil || errRes != nil {
+		return errRes, err
+	}
 	if errRes, err := rc.resolveSpans(ctx); err != nil || errRes != nil {
-		return nil, errRes, err
+		return errRes, err
 	}
-	if errRes, err := resolveRowHighlights(ctx, wb, inspectionID, spec, paletteReg, autoInclude, overlay); err != nil || errRes != nil {
-		return nil, errRes, err
+	if errRes, err := resolveRowHighlights(ctx, rc.wb, rc.inspectionID, rc.spec, rc.paletteReg, rc.autoInclude, rc.overlay); err != nil || errRes != nil {
+		return errRes, err
 	}
-	if errRes, err := rc.resolveExcerpts(pendingMarkers); err != nil || errRes != nil {
-		return nil, errRes, err
+	if errRes, err := rc.resolveExcerpts(ctx, pendingMarkers); err != nil || errRes != nil {
+		return errRes, err
 	}
-	finalizeMarkers(ann, pendingMarkers, overlay)
-	if errRes, err := resolveConnectors(rc.wb, rc.inspectionID, rc.spec, rc.applied, rc.paletteReg, rc.autoInclude, rc.overlay); err != nil || errRes != nil {
-		return nil, errRes, err
+	finalizeMarkers(rc.spec.Annotations, pendingMarkers, rc.overlay)
+	connectors, errRes, err := resolveAnnotationSlice(rc.spec.Annotations.Connectors, func(i int, c *ConnectorAnnotation) (ResolvedConnector, *mcpsdk.CallToolResult, error) {
+		return rc.resolveConnector(ctx, i, c)
+	})
+	if err != nil || errRes != nil {
+		return errRes, err
 	}
-	if errRes, err := resolveCallouts(rc.wb, rc.inspectionID, rc.spec, rc.applied, rc.paletteReg, rc.autoInclude, rc.overlay); err != nil || errRes != nil {
-		return nil, errRes, err
+	rc.overlay.Connectors = connectors
+	callouts, errRes, err := resolveAnnotationSlice(rc.spec.Annotations.Callouts, func(i int, ca *CalloutAnnotation) (ResolvedCallout, *mcpsdk.CallToolResult, error) {
+		return rc.resolveCallout(ctx, i, ca)
+	})
+	if err != nil || errRes != nil {
+		return errRes, err
+	}
+	rc.overlay.Callouts = callouts
+	return nil, nil
+}
+
+func (rc *sceneContext) resolveConnector(
+	ctx context.Context,
+	index int,
+	c *ConnectorAnnotation,
+) (ResolvedConnector, *mcpsdk.CallToolResult, error) {
+	fieldPath := fmt.Sprintf("annotations.connectors[%d]", index)
+	if errRes := validateOptionalAnnotationText(c.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
+		return ResolvedConnector{}, errRes, nil
+	}
+	style := c.Style
+	if style == "" {
+		style = ConnectorStyleCurve
+	}
+	if !slices.Contains(validConnectorStyles, style) {
+		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.style` `%s` (use `curve`, `step`, or `caliper`).", fieldPath, style))
+		return ResolvedConnector{}, res, nil
+	}
+	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, c.PaletteID)
+	if errRes != nil {
+		return ResolvedConnector{}, errRes, nil
 	}
 
-	assignInheritedPaletteIDs(overlay, paletteReg)
-
-	if !autoInclude.IsEmpty() {
-		overlay.AutoIncludeTimelineIDs = autoInclude.ToArray()
+	fromPt, errRes, err := rc.resolveAnchor(ctx, fieldPath+".from", c.From)
+	if err != nil || errRes != nil {
+		return ResolvedConnector{}, errRes, err
 	}
-	return overlay, nil, nil
+	toPt, errRes, err := rc.resolveAnchor(ctx, fieldPath+".to", c.To)
+	if err != nil || errRes != nil {
+		return ResolvedConnector{}, errRes, err
+	}
+	addNonZeroTimelineID(rc.autoInclude, fromPt.timelineID)
+	addNonZeroTimelineID(rc.autoInclude, toPt.timelineID)
+
+	label := c.Label
+	if label == "" {
+		label = formatElapsedDelta(toPt.time.Sub(fromPt.time), style != ConnectorStyleCaliper)
+	}
+	return ResolvedConnector{
+		ID:             fmt.Sprintf("connector-%d", index+1),
+		Badge:          c.Badge,
+		Label:          label,
+		Style:          style,
+		PaletteID:      paletteID,
+		FromTimeMs:     fromPt.time.UnixMilli(),
+		FromTimelineID: fromPt.timelineID,
+		ToTimeMs:       toPt.time.UnixMilli(),
+		ToTimelineID:   toPt.timelineID,
+	}, nil, nil
+}
+
+func (rc *sceneContext) resolveCallout(
+	ctx context.Context,
+	index int,
+	ca *CalloutAnnotation,
+) (ResolvedCallout, *mcpsdk.CallToolResult, error) {
+	fieldPath := fmt.Sprintf("annotations.callouts[%d]", index)
+	if strings.TrimSpace(ca.Label) == "" {
+		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
+		return ResolvedCallout{}, res, nil
+	}
+	if errRes := validateOptionalAnnotationText(ca.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
+		return ResolvedCallout{}, errRes, nil
+	}
+	placement := ca.Placement
+	if placement == "" {
+		placement = CalloutPlacementAuto
+	}
+	if !slices.Contains(validCalloutSides, placement) {
+		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.placement` `%s` (use `auto`, `left`, `right`, `above`, or `below`).", fieldPath, placement))
+		return ResolvedCallout{}, res, nil
+	}
+	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, ca.PaletteID)
+	if errRes != nil {
+		return ResolvedCallout{}, errRes, nil
+	}
+
+	pt, errRes, err := rc.resolveAnchor(ctx, fieldPath+".anchor", ca.Anchor)
+	if err != nil || errRes != nil {
+		return ResolvedCallout{}, errRes, err
+	}
+	addNonZeroTimelineID(rc.autoInclude, pt.timelineID)
+
+	return ResolvedCallout{
+		ID:            fmt.Sprintf("callout-%d", index+1),
+		Label:         ca.Label,
+		Placement:     placement,
+		Dashed:        ca.Dashed,
+		PaletteID:     paletteID,
+		TimeMs:        pt.time.UnixMilli(),
+		TimelineID:    pt.timelineID,
+		LogID:         pt.logID,
+		RevisionIndex: pt.revisionIndex,
+	}, nil, nil
+}
+
+func resolveAnnotationSlice[In, Out any](
+	items []In,
+	resolveOne func(index int, item *In) (Out, *mcpsdk.CallToolResult, error),
+) ([]Out, *mcpsdk.CallToolResult, error) {
+	if len(items) == 0 {
+		return nil, nil, nil
+	}
+	out := make([]Out, 0, len(items))
+	for i := range items {
+		resolved, errRes, err := resolveOne(i, &items[i])
+		if err != nil || errRes != nil {
+			return nil, errRes, err
+		}
+		out = append(out, resolved)
+	}
+	return out, nil, nil
+}
+
+func addNonZeroTimelineID(dest *roaring.Bitmap, timelineID uint32) {
+	if timelineID != 0 {
+		dest.Add(timelineID)
+	}
 }
 
 func validateOptionalAnnotationText(text, fieldPath, fieldName string, maxRunes int) *mcpsdk.CallToolResult {
@@ -174,125 +327,16 @@ func resolveRowHighlights(
 	return nil, nil
 }
 
-func resolveConnectors(
-	wb *workbench.Workbench,
-	inspectionID string,
-	spec *Spec,
-	applied workbench.AppliedFilter,
-	paletteReg *paletteRegistry,
-	autoInclude *roaring.Bitmap,
-	overlay *Overlay,
-) (*mcpsdk.CallToolResult, error) {
-	ann := spec.Annotations
-	for i := range ann.Connectors {
-		c := &ann.Connectors[i]
-		fieldPath := fmt.Sprintf("annotations.connectors[%d]", i)
-		if utf8.RuneCountInString(c.Label) > maxAnnotationRunes {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` exceeds maximum length of %d characters.", fieldPath, maxAnnotationRunes))
-			return res, nil
-		}
-		style := c.Style
-		if style == "" {
-			style = ConnectorStyleCurve
-		}
-		if !slices.Contains(validConnectorStyles, style) {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.style` `%s` (use `curve`, `step`, or `caliper`).", fieldPath, style))
-			return res, nil
-		}
-		paletteID, errRes := validateExplicitPaletteID(paletteReg, fieldPath, c.PaletteID)
-		if errRes != nil {
-			return errRes, nil
-		}
-
-		fromPt, errRes, err := resolveAnchor(wb, inspectionID, applied, spec.Filter, fieldPath+".from", c.From)
-		if err != nil || errRes != nil {
-			return errRes, err
-		}
-		toPt, errRes, err := resolveAnchor(wb, inspectionID, applied, spec.Filter, fieldPath+".to", c.To)
-		if err != nil || errRes != nil {
-			return errRes, err
-		}
-		if fromPt.timelineID != 0 {
-			autoInclude.Add(fromPt.timelineID)
-		}
-		if toPt.timelineID != 0 {
-			autoInclude.Add(toPt.timelineID)
-		}
-
-		label := c.Label
-		if label == "" {
-			label = formatElapsedDelta(toPt.time.Sub(fromPt.time), style != ConnectorStyleCaliper)
-		}
-		overlay.Connectors = append(overlay.Connectors, ResolvedConnector{
-			ID:             fmt.Sprintf("connector-%d", i+1),
-			Badge:          c.Badge,
-			Label:          label,
-			Style:          style,
-			PaletteID:      paletteID,
-			FromTimeMs:     fromPt.time.UnixMilli(),
-			FromTimelineID: fromPt.timelineID,
-			ToTimeMs:       toPt.time.UnixMilli(),
-			ToTimelineID:   toPt.timelineID,
-		})
+func compileSceneLogQuery(idx *workbench.SearchIndex, logQuery string) (*workbench.LogQueryMatcher, *mcpsdk.CallToolResult, error) {
+	if strings.TrimSpace(logQuery) == "" {
+		return nil, nil, nil
 	}
-	return nil, nil
-}
-
-func resolveCallouts(
-	wb *workbench.Workbench,
-	inspectionID string,
-	spec *Spec,
-	applied workbench.AppliedFilter,
-	paletteReg *paletteRegistry,
-	autoInclude *roaring.Bitmap,
-	overlay *Overlay,
-) (*mcpsdk.CallToolResult, error) {
-	ann := spec.Annotations
-	for i := range ann.Callouts {
-		ca := &ann.Callouts[i]
-		fieldPath := fmt.Sprintf("annotations.callouts[%d]", i)
-		if strings.TrimSpace(ca.Label) == "" {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
-			return res, nil
-		}
-		if utf8.RuneCountInString(ca.Label) > maxAnnotationRunes {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` exceeds maximum length of %d characters.", fieldPath, maxAnnotationRunes))
-			return res, nil
-		}
-		placement := ca.Placement
-		if placement == "" {
-			placement = CalloutPlacementAuto
-		}
-		if !slices.Contains(validCalloutSides, placement) {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.placement` `%s` (use `auto`, `left`, `right`, `above`, or `below`).", fieldPath, placement))
-			return res, nil
-		}
-		paletteID, errRes := validateExplicitPaletteID(paletteReg, fieldPath, ca.PaletteID)
-		if errRes != nil {
-			return errRes, nil
-		}
-
-		pt, errRes, err := resolveAnchor(wb, inspectionID, applied, spec.Filter, fieldPath+".anchor", ca.Anchor)
-		if err != nil || errRes != nil {
-			return errRes, err
-		}
-		if pt.timelineID != 0 {
-			autoInclude.Add(pt.timelineID)
-		}
-
-		overlay.Callouts = append(overlay.Callouts, ResolvedCallout{
-			ID:            fmt.Sprintf("callout-%d", i+1),
-			Label:         ca.Label,
-			Placement:     placement,
-			Dashed:        ca.Dashed,
-			PaletteID:     paletteID,
-			TimeMs:        pt.time.UnixMilli(),
-			TimelineID:    pt.timelineID,
-			LogID:         pt.logID,
-			RevisionIndex: pt.revisionIndex,
-		})
+	matcher, err := workbench.NewLogQueryMatcher(idx, logQuery)
+	if err != nil {
+		res, _, celErr := mdtemplate.CELErrorResult("filter.logQuery", logQuery, err)
+		return nil, res, celErr
 	}
-	return nil, nil
+	return matcher, nil, nil
 }
 
 func validateAnnotationCounts(ann *Annotations) *mcpsdk.CallToolResult {

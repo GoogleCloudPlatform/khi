@@ -16,7 +16,9 @@ package scene
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -369,6 +371,20 @@ func TestResolveAnchor(t *testing.T) {
 		"",
 		"- Specify at least one of `logId`, `revisionIndex`, or `time` in `test`.",
 	}, "\n")
+	idx := fx.wb.SearchIndex()
+	linkedHintOrder := []uint32{fx.podTid, fx.appTid}
+	slices.Sort(linkedHintOrder)
+	linkedHints := make([]string, len(linkedHintOrder))
+	for i, tid := range linkedHintOrder {
+		linkedHints[i] = formatTimelineHint(idx, tid)
+	}
+	unlinkedTimelineErr := strings.Join([]string{
+		"Error: INVALID_ANCHOR",
+		"",
+		fmt.Sprintf("- Log %d is not linked to timeline %s in `test`.", fx.oomLogID, formatTimelineHint(idx, fx.nodeTid)),
+		fmt.Sprintf("- Timelines linked to log %d: %s.", fx.oomLogID, strings.Join(linkedHints, ", ")),
+		"- Use one of the linked timeline IDs above, omit `timelineId` to auto-select the most specific linked row, or pin the log on a linked row and use `connectors` to point to another row.",
+	}, "\n")
 
 	testCases := []struct {
 		name    string
@@ -384,6 +400,54 @@ func TestResolveAnchor(t *testing.T) {
 				timelineID: fx.appTid,
 				logID:      fx.oomLogID,
 			},
+		},
+		// Accepts an explicit linked timelineId when the log is linked to both parent pod and child container timelines.
+		{
+			name: "resolves log anchor with explicit linked pod timeline",
+			anchor: Anchor{
+				LogID:      idStr(fx.oomLogID),
+				TimelineID: idStr(fx.podTid),
+			},
+			want: resolvedAnchorPoint{
+				time:       oomTime,
+				timelineID: fx.podTid,
+				logID:      fx.oomLogID,
+			},
+		},
+		// Resolves a time anchor with an explicit existing timelineId for steady-state pin support.
+		{
+			name: "resolves time anchor with explicit existing timelineId",
+			anchor: Anchor{
+				TimelineID: idStr(fx.nodeTid),
+				Time:       &fallbackTime,
+			},
+			want: resolvedAnchorPoint{
+				time:       fallbackTime,
+				timelineID: fx.nodeTid,
+			},
+		},
+		// Rejects a time anchor referencing an unknown timelineId with TIMELINE_NOT_FOUND.
+		{
+			name: "returns TIMELINE_NOT_FOUND when time anchor specifies unknown timelineId",
+			anchor: Anchor{
+				TimelineID: "999999",
+				Time:       &fallbackTime,
+			},
+			wantErr: strings.Join([]string{
+				"Error: TIMELINE_NOT_FOUND",
+				"",
+				"- No timeline with ID 999999 exists in inspection `" + fx.inspectionID + "`.",
+				"- Use a timeline ID from `search_timelines` or `search_logs`.",
+			}, "\n"),
+		},
+		// Rejects an existing timelineId not linked to the log and reports candidate linked timelines.
+		{
+			name: "returns INVALID_ANCHOR when explicit timelineId is not linked to logId",
+			anchor: Anchor{
+				LogID:      idStr(fx.oomLogID),
+				TimelineID: idStr(fx.nodeTid),
+			},
+			wantErr: unlinkedTimelineErr,
 		},
 		{
 			name: "resolves revision anchor start edge",
@@ -413,17 +477,18 @@ func TestResolveAnchor(t *testing.T) {
 				revisionIndex: &revZero,
 			},
 		},
+		// Prefers logId over revisionIndex and time when all three are specified on a linked timeline.
 		{
 			name: "prefers logId over revisionIndex and time when multiple fields are set",
 			anchor: Anchor{
-				TimelineID:    idStr(fx.nodeTid),
+				TimelineID:    idStr(fx.podTid),
 				LogID:         idStr(fx.oomLogID),
 				RevisionIndex: &revZero,
 				Time:          &fallbackTime,
 			},
 			want: resolvedAnchorPoint{
 				time:       oomTime,
-				timelineID: fx.nodeTid,
+				timelineID: fx.podTid,
 				logID:      fx.oomLogID,
 			},
 		},
@@ -523,9 +588,17 @@ func TestResolveAnchor(t *testing.T) {
 		},
 	}
 
+	rc := &sceneContext{
+		wb:           fx.wb,
+		idx:          idx,
+		inspectionID: fx.inspectionID,
+		spec:         &Spec{Filter: rawFilter},
+		applied:      applied,
+	}
+
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, errRes, err := resolveAnchor(fx.wb, fx.inspectionID, applied, rawFilter, "test", tc.anchor)
+			got, errRes, err := rc.resolveAnchor(context.Background(), "test", tc.anchor)
 			if err != nil {
 				t.Fatalf("resolveAnchor() unexpected error = %v", err)
 			}
@@ -718,5 +791,62 @@ func assertToolErrorCode(t *testing.T, errRes *mcpsdk.CallToolResult, wantCode s
 	txt := errRes.Content[0].(*mcpsdk.TextContent).Text
 	if !strings.HasPrefix(txt, "Error: "+wantCode) {
 		t.Errorf("error text = %q, want prefix Error: %s", txt, wantCode)
+	}
+}
+
+// TestFormatLinkedTimelineHints verifies deterministic sorting, path formatting, missing-segment fallback, and truncation past maxLinkedTimelineHints.
+func TestFormatLinkedTimelineHints(t *testing.T) {
+	fx := setupAnchorFixture(t)
+	idx := fx.wb.SearchIndex()
+
+	testCases := []struct {
+		name string
+		ids  []uint32
+		want string
+	}{
+		// Sorts timeline IDs ascending, keeps all 10 entries at the exact cap without truncating, and falls back to bare IDs when segments are missing.
+		{
+			name: "sorts IDs up to maxLinkedTimelineHints with missing-segment fallback",
+			ids:  []uint32{100009, 100008, 100007, 100006, 100005, 100004, 100003, 100002, 100001, fx.nodeTid},
+			want: strings.Join([]string{
+				formatTimelineHint(idx, fx.nodeTid),
+				"`100001`",
+				"`100002`",
+				"`100003`",
+				"`100004`",
+				"`100005`",
+				"`100006`",
+				"`100007`",
+				"`100008`",
+				"`100009`",
+			}, ", "),
+		},
+		// Caps displayed hints at maxLinkedTimelineHints and appends the remaining count.
+		{
+			name: "caps output past maxLinkedTimelineHints",
+			ids:  []uint32{100011, 100010, 100009, 100008, 100007, 100006, 100005, 100004, 100003, 100002, 100001, fx.nodeTid},
+			want: strings.Join([]string{
+				formatTimelineHint(idx, fx.nodeTid),
+				"`100001`",
+				"`100002`",
+				"`100003`",
+				"`100004`",
+				"`100005`",
+				"`100006`",
+				"`100007`",
+				"`100008`",
+				"`100009`",
+			}, ", ") + " (and 2 more)",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := formatLinkedTimelineHints(idx, tc.ids)
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("formatLinkedTimelineHints() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

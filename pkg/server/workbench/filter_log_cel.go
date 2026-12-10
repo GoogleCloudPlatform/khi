@@ -34,6 +34,12 @@ type LogCELFilter struct {
 	query string
 }
 
+// LogQueryMatcher evaluates a compiled log CEL expression against individual logs in a SearchIndex.
+type LogQueryMatcher struct {
+	eval  *cel.LogEvaluator
+	index *SearchIndex
+}
+
 // NewLogCELFilter creates a new LogCELFilter with the specified CEL expression.
 func NewLogCELFilter(query string) *LogCELFilter {
 	return &LogCELFilter{query: query}
@@ -168,14 +174,8 @@ func (f *LogCELFilter) Process(
 		}
 
 		g.Go(func() error {
-			logEval, err := cel.NewLogEvaluator()
+			matcher, err := NewLogQueryMatcher(index, f.query)
 			if err != nil {
-				return fmt.Errorf("failed to initialize log evaluator: %w", err)
-			}
-			logEval.SetInternPool(index.InternPool)
-			logEval.SetTrigramIndex(index.TrigramIndex)
-			logEval.SetStyleResolver(index.StyleResolver)
-			if err := logEval.Compile(f.query); err != nil {
 				return fmt.Errorf("invalid log query: %w", err)
 			}
 
@@ -188,14 +188,12 @@ func (f *LogCELFilter) Process(
 				}
 
 				logID := candidateLogIDs[i]
-				if logObj := index.GetLog(logID); logObj != nil {
-					matched, err := logEval.Evaluate(groupCtx, logObj)
-					if err != nil {
-						return fmt.Errorf("error evaluating log query: %w", err)
-					}
-					if matched {
-						localMatched = append(localMatched, logID)
-					}
+				matched, err := matcher.Matches(groupCtx, logID)
+				if err != nil {
+					return fmt.Errorf("error evaluating log query: %w", err)
+				}
+				if matched {
+					localMatched = append(localMatched, logID)
 				}
 
 				currentProcessed := atomic.AddUint32(&processedCount, 1)
@@ -223,4 +221,31 @@ func (f *LogCELFilter) Process(
 	filterCtx.LogIDs = matchedLogs
 
 	return nil
+}
+
+// NewLogQueryMatcher compiles query against index using the same evaluator bindings as LogCELFilter.
+func NewLogQueryMatcher(index *SearchIndex, query string) (*LogQueryMatcher, error) {
+	eval, err := cel.NewLogEvaluator()
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize log evaluator: %w", err)
+	}
+	eval.SetInternPool(index.InternPool)
+	eval.SetTrigramIndex(index.TrigramIndex)
+	eval.SetStyleResolver(index.StyleResolver)
+	if err := eval.Compile(query); err != nil {
+		return nil, err
+	}
+	return &LogQueryMatcher{
+		eval:  eval,
+		index: index,
+	}, nil
+}
+
+// Matches reports whether the indexed log identified by logID satisfies the compiled log CEL query.
+func (m *LogQueryMatcher) Matches(ctx context.Context, logID uint32) (bool, error) {
+	logObj := m.index.GetLog(logID)
+	if logObj == nil || logObj.ID == 0 {
+		return false, nil
+	}
+	return m.eval.Evaluate(ctx, logObj)
 }

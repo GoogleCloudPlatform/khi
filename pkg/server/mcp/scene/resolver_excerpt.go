@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ type validatedLogExcerpt struct {
 	paletteID          string
 }
 
-func (rc *sceneContext) resolveExcerpts(pendingMarkers []pendingMarker) (*mcpsdk.CallToolResult, error) {
+func (rc *sceneContext) resolveExcerpts(ctx context.Context, pendingMarkers []pendingMarker) (*mcpsdk.CallToolResult, error) {
 	ann := rc.spec.Annotations
 	var pending []pendingExcerpt
 
@@ -65,7 +66,7 @@ func (rc *sceneContext) resolveExcerpts(pendingMarkers []pendingMarker) (*mcpsdk
 		pending = append(pending, item)
 	}
 	for i, le := range ann.LogExcerpts {
-		item, errRes, err := rc.resolveLogExcerpt(i, le)
+		item, errRes, err := rc.resolveLogExcerpt(ctx, i, le)
 		if err != nil || errRes != nil {
 			return errRes, err
 		}
@@ -255,7 +256,7 @@ func (rc *sceneContext) resolveManifestPinTime(
 	)
 }
 
-func (rc *sceneContext) resolveLogExcerpt(index int, le LogExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
+func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le LogExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.logExcerpts[%d]", index)
 	validated, errRes := rc.validateLogExcerpt(le, fieldPath)
 	if errRes != nil {
@@ -275,16 +276,18 @@ func (rc *sceneContext) resolveLogExcerpt(index int, le LogExcerpt) (pendingExce
 		return pendingExcerpt{}, errRes, nil
 	}
 
-	idx := rc.wb.SearchIndex()
-	tid, errRes := rc.resolveLogExcerptTimeline(idx, validated.logID, validated.explicitTimelineID)
+	tid, errRes := rc.resolveTimelineForLog(fieldPath, validated.logID, validated.explicitTimelineID)
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
+	}
+	if errRes, err := rc.checkLogQueryMatch(ctx, fieldPath+".logId", validated.logID); err != nil || errRes != nil {
+		return pendingExcerpt{}, errRes, err
 	}
 
 	var segments []workbench.TimelineSegment
 	if tid != 0 {
 		rc.autoInclude.Add(tid)
-		segments, _ = idx.TimelineSegments(tid)
+		segments, _ = rc.idx.TimelineSegments(tid)
 	}
 	logTimestamp, insertID := resolveCloudLoggingMetadata(rc.wb, validated.logID, sliced.Time)
 	return pendingExcerpt{
@@ -332,17 +335,6 @@ func (rc *sceneContext) validateLogExcerpt(le LogExcerpt, fieldPath string) (val
 		explicitTimelineID: explicitTimelineID,
 		paletteID:          paletteID,
 	}, nil
-}
-
-func (rc *sceneContext) resolveLogExcerptTimeline(idx *workbench.SearchIndex, logID, explicitTimelineID uint32) (uint32, *mcpsdk.CallToolResult) {
-	if explicitTimelineID != 0 {
-		if idx.TimelineMap[explicitTimelineID] == nil {
-			res, _, _ := timelineNotFoundResult(rc.inspectionID, explicitTimelineID)
-			return 0, res
-		}
-		return explicitTimelineID, nil
-	}
-	return selectPrimaryTimelineForLog(idx, logID), nil
 }
 
 func resolveManifestRevisionViewportPinTime(

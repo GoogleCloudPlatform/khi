@@ -226,7 +226,7 @@ type ManifestExcerpt struct {
 	// RevisionIndex selects the 0-based revision index on TimelineID.
 	RevisionIndex *int `json:"revisionIndex,omitempty" jsonschema:"0-based revision index from get_resource_revisions. Specify either revisionIndex or time (never both)."`
 	// Time selects the effective revision at a point-in-time RFC3339 timestamp.
-	Time *time.Time `json:"time,omitempty" jsonschema:"Point-in-time timestamp in RFC3339 format selecting the effective revision at that moment. Specify either revisionIndex or time (never both)."`
+	Time *time.Time `json:"time,omitempty" jsonschema:"Point-in-time timestamp in RFC3339 format selecting the effective revision at that moment. Specify either revisionIndex or time (never both). Prefer revisionIndex for revision transitions and use time only when illustrating a steady-state manifest."`
 	// Badge is an optional short pin badge, defaulting to sequential E1..En labels.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E1'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Paths specifies required non-empty JSONPath selectors within the resource YAML manifest.
@@ -242,7 +242,7 @@ type LogExcerpt struct {
 	// LogID is the target log ID string.
 	LogID string `json:"logId" jsonschema:"Target log ID string from get_timeline_logs or search_logs (e.g. '1089')."`
 	// TimelineID optionally selects the associated timeline ID string when a log is linked to multiple timelines.
-	TimelineID string `json:"timelineId,omitempty" jsonschema:"Optional timeline ID string when a single log entry is linked to multiple timelines."`
+	TimelineID string `json:"timelineId,omitempty" jsonschema:"Optional timeline ID string linked to logId when a single log entry is linked to multiple timelines. Must be one of the log's linked timelines; omit to auto-select the most specific linked row."`
 	// Badge is an optional short pin badge, defaulting to sequential E1..En labels.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E2'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Windows specifies optional JSONPath and/or substring search windows across structured log YAML.
@@ -262,7 +262,7 @@ type MarkerAnnotation struct {
 	// Badge is an optional short badge text, defaulting to a 1-based sequence number.
 	Badge string `json:"badge,omitempty" jsonschema:"Short badge text such as '1', '2', 'ALERT', or 'TICKET'. Defaults to 1-based index."`
 	// Style selects between a row-anchored pin and a full-height reference line.
-	Style MarkerStyle `json:"style,omitempty" jsonschema:"'pin' (default: solid stem to target row circle) or 'reference' (dash-dot full-height external reference line)."`
+	Style MarkerStyle `json:"style,omitempty" jsonschema:"'pin' (default: solid stem to target row circle; use with logId or revisionIndex) or 'reference' (dash-dot full-height line without timelineId for external or inferred timestamps)."`
 	// PaletteID references a named entry in Annotations.Palette.
 	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits automatically from a co-anchored item or enclosing rowHighlight when omitted."`
 }
@@ -338,7 +338,7 @@ type CalloutAnnotation struct {
 // Anchor pins an annotation to a timeline event (TimelineID + LogID), a resource revision (TimelineID + RevisionIndex), or a fallback timestamp.
 type Anchor struct {
 	// TimelineID is the target timeline ID string, required for revisionIndex and optional for logId or time.
-	TimelineID string `json:"timelineId,omitempty" jsonschema:"Target timeline ID string from search_timelines or search_logs (e.g. '42'). Required when specifying revisionIndex; optional for logId or time."`
+	TimelineID string `json:"timelineId,omitempty" jsonschema:"Target timeline ID string from search_timelines or search_logs (e.g. '42'). Required when specifying revisionIndex; when specifying logId, must be one of the timelines linked to that logId (omit to auto-select the most specific linked row)."`
 	// LogID anchors to a specific log entry timestamp.
 	LogID string `json:"logId,omitempty" jsonschema:"Log ID string on timelineId from get_timeline_logs or search_logs (e.g. '1089'). Preferred for event anchors to avoid timestamp hallucination."`
 	// RevisionIndex anchors to a 0-based resource revision on TimelineID.

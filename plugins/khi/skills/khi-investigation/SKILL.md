@@ -23,7 +23,7 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
    - Read `references/render-timelines.md` before calling `render_timelines`.
    - Render one focused figure for each distinct causal phase, failure wave, or affected-versus-control comparison.
    - Place up to 3 bottom-deck excerpt cards and 3–6 markers on each figure so card text stays legible in document viewers; when a phase needs additional evidence cards, render a separate figure.
-   - Visually inspect each returned PNG. Refine a scene with `parentSceneId` when the PNG shows label overlap, clipping, or missing causal context.
+   - Visually inspect each returned PNG to confirm every pin and badge sits on a visible log dot or revision boundary and that labels do not overlap or clip. Refine a scene with `parentSceneId` when needed.
 5. **Write a crisp 2-layer report and validate it**:
    - Follow [2-Layer Report Structure](#2-layer-report-structure) and copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from each figure's `## Resolved evidence` table.
    - Call `validate_report` on the complete draft Markdown report, passing all `inspectionIds` consulted during the investigation, and resolve every finding until it reports 0 findings before delivering the final answer.
@@ -135,4 +135,4 @@ The first line of a tool error is `Error: <CODE>`.
 - `Error: INVALID_CEL`: Fix the CEL expression using the error message, `"Did you mean"` suggestions, and `Filter vocabulary`, then retry.
 - `Error: NO_TIMELINES_MATCHED`: No timelines matched the `render_timelines` filter or `timelineIds`. Verify the filter and IDs with `search_timelines`, adjust the window or selection, and retry.
 - `Error: GOOGLE_CLOUD_AUTH`: Application Default Credentials are missing or expired. Ask the user to run `gcloud auth application-default login` in their terminal, then retry.
-- For `render_timelines` annotation and scene errors (`ANCHOR_OUT_OF_VIEWPORT`, `SLICE_QUERY_NOT_FOUND`, `UNKNOWN_PALETTE_ID`, `SCENE_EXPIRED`), see `references/render-timelines.md`.
+- For `render_timelines` annotation and scene errors (`INVALID_ANCHOR`, `ANCHOR_FILTERED_OUT`, `ANCHOR_OUT_OF_VIEWPORT`, `SLICE_QUERY_NOT_FOUND`, `UNKNOWN_PALETTE_ID`, `SCENE_EXPIRED`), see `references/render-timelines.md`.

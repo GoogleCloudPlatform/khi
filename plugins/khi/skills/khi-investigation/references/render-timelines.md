@@ -9,18 +9,38 @@ Use `render_timelines` to turn verified KHI timelines, resource diffs, manifests
    - Place up to 3 bottom-deck excerpt cards and 3–6 markers on each figure so card text stays legible when embedded in document viewers. Do not place 4 or more excerpt cards on one figure when readers inspect it inline, because horizontal card compression shrinks the font; split additional evidence cards into a separate figure instead.
 2. **Frame each figure tightly**:
    - Set `filter.startTime` and `filter.endTime` in UTC RFC3339 closely around the target phase with a brief pre- and post-event buffer so state transitions, markers, and X-axis ticks stay separated horizontally. When an incident spans multi-week mostly-empty gaps, summarize the gap in the macro Timeline Overview table and render tightly framed figures for each active window so X-axis date ticks stay clear.
-   - Pass explicit `timelineIds` or `filter.timelineExclusionQuery` with `maxNodes` set to 10–30 to show causal resources and immediate context rows.
+   - Pass explicit `timelineIds`, `filter.timelineQuery`, or `filter.timelineExclusionQuery` with `maxNodes` set to 10–30 to show causal resources and immediate context rows. Do not use a narrow `filter.logQuery` to narrow rows when it hides anchored logs; `render_timelines` rejects explicit `logId` anchors excluded by `filter.logQuery` with `Error: ANCHOR_FILTERED_OUT`.
    - `rowHighlights` with `includeSubtree: true` highlights already-rendered descendants while preserving your timeline filtering.
 3. **Annotate for instant visual reading**:
    - Define semantic roles in `annotations.palette` such as `trigger`, `impact`, `victim`, `recovery`, and `control`, and apply them via `rowHighlights` with `dimUnlistedRows: true`. Co-anchored markers, callouts, spans, connectors, and excerpt cards inherit colors automatically when `paletteId` is omitted.
-   - Anchor markers, connectors, callouts, and spans with `timelineId + logId` or `timelineId + revisionIndex` whenever an event or revision exists; use a `time` fallback anchor only when no backing log or revision exists on the timeline.
+   - Follow [Anchoring Rules](#anchoring-rules) so every pin and excerpt badge sits on a real log dot or revision boundary rather than floating on an empty row.
    - Add 1–3 bottom-deck evidence cards using `diffExcerpts`, `manifestExcerpts`, and `logExcerpts` to prove the decisive diff, manifest field, or error log directly beneath the timeline.
 4. **Inspect the PNG and refine when needed**:
-   - Visually inspect every returned PNG before embedding it.
-   - Refine a scene with `parentSceneId` when the PNG shows label overlap, clipping, overly wide zoom, or missing causal context.
+   - Visually inspect every returned PNG before embedding it, checking that:
+     - Every pin, dot, and excerpt badge sits directly on a visible log dot or revision boundary (no dots or badges floating on blank rows or mid-bar without a transition).
+     - Labels, callouts, and X-axis ticks do not overlap or clip, and the time window frames the causal sequence tightly.
+   - Refine a scene with `parentSceneId` when the PNG shows floating pins, label overlap, clipping, overly wide zoom, or missing causal context.
 5. **Copy traceability straight from `## Resolved evidence`**:
    - Every annotated `render_timelines` response includes a deduplicated `## Resolved evidence` Markdown table echoing the exact resolved `Badge`, `Kind`, `UTC Time`, `Resource`, `KHI Pointer (timelineId / logId / revisionIndex)`, `Cloud Logging insertId`, and `Label` for every marker and excerpt card. Co-anchored marker and excerpt pairs sharing one badge merge into a single row, and revision anchors resolve their backing audit log `logId` and `insertId`.
    - Copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from that table into your Layer 2 evidence table. Do not call `get_log` solely to collect `insertId` values or OCR UUIDs from PNG screenshots, because bulk `get_log` calls waste latency and OCR risks character typos; copy them verbatim from `## Resolved evidence`.
+
+## Anchoring Rules
+
+Follow these rules so pins, dots, and excerpt badges always point to real visible timeline evidence:
+
+1. **Combine `logId` only with a linked `timelineId`**:
+   - A single log can link to multiple timelines (for example, a kubelet log linked to both a Node row and a Pod or Container row). Setting `timelineId` alongside `logId` is valid to choose which linked row displays the pin or badge.
+   - Never guess or pair a `logId` with an unrelated row's `timelineId`. Choose `timelineId` only from timelines actually linked to that `logId`, verified from `search_logs` (`Timelines` column), `get_timeline_logs` (the queried timeline or the `Also on` column), or `get_log` (`## Linked timelines`), or omit `timelineId` to auto-select the most specific linked row.
+   - When a log exists only on one row (such as a Node row) and you want to show its impact on another row (such as a Pod row), pin the log on its own linked row and draw a causal arrow to the affected row with `connectors`.
+2. **Use `style: "reference"` or `caliper` connectors for timestamps with no backing log**:
+   - For back-calculated, estimated, or external timestamps (alerts, tickets, inferred timeouts) that have no log dot or revision boundary on a row, do not use `style: "pin"` (`anchor.time` + `timelineId`), because that draws a dot on empty space.
+   - Use `style: "reference"` with `anchor.time` and no `timelineId` (a full-height dash-dot reference line), or use `connectors` with `style: "caliper"` to show elapsed duration.
+3. **Prefer `revisionIndex` on `manifestExcerpts`**:
+   - When showing a revision transition, pass `revisionIndex` instead of `time` so the badge anchors to an actual revision boundary instead of floating mid-bar on an unchanged state.
+   - Use `time` on `manifestExcerpts` only when intentionally showing a static or steady-state configuration active during an unchanged interval.
+4. **Do not hide anchored logs with `filter.logQuery`**:
+   - Use `filter.timelineQuery`, `filter.timelineExclusionQuery`, or `timelineIds` to narrow visible rows instead of a narrow `filter.logQuery` that filters out anchored log dots.
+   - Explicit `logId` anchors excluded by `filter.logQuery` fail with `Error: ANCHOR_FILTERED_OUT`; revision-boundary `revisionIndex` anchors remain allowed.
 
 ## Schema & Type Cheat Sheet
 
@@ -29,7 +49,7 @@ Follow these schema rules when building `render_timelines` arguments:
 1. **Pass all IDs as strings**: Pass `timelineIds`, `timelineId`, and `logId` as strings such as `"42"`, `"1089"`, and `["42", "57"]` at both the top level and inside `annotations` (`anchor`, `revision`, `manifestExcerpts`, `logExcerpts`, `spans`, `rowHighlights`).
 2. **Nest filter fields under `filter`**: Place `timelineQuery`, `timelineExclusionQuery`, `logQuery`, `startTime`, `endTime`, and `excludeTimelinesWithoutLogs` inside `filter: { ... }`. Do not pass them at the top level, because strict schema validation rejects unknown top-level keys; nest all filter parameters under `filter`.
 3. **Nest overlay layers and patch directives under `annotations`**: Place `palette`, `markers`, `spans`, `rowHighlights`, `dimUnlistedRows`, `diffExcerpts`, `manifestExcerpts`, `logExcerpts`, `connectors`, `callouts`, `clearLayers`, and `removeIds` inside `annotations: { ... }`, including on `parentSceneId` refinement calls. Do not pass them at the top level, because the schema rejects top-level annotation keys; keep them inside `annotations`.
-4. **Specify either `revisionIndex` or `time` per anchor**: On `manifestExcerpts` and anchors, pass `revisionIndex` when a revision exists, or `time` for a point-in-time lookup. Do not set both `revisionIndex` and `time` on the same object, because `render_timelines` rejects ambiguous dual selectors with `INVALID_ARGUMENT`; pass `revisionIndex` alone whenever available.
+4. **Specify either `revisionIndex` or `time` per anchor**: On `manifestExcerpts` and anchors, pass `revisionIndex` when showing a revision transition, and use `time` only when intentionally querying a steady-state manifest or an external timestamp. Do not set both `revisionIndex` and `time` on the same object, because `render_timelines` rejects ambiguous dual selectors with `INVALID_ARGUMENT`.
 
 ### Limits and Defaults
 
@@ -37,7 +57,7 @@ Follow these schema rules when building `render_timelines` arguments:
 | --- | --- | --- |
 | `maxNodes` | Default `50`, max `150` | Set to 10–30 rows per figure for readability. |
 | `annotations.palette` | Max `16` entries | Presets: `blue`, `amber`, `red`, `green`, `purple`, `teal`, `indigo`, `pink`, `brown`, `slate`, or `#RRGGBB`. |
-| `annotations.markers` | Max `12` | `style`: `pin` (default) or `reference` (dash-dot full-height line). `label` max 120 chars. |
+| `annotations.markers` | Max `12` | `style`: `pin` (default; use with `logId` or `revisionIndex`) or `reference` (dash-dot full-height line without `timelineId` for external or inferred times). `label` max 120 chars. |
 | `annotations.spans` | Max `6` | `pattern`: `solid` (default), `hatched` (missing-log gap), or `outline`. `labelPlacement`: `auto`, `above`, `inside`. `label` max 120 chars. |
 | `annotations.rowHighlights` | No hard cap | `roleLabel` max 40 chars such as `TRIGGER · Deploy`. Set `dimUnlistedRows: true` to focus attention. |
 | `annotations.connectors` | Max `8` | `style`: `curve` (default causal arrow), `step` (elbow arrow), or `caliper` (duration bar). `label` max 120 chars. |
@@ -162,6 +182,8 @@ Embed the static `imageUrl` inline with Markdown image syntax (`![...](...)`), l
 ## Troubleshooting `render_timelines` Errors
 
 - `Error: NO_TIMELINES_MATCHED`: The filter and `timelineIds` matched 0 timelines. Confirm valid IDs and time range with `search_timelines`, adjust the window or selection, and retry.
+- `Error: INVALID_ANCHOR`: An anchor is missing `logId`/`revisionIndex`/`time`, omits `timelineId` with `revisionIndex`, has reversed span bounds, or pairs a `logId` with a `timelineId` that is not linked to that log. When `logId` and `timelineId` do not match, pick one of the linked `timelineId` values listed in the error message, omit `timelineId` to auto-select the most specific linked row, or pin the log on a linked row and use `connectors` to point to another row.
+- `Error: ANCHOR_FILTERED_OUT`: A log explicitly referenced by `logId` (on `markers`, `spans`, `connectors`, `callouts`, or `logExcerpts`) does not match `filter.logQuery` and would not appear on the timeline. Relax or remove `filter.logQuery` so anchored logs stay visible, and narrow rows with `filter.timelineQuery`, `filter.timelineExclusionQuery`, or `timelineIds` instead.
 - `Error: ANCHOR_OUT_OF_VIEWPORT`: An annotation anchor falls outside `[filter.startTime, filter.endTime]`. Expand the window to cover the anchor or move that anchor to a separate phase figure.
 - `Error: SLICE_QUERY_NOT_FOUND`: A JSONPath `paths` entry on a diff or manifest excerpt, or `windows[].query` / `windows[].path` on a log excerpt, matched 0 lines in the target revision or log. Verify exact YAML paths or text via `get_resource_diff`, `get_resource_manifest`, or `get_log` first.
 - `Error: UNKNOWN_PALETTE_ID`: A `paletteId` was not declared in `annotations.palette`. Declare `{ "id": "...", "color": "..." }` in `annotations.palette` or omit `paletteId` to inherit automatically.
