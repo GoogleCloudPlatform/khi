@@ -908,6 +908,118 @@ describe('McpTimelineRenderSmartComponent', () => {
     );
   });
 
+  // Verifies interactive scene fetching and full-session jump URLs prepend the reverse-proxy base path from the server-base-path meta tag.
+  it('should prepend server-base-path to scene API and session jump URLs when served under a reverse proxy', async () => {
+    const queryParamsMap = new Map<string, string>([
+      ['sceneId', 'scn_proxied'],
+    ]);
+    document.getElementById('server-base-path')?.remove();
+    const metaTag = document.createElement('meta');
+    metaTag.id = 'server-base-path';
+    metaTag.setAttribute('content', '/proxy/test123/');
+    document.head.appendChild(metaTag);
+
+    try {
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [McpTimelineRenderSmartComponent],
+        providers: [
+          provideHttpClient(withXhr()),
+          provideHttpClientTesting(),
+          {
+            provide: ActivatedRoute,
+            useValue: {
+              snapshot: {
+                queryParamMap: {
+                  get: (key: string) => queryParamsMap.get(key) ?? null,
+                },
+              },
+            },
+          },
+          {
+            provide: InspectionDataStore,
+            useValue: {
+              inspectionData: inspectionDataSignal,
+              timelineView: timelineViewSignal,
+              setNewInspectionData: setNewInspectionDataSpy,
+            },
+          },
+          { provide: WorkbenchClientService, useValue: mockWorkbenchClient },
+          {
+            provide: StyleOverrideService,
+            useValue: {
+              severities: [],
+              timelineTypes: [mockTimelineType],
+              getTimelineType: () => mockTimelineType,
+            },
+          },
+          {
+            provide: TIMELINE_TEXT_WIDTH_MEASURER,
+            useValue: (text: string) => text.length * 7,
+          },
+          {
+            provide: TIMELINE_SESSION_URL_OPENER,
+            useValue: sessionUrlOpenerSpy,
+          },
+        ],
+      })
+        .overrideComponent(McpTimelineRenderSmartComponent, {
+          set: {
+            imports: [TimelineRenderLayoutComponent],
+            providers: [
+              { provide: InspectionDataLoaderService, useValue: mockLoader },
+            ],
+          },
+        })
+        .overrideComponent(TimelineRenderLayoutComponent, {
+          set: {
+            imports: [
+              StubTimelineFrameComponent,
+              TimelineSceneOverlayComponent,
+              TimelineSceneLegendComponent,
+              TimelineEvidenceDeckComponent,
+            ],
+          },
+        })
+        .compileComponents();
+
+      const localFixture = TestBed.createComponent(
+        McpTimelineRenderSmartComponent,
+      );
+      const localHttpMock = TestBed.inject(HttpTestingController);
+      localFixture.detectChanges();
+
+      const req = localHttpMock.expectOne(
+        '/proxy/test123/api/v1/mcp-scenes/scn_proxied',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush({
+        sceneId: 'scn_proxied',
+        inspectionId: 'insp-1',
+        timelineQuery: 'name == "node-3"',
+      });
+
+      await localFixture.whenStable();
+      localFixture.detectChanges();
+      localHttpMock.verify();
+
+      localFixture.componentInstance['onJumpToSession']({
+        timelineId: 3,
+        logId: 19,
+      });
+      expect(sessionUrlOpenerSpy).toHaveBeenCalledWith(
+        '/proxy/test123/session/0?inspectionId=insp-1&timelineId=3&logId=19',
+      );
+
+      localFixture.componentInstance['onOpenFullSession']();
+      expect(sessionUrlOpenerSpy).toHaveBeenCalledWith(
+        '/proxy/test123/session/0?inspectionId=insp-1&timelineQuery=name+%3D%3D+%22node-3%22',
+      );
+    } finally {
+      metaTag.remove();
+    }
+  });
+
   it('should display expired scene message when loading scene returns HTTP 410', async () => {
     const queryParamsMap = new Map<string, string>([
       ['sceneId', 'scn_expired'],
