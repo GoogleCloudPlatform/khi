@@ -597,10 +597,9 @@ export function resolveHorizontalStageGeometry(
     MIN_INDEX_PANE_WIDTH_PX,
     MAX_INDEX_PANE_WIDTH_PX,
   );
-  const requestedLegendWidthPx =
-    Number.isFinite(rawLegendPaneWidthPx) && rawLegendPaneWidthPx > 0
-      ? Math.ceil(rawLegendPaneWidthPx)
-      : 0;
+  const requestedLegendWidthPx = Number.isFinite(rawLegendPaneWidthPx)
+    ? Math.max(0, Math.ceil(rawLegendPaneWidthPx))
+    : 0;
   const chartLeftPx = indexPaneWidthPx + TIMELINE_GUTTER_WIDTH_PX;
   const unclampedBaselineWidthPx =
     chartLeftPx + MIN_CHART_VIEWPORT_WIDTH_PX + requestedLegendWidthPx;

@@ -198,5 +198,44 @@ describe('TimelineSceneLegendComponent', () => {
     expect(fixture.debugElement.queryAll(By.css('.event-diamond')).length).toBe(
       2,
     );
+
+    // Lower halves of anatomy, severity, and event diamonds include the top-right split vertex (12.4,6.4) so no triangular gap appears.
+    const wantLowerPoints = '1.6,6.4 12.4,6.4 13,7 7,13 1,7';
+    expect(
+      fixture.debugElement
+        .query(By.css('.anatomy-lower-half'))
+        .nativeElement.getAttribute('points'),
+    ).toBe(wantLowerPoints);
+    expect(
+      fixture.debugElement
+        .query(By.css('.severity-diamond .diamond-neutral-half'))
+        .nativeElement.getAttribute('points'),
+    ).toBe(wantLowerPoints);
+    expect(
+      fixture.debugElement
+        .query(By.css('.event-lower-half'))
+        .nativeElement.getAttribute('points'),
+    ).toBe(wantLowerPoints);
+  });
+
+  // Leaves the anatomy upper-half CSS variable empty when hasEvents is true without any observed severity entries.
+  it('omits anatomy upper accent color when hasEvents is true and severities is empty', () => {
+    const emptySeveritiesVm: TimelineSceneLegendViewModel = {
+      columnLayout: TimelineLegendColumnLayout.SINGLE_COLUMN,
+      paneWidthPx: LEGEND_SINGLE_COL_WIDTH_PX,
+      estimatedHeightPx: 140,
+      hasEvents: true,
+      severities: [],
+      cards: [podCard],
+      leftColumnCards: [podCard],
+      rightColumnCards: [],
+    };
+
+    fixture.componentRef.setInput('legend', emptySeveritiesVm);
+    fixture.detectChanges();
+
+    const flowEl = fixture.debugElement.query(By.css('.severity-flow'))
+      .nativeElement as HTMLElement;
+    expect(flowEl.style.getPropertyValue('--anatomy-upper')).toBe('');
   });
 });

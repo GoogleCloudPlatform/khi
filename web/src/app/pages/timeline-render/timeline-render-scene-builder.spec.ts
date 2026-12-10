@@ -29,6 +29,7 @@ import {
   VerticalStemSegment,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
 import {
+  EMPTY_TIMELINE_SCENE_LEGEND,
   TimelineLegendColumnLayout,
   TimelineSceneLegendViewModel,
 } from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
@@ -1189,6 +1190,21 @@ describe('buildTimelineSceneViewModel', () => {
     );
     expect(vm.excerptPins[0].stemTopPx + vm.excerptPins[0].stemHeightPx).toBe(
       vm.stageHeightPx,
+    );
+
+    // Ignores stale measuredLegendHeightPx when the legend panel is hidden (legendPaneWidthPx === 0).
+    const hiddenLegendVm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      legend: EMPTY_TIMELINE_SCENE_LEGEND,
+      measuredLegendHeightPx: 400,
+      overlay: null,
+    });
+    expect(hiddenLegendVm.legendPaneWidthPx).toBe(0);
+    expect(hiddenLegendVm.stageHeightPx).toBe(
+      hiddenLegendVm.timelineStageHeightPx,
     );
   });
 });

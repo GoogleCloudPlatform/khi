@@ -1190,4 +1190,144 @@ describe('McpTimelineRenderSmartComponent', () => {
       fixture.debugElement.query(By.css('.legend-cards-body.cols-2')),
     ).not.toBeNull();
   });
+
+  // Verifies measured DOM legend height expands stage height, resets on subsequent empty renders, and recalculates legend viewport when panned or zoomed interactively.
+  it('should apply and clear measured DOM legend height and recompute observed legend range after interactive pan or zoom', async () => {
+    const earlyState: RevisionState = {
+      id: 10,
+      label: 'Early phase',
+      description: 'Early',
+      icon: 'check',
+      style: RevisionStateStyle.NORMAL,
+      backgroundColor: { r: 0.2, g: 0.7, b: 0.3, a: 1 },
+    };
+    const lateState: RevisionState = {
+      id: 11,
+      label: 'Late phase',
+      description: 'Late',
+      icon: 'delete',
+      style: RevisionStateStyle.DELETED,
+      backgroundColor: { r: 0.8, g: 0.2, b: 0.2, a: 1 },
+    };
+    const wideTimeline = createFakeTimeline(
+      201,
+      [201],
+      'api-pod-pan-zoom',
+      mockTimelineType,
+      [
+        {
+          startTimeNs: 1_050_000_000_000n,
+          endTimeNs: 1_200_000_000_000n,
+          state: earlyState,
+        },
+        {
+          startTimeNs: 1_600_000_000_000n,
+          endTimeNs: 1_800_000_000_000n,
+          state: lateState,
+        },
+      ],
+    );
+    filteredTimelinesSignal.set([wideTimeline]);
+
+    const layoutComp = fixture.debugElement.query(
+      By.directive(TimelineRenderLayoutComponent),
+    ).componentInstance as TimelineRenderLayoutComponent;
+    const measureSpy = spyOn(
+      layoutComp,
+      'measureLegendHeightPx',
+    ).and.returnValue(420);
+
+    const measuredRes = await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_000_000,
+      viewEndTimeMs: 1_150_000,
+      overlay: {
+        excerpts: [
+          {
+            id: 'e1',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_050_000,
+            timeLabel: '00:17:30',
+            timelineId: 201,
+            resourcePath: 'pod/api-pod-pan-zoom',
+            title: 'Diff',
+            subtitle: '1 line',
+            lines: [
+              { kind: TimelineExcerptLineKind.CONTEXT, text: 'x'.repeat(80) },
+            ],
+          },
+          {
+            id: 'e2',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_060_000,
+            timeLabel: '00:17:40',
+            timelineId: 201,
+            resourcePath: 'pod/api-pod-pan-zoom',
+            title: 'Diff 2',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.CONTEXT, text: 'short' }],
+          },
+          {
+            id: 'e3',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E3',
+            paletteId: 'default',
+            timeMs: 1_070_000,
+            timeLabel: '00:17:50',
+            timelineId: 201,
+            resourcePath: 'pod/api-pod-pan-zoom',
+            title: 'Log',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.CONTEXT, text: 'short' }],
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    // Measured DOM legend height (420px) overrides the shorter analytical estimate and expands stage height (excluding bottom deck height).
+    expect(component['sceneViewModel']().stageHeightPx).toBe(420);
+    expect(measuredRes.height).toBeGreaterThanOrEqual(420);
+    expect(
+      component['legendViewModel']().cards[0].revisions.map((r) => r.label),
+    ).toEqual(['Early phase']);
+
+    // Panning viewportLeftTimeNs into [1_550s, 1_700s] invalidates the snapshot: legend observes only Late phase and stageHeightPx drops the stale 420px DOM measurement.
+    component['viewportLeftTimeNs'].set(1_550_000_000_000n);
+    fixture.detectChanges();
+    expect(
+      component['legendViewModel']().cards[0].revisions.map((r) => r.label),
+    ).toEqual(['Late phase']);
+    expect(component['sceneViewModel']().stageHeightPx).toBeLessThan(420);
+
+    // Zooming out via pixelsPerNs from viewportLeftTimeNs=1_000s uses snapshot.chartViewportWidthPx (1470px > 1280px): 1470px spans 620s reaching Late phase at 1600s, whereas 1280px would only reach 1540s.
+    component['viewportLeftTimeNs'].set(1_000_000_000_000n);
+    component['pixelsPerNs'].set(1470 / 620_000_000_000);
+    fixture.detectChanges();
+    expect(
+      component['legendViewModel']().cards[0].revisions.map((r) => r.label),
+    ).toEqual(['Early phase', 'Late phase']);
+    expect(component['sceneViewModel']().stageHeightPx).toBeLessThan(420);
+
+    // Non-positive pixelsPerNs falls back to 1e-8 scale (1470 / 1e-8 = 147s span from 1_000s) covering Early phase at 1_050s without NaN/Infinity.
+    component['pixelsPerNs'].set(0);
+    fixture.detectChanges();
+    expect(
+      component['legendViewModel']().cards[0].revisions.map((r) => r.label),
+    ).toEqual(['Early phase']);
+
+    // Subsequent applyAndMeasure with 0px DOM legend height clears the prior 420px measurement even when a visible legend remains.
+    measureSpy.and.returnValue(0);
+    const clearedRes = await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_000_000,
+      viewEndTimeMs: 1_150_000,
+    });
+    expect(clearedRes.height).toBe(146);
+    expect(component['sceneViewModel']().stageHeightPx).toBe(146);
+  });
 });

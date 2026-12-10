@@ -228,26 +228,34 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     return generateDefaultRulerStyle(this.styleStore());
   });
 
+  private readonly activeViewportSnapshot =
+    computed<AppliedViewportSnapshot | null>(() => {
+      const snapshot = this.appliedViewport();
+      if (
+        snapshot !== null &&
+        this.viewportLeftTimeNs() === snapshot.viewStartTimeNs &&
+        this.pixelsPerNs() === snapshot.pixelsPerNs
+      ) {
+        return snapshot;
+      }
+      return null;
+    });
+
   protected readonly legendViewModel = computed<TimelineSceneLegendViewModel>(
     () => {
       const timelines = this.renderedTimelines();
       const styleStore = this.styleStore();
-      const snapshot = this.appliedViewport();
-      const currentLeftNs = this.viewportLeftTimeNs();
-      const currentPixelsPerNs = this.pixelsPerNs();
+      const activeSnapshot = this.activeViewportSnapshot();
+      const viewStartTimeNs = this.viewportLeftTimeNs();
 
-      let viewStartTimeNs = currentLeftNs;
-      let viewEndTimeNs = currentLeftNs;
-      if (
-        snapshot !== null &&
-        currentLeftNs === snapshot.viewStartTimeNs &&
-        currentPixelsPerNs === snapshot.pixelsPerNs
-      ) {
-        viewStartTimeNs = snapshot.viewStartTimeNs;
-        viewEndTimeNs = snapshot.viewEndTimeNs;
+      let viewEndTimeNs: bigint;
+      if (activeSnapshot !== null) {
+        viewEndTimeNs = activeSnapshot.viewEndTimeNs;
       } else {
         const chartWidthPx =
-          snapshot?.chartViewportWidthPx ?? MIN_CHART_VIEWPORT_WIDTH_PX;
+          this.appliedViewport()?.chartViewportWidthPx ??
+          MIN_CHART_VIEWPORT_WIDTH_PX;
+        const currentPixelsPerNs = this.pixelsPerNs();
         const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
         const durationNs = BigInt(
           Math.max(1, Math.round(chartWidthPx / safeScale)),
@@ -275,11 +283,6 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       this.renderedTimelines(),
       this.styleStore(),
     );
-    const snapshot = this.appliedViewport();
-    const isAppliedSnapshot =
-      snapshot !== null &&
-      this.viewportLeftTimeNs() === snapshot.viewStartTimeNs &&
-      this.pixelsPerNs() === snapshot.pixelsPerNs;
     return buildTimelineSceneViewModel({
       indexPaneWidthPx: this.indexPaneWidthPx(),
       viewportLeftTimeMs: BigIntTimeUtil.NsToNumberMs(
@@ -289,9 +292,10 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       rows,
       overlay: this.activeOverlay(),
       legend: this.legendViewModel(),
-      measuredLegendHeightPx: isAppliedSnapshot
-        ? this.measuredLegendHeightPx()
-        : undefined,
+      measuredLegendHeightPx:
+        this.activeViewportSnapshot() !== null
+          ? this.measuredLegendHeightPx()
+          : undefined,
       measureText: this.measureText,
       deckPlan: this.activeDeckPlan(),
     });

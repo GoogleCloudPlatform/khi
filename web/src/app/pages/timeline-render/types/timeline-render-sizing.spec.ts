@@ -392,6 +392,46 @@ describe('timeline-render-sizing', () => {
     expect(clamped.stageWidthPx).toBe(MAX_STAGE_WIDTH_PX);
   });
 
+  // Defaults omitted, negative, and non-finite legend widths to 0px and clamps oversized legend widths after reserving minimum chart viewport width.
+  it('should sanitize invalid legend widths to zero and clamp legendPaneWidthPx when chart hits MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX', () => {
+    expect(resolveHorizontalStageGeometry(300, 0)).toEqual({
+      indexPaneWidthPx: 300,
+      chartLeftPx: 308,
+      chartViewportWidthPx: 1280,
+      timelineStageWidthPx: 1588,
+      legendPaneWidthPx: 0,
+      stageWidthPx: 1588,
+    });
+    expect(resolveHorizontalStageGeometry(300, 0, -50).legendPaneWidthPx).toBe(
+      0,
+    );
+    expect(
+      resolveHorizontalStageGeometry(300, 0, Number.NaN).legendPaneWidthPx,
+    ).toBe(0);
+    expect(
+      resolveHorizontalStageGeometry(300, 0, Number.POSITIVE_INFINITY)
+        .legendPaneWidthPx,
+    ).toBe(0);
+
+    const oversizedLegend = resolveHorizontalStageGeometry(
+      MAX_INDEX_PANE_WIDTH_PX,
+      0,
+      2500,
+    );
+    const expectedTimelineStageWidthPx =
+      MAX_INDEX_PANE_WIDTH_PX +
+      TIMELINE_GUTTER_WIDTH_PX +
+      MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX;
+    expect(oversizedLegend).toEqual({
+      indexPaneWidthPx: MAX_INDEX_PANE_WIDTH_PX,
+      chartLeftPx: MAX_INDEX_PANE_WIDTH_PX + TIMELINE_GUTTER_WIDTH_PX,
+      chartViewportWidthPx: MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX,
+      timelineStageWidthPx: expectedTimelineStageWidthPx,
+      legendPaneWidthPx: MAX_STAGE_WIDTH_PX - expectedTimelineStageWidthPx,
+      stageWidthPx: MAX_STAGE_WIDTH_PX,
+    });
+  });
+
   interface DeckPlanCase {
     readonly desc: string;
     readonly excerpts: readonly TimelineResolvedExcerptCard[];

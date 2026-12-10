@@ -69,8 +69,7 @@ export class TimelineSceneLegendComponent {
    * Primary accent color used for the upper half of the header anatomy sample diamond.
    */
   protected readonly anatomyUpperColorCss = computed<string>(() => {
-    const first = this.legend().severities[0];
-    return first ? first.backgroundColorCss : '';
+    return this.legend().severities[0]?.backgroundColorCss ?? '';
   });
 
   /**
@@ -78,9 +77,6 @@ export class TimelineSceneLegendComponent {
    */
   protected readonly columns = computed<readonly LegendColumnTrack[]>(() => {
     const vm = this.legend();
-    if (vm.columnLayout === TimelineLegendColumnLayout.HIDDEN) {
-      return [];
-    }
     if (vm.columnLayout === TimelineLegendColumnLayout.SINGLE_COLUMN) {
       return [{ area: 'col-left', cards: vm.leftColumnCards }];
     }

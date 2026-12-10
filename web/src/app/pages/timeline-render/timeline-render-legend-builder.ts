@@ -166,7 +166,6 @@ export function buildTimelineSceneLegendViewModel(
     return EMPTY_TIMELINE_SCENE_LEGEND;
   }
 
-  const measureText = input.measureText ?? defaultLegendTextMeasurer;
   const queryStartNs = input.viewStartTimeNs;
   const queryEndExclusiveNs =
     input.viewEndTimeNs >= input.viewStartTimeNs
@@ -292,7 +291,7 @@ export function buildTimelineSceneLegendViewModel(
     singleColCardsHeightPx += estimateLegendCardHeightPx(
       cards[i],
       singleColCardWidthPx,
-      measureText,
+      input.measureText,
     );
     if (i > 0) {
       singleColCardsHeightPx += LEGEND_CARD_ROW_GAP_PX;
@@ -336,7 +335,7 @@ export function buildTimelineSceneLegendViewModel(
     const cardHeightPx = estimateLegendCardHeightPx(
       card,
       twoColCardWidthPx,
-      measureText,
+      input.measureText,
     );
     if (leftColHeightPx <= rightColHeightPx) {
       if (leftColumnCards.length > 0) {

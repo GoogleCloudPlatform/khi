@@ -22,6 +22,7 @@ import {
 import {
   EMPTY_TIMELINE_SCENE_LEGEND,
   TimelineLegendColumnLayout,
+  TimelineTypeLegendCardViewModel,
 } from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
 import {
   LEGEND_SINGLE_COL_WIDTH_PX,
@@ -39,6 +40,7 @@ import {
 import { StyleStoreLike } from 'src/app/store/domain/style-store';
 import { Event, Revision, Timeline } from 'src/app/store/domain/timeline';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
+import { RendererConvertUtil } from 'src/app/timeline/components/canvas/convertutil';
 
 const fixedCharWidthMeasurer: TextWidthMeasurer = (text: string) =>
   text.length * 6.5;
@@ -504,5 +506,359 @@ describe('timeline-render-legend-builder', () => {
     ).toBeGreaterThan(
       estimateLegendCardHeightPx(shortVm.cards[0], 220, fixedCharWidthMeasurer),
     );
+  });
+
+  // Verifies exact analytical card heights across revision wrapping, event row wrapping, section gaps, and the default text measurer.
+  it('calculates exact legend card heights for revisions-only, events-only wrapping, combined sections, and default measurer', () => {
+    const baseCard: TimelineTypeLegendCardViewModel = {
+      typeId: 1,
+      typeLabel: 'Resource',
+      icon: '',
+      chipBackgroundColorCss: 'rgb(0, 0, 0)',
+      chipForegroundColorCss: 'rgb(255, 255, 255)',
+      hasLightChipBackground: false,
+      rowCount: 1,
+      rowCountLabel: '1 row',
+      revisions: [],
+      events: [],
+    };
+    const makeRevItem = (label: string) => ({
+      key: label,
+      label,
+      icon: '',
+      style: RevisionStateStyle.NORMAL,
+      baseColorCss: 'rgb(0, 0, 0)',
+      fillColorCss: 'rgba(0, 0, 0, 0.4)',
+      stripeAltFillColorCss: 'rgba(0, 0, 0, 0.2)',
+      iconColorCss: 'rgb(0, 0, 0)',
+    });
+    const makeEventItem = (label: string) => ({
+      key: label,
+      label,
+      colorCss: 'rgb(0, 0, 0)',
+    });
+
+    // Revisions only at width 140 (available = 96): 'short' (32.5px -> 16px) + gap (3px) + 20-char (130px -> 2 lines = 28px) => 26 + 12 + 16 + 16 + 3 + 28 = 101.
+    const revisionsOnlyCard: TimelineTypeLegendCardViewModel = {
+      ...baseCard,
+      revisions: [makeRevItem('short'), makeRevItem('a'.repeat(20))],
+    };
+    expect(
+      estimateLegendCardHeightPx(
+        revisionsOnlyCard,
+        140,
+        fixedCharWidthMeasurer,
+      ),
+    ).toBe(101);
+    expect(estimateLegendCardHeightPx(revisionsOnlyCard, 260)).toBeGreaterThan(
+      0,
+    );
+
+    // Events-only wrapping at width 120 (available = 104, chrome = 18, gap = 10) with 1px/char measurer:
+    const onePxCharMeasurer: TextWidthMeasurer = (text: string) => text.length;
+    // Exact boundary fit: 48px + 10px gap + 46px = 104px stays on 1 row => 54 + 16 = 70.
+    expect(
+      estimateLegendCardHeightPx(
+        {
+          ...baseCard,
+          events: [
+            makeEventItem('a'.repeat(30)),
+            makeEventItem('b'.repeat(28)),
+          ],
+        },
+        120,
+        onePxCharMeasurer,
+      ),
+    ).toBe(70);
+    // 1px past boundary: 48px + 10px gap + 47px = 105px > 104px wraps to 2 rows (while < 136px cardWidth+16 and <= 104px without gap) => 54 + 32 = 86.
+    expect(
+      estimateLegendCardHeightPx(
+        {
+          ...baseCard,
+          events: [
+            makeEventItem('a'.repeat(30)),
+            makeEventItem('b'.repeat(29)),
+          ],
+        },
+        120,
+        onePxCharMeasurer,
+      ),
+    ).toBe(86);
+    // Wrapping resets cursorX to the wrapped item's width + gap: 80px -> cursor 90, 20px wraps -> cursor 30, 40px fits (70 <= 104) => 2 rows (86).
+    expect(
+      estimateLegendCardHeightPx(
+        {
+          ...baseCard,
+          events: [
+            makeEventItem('a'.repeat(62)),
+            makeEventItem('b'.repeat(2)),
+            makeEventItem('c'.repeat(22)),
+          ],
+        },
+        120,
+        onePxCharMeasurer,
+      ),
+    ).toBe(86);
+    // Wrapped row cursorX includes LEGEND_EVENT_COLUMN_GAP_PX: 60px -> cursor 70, 50px wraps -> cursor 60, 50px wraps again (110 > 104, vs 100 without gap) => 3 rows (102).
+    expect(
+      estimateLegendCardHeightPx(
+        {
+          ...baseCard,
+          events: [
+            makeEventItem('a'.repeat(42)),
+            makeEventItem('b'.repeat(32)),
+            makeEventItem('c'.repeat(32)),
+          ],
+        },
+        120,
+        onePxCharMeasurer,
+      ),
+    ).toBe(102);
+
+    // Single oversized event at cursorX === 0 stays on row 1 without wrapping to row 2 => 26 + 12 + 16 + 16 = 70.
+    const singleWideEventCard: TimelineTypeLegendCardViewModel = {
+      ...baseCard,
+      events: [makeEventItem('very-long-event-name')],
+    };
+    expect(
+      estimateLegendCardHeightPx(
+        singleWideEventCard,
+        88,
+        fixedCharWidthMeasurer,
+      ),
+    ).toBe(70);
+
+    // Both revisions and events add LEGEND_SECTION_GAP_PX (6): 26 + 12 + (16 + 16) + 6 + (16 + 16) = 108.
+    const combinedCard: TimelineTypeLegendCardViewModel = {
+      ...baseCard,
+      revisions: [makeRevItem('ok')],
+      events: [makeEventItem('ev')],
+    };
+    expect(
+      estimateLegendCardHeightPx(combinedCard, 260, fixedCharWidthMeasurer),
+    ).toBe(108);
+  });
+
+  // Verifies exact single-column boundary, balanced 2-column masonry heights, severity tie-breaks, icon darkening, luminance thresholds, and styleStore overrides.
+  it('enforces exact single/two-column height boundaries, masonry balancing, severity tie-break order, light-color thresholds, and style overrides', () => {
+    const shortRev = makeRevisionState(
+      100,
+      'ok',
+      makeColor(0.2, 0.7, 0.3),
+      RevisionStateStyle.NORMAL,
+      'check',
+    );
+    const secondShortRev = makeRevisionState(
+      101,
+      'err',
+      makeColor(0.8, 0.2, 0.2),
+      RevisionStateStyle.DELETED,
+    );
+    // 27 chars * 6.5 = 175.5px: fits 1 line at 260px single-col (avail 216), wraps to 2 lines at 218px two-col (avail 174), and would fit 1 line if two-col width inflated to 226px (avail 182).
+    const twoColBoundaryRev = makeRevisionState(
+      102,
+      'x'.repeat(27),
+      makeColor(0.2, 0.5, 0.8),
+    );
+    // 34 chars * 6.5 = 221px: wraps to 2 lines at 260px single-col (avail 216), but would fit 1 line if single-col width inflated to 300px (avail 256).
+    const singleColBoundaryRev = makeRevisionState(
+      103,
+      'y'.repeat(34),
+      makeColor(0.2, 0.5, 0.8),
+    );
+
+    const typeA = makeTimelineType(10, 'typeA', '', makeColor(0, 0, 0, 0.5));
+    const typeB = makeTimelineType(11, 'typeB', '', makeColor(0, 0, 0, 0.49));
+    const typeC = makeTimelineType(
+      12,
+      'typeC',
+      '',
+      makeColor(0.72, 0.72, 0.72, 1),
+    );
+    const typeD = makeTimelineType(13, 'typeD', '', makeColor(0.1, 0.1, 0.1));
+    const typeE = makeTimelineType(14, 'typeE', '', makeColor(0.1, 0.1, 0.1));
+
+    // Exact 2-card single-column boundary: two 70px cards => 60 + 16 + (70 + 8 + 70) = 224.
+    const twoCardsTimelines = [
+      makeFakeTimeline(1, typeA, [
+        { startTime: 1000n, endTime: 2000n, state: shortRev },
+      ]),
+      makeFakeTimeline(2, typeB, [
+        { startTime: 1000n, endTime: 2000n, state: shortRev },
+      ]),
+    ];
+    const atBoundaryVm = buildTimelineSceneLegendViewModel({
+      timelines: twoCardsTimelines,
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 224,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(atBoundaryVm.columnLayout).toBe(
+      TimelineLegendColumnLayout.SINGLE_COLUMN,
+    );
+    expect(atBoundaryVm.estimatedHeightPx).toBe(224);
+    expect(atBoundaryVm.cards[0].hasLightChipBackground).toBeFalse();
+    expect(atBoundaryVm.cards[1].hasLightChipBackground).toBeTrue();
+    expect(atBoundaryVm.cards[0].revisions[0].iconColorCss).toBe(
+      RendererConvertUtil.hdrColorToCSSColor([
+        0.2 * 0.6,
+        0.7 * 0.6,
+        0.3 * 0.6,
+        1,
+      ]),
+    );
+
+    const belowBoundaryVm = buildTimelineSceneLegendViewModel({
+      timelines: twoCardsTimelines,
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 223,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(belowBoundaryVm.columnLayout).toBe(
+      TimelineLegendColumnLayout.TWO_COLUMN,
+    );
+
+    // Single-column wrapping at 260px: 26 + 12 + 16 + 28 = 82 card height => 60 + 16 + 82 = 158.
+    const singleWrapVm = buildTimelineSceneLegendViewModel({
+      timelines: [
+        makeFakeTimeline(1, typeA, [
+          { startTime: 1000n, endTime: 2000n, state: singleColBoundaryRev },
+        ]),
+      ],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 200,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(singleWrapVm.estimatedHeightPx).toBe(158);
+    // Custom measurer must override defaultLegendTextMeasurer.
+    const wideMeasureVm = buildTimelineSceneLegendViewModel({
+      timelines: [
+        makeFakeTimeline(1, typeA, [
+          { startTime: 1000n, endTime: 2000n, state: shortRev },
+        ]),
+      ],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 200,
+      measureText: () => 500,
+    });
+    expect(wideMeasureVm.estimatedHeightPx).toBeGreaterThan(
+      buildTimelineSceneLegendViewModel({
+        timelines: [
+          makeFakeTimeline(1, typeA, [
+            { startTime: 1000n, endTime: 2000n, state: shortRev },
+          ]),
+        ],
+        styleStore: fallbackStyleStore,
+        viewStartTimeNs: 1000n,
+        viewEndTimeNs: 2000n,
+        timelineFrameHeightPx: 200,
+      }).estimatedHeightPx,
+    );
+
+    // 5-card two-column masonry without events:
+    // A(70)->L(70), B(70)->R(70), C(89: 2 short revs)->L(70+8+89=167), D(82: twoColBoundaryRev wraps)->R(70+8+82=160), E(70)->R(160+8+70=238).
+    // Total estimatedHeightPx = 60 + 16 + max(167, 238) = 314.
+    const fiveCardVm = buildTimelineSceneLegendViewModel({
+      timelines: [
+        makeFakeTimeline(1, typeA, [
+          { startTime: 1000n, endTime: 2000n, state: shortRev },
+        ]),
+        makeFakeTimeline(2, typeB, [
+          { startTime: 1000n, endTime: 2000n, state: shortRev },
+        ]),
+        makeFakeTimeline(3, typeC, [
+          { startTime: 1000n, endTime: 1500n, state: shortRev },
+          { startTime: 1500n, endTime: 2000n, state: secondShortRev },
+        ]),
+        makeFakeTimeline(4, typeD, [
+          { startTime: 1000n, endTime: 2000n, state: twoColBoundaryRev },
+        ]),
+        makeFakeTimeline(5, typeE, [
+          { startTime: 1000n, endTime: 2000n, state: shortRev },
+        ]),
+      ],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 600,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(fiveCardVm.columnLayout).toBe(TimelineLegendColumnLayout.TWO_COLUMN);
+    expect(fiveCardVm.hasEvents).toBeFalse();
+    expect(fiveCardVm.leftColumnCards.map((c) => c.typeLabel)).toEqual([
+      'typeA',
+      'typeC',
+    ]);
+    expect(fiveCardVm.rightColumnCards.map((c) => c.typeLabel)).toEqual([
+      'typeB',
+      'typeD',
+      'typeE',
+    ]);
+    expect(fiveCardVm.estimatedHeightPx).toBe(314);
+    expect(fiveCardVm.cards[2].hasLightChipBackground).toBeTrue();
+
+    // Reversed & zero-width time ranges, same-order severity tie-break by id, and styleStore timelineType override.
+    const sameOrderHighId = makeSeverity(
+      40,
+      'SEV_HIGH_ID',
+      10,
+      makeColor(0.2, 0.2, 0.2),
+    );
+    const sameOrderLowId = makeSeverity(
+      35,
+      'SEV_LOW_ID',
+      10,
+      makeColor(0.2, 0.2, 0.2),
+    );
+    const overriddenType = makeTimelineType(
+      10,
+      'OverriddenType',
+      'star',
+      makeColor(0.2, 0.2, 0.2),
+    );
+    const overrideStyleStore: StyleStoreLike = {
+      ...fallbackStyleStore,
+      getTimelineType: (id: number) =>
+        id === 10 ? overriddenType : fallbackStyleStore.getTimelineType(id),
+    } as unknown as StyleStoreLike;
+
+    const pointEventTimeline = makeFakeTimeline(
+      1,
+      typeA,
+      [],
+      [
+        { timestamp: 1000n, logType: auditLogType, severity: sameOrderHighId },
+        { timestamp: 1000n, logType: eventLogType, severity: sameOrderLowId },
+      ],
+    );
+    const exactPointVm = buildTimelineSceneLegendViewModel({
+      timelines: [pointEventTimeline],
+      styleStore: overrideStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 1000n,
+      timelineFrameHeightPx: 200,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(exactPointVm.cards[0].typeLabel).toBe('OverriddenType');
+    expect(exactPointVm.severities.map((s) => s.id)).toEqual([35, 40]);
+
+    const reversedRangeVm = buildTimelineSceneLegendViewModel({
+      timelines: [pointEventTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 500n,
+      timelineFrameHeightPx: 200,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(reversedRangeVm.cards.length).toBe(1);
+    expect(reversedRangeVm.hasEvents).toBeTrue();
   });
 });
