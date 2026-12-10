@@ -58,6 +58,21 @@ export const MAX_INDEX_PANE_WIDTH_PX = 1200;
 export const MIN_CHART_VIEWPORT_WIDTH_PX = 1280;
 
 /**
+ * Clamped minimum width of the timeline chart viewport in CSS pixels when stage + legend approaches MAX_STAGE_WIDTH_PX.
+ */
+export const MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX = 960;
+
+/**
+ * Width of the right-side timeline legend panel in single-column mode in CSS pixels.
+ */
+export const LEGEND_SINGLE_COL_WIDTH_PX = 280;
+
+/**
+ * Width of the right-side timeline legend panel in two-column compact masonry mode in CSS pixels.
+ */
+export const LEGEND_TWO_COL_WIDTH_PX = 464;
+
+/**
  * Maximum total stage width in CSS pixels so Retina 2x rendering stays within the 8192px WebGL backing store limit.
  */
 export const MAX_STAGE_WIDTH_PX = 4096;
@@ -128,7 +143,7 @@ export enum ExcerptDeckGridPreset {
 }
 
 /**
- * Clamped horizontal stage, index pane, gutter boundary, and chart viewport widths in CSS pixels.
+ * Clamped horizontal stage, index pane, gutter boundary, chart viewport, and legend widths in CSS pixels.
  */
 interface HorizontalStageGeometry {
   /** Clamped width of the left resource index pane in CSS pixels. */
@@ -137,7 +152,11 @@ interface HorizontalStageGeometry {
   readonly chartLeftPx: number;
   /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Total horizontal stage width in CSS pixels. */
+  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  readonly timelineStageWidthPx: number;
+  /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
+  readonly legendPaneWidthPx: number;
+  /** Total horizontal stage width including the right-side legend in CSS pixels. */
   readonly stageWidthPx: number;
 }
 
@@ -222,9 +241,13 @@ export const TIMELINE_TEXT_WIDTH_MEASURER =
 export interface TimelineStageDimensions {
   /** Fitted width of the left resource hierarchy index pane in CSS pixels. */
   readonly indexPaneWidthPx: number;
-  /** Width of the right timeline chart viewport in CSS pixels. */
+  /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Total horizontal stage width in CSS pixels across index pane, gutter, and chart viewport. */
+  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  readonly timelineStageWidthPx: number;
+  /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
+  readonly legendPaneWidthPx: number;
+  /** Total horizontal stage width in CSS pixels across index pane, gutter, chart viewport, and legend. */
   readonly stageWidthPx: number;
   /** Total vertical height of the timeline frame including ruler header, rows, and bottom clearance in CSS pixels. */
   readonly timelineFrameHeightPx: number;
@@ -560,11 +583,12 @@ export function estimateExcerptCardHeightPx(
 }
 
 /**
- * Resolves clamped horizontal stage, index pane, gutter, and chart viewport widths in CSS pixels.
+ * Resolves clamped horizontal stage, index pane, gutter, chart viewport, and legend widths in CSS pixels.
  */
 export function resolveHorizontalStageGeometry(
   rawIndexPaneWidthPx: number,
   requiredDeckWidthPx: number,
+  rawLegendPaneWidthPx = 0,
 ): HorizontalStageGeometry {
   const indexPaneWidthPx = clampNumber(
     Number.isFinite(rawIndexPaneWidthPx)
@@ -573,18 +597,54 @@ export function resolveHorizontalStageGeometry(
     MIN_INDEX_PANE_WIDTH_PX,
     MAX_INDEX_PANE_WIDTH_PX,
   );
+  const requestedLegendWidthPx = Number.isFinite(rawLegendPaneWidthPx)
+    ? Math.max(0, Math.ceil(rawLegendPaneWidthPx))
+    : 0;
   const chartLeftPx = indexPaneWidthPx + TIMELINE_GUTTER_WIDTH_PX;
-  const timelineMinWidthPx = chartLeftPx + MIN_CHART_VIEWPORT_WIDTH_PX;
+  const unclampedBaselineWidthPx =
+    chartLeftPx + MIN_CHART_VIEWPORT_WIDTH_PX + requestedLegendWidthPx;
+
+  if (unclampedBaselineWidthPx > MAX_STAGE_WIDTH_PX) {
+    const chartViewportWidthPx = Math.max(
+      MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX,
+      MAX_STAGE_WIDTH_PX - requestedLegendWidthPx - chartLeftPx,
+    );
+    const timelineStageWidthPx = chartLeftPx + chartViewportWidthPx;
+    const legendPaneWidthPx = Math.max(
+      0,
+      Math.min(
+        requestedLegendWidthPx,
+        MAX_STAGE_WIDTH_PX - timelineStageWidthPx,
+      ),
+    );
+    const stageWidthPx = timelineStageWidthPx + legendPaneWidthPx;
+    return {
+      indexPaneWidthPx,
+      chartLeftPx,
+      chartViewportWidthPx,
+      timelineStageWidthPx,
+      legendPaneWidthPx,
+      stageWidthPx,
+    };
+  }
+
   const stageWidthPx = Math.min(
-    Math.max(timelineMinWidthPx, requiredDeckWidthPx),
+    Math.max(unclampedBaselineWidthPx, requiredDeckWidthPx),
     MAX_STAGE_WIDTH_PX,
   );
-  const chartViewportWidthPx = Math.max(0, stageWidthPx - chartLeftPx);
+  const legendPaneWidthPx = requestedLegendWidthPx;
+  const chartViewportWidthPx = Math.max(
+    MIN_CHART_VIEWPORT_WIDTH_PX,
+    stageWidthPx - legendPaneWidthPx - chartLeftPx,
+  );
+  const timelineStageWidthPx = chartLeftPx + chartViewportWidthPx;
 
   return {
     indexPaneWidthPx,
     chartLeftPx,
     chartViewportWidthPx,
+    timelineStageWidthPx,
+    legendPaneWidthPx,
     stageWidthPx,
   };
 }
@@ -608,7 +668,7 @@ export function clampTimelineFrameHeightPx(rowsTotalHeightPx: number): number {
 /**
  * Calculates the total timeline frame height in CSS pixels from the ruler header and rendered rows.
  */
-function calculateTimelineFrameHeightPx(
+export function calculateTimelineFrameHeightPx(
   timelines: readonly ReadonlyDomainElement<Timeline>[],
   styleStore: StyleStoreLike,
 ): number {
@@ -620,13 +680,14 @@ function calculateTimelineFrameHeightPx(
 }
 
 /**
- * Calculates fitted CSS pixel dimensions for the timeline stage so index labels, role badges, and deck cards expand stage width horizontally.
+ * Calculates fitted CSS pixel dimensions for the timeline stage so index labels, role badges, legend columns, and deck cards expand stage width horizontally.
  */
 export function calculateTimelineStageDimensions(
   timelines: readonly ReadonlyDomainElement<Timeline>[],
   styleStore: StyleStoreLike,
   measureText: TextWidthMeasurer,
   overlay?: TimelineSceneOverlay | null,
+  legendPaneWidthPx = 0,
 ): TimelineStageDimensions {
   const rawIndexPaneWidthPx = calculateIndexPaneWidthPx(
     timelines,
@@ -638,6 +699,7 @@ export function calculateTimelineStageDimensions(
   const horizontal = resolveHorizontalStageGeometry(
     rawIndexPaneWidthPx,
     deckPlan.requiredDeckWidthPx,
+    legendPaneWidthPx,
   );
   const timelineFrameHeightPx = calculateTimelineFrameHeightPx(
     timelines,
@@ -647,6 +709,8 @@ export function calculateTimelineStageDimensions(
   return {
     indexPaneWidthPx: horizontal.indexPaneWidthPx,
     chartViewportWidthPx: horizontal.chartViewportWidthPx,
+    timelineStageWidthPx: horizontal.timelineStageWidthPx,
+    legendPaneWidthPx: horizontal.legendPaneWidthPx,
     stageWidthPx: horizontal.stageWidthPx,
     timelineFrameHeightPx,
     deckPlan,

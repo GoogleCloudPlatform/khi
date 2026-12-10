@@ -29,6 +29,11 @@ import {
   VerticalStemSegment,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
 import {
+  EMPTY_TIMELINE_SCENE_LEGEND,
+  TimelineLegendColumnLayout,
+  TimelineSceneLegendViewModel,
+} from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
+import {
   DEFAULT_REFERENCE_PALETTE_COLORS,
   DEFAULT_TIMELINE_PALETTE_COLORS,
   buildCaliperConnectorPath,
@@ -1084,6 +1089,122 @@ describe('buildTimelineSceneViewModel', () => {
     const wrappedLineVm = buildWithLine('w'.repeat(200));
     expect(wrappedLineVm.deck.estimatedHeightPx).toBeGreaterThan(
       singleLineVm.deck.estimatedHeightPx,
+    );
+  });
+
+  it('isolates markers, spans, and callouts strictly within timelineStageWidthPx and extends excerpt drop stems when a short timeline has a taller right-side legend', () => {
+    const tallTwoColLegend: TimelineSceneLegendViewModel = {
+      columnLayout: TimelineLegendColumnLayout.TWO_COLUMN,
+      paneWidthPx: 464,
+      estimatedHeightPx: 320,
+      hasEvents: true,
+      severities: [],
+      cards: [],
+      leftColumnCards: [],
+      rightColumnCards: [],
+    };
+
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      legend: tallTwoColLegend,
+      measuredLegendHeightPx: 360,
+      overlay: {
+        markers: [
+          {
+            id: 'm-ref-right',
+            badge: 'R',
+            label: 'Right edge reference marker',
+            style: TimelineMarkerStyle.REFERENCE,
+            paletteId: 'default-reference',
+            timeMs: 1_128_000,
+            timeLabel: '00:18:48',
+          },
+        ],
+        spans: [
+          {
+            id: 'sp-full-right',
+            label: 'Edge span',
+            startTimeMs: 1_127_900,
+            endTimeMs: 1_128_000,
+            durationLabel: '100ms',
+            pattern: TimelineSpanPattern.SOLID,
+            paletteId: 'default',
+          },
+        ],
+        callouts: [
+          {
+            id: 'cal-right',
+            label: 'Right edge callout that must not bleed into legend',
+            placement: TimelineCalloutPlacement.RIGHT,
+            paletteId: 'default',
+            timeMs: 1_127_500,
+            timelineId: 10,
+          },
+        ],
+        excerpts: [
+          {
+            id: 'ex-short',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_050_000,
+            timeLabel: '00:17:30',
+            timelineId: 10,
+            resourcePath: 'pod/default/short-pod',
+            title: 'k8s_event',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.CONTEXT, text: 'Started' }],
+          },
+        ],
+      },
+    });
+
+    expect(vm.timelineStageWidthPx).toBe(1588);
+    expect(vm.legendPaneWidthPx).toBe(464);
+    expect(vm.stageWidthPx).toBe(1588 + 464);
+
+    // Marker pill, span box, and callout card all stay inside timelineStageWidthPx (1588px).
+    expect(
+      vm.markers[0].pillLeftPx + vm.markers[0].pillWidthPx,
+    ).toBeLessThanOrEqual(vm.timelineStageWidthPx);
+    expect(vm.spans[0].leftPx + vm.spans[0].widthPx).toBeLessThanOrEqual(
+      vm.timelineStageWidthPx,
+    );
+    expect(
+      vm.callouts[0].cardLeftPx + vm.callouts[0].cardWidthPx,
+    ).toBeLessThanOrEqual(vm.timelineStageWidthPx);
+
+    // 1 marker lane -> topBandHeightPx = 42, 1 row (50px) -> timelineFrameHeightPx = 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX -> timelineStageHeightPx = 164.
+    // Measured legend height is 360 -> stageHeightPx = 42 + 360 = 402.
+    expect(vm.timelineStageHeightPx).toBe(
+      42 + 110 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+    );
+    expect(vm.stageHeightPx).toBe(42 + 360);
+    // Reference marker and full-stage span stay scoped to timelineStageHeightPx (164), while excerpt drop stem reaches stageHeightPx (402).
+    expect(vm.markers[0].dotY).toBe(vm.timelineStageHeightPx);
+    expect(vm.spans[0].topPx + vm.spans[0].heightPx).toBe(
+      vm.timelineStageHeightPx,
+    );
+    expect(vm.excerptPins[0].stemTopPx + vm.excerptPins[0].stemHeightPx).toBe(
+      vm.stageHeightPx,
+    );
+
+    // Ignores stale measuredLegendHeightPx when the legend panel is hidden (legendPaneWidthPx === 0).
+    const hiddenLegendVm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      legend: EMPTY_TIMELINE_SCENE_LEGEND,
+      measuredLegendHeightPx: 400,
+      overlay: null,
+    });
+    expect(hiddenLegendVm.legendPaneWidthPx).toBe(0);
+    expect(hiddenLegendVm.stageHeightPx).toBe(
+      hiddenLegendVm.timelineStageHeightPx,
     );
   });
 });

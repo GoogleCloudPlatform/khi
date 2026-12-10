@@ -149,6 +149,14 @@ $error-fg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 800);
     'deck' auto
     / 1fr;
   position: relative;
+
+  &.with-legend {
+    grid-template:
+      'band band' auto
+      'timeline legend' auto
+      'deck deck' auto
+      / var(--timeline-stage-width) var(--legend-pane-width);
+  }
 }
 
 .top-band-spacer {
@@ -157,9 +165,17 @@ $error-fg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 800);
 }
 
 .timeline-frame-box {
+  align-self: start;
   grid-area: timeline;
   overflow: hidden;
   position: relative;
+  width: 100%;
+}
+
+.legend-host {
+  align-self: stretch;
+  grid-area: legend;
+  min-width: 0;
   width: 100%;
 }
 

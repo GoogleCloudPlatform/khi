@@ -317,14 +317,14 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 				ViewEndTimeMs:   baseTime.Add(1 * time.Hour).UnixMilli(),
 			},
 		},
-		// Expands the stage width horizontally when longer resource names widen the index pane.
+		// Expands the stage width horizontally when longer resource names and the multi-type right-side legend widen the stage.
 		{
-			name: "long resource names expand stage width horizontally",
+			name: "long resource names and multi-type right-side legend expand stage width horizontally",
 			req: TimelineRenderRequest{
 				InspectionID: inspectionID,
 				MaxNodes:     50,
 			},
-			wantMinPNGWidth: minStagePNGWidth + 1,
+			wantMinPNGWidth: minStagePNGWidth + 464*defaultTimelineDeviceScaleFactor,
 			want: &TimelineRenderResult{
 				RenderedCount:   22,
 				TotalMatched:    22,
@@ -421,6 +421,33 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 			}
 		})
 	}
+
+	// Renders a short single-type deployment timeline with a 280px single-column right-side legend.
+	t.Run("renders short deployment timeline with single-column right-side legend", func(t *testing.T) {
+		renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
+		defer renderCancel()
+		shortRes, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
+			InspectionID:  inspectionID,
+			TimelineQuery: `name == "frontend-web"`,
+			ExcludeNoLogs: true,
+			MaxDepth:      4,
+			MaxNodes:      4,
+		})
+		if err != nil {
+			t.Fatalf("short RenderTimeline() unexpected error = %v", err)
+		}
+		pngCfg, err := png.DecodeConfig(bytes.NewReader(shortRes.PNGBytes))
+		if err != nil {
+			t.Fatalf("png.DecodeConfig() failed: %v", err)
+		}
+		wantMinSingleColWidth := minStagePNGWidth + 280*defaultTimelineDeviceScaleFactor
+		if pngCfg.Width < wantMinSingleColWidth {
+			t.Errorf("short timeline PNG width = %d, want >= %d (including 280px single-column legend)", pngCfg.Width, wantMinSingleColWidth)
+		}
+		if pngCfg.Height <= minHeaderPNGHeight {
+			t.Errorf("short timeline PNG height = %d, want > %d", pngCfg.Height, minHeaderPNGHeight)
+		}
+	})
 
 	// Returns zero rendered count without capturing a PNG when no timelines match the filter.
 	t.Run("empty query returns zero matched without PNG", func(t *testing.T) {
