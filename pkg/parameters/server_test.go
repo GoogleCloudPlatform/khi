@@ -50,9 +50,9 @@ func TestServerParameters(t *testing.T) {
 	unsetEnvForTest(t, "KHI_ALLOWED_HOSTS")
 	unsetEnvForTest(t, "KHI_MAX_LOADED_WORKBENCH_MEMORY_MB")
 
-	origDetectTotalMemory := detectTotalMemoryBytes
+	origDetectTotalMemory := detectServerMemoryBytes
 	t.Cleanup(func() {
-		detectTotalMemoryBytes = origDetectTotalMemory
+		detectServerMemoryBytes = origDetectTotalMemory
 	})
 
 	testCases := []struct {
@@ -160,7 +160,7 @@ func TestServerParameters(t *testing.T) {
 		// Falls back to 1024 MiB when host total memory detection returns an error.
 		{
 			before: func(t *testing.T) {
-				detectTotalMemoryBytes = func() (uint64, error) {
+				detectServerMemoryBytes = func() (uint64, error) {
 					return 0, errors.New("mem detection unavailable")
 				}
 				os.Args = []string{os.Args[0]}
@@ -182,7 +182,7 @@ func TestServerParameters(t *testing.T) {
 		// Clamps the auto-computed default to 256 MiB when 1/4 of host memory is smaller.
 		{
 			before: func(t *testing.T) {
-				detectTotalMemoryBytes = func() (uint64, error) {
+				detectServerMemoryBytes = func() (uint64, error) {
 					return 512 * 1024 * 1024, nil
 				}
 				os.Args = []string{os.Args[0]}
@@ -271,7 +271,7 @@ func TestServerParameters(t *testing.T) {
 		// Falls back to 1024 MiB when host memory detection succeeds but reports 0 bytes.
 		{
 			before: func(t *testing.T) {
-				detectTotalMemoryBytes = func() (uint64, error) {
+				detectServerMemoryBytes = func() (uint64, error) {
 					return 0, nil
 				}
 				os.Args = []string{os.Args[0]}
@@ -294,7 +294,7 @@ func TestServerParameters(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			detectTotalMemoryBytes = func() (uint64, error) {
+			detectServerMemoryBytes = func() (uint64, error) {
 				return 16 * 1024 * 1024 * 1024, nil
 			}
 			prepareFlagParsingTest(t)

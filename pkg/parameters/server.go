@@ -18,15 +18,13 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/shirou/gopsutil/v3/mem"
-
 	"github.com/GoogleCloudPlatform/khi/pkg/common/flag"
 )
 
 const (
-	// fallbackMaxLoadedWorkbenchMemoryMB is used when total physical memory cannot be detected.
+	// fallbackMaxLoadedWorkbenchMemoryMB is used when available memory cannot be detected.
 	fallbackMaxLoadedWorkbenchMemoryMB = 1024
-	// minAutoMaxLoadedWorkbenchMemoryMB clamps auto-computed defaults on very small hosts.
+	// minAutoMaxLoadedWorkbenchMemoryMB clamps auto-computed defaults on very small hosts or containers.
 	minAutoMaxLoadedWorkbenchMemoryMB = 256
 	bytesPerMiB                       = 1024 * 1024
 )
@@ -36,13 +34,7 @@ var Server *ServerParameters = &ServerParameters{}
 
 var _ ParameterStore = (*ServerParameters)(nil)
 
-var detectTotalMemoryBytes = func() (uint64, error) {
-	v, err := mem.VirtualMemory()
-	if err != nil {
-		return 0, err
-	}
-	return v.Total, nil
-}
+var detectServerMemoryBytes = detectEffectiveMemoryBytes
 
 // ServerParameters stores parameters for configuring the KHI HTTP server.
 type ServerParameters struct {
@@ -61,7 +53,7 @@ type ServerParameters struct {
 	// MaxUploadFileSizeInBytes is the maximum limit of uploaded file. Server returns 400 when the request exceeds it.
 	MaxUploadFileSizeInBytes *int
 	// MaxLoadedWorkbenchMemoryMB is the maximum total estimated memory in MiB for workbenches kept loaded in memory at the same time.
-	// A value of 0 resolves to 1/4 of total host physical memory during PostProcess.
+	// A value of 0 resolves to 1/4 of effective available memory (the minimum of host RAM, container cgroup memory limit, and GOMEMLIMIT) during PostProcess.
 	MaxLoadedWorkbenchMemoryMB *int
 	// MCPDisableRenderer disables the headless Chrome renderer and omits the render_timelines MCP tool when true.
 	MCPDisableRenderer *bool
@@ -92,15 +84,15 @@ func (s *ServerParameters) Prepare() error {
 	s.FrontendResourceBasePath = flag.String("frontend-resource-base-path", "", "Another base address only for frontend assets. If this value is not set, this uses `--base-path` value by default.", "KHI_FRONTEND_RESOURCE_PATH")
 	s.FrontendAssetFolder = flag.String("frontend-asset-folder", "", "The root folder of the assets used in frontend including index.html. If this value is not set, the assets embedded into the executable are used.", "KHI_FRONTEND_ASSET_FOLDER")
 	s.MaxUploadFileSizeInBytes = flag.Int("max-upload-file-size-in-bytes", 1024*1024*1024, "The maximum limit of uploaded file. Server returns 400 when the request exceeds it.", "")
-	s.MaxLoadedWorkbenchMemoryMB = flag.Int("max-loaded-workbench-memory-mb", 0, "The maximum total estimated memory in MiB for workbenches kept loaded in memory at the same time (0 defaults to 1/4 of total system memory). At least one workbench is always kept loaded.", "KHI_MAX_LOADED_WORKBENCH_MEMORY_MB")
+	s.MaxLoadedWorkbenchMemoryMB = flag.Int("max-loaded-workbench-memory-mb", 0, "The maximum total estimated memory in MiB for workbenches kept loaded in memory at the same time (0 defaults to 1/4 of effective available memory considering host RAM, cgroup memory limit, and GOMEMLIMIT). At least one workbench is always kept loaded.", "KHI_MAX_LOADED_WORKBENCH_MEMORY_MB")
 	s.MCPDisableRenderer = flag.Bool("mcp-disable-renderer", false, "Disable the headless Chrome renderer and omit the render_timelines MCP tool.", "KHI_MCP_DISABLE_RENDERER")
 	return nil
 }
 
 func defaultMaxLoadedWorkbenchMemoryMB() int {
-	totalBytes, err := detectTotalMemoryBytes()
+	totalBytes, err := detectServerMemoryBytes()
 	if err != nil || totalBytes == 0 {
-		slog.Warn("failed to detect host total memory; using fallback workbench memory budget",
+		slog.Warn("failed to detect available memory; using fallback workbench memory budget",
 			"error", err,
 			"fallbackMB", fallbackMaxLoadedWorkbenchMemoryMB)
 		return fallbackMaxLoadedWorkbenchMemoryMB
