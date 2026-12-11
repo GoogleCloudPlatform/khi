@@ -57,6 +57,7 @@ import {
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
+import { ApiPathUtil } from 'src/app/services/api/api-path-util';
 import { WorkbenchClientService } from 'src/app/services/api/workbench/workbench-client.service';
 import {
   PROGRESS_DIALOG_STATUS_UPDATOR,
@@ -572,7 +573,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       search.set('logId', String(target.logId));
     }
     this.sessionUrlOpener(
-      `/session/${this.resolveSessionId()}?${search.toString()}`,
+      `${ApiPathUtil.getServerBasePath()}/session/${this.resolveSessionId()}?${search.toString()}`,
     );
   }
 
@@ -593,7 +594,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       search.set('logQuery', this.lastAppliedParams.logQuery);
     }
     this.sessionUrlOpener(
-      `/session/${this.resolveSessionId()}?${search.toString()}`,
+      `${ApiPathUtil.getServerBasePath()}/session/${this.resolveSessionId()}?${search.toString()}`,
     );
   }
 
@@ -609,7 +610,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     try {
       const sceneDoc = await lastValueFrom(
         this.http.get<TimelineRenderParams>(
-          `/api/v1/mcp-scenes/${encodeURIComponent(sceneId)}`,
+          `${ApiPathUtil.getServerBasePath()}/api/v1/mcp-scenes/${encodeURIComponent(sceneId)}`,
         ),
       );
       if (this.isDestroyed) {
