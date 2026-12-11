@@ -136,7 +136,7 @@ func mergeOAuthScopes(scopeGroups ...[]string) ([]string, error) {
 
 // validateOAuthScope verifies that scope conforms to RFC 6749 section 3.3 scope-token grammar (%x21 / %x23-5B / %x5D-7E).
 func validateOAuthScope(scope string) error {
-	for i := 0; i < len(scope); i++ {
+	for i := range len(scope) {
 		b := scope[i]
 		isAllowed := b == 0x21 || (b >= 0x23 && b <= 0x5B) || (b >= 0x5D && b <= 0x7E)
 		if !isAllowed {
