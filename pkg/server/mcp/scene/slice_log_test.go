@@ -398,6 +398,74 @@ outside: target
 				},
 			},
 		},
+		// Excludes trailing filter context of an immediately touching later scope when the query matches only the first scope.
+		{
+			name: "excludes filter context of immediately touching later scope",
+			yaml: `groups:
+- tag: prod
+  msg: hit
+- msg: miss
+  tag: prod
+`,
+			summary: "First group matched",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.groups[?(@.tag=='prod')].msg", Query: "hit"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 5,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "groups:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "- tag: prod", Ancestor: true},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 3,
+						Text:       "  msg: hit",
+						Parts: []LinePart{
+							{Text: "  msg: "},
+							{Text: "hit", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+				},
+			},
+		},
+		// Excludes leading filter context of an immediately touching earlier scope when the query matches only the second scope.
+		{
+			name: "excludes filter context of immediately touching earlier scope",
+			yaml: `groups:
+- tag: prod
+  msg: hit
+- msg: miss
+  tag: prod
+`,
+			summary: "Second group matched",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.groups[?(@.tag=='prod')].msg", Query: "miss"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 5,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "groups:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 4,
+						Text:       "- msg: miss",
+						Parts: []LinePart{
+							{Text: "- msg: "},
+							{Text: "miss", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindContext, NewLineNum: 5, Text: "  tag: prod", Ancestor: true},
+				},
+			},
+		},
 		// Falls back cleanly without error when a query-only log body is not valid YAML.
 		{
 			name: "falls back gracefully when query-only log body is not valid YAML",

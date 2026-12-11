@@ -523,6 +523,11 @@ defaults: &base
     cpu: 100m
 outer:
   service: *base
+compound:
+- value: 99
+  meta:
+    env: prod
+    tier: web
 `
 	doc, err := parseIndexedYAMLDocument(nestedYAML)
 	if err != nil {
@@ -577,6 +582,19 @@ outer:
 					End:      14,
 					Leading:  []int{13},
 					Trailing: nil,
+				},
+			},
+		},
+		// Deduplicates shared trailing parent mapping lines emitted by multiple predicates in a compound && filter.
+		{
+			name: "compound trailing filter deduplicates shared trailing parent mapping line",
+			path: "$.compound[?(@.meta.env=='prod' && @.meta.tier=='web')].value",
+			want: []ancestorOutcome{
+				{
+					Start:    19,
+					End:      19,
+					Leading:  []int{18},
+					Trailing: []int{20, 21, 22},
 				},
 			},
 		},
