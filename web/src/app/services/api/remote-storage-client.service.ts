@@ -511,7 +511,7 @@ export class RemoteStorageClientService {
         this.info.set(parsed);
         return parsed;
       } catch {
-        this.info.set(DISABLED_REMOTE_STORAGE_INFO);
+        // Leave info uncached on transient RPC failure so subsequent loadInfo() calls can retry while callers fail closed.
         return DISABLED_REMOTE_STORAGE_INFO;
       }
     })();

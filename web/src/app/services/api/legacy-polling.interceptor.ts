@@ -678,7 +678,7 @@ async function* pollRemoteStorageTransfer<
       await delayWithSignal(300, config.req.signal);
     }
   } finally {
-    if (config.req.signal.aborted && jobId && !isDone) {
+    if (jobId && !isDone) {
       void config.cancel(jobId).catch(() => undefined);
     }
   }
