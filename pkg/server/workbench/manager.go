@@ -244,7 +244,7 @@ func NewWorkbenchManager(inspectionServer *coreinspection.InspectionTaskServer, 
 		indexManager:         indexManager,
 		maxLoadedMemoryBytes: maxLoadedMemoryBytes,
 		now:                  time.Now,
-		openJobs:             streamingutil.NewAsyncJobManager[*apiv1.OpenWorkbenchSyncResponse, string](15*time.Second, 1*time.Minute),
+		openJobs:             streamingutil.NewAsyncJobManager[*apiv1.OpenWorkbenchSyncResponse, string](15*time.Second, 1*time.Minute, streamingutil.JobConcurrencySupersede),
 		maskedIDGen:          idgenerator.NewPrefixIDGenerator("inspection-masked-"),
 	}
 }

@@ -1,0 +1,363 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+edition = "2023";
+
+package api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1;apiv1";
+
+// RemoteStorageService provides APIs to browse, import, and save .khi inspection archives using the configured remote storage backend.
+service RemoteStorageService {
+  // Returns configuration metadata and capabilities of the active remote storage backend, or enabled=false when none is configured.
+  rpc GetRemoteStorageInfo(GetRemoteStorageInfoRequest) returns (GetRemoteStorageInfoResponse);
+
+  // Lists folders and .khi inspection files within a remote storage location.
+  rpc ListRemoteEntries(ListRemoteEntriesRequest) returns (ListRemoteEntriesResponse);
+
+  // Downloads a .khi inspection archive from remote storage and registers it locally, streaming transfer progress followed by the final metadata.
+  rpc ImportRemoteInspection(ImportRemoteInspectionRequest) returns (stream ImportRemoteInspectionResponse);
+
+  // Starts or polls an asynchronous remote inspection import without opening a persistent stream.
+  rpc ImportRemoteInspectionSync(ImportRemoteInspectionSyncRequest) returns (ImportRemoteInspectionSyncResponse);
+
+  // Cancels an in-progress asynchronous remote inspection import job.
+  rpc CancelImportRemoteInspectionSync(CancelImportRemoteInspectionSyncRequest) returns (CancelImportRemoteInspectionSyncResponse);
+
+  // Uploads a completed local .khi inspection archive to remote storage, streaming transfer progress followed by the saved entry metadata.
+  rpc SaveInspectionToRemote(SaveInspectionToRemoteRequest) returns (stream SaveInspectionToRemoteResponse);
+
+  // Starts or polls an asynchronous inspection save to remote storage without opening a persistent stream.
+  rpc SaveInspectionToRemoteSync(SaveInspectionToRemoteSyncRequest) returns (SaveInspectionToRemoteSyncResponse);
+
+  // Cancels an in-progress asynchronous inspection save job.
+  rpc CancelSaveInspectionToRemoteSync(CancelSaveInspectionToRemoteSyncRequest) returns (CancelSaveInspectionToRemoteSyncResponse);
+}
+
+// RemoteStorageEntryKind distinguishes browsable containers from importable inspection archives.
+enum RemoteStorageEntryKind {
+  // Unspecified entry kind.
+  REMOTE_STORAGE_ENTRY_KIND_UNSPECIFIED = 0;
+  // Browsable folder or directory container.
+  REMOTE_STORAGE_ENTRY_KIND_FOLDER = 1;
+  // Importable .khi inspection archive file.
+  REMOTE_STORAGE_ENTRY_KIND_INSPECTION_FILE = 2;
+}
+
+// RemoteSaveConflictPolicy controls how saving behaves when a file with the same name already exists in the destination folder.
+enum RemoteSaveConflictPolicy {
+  // Unspecified conflict policy; defaults to failing on conflict.
+  REMOTE_SAVE_CONFLICT_POLICY_UNSPECIFIED = 0;
+  // Fails the save with ALREADY_EXISTS when a conflicting file exists.
+  REMOTE_SAVE_CONFLICT_POLICY_FAIL = 1;
+  // Overwrites the existing remote file when supported by the backend.
+  REMOTE_SAVE_CONFLICT_POLICY_OVERWRITE = 2;
+  // Saves the file under a disambiguated non-conflicting name.
+  REMOTE_SAVE_CONFLICT_POLICY_RENAME = 3;
+}
+
+// RemoteStorageErrorCode classifies structured domain errors returned by asynchronous polling operations.
+enum RemoteStorageErrorCode {
+  // Unspecified error code; used when no error occurred.
+  REMOTE_STORAGE_ERROR_CODE_UNSPECIFIED = 0;
+  // Request parameters or downloaded archive contents are invalid.
+  REMOTE_STORAGE_ERROR_CODE_INVALID_ARGUMENT = 1;
+  // Requested remote entry, transfer job, or local inspection does not exist.
+  REMOTE_STORAGE_ERROR_CODE_NOT_FOUND = 2;
+  // Destination file already exists and conflict policy disallows overwriting.
+  REMOTE_STORAGE_ERROR_CODE_ALREADY_EXISTS = 3;
+  // Caller lacks permission or backend does not support the requested operation.
+  REMOTE_STORAGE_ERROR_CODE_PERMISSION_DENIED = 4;
+  // Remote storage authentication credentials are missing, expired, or invalid.
+  REMOTE_STORAGE_ERROR_CODE_UNAUTHENTICATED = 5;
+  // Remote storage backend is disabled or preconditions for the operation are not met.
+  REMOTE_STORAGE_ERROR_CODE_FAILED_PRECONDITION = 6;
+  // Target path, folder, or URI falls outside the configured storage scope.
+  REMOTE_STORAGE_ERROR_CODE_OUT_OF_SCOPE = 7;
+  // Operation was canceled before completion.
+  REMOTE_STORAGE_ERROR_CODE_CANCELED = 8;
+  // Unexpected internal failure occurred during the remote storage operation.
+  REMOTE_STORAGE_ERROR_CODE_INTERNAL = 9;
+}
+
+// RemoteStorageCapabilities advertises which operations the configured remote storage backend supports.
+message RemoteStorageCapabilities {
+  // Whether the backend supports listing entries.
+  bool can_list = 1;
+  // Whether the backend supports importing .khi archives into KHI.
+  bool can_import = 2;
+  // Whether the backend supports saving local .khi archives to remote storage.
+  bool can_save = 3;
+  // Whether the backend organizes entries in hierarchical folders.
+  bool supports_folders = 4;
+  // Whether the backend supports overwriting existing files on save.
+  bool supports_overwrite = 5;
+  // Whether the backend supports resolving entries directly from a URI.
+  bool supports_uri_lookup = 6;
+}
+
+// RemoteStorageParameterSpec describes an optional or required backend-specific request parameter surfaced to clients.
+message RemoteStorageParameterSpec {
+  // Machine-readable key used in request parameter maps.
+  string key = 1;
+  // Human-readable label shown in client forms.
+  string label = 2;
+  // Guidance explaining how the parameter affects remote storage requests.
+  string description = 3;
+  // Example value rendered as input placeholder text.
+  string placeholder = 4;
+  // Whether callers must supply a non-empty value for this parameter.
+  bool required = 5;
+  // Default value pre-populated when no caller value is provided.
+  string default_value = 6;
+}
+
+// Request to query active remote storage configuration and capabilities.
+message GetRemoteStorageInfoRequest {}
+
+// Response describing the active remote storage backend and its capabilities.
+message GetRemoteStorageInfoResponse {
+  // Whether a remote storage backend is active on this server.
+  bool enabled = 1;
+  // Human-readable name of the active remote storage backend.
+  string display_name = 2;
+  // Short description of the active remote storage backend.
+  string description = 3;
+  // Feature flags supported by the active remote storage backend.
+  RemoteStorageCapabilities capabilities = 4;
+  // Backend-specific parameter specifications accepted by list, import, and save requests.
+  repeated RemoteStorageParameterSpec parameter_specs = 5;
+}
+
+// RemoteStorageEntry represents a folder or .khi inspection archive stored in remote storage.
+message RemoteStorageEntry {
+  // Backend-specific unique identifier for the entry.
+  string id = 1;
+  // Display filename or folder name.
+  string name = 2;
+  // Whether the entry is a folder or an inspection file.
+  RemoteStorageEntryKind kind = 3;
+  // Size of the file in bytes; zero for folders or unknown sizes.
+  int64 size_bytes = 4;
+  // Timestamp when the entry was last modified, if available.
+  google.protobuf.Timestamp modified_time = 5;
+  // Optional browser-openable URL pointing to the entry in the remote storage UI.
+  string web_url = 6;
+  // Identifier of the immediate parent folder, if known.
+  string parent_folder_id = 7;
+}
+
+// RemoteStorageBreadcrumb represents a single folder segment in a navigation path from root to current folder.
+message RemoteStorageBreadcrumb {
+  // Backend-specific folder identifier.
+  string folder_id = 1;
+  // Display name of the folder segment.
+  string name = 2;
+}
+
+// Request to list folders and .khi files in a remote storage location.
+message ListRemoteEntriesRequest {
+  // Target folder identifier to browse; empty lists the configured root folder.
+  string folder_id = 1;
+  // Optional search query filtering listed entries.
+  string query = 2;
+  // Pagination cursor returned from a previous ListRemoteEntriesResponse.
+  string page_token = 3;
+  // Maximum number of entries to return in a single page.
+  int32 page_size = 4;
+  // Backend-specific request parameters keyed by RemoteStorageParameterSpec.key.
+  map<string, string> parameters = 5;
+}
+
+// Response containing a page of remote storage entries and navigation metadata.
+message ListRemoteEntriesResponse {
+  // Identifier of the folder currently being listed.
+  string current_folder_id = 1;
+  // Display name of the folder currently being listed.
+  string current_folder_name = 2;
+  // Identifier of the root folder configured for browsing.
+  string root_folder_id = 3;
+  // Ordered navigation breadcrumbs from the root folder to the current folder.
+  repeated RemoteStorageBreadcrumb breadcrumbs = 4;
+  // Folders and .khi inspection files within the current page.
+  repeated RemoteStorageEntry entries = 5;
+  // Pagination token for fetching the next page, or empty when no more entries remain.
+  string next_page_token = 6;
+  // Optional browser-openable URL for the current folder.
+  string current_folder_web_url = 7;
+}
+
+// RemoteTransferProgress reports byte and percentage progress for an active import or save transfer.
+message RemoteTransferProgress {
+  // Completion percentage from 0 to 100.
+  double progress_percentage = 1;
+  // Number of bytes transferred so far.
+  int64 bytes_transferred = 2;
+  // Total expected transfer size in bytes, or zero when unknown.
+  int64 total_bytes = 3;
+  // Human-readable status description of the current transfer stage.
+  string message = 4;
+}
+
+// Request to import a .khi inspection archive from remote storage.
+message ImportRemoteInspectionRequest {
+  // Backend-specific identifier of the remote file to import; mutually exclusive with uri.
+  string entry_id = 1;
+  // Remote storage URI identifying the file to import when supports_uri_lookup is enabled; mutually exclusive with entry_id.
+  string uri = 2;
+  // Backend-specific request parameters keyed by RemoteStorageParameterSpec.key.
+  map<string, string> parameters = 3;
+}
+
+// Final metadata describing an inspection archive imported from remote storage.
+message ImportRemoteInspectionResult {
+  // Local inspection identifier assigned after registration.
+  string inspection_id = 1;
+  // Unique display name assigned to the imported inspection.
+  string inspection_name = 2;
+  // Validated size of the imported .khi archive in bytes.
+  int64 file_size_bytes = 3;
+  // Metadata describing the source entry in remote storage.
+  RemoteStorageEntry source_entry = 4;
+}
+
+// Streamed message emitted during ImportRemoteInspection execution.
+message ImportRemoteInspectionResponse {
+  // Payload containing either an intermediate progress notification or the final import result.
+  oneof payload {
+    // Intermediate progress notification emitted during download and registration.
+    RemoteTransferProgress progress = 1;
+    // Terminal metadata describing the newly registered inspection.
+    ImportRemoteInspectionResult result = 2;
+  }
+}
+
+// Request to start or poll an asynchronous remote inspection import job.
+message ImportRemoteInspectionSyncRequest {
+  // Backend-specific identifier of the remote file to import when starting a new job; mutually exclusive with uri.
+  string entry_id = 1;
+  // Remote storage URI identifying the file to import when starting a new job; mutually exclusive with entry_id.
+  string uri = 2;
+  // Backend-specific request parameters keyed by RemoteStorageParameterSpec.key.
+  map<string, string> parameters = 3;
+  // Job identifier returned from a previous call, or empty to start a new import job.
+  string job_id = 4;
+}
+
+// Response containing current progress, terminal result, or structured error of an asynchronous remote import job.
+message ImportRemoteInspectionSyncResponse {
+  // Unique job identifier tracking this remote import task.
+  string job_id = 1;
+  // Whether the import job has reached a terminal state.
+  bool is_done = 2;
+  // Latest intermediate transfer progress update.
+  RemoteTransferProgress progress = 3;
+  // Final imported inspection metadata, populated when is_done is true and error_message is empty.
+  ImportRemoteInspectionResult result = 4;
+  // Human-readable error message when the import job failed.
+  string error_message = 5;
+  // Structured domain error classification when the import job failed.
+  RemoteStorageErrorCode error_code = 6;
+}
+
+// Request to cancel an ongoing asynchronous remote inspection import job.
+message CancelImportRemoteInspectionSyncRequest {
+  // Job identifier of the import task to cancel.
+  string job_id = 1;
+}
+
+// Response confirming whether the asynchronous import job was found and canceled.
+message CancelImportRemoteInspectionSyncResponse {
+  // Whether the tracked import job was found and canceled.
+  bool canceled = 1;
+}
+
+// Request to upload a completed local .khi inspection archive to remote storage.
+message SaveInspectionToRemoteRequest {
+  // Local identifier of the completed inspection to upload.
+  string inspection_id = 1;
+  // Destination folder identifier; empty saves into the backend default or root folder.
+  string folder_id = 2;
+  // Optional target filename; empty derives a sanitized .khi filename from inspection metadata.
+  string file_name = 3;
+  // Strategy for handling an existing file with the same name in the destination folder.
+  RemoteSaveConflictPolicy conflict_policy = 4;
+  // Backend-specific request parameters keyed by RemoteStorageParameterSpec.key.
+  map<string, string> parameters = 5;
+}
+
+// Final metadata describing an inspection archive saved to remote storage.
+message SaveInspectionToRemoteResult {
+  // Metadata of the created or updated remote storage entry.
+  RemoteStorageEntry saved_entry = 1;
+  // Whether the save replaced an existing remote file.
+  bool overwritten = 2;
+}
+
+// Streamed message emitted during SaveInspectionToRemote execution.
+message SaveInspectionToRemoteResponse {
+  // Payload containing either an intermediate progress notification or the final save result.
+  oneof payload {
+    // Intermediate progress notification emitted while uploading the archive.
+    RemoteTransferProgress progress = 1;
+    // Terminal metadata describing the saved remote entry.
+    SaveInspectionToRemoteResult result = 2;
+  }
+}
+
+// Request to start or poll an asynchronous inspection save job.
+message SaveInspectionToRemoteSyncRequest {
+  // Local identifier of the completed inspection to upload when starting a new job.
+  string inspection_id = 1;
+  // Destination folder identifier when starting a new job.
+  string folder_id = 2;
+  // Optional target filename when starting a new job.
+  string file_name = 3;
+  // Strategy for handling conflicting filenames when starting a new job.
+  RemoteSaveConflictPolicy conflict_policy = 4;
+  // Backend-specific request parameters keyed by RemoteStorageParameterSpec.key.
+  map<string, string> parameters = 5;
+  // Job identifier returned from a previous call, or empty to start a new save job.
+  string job_id = 6;
+}
+
+// Response containing current progress, terminal result, or structured error of an asynchronous save job.
+message SaveInspectionToRemoteSyncResponse {
+  // Unique job identifier tracking this remote save task.
+  string job_id = 1;
+  // Whether the save job has reached a terminal state.
+  bool is_done = 2;
+  // Latest intermediate transfer progress update.
+  RemoteTransferProgress progress = 3;
+  // Final saved entry metadata, populated when is_done is true and error_message is empty.
+  SaveInspectionToRemoteResult result = 4;
+  // Human-readable error message when the save job failed.
+  string error_message = 5;
+  // Structured domain error classification when the save job failed.
+  RemoteStorageErrorCode error_code = 6;
+}
+
+// Request to cancel an ongoing asynchronous inspection save job.
+message CancelSaveInspectionToRemoteSyncRequest {
+  // Job identifier of the save task to cancel.
+  string job_id = 1;
+}
+
+// Response confirming whether the asynchronous save job was found and canceled.
+message CancelSaveInspectionToRemoteSyncResponse {
+  // Whether the tracked save job was found and canceled.
+  bool canceled = 1;
+}

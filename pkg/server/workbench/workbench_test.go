@@ -15,13 +15,17 @@
 package workbench
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unsafe"
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
 
+	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 	khifile "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
@@ -402,5 +406,73 @@ func TestWorkbench_EstimatedMemoryBytes(t *testing.T) {
 				t.Errorf("wb.estimatedMemoryBytes after Close = %d, want 0", wb.estimatedMemoryBytes)
 			}
 		})
+	}
+}
+
+// TestWorkbench_JobManagers_TimeoutsAndSupersede verifies filter and masked-export job managers retain 15s abandonTimeout, 1m retentionTTL, and supersede mode.
+func TestWorkbench_JobManagers_TimeoutsAndSupersede(t *testing.T) {
+	var start time.Time
+	var filterActiveExp, filterDoneExp, maskActiveExp, maskDoneExp time.Time
+	var filterCanceled, maskCanceled bool
+
+	synctest.Test(t, func(t *testing.T) {
+		wb := NewWorkbench("wb-jobs", "insp-jobs")
+		defer wb.Close()
+		start = time.Now()
+
+		filter1, err := wb.FilterJobManager().Poll(context.Background(), "", 0, func(ctx context.Context, _ func(*apiv1.FilterProgress) error) (*apiv1.FilterResult, error) {
+			<-ctx.Done()
+			filterCanceled = true
+			return nil, ctx.Err()
+		})
+		if err != nil {
+			t.Fatalf("FilterJobManager().Poll(1) failed: %v", err)
+		}
+		filterActiveExp = wb.FilterJobManager().Expirations()[filter1.JobID]
+		filter2, err := wb.FilterJobManager().Poll(context.Background(), "", time.Second, func(ctx context.Context, _ func(*apiv1.FilterProgress) error) (*apiv1.FilterResult, error) {
+			return &apiv1.FilterResult{}, nil
+		})
+		if err != nil {
+			t.Fatalf("FilterJobManager().Poll(2) failed: %v", err)
+		}
+		filterDoneExp = wb.FilterJobManager().Expirations()[filter2.JobID]
+
+		mask1, err := wb.MaskedExportJobManager().Poll(context.Background(), "", 0, func(ctx context.Context, _ func(*apiv1.MaskedInspectionProgress) error) (*apiv1.MaskedInspectionResult, error) {
+			<-ctx.Done()
+			maskCanceled = true
+			return nil, ctx.Err()
+		})
+		if err != nil {
+			t.Fatalf("MaskedExportJobManager().Poll(1) failed: %v", err)
+		}
+		maskActiveExp = wb.MaskedExportJobManager().Expirations()[mask1.JobID]
+		mask2, err := wb.MaskedExportJobManager().Poll(context.Background(), "", time.Second, func(ctx context.Context, _ func(*apiv1.MaskedInspectionProgress) error) (*apiv1.MaskedInspectionResult, error) {
+			return &apiv1.MaskedInspectionResult{}, nil
+		})
+		if err != nil {
+			t.Fatalf("MaskedExportJobManager().Poll(2) failed: %v", err)
+		}
+		maskDoneExp = wb.MaskedExportJobManager().Expirations()[mask2.JobID]
+		synctest.Wait()
+	})
+
+	want := [2]struct {
+		Active   time.Time
+		Done     time.Time
+		Canceled bool
+	}{
+		{Active: start.Add(15 * time.Second).Add(time.Minute), Done: start.Add(time.Minute), Canceled: true},
+		{Active: start.Add(15 * time.Second).Add(time.Minute), Done: start.Add(time.Minute), Canceled: true},
+	}
+	got := [2]struct {
+		Active   time.Time
+		Done     time.Time
+		Canceled bool
+	}{
+		{Active: filterActiveExp, Done: filterDoneExp, Canceled: filterCanceled},
+		{Active: maskActiveExp, Done: maskDoneExp, Canceled: maskCanceled},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("workbench job managers mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -15,7 +15,6 @@
 package importinspection
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -114,49 +113,12 @@ func (m *ImportSessionManager) WriteChunk(token string, offset int64, data []byt
 // CompleteSession finalizes the session, validates the uploaded .khi file, moves it to the permanent destination,
 // and registers the imported inspection in the InspectionTaskServer.
 func (m *ImportSessionManager) CompleteSession(token string) (*FinalizedImport, error) {
-	// Finalize chunks without moving yet to validate metadata.
+	// Finalize chunks without moving yet so RegisterKHIFile can validate before persisting.
 	tempFilePath, err := m.chunkManager.FinalizeSession(token, "")
 	if err != nil {
 		return nil, err
 	}
-
-	// Validate KHI file structure and extract metadata.
-	header, metadataMap, err := ValidateAndExtractMetadata(tempFilePath)
-	if err != nil {
-		_ = os.Remove(tempFilePath)
-		return nil, fmt.Errorf("failed to validate KHI file: %w", err)
-	}
-
-	inspectionID := m.idGenerator.Generate()
-	destinationDir := filepath.Dir(tempFilePath)
-	destinationPath := filepath.Join(destinationDir, inspectionID+".khi")
-
-	// Move file from temporary location to destination path.
-	if err := os.Rename(tempFilePath, destinationPath); err != nil {
-		_ = os.Remove(tempFilePath)
-		return nil, fmt.Errorf("failed to persist inspection file: %w", err)
-	}
-
-	// Invalidate any stale trigram index from a previous upload of the same ID.
-	_ = os.Remove(filepath.Join(destinationDir, inspectionID+".trigram"))
-	_ = os.Remove(filepath.Join(destinationDir, inspectionID+".trigram.tmp"))
-
-	store := inspectioncore.NewFileSystemInspectionResultRepository(destinationPath)
-	fileSize, err := store.GetInspectionResultSizeInBytes()
-	if err != nil {
-		_ = os.Remove(destinationPath)
-		return nil, fmt.Errorf("failed to obtain final inspection file size: %w", err)
-	}
-	header.FileSize = fileSize
-
-	// Register in InspectionTaskServer.
-	m.inspectionServer.RegisterImportedInspection(inspectionID, store, metadataMap)
-
-	return &FinalizedImport{
-		InspectionID:   inspectionID,
-		InspectionName: header.InspectionName,
-		FileSize:       int64(fileSize),
-	}, nil
+	return RegisterKHIFile(m.inspectionServer, tempFilePath, filepath.Dir(tempFilePath), m.idGenerator)
 }
 
 // AbortSession closes and deletes the temporary upload file and removes the session.

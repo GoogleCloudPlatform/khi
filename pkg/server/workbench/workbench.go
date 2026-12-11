@@ -131,8 +131,8 @@ func NewWorkbench(id string, inspectionID string) *Workbench {
 		id:               id,
 		inspectionID:     inspectionID,
 		internPool:       khifilev6model.NewReadonlyInternPool(),
-		filterJobs:       streamingutil.NewAsyncJobManager[*apiv1.FilterProgress, *apiv1.FilterResult](15*time.Second, 1*time.Minute),
-		maskedExportJobs: streamingutil.NewAsyncJobManager[*apiv1.MaskedInspectionProgress, *apiv1.MaskedInspectionResult](15*time.Second, 1*time.Minute),
+		filterJobs:       streamingutil.NewAsyncJobManager[*apiv1.FilterProgress, *apiv1.FilterResult](15*time.Second, 1*time.Minute, streamingutil.JobConcurrencySupersede),
+		maskedExportJobs: streamingutil.NewAsyncJobManager[*apiv1.MaskedInspectionProgress, *apiv1.MaskedInspectionResult](15*time.Second, 1*time.Minute, streamingutil.JobConcurrencySupersede),
 		rawTimelineItems: make(map[uint32]*rawTimelineItems),
 		seenTimelineIDs:  make(map[uint32]bool),
 	}
