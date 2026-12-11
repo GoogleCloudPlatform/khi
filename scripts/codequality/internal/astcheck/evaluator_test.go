@@ -568,3 +568,105 @@ func TestAllowed(t *testing.T) {
 		})
 	}
 }
+
+// TestEvaluateTestAssertionGuardExemption verifies simple assertion guards incur zero cognitive cost in *_test.go across test entries, t.Run subtests, and test helpers, while production files still score them normally.
+func TestEvaluateTestAssertionGuardExemption(t *testing.T) {
+	th := rule.DefaultThresholds()
+	th.Limits[rule.RuleFuncCognitive] = 1
+	th.Limits[rule.RuleTRunCognitive] = 1
+	th.Limits[rule.RuleTestHelperCognitive] = 1
+	th.Limits[rule.RuleTestEntryCognitive] = 1
+
+	prodSrc := `package svc
+
+import "testing"
+
+func ProdWithTestingGuards(t *testing.T, err error, got, want int) {
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
+`
+	testSrc := `package svc
+
+import "testing"
+
+func TestLinearAssertions(t *testing.T) {
+	var err error
+	if err != nil {
+		t.Fatalf("setup error: %v", err)
+	}
+	if 1 != 1 {
+		t.Errorf("top-level mismatch")
+	}
+	t.Run("linear", func(t *testing.T) {
+		if err != nil {
+			t.Fatalf("act error: %v", err)
+		}
+		if 1 != 1 {
+			t.Errorf("first mismatch")
+		}
+		run := func() {
+			if err != nil {
+				t.Fatalf("closure error: %v", err)
+			}
+		}
+		run()
+	})
+}
+
+func assertLinearHelper(t *testing.T, err error, got, want int) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("helper error: %v", err)
+	}
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
+`
+	files := map[string]string{
+		"pkg/svc/prod.go":     prodSrc,
+		"pkg/svc/svc_test.go": testSrc,
+	}
+
+	res, err := Evaluate(Options{
+		Thresholds:    th,
+		SkipCloneScan: true,
+		ChangedProdLinesByFile: map[string]map[int]struct{}{
+			"pkg/svc/prod.go": {6: {}},
+		},
+		ChangedTestLinesByFile: map[string]map[int]struct{}{
+			"pkg/svc/svc_test.go": {7: {}, 14: {}, 31: {}},
+		},
+		ReadTargetFile: func(relPath string) ([]byte, error) {
+			return []byte(files[relPath]), nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Evaluate() unexpected error: %v", err)
+	}
+
+	wantFindings := []rule.Finding{
+		{
+			Rule:    rule.RuleFuncCognitive,
+			Kind:    rule.ViolationHardLimit,
+			File:    "pkg/svc/prod.go",
+			Line:    5,
+			EndLine: 12,
+			Subject: "ProdWithTestingGuards",
+			After:   2,
+			Limit:   1,
+			Hotspots: []rule.Hotspot{
+				{Line: 6, Delta: 1, Summary: "+1 (if)"},
+				{Line: 9, Delta: 1, Summary: "+1 (if)"},
+			},
+		},
+	}
+	if diff := cmp.Diff(wantFindings, res.Findings); diff != "" {
+		t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+	}
+}

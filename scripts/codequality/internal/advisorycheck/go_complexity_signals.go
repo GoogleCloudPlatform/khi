@@ -36,7 +36,7 @@ func detectGoClosureSliceIndirection(
 	return detectCountedGoLineSignals(targetFset, targetFile, baseFile, in, countedLineSignalSpec{
 		check:        checkClosureSliceIndirection,
 		summary:      "newly added slice/array literal of >=4 inline closures (possible cognitive-complexity evasion)",
-		reviewPrompt: "Verify whether this closure slice is genuinely needed or wraps sequential setup/error checks to evade func_cognitive/test_helper_cognitive; prefer an error-latching recorder struct or declarative []struct{...} table.",
+		reviewPrompt: "Verify whether this closure slice is genuinely needed or wraps sequential checks to evade cognitive limits; in *_test.go use plain inline if ... { t.Fatalf/Errorf(...) } guards (0 cognitive cost) or a declarative []struct{...} table, and in production code use cohesive helpers, a []struct{...} table, or an error-latching struct.",
 		collectFunc:  collectFuncClosureSliceLiterals,
 	})
 }

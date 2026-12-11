@@ -232,6 +232,7 @@ import "testing"
 func TestParser(t *testing.T) {
 	if got := run(); got != "ok" {
 		if got == "" {
+			t.Log("empty")
 			t.Errorf("empty")
 		}
 		t.Errorf("got %q", got)
@@ -248,6 +249,7 @@ func TestParser(t *testing.T) {
 	t.Run("valid", func(t *testing.T) {
 		if got := run(); got != "ok" {
 			if got == "" {
+				t.Log("empty")
 				t.Errorf("empty")
 			}
 			t.Errorf("got %q", got)
@@ -281,6 +283,7 @@ func TestTable(t *testing.T) {
 	cases := []struct{ name, want string }{{name: "a", want: "a"}, {name: "b", want: "b"}}
 	for _, tc := range cases {
 		if got := run(tc.name); got != tc.want {
+			t.Log(tc.name)
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}
@@ -297,6 +300,7 @@ func TestTable(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := run(tc.name); got != tc.want {
+				t.Log(tc.name)
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -413,6 +417,7 @@ import "testing"
 
 func TestMoved(t *testing.T) {
 	if run("a") != "a" {
+		t.Log("mismatch")
 		t.Errorf("bad")
 	}
 }
@@ -426,6 +431,7 @@ import "testing"
 func TestMoved(t *testing.T) {
 	t.Run("a", func(t *testing.T) {
 		if run("a") != "a" {
+			t.Log("mismatch")
 			t.Errorf("bad")
 		}
 	})

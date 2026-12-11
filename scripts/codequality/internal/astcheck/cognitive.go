@@ -36,14 +36,16 @@ type ComplexitySummary struct {
 type complexityWalker struct {
 	fset          *token.FileSet
 	skipNestedRun bool
+	isTest        bool
 	total         int
 	maxNest       int
 	hotspots      []rule.Hotspot
 }
 
 // AnalyzeBlockComplexity computes cognitive complexity and maximum nesting depth for a function body.
-func AnalyzeBlockComplexity(fset *token.FileSet, body *ast.BlockStmt) ComplexitySummary {
-	w := &complexityWalker{fset: fset}
+// When isTest is true, simple single-condition test assertion guards (if ... { t.Fatalf/Errorf(...) }) incur zero cognitive cost.
+func AnalyzeBlockComplexity(fset *token.FileSet, body *ast.BlockStmt, isTest bool) ComplexitySummary {
+	w := &complexityWalker{fset: fset, isTest: isTest}
 	w.walkBlock(body, 0)
 	return ComplexitySummary{
 		Cognitive:  w.total,
@@ -52,9 +54,9 @@ func AnalyzeBlockComplexity(fset *token.FileSet, body *ast.BlockStmt) Complexity
 	}
 }
 
-// AnalyzeSubtestBlockComplexity computes cognitive complexity for a test entry or t.Run/b.Run body while skipping nested .Run subtests.
+// AnalyzeSubtestBlockComplexity computes cognitive complexity for a test entry or t.Run/b.Run body while skipping nested .Run subtests and exempting simple test assertion guards.
 func AnalyzeSubtestBlockComplexity(fset *token.FileSet, body *ast.BlockStmt) ComplexitySummary {
-	w := &complexityWalker{fset: fset, skipNestedRun: true}
+	w := &complexityWalker{fset: fset, skipNestedRun: true, isTest: true}
 	w.walkBlock(body, 0)
 	return ComplexitySummary{
 		Cognitive:  w.total,
@@ -124,6 +126,10 @@ func (w *complexityWalker) walkStmt(stmt ast.Stmt, nest int) {
 func (w *complexityWalker) walkIf(s *ast.IfStmt, nest int) {
 	w.walkStmt(s.Init, nest)
 	w.evalBoolExpr(s.Cond, nest)
+	if w.isTest && isSimpleTestAssertionGuard(s) {
+		w.walkNestedNodes(s.Body.List[0], nest)
+		return
+	}
 	if isSimpleErrorReturnGuard(s) {
 		w.add(s.If, 1, "if err != nil guard")
 		w.walkBlock(s.Body, nest+1)
@@ -314,6 +320,86 @@ func flattenLogicalOps(expr ast.Expr) []token.Token {
 
 func isLogicalOp(op token.Token) bool {
 	return op == token.LAND || op == token.LOR
+}
+
+func isSimpleTestAssertionGuard(s *ast.IfStmt) bool {
+	if s.Else != nil || s.Body == nil || len(s.Body.List) != 1 {
+		return false
+	}
+	if !isSimpleTestAssertionStmt(s.Body.List[0]) {
+		return false
+	}
+	return !exprContainsLogicalOp(s.Cond)
+}
+
+func isSimpleTestAssertionStmt(stmt ast.Stmt) bool {
+	exprStmt, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := ast.Unparen(exprStmt.X).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || !isTestingAssertMethodName(sel.Sel.Name) {
+		return false
+	}
+	return isTestingReceiverExpr(sel.X)
+}
+
+func isTestingAssertMethodName(name string) bool {
+	switch name {
+	case "Fatal", "Fatalf", "Error", "Errorf", "Fail", "FailNow":
+		return true
+	default:
+		return false
+	}
+}
+
+func isTestingReceiverExpr(expr ast.Expr) bool {
+	switch r := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return isTestingIdentName(r.Name)
+	case *ast.SelectorExpr:
+		return isTestingFieldName(r.Sel.Name)
+	default:
+		return false
+	}
+}
+
+func isTestingIdentName(name string) bool {
+	switch name {
+	case "t", "b", "tb":
+		return true
+	default:
+		return false
+	}
+}
+
+func isTestingFieldName(name string) bool {
+	switch name {
+	case "t", "b", "tb", "T", "B", "TB":
+		return true
+	default:
+		return false
+	}
+}
+
+func exprContainsLogicalOp(expr ast.Expr) bool {
+	found := false
+	ast.Inspect(expr, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr:
+			if isLogicalOp(node.Op) {
+				found = true
+			}
+		}
+		return true
+	})
+	return found
 }
 
 func isSimpleErrorReturnGuard(s *ast.IfStmt) bool {
