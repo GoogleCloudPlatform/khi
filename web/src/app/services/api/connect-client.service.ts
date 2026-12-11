@@ -26,6 +26,7 @@ import { MaskService } from 'src/app/generated/api/v1/mask_pb';
 import { WorkbenchService } from 'src/app/generated/api/v1/workbench_pb';
 import { InspectionService } from 'src/app/generated/api/v1/inspection_pb';
 import { InspectionTaskGraphService } from 'src/app/generated/api/v1/inspection_task_graph_pb';
+import { RemoteStorageService } from 'src/app/generated/api/v1/remote_storage_pb';
 import { ApiPathUtil } from 'src/app/services/api/api-path-util';
 import { createLegacyPollingInterceptor } from 'src/app/services/api/legacy-polling.interceptor';
 import { createRetryInterceptor } from 'src/app/services/api/retry.interceptor';
@@ -103,4 +104,10 @@ export class ConnectClientService {
   public readonly inspectionTaskGraphClient: Client<
     typeof InspectionTaskGraphService
   > = createClient(InspectionTaskGraphService, this.transport);
+
+  /**
+   * RemoteStorageService Connect-RPC client.
+   */
+  public readonly remoteStorageClient: Client<typeof RemoteStorageService> =
+    createClient(RemoteStorageService, this.transport);
 }

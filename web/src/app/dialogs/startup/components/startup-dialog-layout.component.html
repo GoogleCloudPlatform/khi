@@ -19,8 +19,10 @@
     <khi-startup-side-menu
       [version]="version()"
       [links]="links()"
+      [remoteStorageImportDisplayName]="remoteStorageImportDisplayName()"
       (newInvestigation)="newInvestigation.emit()"
       (openKhiFile)="openKhiFile.emit()"
+      (openFromRemoteStorage)="openFromRemoteStorage.emit()"
       (startFromJobCommand)="startFromJobCommand.emit()"
     ></khi-startup-side-menu>
   </aside>
@@ -28,11 +30,15 @@
     <khi-startup-dialog-content
       [items]="items()"
       [isLoading]="isLoading()"
+      [remoteStorageSaveDisplayName]="remoteStorageSaveDisplayName()"
       (openInspectionResult)="openInspectionResult.emit($event)"
       (openInspectionMetadata)="openInspectionMetadata.emit($event)"
       (openInspectionRunTaskGraph)="openInspectionRunTaskGraph.emit($event)"
       (cancelInspection)="cancelInspection.emit($event)"
       (downloadInspectionResult)="downloadInspectionResult.emit($event)"
+      (saveInspectionToRemoteStorage)="
+        saveInspectionToRemoteStorage.emit($event)
+      "
       (changeInspectionTitle)="changeInspectionTitle.emit($event)"
       (createNewInspection)="newInvestigation.emit()"
     ></khi-startup-dialog-content>

@@ -43,11 +43,17 @@ export class StartupSideMenuComponent {
   /** The list of links to be displayed in the footer. */
   public readonly links = input.required<SidebarLink[]>();
 
+  /** Display name of the remote storage backend when remote import is enabled, or null when hidden. */
+  public readonly remoteStorageImportDisplayName = input<string | null>(null);
+
   /** Emitted when the user clicks the 'New Investigation' button. */
   public readonly newInvestigation = output<void>();
 
   /** Emitted when the user clicks the 'Open .khi file' button. */
   public readonly openKhiFile = output<void>();
+
+  /** Emitted when the user clicks the 'Open from <displayName>' button. */
+  public readonly openFromRemoteStorage = output<void>();
 
   /** Emitted when the user clicks the 'Start from Job Command' button. */
   public readonly startFromJobCommand = output<void>();

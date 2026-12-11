@@ -16,6 +16,7 @@
 
 import {
   Component,
+  computed,
   inject,
   OnDestroy,
   OnInit,
@@ -26,7 +27,7 @@ import {
   effect,
 } from '@angular/core';
 import { LayoutService } from 'src/app/services/layout/layout.service';
-import { Subject } from 'rxjs';
+import { firstValueFrom, Subject } from 'rxjs';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import {
   POPUP_MANAGER,
@@ -46,6 +47,11 @@ import { TimelineToolbarSmartComponent } from 'src/app/timeline-toolbar/timeline
 import { IndexProgressSmartComponent } from 'src/app/index-progress/index-progress-smart.component';
 import { openStartupDialog } from 'src/app/dialogs/startup/startup-smart.component';
 import { openReleaseNotesDialog } from 'src/app/dialogs/release-notes/release-notes-smart.component';
+import { openRemoteStorageDialog } from 'src/app/dialogs/remote-storage/remote-storage-smart.component';
+import { RemoteStorageDialogMode } from 'src/app/dialogs/remote-storage/types/remote-storage-dialog.types';
+import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
+import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
+import { RemoteStorageClientService } from 'src/app/services/api/remote-storage-client.service';
 import {
   SETTINGS_STORAGE,
   SettingsStorage,
@@ -122,6 +128,18 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly notificationManager: NotificationManager =
     inject(NotificationManager);
 
+  /** Remote storage client service for querying capabilities and opening/saving remote archives. */
+  private readonly remoteStorageClient = inject(RemoteStorageClientService);
+
+  /** Service for loading imported inspection archives into the active workbench. */
+  private readonly inspectionDataLoader = inject(InspectionDataLoaderService);
+
+  /** Store holding the currently loaded inspection ID and metadata. */
+  private readonly inspectionDataStore = inject(InspectionDataStore);
+
+  /** Tracks component teardown to skip late async menu registration. */
+  private isDestroyed = false;
+
   constructor() {
     // Eagerly instantiate dialog monitor to observe session expiration.
     inject(SessionTimeoutDialogService);
@@ -193,6 +211,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
    * Cleans up subscriptions when the component is destroyed.
    */
   ngOnDestroy(): void {
+    this.isDestroyed = true;
     this.destroyed.next();
   }
 
@@ -218,6 +237,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
         this.layoutService.openMaskPane();
       },
     });
+    void this.registerRemoteStorageMenuItems();
     this.menuManager.addGroup('help', 'Help', 99, 'help');
     this.menuManager.addItem('help', {
       id: 'release-notes',
@@ -228,6 +248,66 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
       action: () => {
         openReleaseNotesDialog(this.dialog, this.settingsStorage, true);
       },
+    });
+  }
+
+  private async registerRemoteStorageMenuItems(): Promise<void> {
+    const info = await this.remoteStorageClient.loadInfo();
+    if (this.isDestroyed || !info.enabled) {
+      return;
+    }
+    const labelName = info.displayName || 'Remote Storage';
+    if (info.capabilities.canImport) {
+      this.menuManager.addItem('file', {
+        id: 'open-from-remote-storage',
+        label: `Open from ${labelName}...`,
+        type: MenuItemType.Button,
+        icon: 'cloud_download',
+        priority: 3,
+        action: () => {
+          void this.openFromRemoteStorage();
+        },
+      });
+    }
+    if (info.capabilities.canSave) {
+      this.menuManager.addItem('file', {
+        id: 'save-to-remote-storage',
+        label: `Save to ${labelName}...`,
+        type: MenuItemType.Button,
+        icon: 'cloud_upload',
+        priority: 4,
+        disabled: computed(() => !this.inspectionDataStore.inspectionId()),
+        action: () => {
+          this.saveToRemoteStorage();
+        },
+      });
+    }
+  }
+
+  private async openFromRemoteStorage(): Promise<void> {
+    const dialogRef = openRemoteStorageDialog(this.dialog, {
+      mode: RemoteStorageDialogMode.Open,
+    });
+    const result = await firstValueFrom(dialogRef.afterClosed());
+    if (result?.mode === RemoteStorageDialogMode.Open) {
+      await this.inspectionDataLoader.loadInspectionDataFromBackend(
+        result.inspectionId,
+      );
+    }
+  }
+
+  private saveToRemoteStorage(): void {
+    const inspectionId = this.inspectionDataStore.inspectionId();
+    if (!inspectionId) {
+      return;
+    }
+    const header = this.inspectionDataStore.inspectionData()?.metadata?.header;
+    const defaultFileName =
+      header?.suggestedFilename || header?.inspectionName || inspectionId;
+    openRemoteStorageDialog(this.dialog, {
+      mode: RemoteStorageDialogMode.Save,
+      inspectionId,
+      defaultFileName,
     });
   }
 }

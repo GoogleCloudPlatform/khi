@@ -14,10 +14,16 @@
  * limitations under the License.
  */
 
-import { TestBed, fakeAsync, flush } from '@angular/core/testing';
-import { MatDialog } from '@angular/material/dialog';
+import {
+  TestBed,
+  fakeAsync,
+  flush,
+  flushMicrotasks,
+} from '@angular/core/testing';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { AppComponent } from 'src/app/pages/main/main.component';
-import { signal, Injector } from '@angular/core';
+import { computed, signal, Injector } from '@angular/core';
+import { of } from 'rxjs';
 import { create } from '@bufbuild/protobuf';
 import { Client } from '@connectrpc/connect';
 import {
@@ -25,7 +31,18 @@ import {
   PopupService,
 } from 'src/app/generated/api/v1/popup_pb';
 import { SUPPRESSED_RELEASE_NOTES_VERSION_KEY } from 'src/app/dialogs/release-notes/release-notes-smart.component';
+import { RemoteStorageSmartComponent } from 'src/app/dialogs/remote-storage/remote-storage-smart.component';
+import {
+  RemoteStorageDialogMode,
+  RemoteStorageDialogResult,
+} from 'src/app/dialogs/remote-storage/types/remote-storage-dialog.types';
+import {
+  RemoteStorageClientService,
+  RemoteStorageInfoViewModel,
+} from 'src/app/services/api/remote-storage-client.service';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
+import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
+import { InspectionData } from 'src/app/store/domain/inspection-data';
 import {
   WINDOW_CONNECTION_PROVIDER,
   WindowConnectorService,
@@ -64,6 +81,25 @@ describe('AppComponent', () => {
   let mockLocationAdapter: SessionLocationAdapter;
   let mockLayoutService: jasmine.SpyObj<LayoutService>;
   let mockSettingsStorage: SettingsStorage;
+  let remoteStorageInfoSignal: ReturnType<
+    typeof signal<RemoteStorageInfoViewModel | null>
+  >;
+  let remoteStorageClientMock: {
+    info: ReturnType<typeof signal<RemoteStorageInfoViewModel | null>>;
+    enabled: ReturnType<typeof computed<boolean>>;
+    displayName: ReturnType<typeof computed<string>>;
+    capabilities: ReturnType<
+      typeof computed<RemoteStorageInfoViewModel['capabilities']>
+    >;
+    parameterSpecs: ReturnType<
+      typeof computed<RemoteStorageInfoViewModel['parameterSpecs']>
+    >;
+    loadInfo: jasmine.Spy;
+  };
+  let inspectionIdSignal: ReturnType<typeof signal<string | null>>;
+  let inspectionDataSignal: ReturnType<
+    typeof signal<Pick<InspectionData, 'metadata'> | null>
+  >;
 
   beforeEach(async () => {
     extensionStore = new ExtensionStore();
@@ -84,6 +120,45 @@ describe('AppComponent', () => {
         key === SUPPRESSED_RELEASE_NOTES_VERSION_KEY ? VERSION : null,
       setItem: () => {},
     };
+    const disabledRemoteInfo: RemoteStorageInfoViewModel = {
+      enabled: false,
+      displayName: '',
+      description: '',
+      capabilities: {
+        canList: false,
+        canImport: false,
+        canSave: false,
+        supportsFolders: false,
+        supportsOverwrite: false,
+        supportsUriLookup: false,
+      },
+      parameterSpecs: [],
+    };
+    remoteStorageInfoSignal = signal<RemoteStorageInfoViewModel | null>(
+      disabledRemoteInfo,
+    );
+    remoteStorageClientMock = {
+      info: remoteStorageInfoSignal,
+      enabled: computed(() => remoteStorageInfoSignal()?.enabled ?? false),
+      displayName: computed(() => remoteStorageInfoSignal()?.displayName ?? ''),
+      capabilities: computed(
+        () =>
+          remoteStorageInfoSignal()?.capabilities ??
+          disabledRemoteInfo.capabilities,
+      ),
+      parameterSpecs: computed(
+        () => remoteStorageInfoSignal()?.parameterSpecs ?? [],
+      ),
+      loadInfo: jasmine
+        .createSpy('loadInfo')
+        .and.callFake(
+          async () => remoteStorageInfoSignal() ?? disabledRemoteInfo,
+        ),
+    };
+    inspectionIdSignal = signal<string | null>(null);
+    inspectionDataSignal = signal<Pick<InspectionData, 'metadata'> | null>(
+      null,
+    );
 
     await TestBed.configureTestingModule({
       imports: [NoopAnimationsModule],
@@ -132,6 +207,19 @@ describe('AppComponent', () => {
         {
           provide: SETTINGS_STORAGE,
           useValue: mockSettingsStorage,
+        },
+        {
+          provide: RemoteStorageClientService,
+          useValue: remoteStorageClientMock,
+        },
+        {
+          provide: InspectionDataStore,
+          useValue: {
+            inspectionId: inspectionIdSignal.asReadonly(),
+            inspectionData: inspectionDataSignal.asReadonly(),
+            timelineView: signal(null).asReadonly(),
+            setNewInspectionData: () => {},
+          },
         },
       ],
     })
@@ -219,6 +307,125 @@ describe('AppComponent', () => {
 
     expect(dataLoader.loadInspectionDataFromBackend).toHaveBeenCalledWith(
       'insp-1',
+    );
+    fixture.destroy();
+    flush();
+  }));
+
+  // Verifies File menu omits remote storage actions when remote storage is disabled.
+  it('omits remote storage File menu items when remote storage is disabled', fakeAsync(() => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+
+    const menuManager = fixture.debugElement.injector.get(MenuManager);
+    const fileItems =
+      menuManager.groups().find((group) => group.id === 'file')?.items ?? [];
+    const itemIds = fileItems.map((item) => item.id);
+
+    expect(itemIds).not.toContain('open-from-remote-storage');
+    expect(itemIds).not.toContain('save-to-remote-storage');
+    fixture.destroy();
+    flush();
+  }));
+
+  // Verifies enabled remote storage registers Open and Save File menu items, reflects active inspection disabled state, and opens dialogs.
+  it('registers remote storage File menu items when enabled and triggers Open and Save dialogs', fakeAsync(() => {
+    remoteStorageInfoSignal.set({
+      enabled: true,
+      displayName: 'Cloud Archive',
+      description: 'Shared archives',
+      capabilities: {
+        canList: true,
+        canImport: true,
+        canSave: true,
+        supportsFolders: true,
+        supportsOverwrite: true,
+        supportsUriLookup: true,
+      },
+      parameterSpecs: [],
+    });
+    const dataLoader = TestBed.inject(InspectionDataLoaderService);
+    const loadSpy = spyOn(
+      dataLoader,
+      'loadInspectionDataFromBackend',
+    ).and.resolveTo();
+    const dialog = TestBed.inject(MatDialog);
+    const remoteDialogRef = jasmine.createSpyObj<
+      MatDialogRef<
+        RemoteStorageSmartComponent,
+        RemoteStorageDialogResult | null
+      >
+    >('MatDialogRef', ['afterClosed']);
+    remoteDialogRef.afterClosed.and.returnValue(
+      of({
+        mode: RemoteStorageDialogMode.Open,
+        inspectionId: 'insp-remote-7',
+        inspectionName: 'Remote Cluster',
+      }),
+    );
+    const openSpy = spyOn(dialog, 'open').and.returnValue(remoteDialogRef);
+
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+
+    const menuManager = fixture.debugElement.injector.get(MenuManager);
+    const fileItems =
+      menuManager.groups().find((group) => group.id === 'file')?.items ?? [];
+    const openItem = fileItems.find(
+      (item) => item.id === 'open-from-remote-storage',
+    );
+    const saveItem = fileItems.find(
+      (item) => item.id === 'save-to-remote-storage',
+    );
+
+    expect(openItem?.label).toBe('Open from Cloud Archive...');
+    expect(saveItem?.label).toBe('Save to Cloud Archive...');
+    expect(saveItem?.disabled()).toBeTrue();
+
+    const dialogCallsBeforeSave = openSpy.calls.count();
+    saveItem?.action();
+    expect(openSpy.calls.count()).toBe(dialogCallsBeforeSave);
+
+    openItem?.action();
+    flushMicrotasks();
+    expect(openSpy).toHaveBeenCalledWith(
+      RemoteStorageSmartComponent,
+      jasmine.objectContaining({
+        data: { mode: RemoteStorageDialogMode.Open },
+      }),
+    );
+    expect(loadSpy).toHaveBeenCalledOnceWith('insp-remote-7');
+
+    inspectionIdSignal.set('insp-active-2');
+    inspectionDataSignal.set({
+      metadata: {
+        header: {
+          inspectionType: 'gke',
+          inspectionName: 'Active Cluster',
+          inspectTimeUnixSeconds: 0,
+          startTimeUnixSeconds: 0,
+          endTimeUnixSeconds: 0,
+          suggestedFilename: 'active-cluster.khi',
+          fileSize: 0,
+        },
+        queries: [],
+      },
+    });
+
+    expect(saveItem?.disabled()).toBeFalse();
+
+    saveItem?.action();
+    expect(openSpy).toHaveBeenCalledWith(
+      RemoteStorageSmartComponent,
+      jasmine.objectContaining({
+        data: {
+          mode: RemoteStorageDialogMode.Save,
+          inspectionId: 'insp-active-2',
+          defaultFileName: 'active-cluster.khi',
+        },
+      }),
     );
     fixture.destroy();
     flush();

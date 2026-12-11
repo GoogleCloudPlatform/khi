@@ -28,11 +28,13 @@ import { InspectionListComponent } from './inspection-list.component';
 class MockInspectionListComponent {
   public readonly items = input.required<InspectionListItemViewModel[]>();
   public readonly isLoading = input<boolean>(false);
+  public readonly remoteStorageSaveDisplayName = input<string | null>(null);
   public readonly createNewInspection = output<void>();
   public readonly openInspectionResult = output<string>();
   public readonly openInspectionMetadata = output<string>();
   public readonly cancelInspection = output<string>();
   public readonly downloadInspectionResult = output<string>();
+  public readonly saveInspectionToRemoteStorage = output<string>();
   public readonly changeInspectionTitle = output<{
     id: string;
     changeTo: string;
@@ -179,5 +181,26 @@ describe('StartupDialogContentComponent', () => {
     const list = listEl.componentInstance as MockInspectionListComponent;
 
     expect(list.isLoading()).toBeTrue();
+  });
+
+  // Verifies remoteStorageSaveDisplayName and saveInspectionToRemoteStorage propagate to InspectionListComponent.
+  it('propagates remoteStorageSaveDisplayName and saveInspectionToRemoteStorage to list', () => {
+    const emittedIds: string[] = [];
+    component.saveInspectionToRemoteStorage.subscribe((id) =>
+      emittedIds.push(id),
+    );
+
+    fixture.componentRef.setInput(
+      'remoteStorageSaveDisplayName',
+      'Shared Archive',
+    );
+    fixture.detectChanges();
+    const list = fixture.debugElement.query(
+      By.directive(MockInspectionListComponent),
+    ).componentInstance as MockInspectionListComponent;
+    list.saveInspectionToRemoteStorage.emit('test-id');
+
+    expect(list.remoteStorageSaveDisplayName()).toBe('Shared Archive');
+    expect(emittedIds).toEqual(['test-id']);
   });
 });

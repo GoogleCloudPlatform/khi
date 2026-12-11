@@ -29,11 +29,15 @@
     @for (item of items(); track item.id) {
       <khi-inspection-list-item
         [item]="item"
+        [remoteStorageSaveDisplayName]="remoteStorageSaveDisplayName()"
         (openInspectionResult)="openInspectionResult.emit($event)"
         (openInspectionMetadata)="openInspectionMetadata.emit($event)"
         (openInspectionRunTaskGraph)="openInspectionRunTaskGraph.emit($event)"
         (cancelInspection)="cancelInspection.emit($event)"
         (downloadInspectionResult)="downloadInspectionResult.emit($event)"
+        (saveInspectionToRemoteStorage)="
+          saveInspectionToRemoteStorage.emit($event)
+        "
         (changeInspectionTitle)="changeInspectionTitle.emit($event)"
       />
     }
