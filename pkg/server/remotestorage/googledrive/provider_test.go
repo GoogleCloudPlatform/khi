@@ -1,0 +1,1439 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package googledrive
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
+)
+
+type fakeDriveClient struct {
+	mu               sync.Mutex
+	files            map[string]*DriveFile
+	contents         map[string][]byte
+	listResults      []*DriveListResult
+	listResultByName map[string][]*DriveFile
+	listErr          error
+	downloadErr      error
+	createErr        error
+	updateErr        error
+	recordedLists    []DriveListParams
+	recordedCreate   *DriveUploadParams
+	recordedUpdate   *DriveUploadParams
+	uploadedBytes    []byte
+	reportUploadProg bool
+	uploadProgOffset int64
+}
+
+func (c *fakeDriveClient) GetFile(_ context.Context, fileID string) (*DriveFile, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if file, ok := c.files[fileID]; ok {
+		return file, nil
+	}
+	return nil, remotestorage.ErrNotFound
+}
+
+func (c *fakeDriveClient) ListFiles(_ context.Context, params DriveListParams) (*DriveListResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.recordedLists = append(c.recordedLists, params)
+	if c.listErr != nil {
+		return nil, c.listErr
+	}
+	if len(c.listResultByName) > 0 {
+		for fileName, matched := range c.listResultByName {
+			if strings.Contains(params.Query, "name = '"+escapeDriveQueryLiteral(fileName)+"'") {
+				return &DriveListResult{
+					Files: matched,
+				}, nil
+			}
+		}
+		return &DriveListResult{}, nil
+	}
+	if len(c.listResults) > 0 {
+		res := c.listResults[0]
+		c.listResults = c.listResults[1:]
+		return res, nil
+	}
+	return &DriveListResult{}, nil
+}
+
+func (c *fakeDriveClient) DownloadFile(_ context.Context, fileID string) (io.ReadCloser, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.downloadErr != nil {
+		return nil, c.downloadErr
+	}
+	data, ok := c.contents[fileID]
+	if !ok {
+		return nil, remotestorage.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func (c *fakeDriveClient) CreateFile(ctx context.Context, params DriveUploadParams) (*DriveFile, error) {
+	return c.handleUpload(ctx, params, false)
+}
+
+func (c *fakeDriveClient) UpdateFile(ctx context.Context, params DriveUploadParams) (*DriveFile, error) {
+	return c.handleUpload(ctx, params, true)
+}
+
+func (c *fakeDriveClient) handleUpload(ctx context.Context, params DriveUploadParams, isUpdate bool) (*DriveFile, error) {
+	data, readErr := io.ReadAll(params.Body)
+	if readErr != nil {
+		return nil, readErr
+	}
+	if c.reportUploadProg && params.OnProgress != nil {
+		reported := int64(len(data)) + c.uploadProgOffset
+		params.OnProgress(reported, reported)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.uploadedBytes = data
+	copyParams := params
+	copyParams.Body = nil
+	copyParams.OnProgress = nil
+	if isUpdate {
+		c.recordedUpdate = &copyParams
+		if c.updateErr != nil {
+			return nil, c.updateErr
+		}
+		return &DriveFile{
+			ID:          params.FileID,
+			Name:        params.Name,
+			MimeType:    defaultArchiveMimeType,
+			SizeBytes:   int64(len(data)),
+			WebViewLink: "https://drive.google.com/file/d/" + params.FileID + "/view",
+			Parents:     []string{params.ParentFolderID},
+		}, nil
+	}
+
+	c.recordedCreate = &copyParams
+	if c.createErr != nil {
+		return nil, c.createErr
+	}
+	return &DriveFile{
+		ID:          "created-file-id",
+		Name:        params.Name,
+		MimeType:    defaultArchiveMimeType,
+		SizeBytes:   0,
+		WebViewLink: "https://drive.google.com/file/d/created-file-id/view",
+	}, nil
+}
+
+type fakeClientFactory struct {
+	client DriveClient
+	err    error
+}
+
+func (f *fakeClientFactory) NewClient(_ context.Context) (DriveClient, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.client, nil
+}
+
+type failingWriter struct {
+	err error
+}
+
+func (w failingWriter) Write(_ []byte) (int, error) {
+	return 0, w.err
+}
+
+// TestNewProvider_PanicsOnMissingDependencies verifies fail-fast panics when RootResolver or ClientFactory is nil.
+func TestNewProvider_PanicsOnMissingDependencies(t *testing.T) {
+	testCases := []struct {
+		name string
+		cfg  Config
+	}{
+		// Panics when RootResolver is nil.
+		{
+			name: "missing RootResolver",
+			cfg: Config{
+				ClientFactory: &fakeClientFactory{},
+			},
+		},
+		// Panics when ClientFactory is nil.
+		{
+			name: "missing ClientFactory",
+			cfg: Config{
+				RootResolver: NewStaticRootFolderResolver("root-1"),
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Fatalf("NewProvider() did not panic for %s", tc.name)
+				}
+			}()
+
+			got := NewProvider(tc.cfg)
+			t.Fatalf("NewProvider() unexpectedly returned %+v", got)
+		})
+	}
+}
+
+// TestProvider_Info verifies metadata defaults, read-write vs read-only capabilities, and defensive ParameterSpecs copies.
+func TestProvider_Info(t *testing.T) {
+	testCases := []struct {
+		name string
+		cfg  Config
+		want remotestorage.ProviderInfo
+	}{
+		// Advertises read-write capabilities and default display metadata when optional config fields are omitted.
+		{
+			name: "read-write defaults",
+			cfg: Config{
+				RootResolver:  NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{},
+			},
+			want: remotestorage.ProviderInfo{
+				DisplayName: defaultDisplayName,
+				Description: defaultDescription,
+				Capabilities: remotestorage.Capabilities{
+					CanList:           true,
+					CanImport:         true,
+					CanSave:           true,
+					SupportsFolders:   true,
+					SupportsOverwrite: true,
+					SupportsURILookup: true,
+				},
+			},
+		},
+		// Disables CanSave and SupportsOverwrite in read-only mode while preserving custom metadata and ParameterSpecs.
+		{
+			name: "read-only custom metadata and parameter specs",
+			cfg: Config{
+				DisplayName:   "  Team Archives  ",
+				Description:   "  Read-only Google Drive mirror  ",
+				ReadOnly:      true,
+				RootResolver:  NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{},
+				ParameterSpecs: []remotestorage.ParameterSpec{
+					{
+						Key:      "folder_alias",
+						Label:    "Folder Alias",
+						Required: true,
+					},
+				},
+			},
+			want: remotestorage.ProviderInfo{
+				DisplayName: "Team Archives",
+				Description: "Read-only Google Drive mirror",
+				Capabilities: remotestorage.Capabilities{
+					CanList:           true,
+					CanImport:         true,
+					CanSave:           false,
+					SupportsFolders:   true,
+					SupportsOverwrite: false,
+					SupportsURILookup: true,
+				},
+				ParameterSpecs: []remotestorage.ParameterSpec{
+					{
+						Key:      "folder_alias",
+						Label:    "Folder Alias",
+						Required: true,
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := NewProvider(tc.cfg)
+
+			got := provider.Info()
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("Info() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestProvider_ListEntries verifies Drive query escaping, pagination clamping, filtering, deterministic folder-first sorting, and breadcrumbs.
+func TestProvider_ListEntries(t *testing.T) {
+	modified := time.Date(2026, 4, 20, 8, 0, 0, 0, time.UTC)
+
+	testCases := []struct {
+		name          string
+		req           remotestorage.ListRequest
+		files         map[string]*DriveFile
+		listResult    *DriveListResult
+		want          *remotestorage.ListResult
+		wantDriveQ    string
+		wantPageSize  int64
+		wantPageToken string
+	}{
+		// Lists root folder with default page size, filters out non-.khi and trashed items, and sorts folders before files.
+		{
+			name: "lists root filtering non-khi and sorting folders first",
+			req: remotestorage.ListRequest{
+				PageSize: 0,
+			},
+			files: map[string]*DriveFile{
+				"root-1": {
+					ID:          "root-1",
+					Name:        "Archives Root",
+					MimeType:    driveFolderMimeType,
+					WebViewLink: "https://drive.google.com/drive/folders/root-1",
+				},
+			},
+			listResult: &DriveListResult{
+				NextPageToken: "next-tok",
+				Files: []*DriveFile{
+					{
+						ID:           "f-upper",
+						Name:         "beta.KHI",
+						MimeType:     defaultArchiveMimeType,
+						SizeBytes:    200,
+						ModifiedTime: modified,
+						WebViewLink:  "https://drive.google.com/file/d/f-upper/view",
+						Parents:      []string{"root-1"},
+					},
+					{
+						ID:       "f-ignored",
+						Name:     "notes.txt",
+						MimeType: "text/plain",
+						Parents:  []string{"root-1"},
+					},
+					{
+						ID:       "f-false-positive",
+						Name:     "backup.khi.bak",
+						MimeType: defaultArchiveMimeType,
+						Parents:  []string{"root-1"},
+					},
+					{
+						ID:       "f-trashed",
+						Name:     "old.khi",
+						MimeType: defaultArchiveMimeType,
+						Trashed:  true,
+						Parents:  []string{"root-1"},
+					},
+					{
+						ID:        "d-zeta",
+						Name:      "zeta",
+						MimeType:  driveFolderMimeType,
+						SizeBytes: 99,
+						Parents:   []string{"root-1"},
+					},
+					{
+						ID:       "d-alpha",
+						Name:     "Alpha",
+						MimeType: driveFolderMimeType,
+					},
+					{
+						ID:        "f-alpha-2",
+						Name:      "alpha.khi",
+						MimeType:  defaultArchiveMimeType,
+						SizeBytes: 100,
+					},
+					{
+						ID:        "f-alpha-1",
+						Name:      "Alpha.khi",
+						MimeType:  defaultArchiveMimeType,
+						SizeBytes: 100,
+					},
+					{
+						ID:        "f-alpha-0",
+						Name:      "Alpha.khi",
+						MimeType:  defaultArchiveMimeType,
+						SizeBytes: 100,
+					},
+				},
+			},
+			want: &remotestorage.ListResult{
+				CurrentFolderID:     "root-1",
+				CurrentFolderName:   "Archives Root",
+				CurrentFolderWebURL: "https://drive.google.com/drive/folders/root-1",
+				RootFolderID:        "root-1",
+				Breadcrumbs: []remotestorage.Breadcrumb{
+					{FolderID: "root-1", Name: "Archives Root"},
+				},
+				Entries: []remotestorage.Entry{
+					{
+						ID:             "d-alpha",
+						Name:           "Alpha",
+						Kind:           remotestorage.EntryKindFolder,
+						SizeBytes:      0,
+						ParentFolderID: "root-1",
+					},
+					{
+						ID:             "d-zeta",
+						Name:           "zeta",
+						Kind:           remotestorage.EntryKindFolder,
+						SizeBytes:      0,
+						ParentFolderID: "root-1",
+					},
+					{
+						ID:             "f-alpha-0",
+						Name:           "Alpha.khi",
+						Kind:           remotestorage.EntryKindInspectionFile,
+						SizeBytes:      100,
+						ParentFolderID: "root-1",
+					},
+					{
+						ID:             "f-alpha-1",
+						Name:           "Alpha.khi",
+						Kind:           remotestorage.EntryKindInspectionFile,
+						SizeBytes:      100,
+						ParentFolderID: "root-1",
+					},
+					{
+						ID:             "f-alpha-2",
+						Name:           "alpha.khi",
+						Kind:           remotestorage.EntryKindInspectionFile,
+						SizeBytes:      100,
+						ParentFolderID: "root-1",
+					},
+					{
+						ID:             "f-upper",
+						Name:           "beta.KHI",
+						Kind:           remotestorage.EntryKindInspectionFile,
+						SizeBytes:      200,
+						ModifiedTime:   modified,
+						WebURL:         "https://drive.google.com/file/d/f-upper/view",
+						ParentFolderID: "root-1",
+					},
+				},
+				NextPageToken: "next-tok",
+			},
+			wantDriveQ:   `'root-1' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or name contains '.khi')`,
+			wantPageSize: defaultListPageSize,
+		},
+		// Escapes single quotes and backslashes in search query, clamps PageSize above 1000, and populates subfolder breadcrumbs.
+		{
+			name: "lists nested folder with escaped search query and clamped page size",
+			req: remotestorage.ListRequest{
+				FolderID:  "sub-1",
+				Query:     `  team's\prod  `,
+				PageSize:  5000,
+				PageToken: "cursor-1",
+			},
+			files: map[string]*DriveFile{
+				"root-1": {
+					ID:       "root-1",
+					Name:     "Root",
+					MimeType: driveFolderMimeType,
+				},
+				"sub-1": {
+					ID:          "sub-1",
+					Name:        "",
+					MimeType:    driveFolderMimeType,
+					WebViewLink: "https://drive.google.com/drive/folders/sub-1",
+					Parents:     []string{"root-1"},
+				},
+			},
+			listResult: &DriveListResult{
+				Files: []*DriveFile{
+					{
+						ID:       "match-1",
+						Name:     `Team's\Prod-Cluster.khi`,
+						MimeType: defaultArchiveMimeType,
+						Parents:  []string{"sub-1"},
+					},
+					{
+						ID:       "non-match",
+						Name:     "unrelated.khi",
+						MimeType: defaultArchiveMimeType,
+						Parents:  []string{"sub-1"},
+					},
+				},
+			},
+			want: &remotestorage.ListResult{
+				CurrentFolderID:     "sub-1",
+				CurrentFolderName:   "sub-1",
+				CurrentFolderWebURL: "https://drive.google.com/drive/folders/sub-1",
+				RootFolderID:        "root-1",
+				Breadcrumbs: []remotestorage.Breadcrumb{
+					{FolderID: "root-1", Name: "Root"},
+					{FolderID: "sub-1", Name: "sub-1"},
+				},
+				Entries: []remotestorage.Entry{
+					{
+						ID:             "match-1",
+						Name:           `Team's\Prod-Cluster.khi`,
+						Kind:           remotestorage.EntryKindInspectionFile,
+						ParentFolderID: "sub-1",
+					},
+				},
+			},
+			wantDriveQ:    `'sub-1' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or name contains '.khi') and name contains 'team\'s\\prod'`,
+			wantPageSize:  maxListPageSize,
+			wantPageToken: "cursor-1",
+		},
+		// Preserves explicit positive PageSize within the Drive API maximum.
+		{
+			name: "honors explicit page size within range",
+			req: remotestorage.ListRequest{
+				PageSize: 42,
+			},
+			files: map[string]*DriveFile{
+				"root-1": {
+					ID:       "root-1",
+					Name:     "Root",
+					MimeType: driveFolderMimeType,
+				},
+			},
+			listResult: &DriveListResult{},
+			want: &remotestorage.ListResult{
+				CurrentFolderID:   "root-1",
+				CurrentFolderName: "Root",
+				RootFolderID:      "root-1",
+				Breadcrumbs: []remotestorage.Breadcrumb{
+					{FolderID: "root-1", Name: "Root"},
+				},
+				Entries: []remotestorage.Entry{},
+			},
+			wantDriveQ:   `'root-1' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or name contains '.khi')`,
+			wantPageSize: 42,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeDriveClient{
+				files:       tc.files,
+				listResults: []*DriveListResult{tc.listResult},
+			}
+			provider := NewProvider(Config{
+				RootResolver:  NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{client: client},
+			})
+
+			got, err := provider.ListEntries(context.Background(), tc.req)
+
+			if err != nil {
+				t.Fatalf("ListEntries() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("ListEntries() mismatch (-want +got):\n%s", diff)
+			}
+			if len(client.recordedLists) != 1 {
+				t.Fatalf("recordedLists len = %d, want 1", len(client.recordedLists))
+			}
+			gotParams := client.recordedLists[0]
+			if gotParams.Query != tc.wantDriveQ {
+				t.Errorf("Drive query = %q, want %q", gotParams.Query, tc.wantDriveQ)
+			}
+			if gotParams.OrderBy != "folder,name" {
+				t.Errorf("OrderBy = %q, want %q", gotParams.OrderBy, "folder,name")
+			}
+			if gotParams.PageSize != tc.wantPageSize {
+				t.Errorf("PageSize = %d, want %d", gotParams.PageSize, tc.wantPageSize)
+			}
+			if gotParams.PageToken != tc.wantPageToken {
+				t.Errorf("PageToken = %q, want %q", gotParams.PageToken, tc.wantPageToken)
+			}
+		})
+	}
+}
+
+// TestProvider_ListEntries_Errors verifies error propagation from client creation, root resolution, confinement, and listing.
+func TestProvider_ListEntries_Errors(t *testing.T) {
+	testCases := []struct {
+		name       string
+		factoryErr error
+		files      map[string]*DriveFile
+		listErr    error
+		folderID   string
+		wantErr    error
+	}{
+		// Propagates DriveClientFactory errors.
+		{
+			name:       "client factory error",
+			factoryErr: remotestorage.ErrUnauthenticated,
+			wantErr:    remotestorage.ErrUnauthenticated,
+		},
+		// Propagates root lookup failure.
+		{
+			name:    "missing root folder",
+			files:   map[string]*DriveFile{},
+			wantErr: remotestorage.ErrNotFound,
+		},
+		// Rejects out-of-scope target folder with ErrOutOfScope.
+		{
+			name: "out-of-scope folder rejected",
+			files: map[string]*DriveFile{
+				"root-1": {
+					ID:       "root-1",
+					Name:     "Root",
+					MimeType: driveFolderMimeType,
+				},
+				"other-folder": {
+					ID:       "other-folder",
+					Name:     "Other",
+					MimeType: driveFolderMimeType,
+				},
+			},
+			folderID: "other-folder",
+			wantErr:  remotestorage.ErrOutOfScope,
+		},
+		// Propagates Drive ListFiles errors.
+		{
+			name: "ListFiles error propagated",
+			files: map[string]*DriveFile{
+				"root-1": {
+					ID:       "root-1",
+					Name:     "Root",
+					MimeType: driveFolderMimeType,
+				},
+			},
+			listErr: remotestorage.ErrPermissionDenied,
+			wantErr: remotestorage.ErrPermissionDenied,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeDriveClient{
+				files:   tc.files,
+				listErr: tc.listErr,
+			}
+			provider := NewProvider(Config{
+				RootResolver: NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{
+					client: client,
+					err:    tc.factoryErr,
+				},
+			})
+
+			_, err := provider.ListEntries(context.Background(), remotestorage.ListRequest{
+				FolderID: tc.folderID,
+			})
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("ListEntries() error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestProvider_DownloadEntry verifies downloading by ID and URI, throttled progress reporting, and zero-size fallback.
+func TestProvider_DownloadEntry(t *testing.T) {
+	largePayload := bytes.Repeat([]byte("K"), 600*1024)
+	testCases := []struct {
+		name             string
+		req              remotestorage.DownloadRequest
+		fileSizeMeta     int64
+		payload          []byte
+		withProgress     bool
+		wantEntry        *remotestorage.Entry
+		wantMinCallbacks int
+		wantMaxCallbacks int
+	}{
+		// Downloads by EntryID with throttled progress updates on a multi-chunk stream.
+		{
+			name: "downloads by EntryID with throttled progress",
+			req: remotestorage.DownloadRequest{
+				EntryID: "file-1",
+			},
+			fileSizeMeta: int64(len(largePayload)),
+			payload:      largePayload,
+			withProgress: true,
+			wantEntry: &remotestorage.Entry{
+				ID:             "file-1",
+				Name:           "cluster.khi",
+				Kind:           remotestorage.EntryKindInspectionFile,
+				SizeBytes:      int64(len(largePayload)),
+				WebURL:         "https://drive.google.com/file/d/file-1/view",
+				ParentFolderID: "root-1",
+			},
+			wantMinCallbacks: 3,
+			wantMaxCallbacks: 5,
+		},
+		// Resolves a Drive share URL, tolerates nil onProgress, and fills SizeBytes from transferred byte count when metadata size is zero.
+		{
+			name: "downloads by URI with nil progress and unknown metadata size",
+			req: remotestorage.DownloadRequest{
+				URI: "https://drive.google.com/file/d/file-1/view?usp=sharing",
+			},
+			fileSizeMeta: 0,
+			payload:      []byte("small-khi"),
+			withProgress: false,
+			wantEntry: &remotestorage.Entry{
+				ID:             "file-1",
+				Name:           "cluster.khi",
+				Kind:           remotestorage.EntryKindInspectionFile,
+				SizeBytes:      9,
+				WebURL:         "https://drive.google.com/file/d/file-1/view",
+				ParentFolderID: "root-1",
+			},
+		},
+		// Reports 0% during unknown-size download and 100% with inferred TotalBytes upon completion.
+		{
+			name: "downloads with unknown metadata size and progress callback",
+			req: remotestorage.DownloadRequest{
+				URI: "drive://file-1",
+			},
+			fileSizeMeta: 0,
+			payload:      []byte("unknown-size-khi"),
+			withProgress: true,
+			wantEntry: &remotestorage.Entry{
+				ID:             "file-1",
+				Name:           "cluster.khi",
+				Kind:           remotestorage.EntryKindInspectionFile,
+				SizeBytes:      16,
+				WebURL:         "https://drive.google.com/file/d/file-1/view",
+				ParentFolderID: "root-1",
+			},
+			wantMinCallbacks: 2,
+			wantMaxCallbacks: 2,
+		},
+		// Reports 100% completion even for a zero-byte file with unknown metadata size.
+		{
+			name: "downloads zero-byte file and reports completion",
+			req: remotestorage.DownloadRequest{
+				EntryID: "file-1",
+			},
+			fileSizeMeta: 0,
+			payload:      []byte{},
+			withProgress: true,
+			wantEntry: &remotestorage.Entry{
+				ID:             "file-1",
+				Name:           "cluster.khi",
+				Kind:           remotestorage.EntryKindInspectionFile,
+				SizeBytes:      0,
+				WebURL:         "https://drive.google.com/file/d/file-1/view",
+				ParentFolderID: "root-1",
+			},
+			wantMinCallbacks: 1,
+			wantMaxCallbacks: 1,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeDriveClient{
+				files: map[string]*DriveFile{
+					"root-1": {
+						ID:       "root-1",
+						Name:     "Root",
+						MimeType: driveFolderMimeType,
+					},
+					"file-1": {
+						ID:          "file-1",
+						Name:        "cluster.khi",
+						MimeType:    defaultArchiveMimeType,
+						SizeBytes:   tc.fileSizeMeta,
+						WebViewLink: "https://drive.google.com/file/d/file-1/view",
+						Parents:     []string{"root-1"},
+					},
+				},
+				contents: map[string][]byte{
+					"file-1": tc.payload,
+				},
+			}
+			provider := NewProvider(Config{
+				RootResolver:  NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{client: client},
+			})
+
+			var (
+				dest       bytes.Buffer
+				updates    []remotestorage.TransferProgress
+				onProgress remotestorage.ProgressFunc
+			)
+			if tc.withProgress {
+				onProgress = func(progress remotestorage.TransferProgress) error {
+					updates = append(updates, progress)
+					return nil
+				}
+			}
+
+			gotEntry, err := provider.DownloadEntry(context.Background(), tc.req, &dest, onProgress)
+
+			if err != nil {
+				t.Fatalf("DownloadEntry() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.wantEntry, gotEntry); diff != "" {
+				t.Errorf("DownloadEntry() entry mismatch (-want +got):\n%s", diff)
+			}
+			if !bytes.Equal(dest.Bytes(), tc.payload) {
+				t.Errorf("downloaded payload length = %d, want %d", dest.Len(), len(tc.payload))
+			}
+			if tc.withProgress {
+				if len(updates) < tc.wantMinCallbacks || len(updates) > tc.wantMaxCallbacks {
+					t.Fatalf("progress updates count = %d, want in [%d, %d]", len(updates), tc.wantMinCallbacks, tc.wantMaxCallbacks)
+				}
+				if len(updates) > 1 {
+					first := updates[0]
+					wantFirstPct := 0.0
+					if tc.fileSizeMeta > 0 {
+						wantFirstPct = (float64(first.BytesTransferred) / float64(tc.fileSizeMeta)) * 100
+					}
+					if first.ProgressPercentage != wantFirstPct {
+						t.Errorf("first ProgressPercentage = %v, want %v", first.ProgressPercentage, wantFirstPct)
+					}
+				}
+				last := updates[len(updates)-1]
+				if last.ProgressPercentage != 100 {
+					t.Errorf("final ProgressPercentage = %v, want 100", last.ProgressPercentage)
+				}
+				if last.BytesTransferred != int64(len(tc.payload)) {
+					t.Errorf("final BytesTransferred = %d, want %d", last.BytesTransferred, len(tc.payload))
+				}
+				if last.TotalBytes != int64(len(tc.payload)) {
+					t.Errorf("final TotalBytes = %d, want %d", last.TotalBytes, len(tc.payload))
+				}
+				if last.Message != "Downloaded cluster.khi" {
+					t.Errorf("final Message = %q, want %q", last.Message, "Downloaded cluster.khi")
+				}
+			}
+		})
+	}
+}
+
+// TestProvider_DownloadEntry_Errors verifies request validation, confinement, cancellation, and progress/writer error handling.
+func TestProvider_DownloadEntry_Errors(t *testing.T) {
+	abortErr := errors.New("progress aborted")
+	writeErr := errors.New("disk full")
+
+	testCases := []struct {
+		name        string
+		req         remotestorage.DownloadRequest
+		factoryErr  error
+		downloadErr error
+		files       map[string]*DriveFile
+		cancelCtx   bool
+		dest        io.Writer
+		onProgress  remotestorage.ProgressFunc
+		wantErr     error
+	}{
+		// Rejects download request when neither EntryID nor URI is specified.
+		{
+			name:    "missing entry ID and URI",
+			req:     remotestorage.DownloadRequest{},
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
+		// Rejects download request when both EntryID and URI are specified.
+		{
+			name: "mutually exclusive entry ID and URI",
+			req: remotestorage.DownloadRequest{
+				EntryID: "file-1",
+				URI:     "drive://file-1",
+			},
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
+		// Rejects invalid Drive URI with ErrInvalidArgument.
+		{
+			name: "invalid Drive URI",
+			req: remotestorage.DownloadRequest{
+				URI: "https://example.com/file/d/file-1/view",
+			},
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
+		// Propagates client factory error.
+		{
+			name:       "client factory error",
+			req:        remotestorage.DownloadRequest{EntryID: "file-1"},
+			factoryErr: remotestorage.ErrUnauthenticated,
+			wantErr:    remotestorage.ErrUnauthenticated,
+		},
+		// Propagates root lookup error.
+		{
+			name:    "missing root folder",
+			req:     remotestorage.DownloadRequest{EntryID: "file-1"},
+			files:   map[string]*DriveFile{},
+			wantErr: remotestorage.ErrNotFound,
+		},
+		// Propagates missing file lookup error.
+		{
+			name: "missing target file",
+			req:  remotestorage.DownloadRequest{EntryID: "missing"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+			},
+			wantErr: remotestorage.ErrNotFound,
+		},
+		// Rejects trashed files with ErrNotFound.
+		{
+			name: "trashed file rejected",
+			req:  remotestorage.DownloadRequest{EntryID: "trashed-1"},
+			files: map[string]*DriveFile{
+				"root-1":    {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"trashed-1": {ID: "trashed-1", Name: "old.khi", MimeType: defaultArchiveMimeType, Parents: []string{"root-1"}, Trashed: true},
+			},
+			wantErr: remotestorage.ErrNotFound,
+		},
+		// Rejects folders targeted for download with ErrInvalidArgument.
+		{
+			name: "folder target rejected",
+			req:  remotestorage.DownloadRequest{EntryID: "sub-1"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"sub-1":  {ID: "sub-1", Name: "Sub", MimeType: driveFolderMimeType, Parents: []string{"root-1"}},
+			},
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
+		// Rejects files outside the configured root folder with ErrOutOfScope.
+		{
+			name: "out-of-scope file rejected",
+			req:  remotestorage.DownloadRequest{EntryID: "outside-file"},
+			files: map[string]*DriveFile{
+				"root-1":       {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"outside-file": {ID: "outside-file", Name: "secret.khi", MimeType: defaultArchiveMimeType, Parents: []string{"other-root"}},
+				"other-root":   {ID: "other-root", Name: "Other", MimeType: driveFolderMimeType},
+			},
+			wantErr: remotestorage.ErrOutOfScope,
+		},
+		// Honors already-canceled context before initiating download stream.
+		{
+			name: "canceled context stops download",
+			req:  remotestorage.DownloadRequest{EntryID: "file-1"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"file-1": {ID: "file-1", Name: "a.khi", MimeType: defaultArchiveMimeType, SizeBytes: 4, Parents: []string{"root-1"}},
+			},
+			cancelCtx: true,
+			wantErr:   context.Canceled,
+		},
+		// Propagates DownloadFile errors.
+		{
+			name: "DownloadFile error propagated",
+			req:  remotestorage.DownloadRequest{EntryID: "file-1"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"file-1": {ID: "file-1", Name: "a.khi", MimeType: defaultArchiveMimeType, SizeBytes: 4, Parents: []string{"root-1"}},
+			},
+			downloadErr: remotestorage.ErrPermissionDenied,
+			wantErr:     remotestorage.ErrPermissionDenied,
+		},
+		// Propagates destination io.Writer write errors.
+		{
+			name: "destination write error propagated",
+			req:  remotestorage.DownloadRequest{EntryID: "file-1"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"file-1": {ID: "file-1", Name: "a.khi", MimeType: defaultArchiveMimeType, SizeBytes: 4, Parents: []string{"root-1"}},
+			},
+			dest:    failingWriter{err: writeErr},
+			wantErr: writeErr,
+		},
+		// Aborts streaming when onProgress returns an error during write.
+		{
+			name: "onProgress error aborts download",
+			req:  remotestorage.DownloadRequest{EntryID: "file-1"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"file-1": {ID: "file-1", Name: "a.khi", MimeType: defaultArchiveMimeType, SizeBytes: 4, Parents: []string{"root-1"}},
+			},
+			onProgress: func(_ remotestorage.TransferProgress) error {
+				return abortErr
+			},
+			wantErr: abortErr,
+		},
+		// Propagates onProgress error returned on the final completion callback.
+		{
+			name: "onProgress error on finish propagated",
+			req:  remotestorage.DownloadRequest{EntryID: "file-1"},
+			files: map[string]*DriveFile{
+				"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"file-1": {ID: "file-1", Name: "a.khi", MimeType: defaultArchiveMimeType, SizeBytes: 4, Parents: []string{"root-1"}},
+			},
+			onProgress: func(progress remotestorage.TransferProgress) error {
+				if progress.Message == "Downloaded a.khi" {
+					return abortErr
+				}
+				return nil
+			},
+			wantErr: abortErr,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeDriveClient{
+				files: tc.files,
+				contents: map[string][]byte{
+					"file-1":    []byte("data"),
+					"trashed-1": []byte("trashed-data"),
+				},
+				downloadErr: tc.downloadErr,
+			}
+			provider := NewProvider(Config{
+				RootResolver: NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{
+					client: client,
+					err:    tc.factoryErr,
+				},
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancelCtx {
+				cancel()
+			}
+			dest := tc.dest
+			if dest == nil {
+				dest = &bytes.Buffer{}
+			}
+
+			_, err := provider.DownloadEntry(ctx, tc.req, dest, tc.onProgress)
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("DownloadEntry() error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestProvider_DownloadEntry_MidStreamCancel verifies context cancellation mid-download aborts writing promptly.
+func TestProvider_DownloadEntry_MidStreamCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	client := &fakeDriveClient{
+		files: map[string]*DriveFile{
+			"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+			"file-1": {ID: "file-1", Name: "big.khi", MimeType: defaultArchiveMimeType, SizeBytes: 128 * 1024, Parents: []string{"root-1"}},
+		},
+		contents: map[string][]byte{
+			"file-1": bytes.Repeat([]byte("Z"), 128*1024),
+		},
+	}
+	provider := NewProvider(Config{
+		RootResolver:  NewStaticRootFolderResolver("root-1"),
+		ClientFactory: &fakeClientFactory{client: client},
+	})
+	var dest bytes.Buffer
+
+	_, err := provider.DownloadEntry(ctx, remotestorage.DownloadRequest{EntryID: "file-1"}, &dest, func(_ remotestorage.TransferProgress) error {
+		cancel()
+		return nil
+	})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("DownloadEntry() error = %v, want context.Canceled", err)
+	}
+}
+
+// TestProvider_UploadEntry verifies creating new files, overwrite, rename disambiguation, and progress callbacks.
+func TestProvider_UploadEntry(t *testing.T) {
+	occupiedUpTo99 := map[string][]*DriveFile{
+		"cluster.khi": {{ID: "e0", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
+	}
+	for i := 1; i < maxRenameAttempts; i++ {
+		name := formatDisambiguatedFileName("cluster.khi", i)
+		occupiedUpTo99[name] = []*DriveFile{{ID: name, Name: name, MimeType: defaultArchiveMimeType}}
+	}
+
+	testCases := []struct {
+		name             string
+		req              remotestorage.UploadRequest
+		existingByName   map[string][]*DriveFile
+		payload          []byte
+		reportUploadProg bool
+		want             *remotestorage.UploadResult
+		wantCreatedName  string
+		wantUpdatedID    string
+	}{
+		// Creates a new file when only trashed, folder, or differently named distractors are returned, inferring SizeBytes from streamed bytes when TotalSizeBytes is zero.
+		{
+			name: "creates new file ignoring trashed folder and name distractors",
+			req: remotestorage.UploadRequest{
+				FileName:       "cluster.khi",
+				TotalSizeBytes: 0,
+				ConflictPolicy: remotestorage.ConflictPolicyFail,
+			},
+			existingByName: map[string][]*DriveFile{
+				"cluster.khi": {
+					{ID: "trashed-dup", Name: "cluster.khi", MimeType: defaultArchiveMimeType, Trashed: true},
+					{ID: "folder-dup", Name: "cluster.khi", MimeType: driveFolderMimeType},
+					{ID: "other-name", Name: "other.khi", MimeType: defaultArchiveMimeType},
+				},
+			},
+			payload: []byte("khi-contents"),
+			want: &remotestorage.UploadResult{
+				Entry: remotestorage.Entry{
+					ID:             "created-file-id",
+					Name:           "cluster.khi",
+					Kind:           remotestorage.EntryKindInspectionFile,
+					SizeBytes:      12,
+					WebURL:         "https://drive.google.com/file/d/created-file-id/view",
+					ParentFolderID: "root-1",
+				},
+				Overwritten: false,
+			},
+			wantCreatedName: "cluster.khi",
+		},
+		// Overwrites an existing file in place when ConflictPolicyOverwrite is specified.
+		{
+			name: "overwrites existing file in place",
+			req: remotestorage.UploadRequest{
+				FolderID:       "sub-1",
+				FileName:       "cluster.khi",
+				TotalSizeBytes: 10,
+				ConflictPolicy: remotestorage.ConflictPolicyOverwrite,
+			},
+			existingByName: map[string][]*DriveFile{
+				"cluster.khi": {
+					{
+						ID:       "existing-id",
+						Name:     "cluster.khi",
+						MimeType: defaultArchiveMimeType,
+						Parents:  []string{"sub-1"},
+					},
+				},
+			},
+			payload:          []byte("new-binary"),
+			reportUploadProg: true,
+			want: &remotestorage.UploadResult{
+				Entry: remotestorage.Entry{
+					ID:             "existing-id",
+					Name:           "cluster.khi",
+					Kind:           remotestorage.EntryKindInspectionFile,
+					SizeBytes:      10,
+					WebURL:         "https://drive.google.com/file/d/existing-id/view",
+					ParentFolderID: "sub-1",
+				},
+				Overwritten: true,
+			},
+			wantUpdatedID: "existing-id",
+		},
+		// Allocates the final allowed disambiguated filename at maxRenameAttempts when all earlier suffixes are occupied.
+		{
+			name: "renames colliding file up to maxRenameAttempts boundary",
+			req: remotestorage.UploadRequest{
+				FolderID:       "sub-1",
+				FileName:       "cluster.khi",
+				TotalSizeBytes: 7,
+				ConflictPolicy: remotestorage.ConflictPolicyRename,
+			},
+			existingByName: occupiedUpTo99,
+			payload:        []byte("renamed"),
+			want: &remotestorage.UploadResult{
+				Entry: remotestorage.Entry{
+					ID:             "created-file-id",
+					Name:           "cluster (100).khi",
+					Kind:           remotestorage.EntryKindInspectionFile,
+					SizeBytes:      7,
+					WebURL:         "https://drive.google.com/file/d/created-file-id/view",
+					ParentFolderID: "sub-1",
+				},
+				Overwritten: false,
+			},
+			wantCreatedName: "cluster (100).khi",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeDriveClient{
+				files: map[string]*DriveFile{
+					"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+					"sub-1":  {ID: "sub-1", Name: "Sub", MimeType: driveFolderMimeType, Parents: []string{"root-1"}},
+				},
+				listResultByName: tc.existingByName,
+				reportUploadProg: tc.reportUploadProg,
+			}
+			provider := NewProvider(Config{
+				RootResolver:  NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{client: client},
+			})
+
+			var updates []remotestorage.TransferProgress
+			onProgress := func(p remotestorage.TransferProgress) error {
+				updates = append(updates, p)
+				return nil
+			}
+
+			got, err := provider.UploadEntry(context.Background(), tc.req, bytes.NewReader(tc.payload), onProgress)
+
+			if err != nil {
+				t.Fatalf("UploadEntry() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("UploadEntry() mismatch (-want +got):\n%s", diff)
+			}
+			if !bytes.Equal(client.uploadedBytes, tc.payload) {
+				t.Errorf("uploaded payload = %q, want %q", string(client.uploadedBytes), string(tc.payload))
+			}
+			if tc.wantCreatedName != "" {
+				if client.recordedCreate == nil || client.recordedCreate.Name != tc.wantCreatedName {
+					t.Errorf("recordedCreate = %+v, want Name %q", client.recordedCreate, tc.wantCreatedName)
+				}
+			}
+			if tc.wantUpdatedID != "" {
+				if client.recordedUpdate == nil || client.recordedUpdate.FileID != tc.wantUpdatedID {
+					t.Errorf("recordedUpdate = %+v, want FileID %q", client.recordedUpdate, tc.wantUpdatedID)
+				}
+			}
+			if len(updates) < 2 {
+				t.Fatalf("upload progress updates count = %d, want >= 2", len(updates))
+			}
+			if updates[0].BytesTransferred != int64(len(tc.payload)) {
+				t.Errorf("first upload progress BytesTransferred = %d, want %d", updates[0].BytesTransferred, len(tc.payload))
+			}
+			if updates[len(updates)-1].ProgressPercentage != 100 {
+				t.Errorf("final upload ProgressPercentage = %v, want 100", updates[len(updates)-1].ProgressPercentage)
+			}
+		})
+	}
+}
+
+// TestProvider_UploadEntry_Errors verifies read-only rejection, conflict failures, confinement, rename exhaustion, and callback cancellation.
+func TestProvider_UploadEntry_Errors(t *testing.T) {
+	abortErr := errors.New("upload aborted by callback")
+	allRenamedOccupied := map[string][]*DriveFile{
+		"cluster.khi": {{ID: "e0", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
+	}
+	for i := 1; i <= maxRenameAttempts; i++ {
+		name := formatDisambiguatedFileName("cluster.khi", i)
+		allRenamedOccupied[name] = []*DriveFile{{ID: name, Name: name, MimeType: defaultArchiveMimeType}}
+	}
+
+	testCases := []struct {
+		name             string
+		readOnly         bool
+		req              remotestorage.UploadRequest
+		factoryErr       error
+		listErr          error
+		createErr        error
+		existingByName   map[string][]*DriveFile
+		files            map[string]*DriveFile
+		cancelCtx        bool
+		onProgress       remotestorage.ProgressFunc
+		reportUploadProg bool
+		uploadProgOffset int64
+		wantErr          error
+	}{
+		// Rejects uploads immediately when provider is configured in read-only mode.
+		{
+			name:     "read-only provider rejects upload",
+			readOnly: true,
+			req: remotestorage.UploadRequest{
+				FileName: "cluster.khi",
+			},
+			wantErr: remotestorage.ErrReadOnly,
+		},
+		// Rejects blank filename with ErrInvalidArgument.
+		{
+			name: "blank filename rejected",
+			req: remotestorage.UploadRequest{
+				FileName: "   ",
+			},
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
+		// Rejects unknown conflict policy with ErrInvalidArgument.
+		{
+			name: "unsupported conflict policy rejected",
+			req: remotestorage.UploadRequest{
+				FileName:       "cluster.khi",
+				ConflictPolicy: remotestorage.ConflictPolicy(99),
+			},
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
+		// Propagates client factory errors.
+		{
+			name:       "client factory error",
+			req:        remotestorage.UploadRequest{FileName: "cluster.khi"},
+			factoryErr: remotestorage.ErrUnauthenticated,
+			wantErr:    remotestorage.ErrUnauthenticated,
+		},
+		// Rejects upload into a folder outside the configured root with ErrOutOfScope.
+		{
+			name: "out-of-scope target folder rejected",
+			req: remotestorage.UploadRequest{
+				FolderID: "outside",
+				FileName: "cluster.khi",
+			},
+			files: map[string]*DriveFile{
+				"root-1":  {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				"outside": {ID: "outside", Name: "Outside", MimeType: driveFolderMimeType},
+			},
+			wantErr: remotestorage.ErrOutOfScope,
+		},
+		// Rejects upload with ErrAlreadyExists when file exists under ConflictPolicyFail.
+		{
+			name: "existing file fails under ConflictPolicyFail",
+			req: remotestorage.UploadRequest{
+				FileName:       "cluster.khi",
+				ConflictPolicy: remotestorage.ConflictPolicyFail,
+			},
+			existingByName: map[string][]*DriveFile{
+				"cluster.khi": {{ID: "existing-1", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
+			},
+			wantErr: remotestorage.ErrAlreadyExists,
+		},
+		// Fails with ErrAlreadyExists when all ConflictPolicyRename disambiguation attempts are occupied.
+		{
+			name: "rename exhausts maximum attempts",
+			req: remotestorage.UploadRequest{
+				FileName:       "cluster.khi",
+				ConflictPolicy: remotestorage.ConflictPolicyRename,
+			},
+			existingByName: allRenamedOccupied,
+			wantErr:        remotestorage.ErrAlreadyExists,
+		},
+		// Propagates Drive ListFiles errors during conflict check.
+		{
+			name:    "conflict check ListFiles error propagated",
+			req:     remotestorage.UploadRequest{FileName: "cluster.khi"},
+			listErr: remotestorage.ErrPermissionDenied,
+			wantErr: remotestorage.ErrPermissionDenied,
+		},
+		// Propagates Drive CreateFile errors.
+		{
+			name:      "CreateFile error propagated",
+			req:       remotestorage.UploadRequest{FileName: "cluster.khi"},
+			createErr: remotestorage.ErrPermissionDenied,
+			wantErr:   remotestorage.ErrPermissionDenied,
+		},
+		// Honors canceled context during upload streaming.
+		{
+			name:      "canceled context aborts upload",
+			req:       remotestorage.UploadRequest{FileName: "cluster.khi", TotalSizeBytes: 8},
+			cancelCtx: true,
+			wantErr:   context.Canceled,
+		},
+		// Aborts upload and returns the callback error when onProgress fails during body reading.
+		{
+			name: "onProgress error during read aborts upload",
+			req:  remotestorage.UploadRequest{FileName: "cluster.khi", TotalSizeBytes: 8},
+			onProgress: func(_ remotestorage.TransferProgress) error {
+				return abortErr
+			},
+			wantErr: abortErr,
+		},
+		// Aborts upload via upload context cancellation when Drive client OnProgress callback returns an error.
+		{
+			name: "onProgress error from Drive OnProgress cancels upload",
+			req:  remotestorage.UploadRequest{FileName: "cluster.khi", TotalSizeBytes: progressMinStepBytes + 8},
+			onProgress: func(progress remotestorage.TransferProgress) error {
+				if progress.BytesTransferred > progressMinStepBytes {
+					return abortErr
+				}
+				return nil
+			},
+			reportUploadProg: true,
+			uploadProgOffset: progressMinStepBytes,
+			wantErr:          abortErr,
+		},
+		// Propagates onProgress error returned during the final completion notification.
+		{
+			name: "onProgress error on finish propagated",
+			req:  remotestorage.UploadRequest{FileName: "cluster.khi", TotalSizeBytes: 8},
+			onProgress: func(progress remotestorage.TransferProgress) error {
+				if progress.Message == "Uploaded cluster.khi" {
+					return abortErr
+				}
+				return nil
+			},
+			wantErr: abortErr,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := tc.files
+			if files == nil {
+				files = map[string]*DriveFile{
+					"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+				}
+			}
+			client := &fakeDriveClient{
+				files:            files,
+				listErr:          tc.listErr,
+				createErr:        tc.createErr,
+				listResultByName: tc.existingByName,
+				reportUploadProg: tc.reportUploadProg,
+				uploadProgOffset: tc.uploadProgOffset,
+			}
+			provider := NewProvider(Config{
+				ReadOnly:     tc.readOnly,
+				RootResolver: NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{
+					client: client,
+					err:    tc.factoryErr,
+				},
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancelCtx {
+				cancel()
+			}
+
+			_, err := provider.UploadEntry(ctx, tc.req, strings.NewReader("payload!"), tc.onProgress)
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("UploadEntry() error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestTransferProgressReporter_ProportionalStepAndDeduplication verifies large-file step scaling, exact-boundary reporting, and zero/duplicate suppression.
+func TestTransferProgressReporter_ProportionalStepAndDeduplication(t *testing.T) {
+	var reported []remotestorage.TransferProgress
+	totalBytes := int64(50 * 1024 * 1024)
+	stepBytes := totalBytes / progressStepsPerTransfer
+	reporter := newTransferProgressReporter(totalBytes, "Uploading", "Uploaded", func(p remotestorage.TransferProgress) error {
+		reported = append(reported, p)
+		return nil
+	})
+
+	calls := []int64{0, 1024, 1024, 1024 + stepBytes - 1, 1024 + stepBytes}
+	for _, transferred := range calls {
+		if err := reporter.report(transferred); err != nil {
+			t.Fatalf("report(%d) unexpected error: %v", transferred, err)
+		}
+	}
+	if err := reporter.finish(totalBytes); err != nil {
+		t.Fatalf("finish() unexpected error: %v", err)
+	}
+
+	want := []remotestorage.TransferProgress{
+		{
+			ProgressPercentage: (1024.0 / float64(totalBytes)) * 100,
+			BytesTransferred:   1024,
+			TotalBytes:         totalBytes,
+			Message:            "Uploading",
+		},
+		{
+			ProgressPercentage: (float64(1024+stepBytes) / float64(totalBytes)) * 100,
+			BytesTransferred:   1024 + stepBytes,
+			TotalBytes:         totalBytes,
+			Message:            "Uploading",
+		},
+		{
+			ProgressPercentage: 100,
+			BytesTransferred:   totalBytes,
+			TotalBytes:         totalBytes,
+			Message:            "Uploaded",
+		},
+	}
+	if diff := cmp.Diff(want, reported); diff != "" {
+		t.Errorf("reported progress mismatch (-want +got):\n%s", diff)
+	}
+}
