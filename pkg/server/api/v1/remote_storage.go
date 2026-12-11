@@ -464,12 +464,15 @@ func toProtoRemoteTransferProgress(progress remotestorage.TransferProgress) *api
 }
 
 func toProtoImportRemoteInspectionResult(result remotestorage.ImportResult) *apiv1.ImportRemoteInspectionResult {
-	return &apiv1.ImportRemoteInspectionResult{
+	res := &apiv1.ImportRemoteInspectionResult{
 		InspectionId:   proto.String(result.InspectionID),
 		InspectionName: proto.String(result.InspectionName),
 		FileSizeBytes:  proto.Int64(result.FileSizeBytes),
-		SourceEntry:    toProtoRemoteStorageEntry(result.SourceEntry),
 	}
+	if result.SourceEntry.ID != "" {
+		res.SourceEntry = toProtoRemoteStorageEntry(result.SourceEntry)
+	}
+	return res
 }
 
 func toProtoSaveInspectionToRemoteResult(result remotestorage.SaveResult) *apiv1.SaveInspectionToRemoteResult {

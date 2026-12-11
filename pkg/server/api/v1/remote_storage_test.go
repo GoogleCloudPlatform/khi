@@ -460,6 +460,38 @@ func TestRemoteStorageServiceServer_ImportRemoteInspection(t *testing.T) {
 		}
 	})
 
+	// Omits SourceEntry in the protobuf response when the provider returns no source entry metadata.
+	t.Run("streaming import omits empty source entry metadata", func(t *testing.T) {
+		provider := &stubRemoteStorageProvider{
+			info: remotestorage.ProviderInfo{Capabilities: remotestorage.Capabilities{CanImport: true}},
+			downloadFn: func(ctx context.Context, req remotestorage.DownloadRequest, dest io.Writer, onProgress remotestorage.ProgressFunc) (*remotestorage.Entry, error) {
+				_, err := dest.Write(validArchive)
+				return nil, err
+			},
+		}
+		client, _, _ := setupTestRemoteStorageServer(t, provider)
+
+		stream, err := client.ImportRemoteInspection(context.Background(), connect.NewRequest(&apiv1.ImportRemoteInspectionRequest{
+			EntryId: proto.String("entry-no-meta"),
+		}))
+		if err != nil {
+			t.Fatalf("ImportRemoteInspection() failed: %v", err)
+		}
+		_, finalResult, streamErr := collectImportStream(stream)
+
+		if streamErr != nil {
+			t.Fatalf("ImportRemoteInspection() stream error: %v", streamErr)
+		}
+		wantResult := &apiv1.ImportRemoteInspectionResult{
+			InspectionId:   proto.String("inspection-imported-1"),
+			InspectionName: proto.String("Stream-Cluster"),
+			FileSizeBytes:  proto.Int64(int64(len(validArchive))),
+		}
+		if diff := cmp.Diff(wantResult, finalResult, protocmp.Transform()); diff != "" {
+			t.Errorf("ImportRemoteInspection() result mismatch (-want +got):\n%s", diff)
+		}
+	})
+
 	t.Run("streaming import maps provider error to Connect code", func(t *testing.T) {
 		provider := &stubRemoteStorageProvider{
 			info: remotestorage.ProviderInfo{Capabilities: remotestorage.Capabilities{CanImport: true}},
