@@ -26,7 +26,3 @@ var APIClientFactoryOptionsContextKey = typedmap.NewTypedKey[*[]googlecloud.Clie
 // APICallOptionsInjectorContextKey is the key to retrieve the list of googlecloud.CallOptionInjectorOption from task context.
 // The value is injected on the task server during the initialization.
 var APICallOptionsInjectorContextKey = typedmap.NewTypedKey[*[]googlecloud.CallOptionInjectorOption]("api-call-option-injector-options")
-
-// APIClientAuthVersionProviderContextKey stores a function returning the current runtime credential version
-// so cached API client factories rebuild whenever runtime credentials are updated or cleared.
-var APIClientAuthVersionProviderContextKey = typedmap.NewTypedKey[func() uint64]("api-client-auth-version-provider")

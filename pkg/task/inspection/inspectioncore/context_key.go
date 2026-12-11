@@ -90,3 +90,11 @@ var InspectionTypeName = typedmap.NewTypedKey[string]("khi.google.com/inspection
 
 // InspectionNameRegistryKey is the context key to access the inspection name registry.
 var InspectionNameRegistryKey = typedmap.NewTypedKey[InspectionNameRegistry]("khi.google.com/inspection/inspection-name-registry")
+
+// CacheVersionProvidersContextKey is the context key to retrieve runtime cache version providers appended via coreinspection.RunContextOptionArrayElementFromValue.
+// DefineCachedTask combines all registered providers into its cache digest so both inspection-scoped and global-scoped caches invalidate cleanly without replacing GlobalSharedMap.
+var CacheVersionProvidersContextKey = typedmap.NewTypedKey[*[]CacheVersionProvider]("khi.google.com/inspection/cache-version-providers")
+
+// CacheVersionProvider returns a version token representing a runtime cache generation source such as credentials or environment configuration.
+// DefineCachedTask automatically incorporates all registered providers into each cached task's effective input digest.
+type CacheVersionProvider func() string

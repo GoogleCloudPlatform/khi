@@ -15,12 +15,10 @@
 package defaultinit
 
 import (
-	"context"
-	"sync"
+	"strconv"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/options"
-	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coreinit "github.com/GoogleCloudPlatform/khi/pkg/core/init"
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
@@ -58,10 +56,12 @@ var (
 			store := accesstoken.NewStore()
 			coreinit.Set(ctx, AccessTokenStoreKey, store)
 
-			taskServer.AddRunContextOption(func(taskCtx context.Context, _ inspectioncore.InspectionTaskModeType) (context.Context, error) {
-				return khictx.WithValue(taskCtx, gcpcommon.APIClientAuthVersionProviderContextKey, store.Version), nil
-			})
-			taskServer.AddInspectionInterceptor(newAccessTokenCacheInvalidationInterceptor(store))
+			taskServer.AddRunContextOption(coreinspection.RunContextOptionArrayElementFromValue(
+				inspectioncore.CacheVersionProvidersContextKey,
+				inspectioncore.CacheVersionProvider(func() string {
+					return strconv.FormatUint(store.Version(), 10)
+				}),
+			))
 
 			if !authParams.OAuthEnabled() {
 				taskServer.AddRunContextOption(coreinspection.RunContextOptionArrayElementFromValue(
@@ -90,27 +90,4 @@ var (
 
 func init() {
 	coreinit.RegisterInitializer(AccessTokenInitializer)
-}
-
-// newAccessTokenCacheInvalidationInterceptor swaps GlobalSharedMap whenever store.Version advances so global-scoped autocomplete tasks re-query with updated credentials.
-func newAccessTokenCacheInvalidationInterceptor(store *accesstoken.Store) coreinspection.InspectionInterceptor {
-	var (
-		mu               sync.Mutex
-		cachedVersion    = store.Version()
-		currentGlobalMap *typedmap.TypedMap
-	)
-	return func(taskCtx context.Context, _ *inspectioncore.InspectionRequest, next func(context.Context) error) error {
-		mu.Lock()
-		if version := store.Version(); version != cachedVersion {
-			cachedVersion = version
-			currentGlobalMap = typedmap.NewTypedMap()
-		}
-		overrideMap := currentGlobalMap
-		mu.Unlock()
-
-		if overrideMap != nil {
-			taskCtx = khictx.WithValue(taskCtx, inspectioncore.GlobalSharedMap, overrideMap)
-		}
-		return next(taskCtx)
-	}
 }

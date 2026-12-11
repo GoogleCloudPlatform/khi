@@ -17,17 +17,24 @@ package defaultinit
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coreinit "github.com/GoogleCloudPlatform/khi/pkg/core/init"
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
+	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/logger"
+	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
+	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
+	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	"github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1/apiv1connect"
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
@@ -123,47 +130,148 @@ func TestAccessTokenInitializer(t *testing.T) {
 	}
 }
 
-// TestAccessTokenCacheInvalidationInterceptor verifies that GlobalSharedMap is preserved until the override store version changes and replaced on update and clear.
-func TestAccessTokenCacheInvalidationInterceptor(t *testing.T) {
-	store := accesstoken.NewStore()
-	interceptor := newAccessTokenCacheInvalidationInterceptor(store)
-	initialMap := typedmap.NewTypedMap()
-	baseCtx := khictx.WithValue(t.Context(), inspectioncore.GlobalSharedMap, initialMap)
+// TestAccessTokenInitializer_CacheVersionComposition verifies that AccessTokenInitializer composes with additional CacheVersionProviders in either registration order without replacing GlobalSharedMap or erasing unrelated entries.
+func TestAccessTokenInitializer_CacheVersionComposition(t *testing.T) {
+	logger.InitGlobalKHILogger()
 
-	captureMap := func() *typedmap.TypedMap {
-		t.Helper()
-		var got *typedmap.TypedMap
-		err := interceptor(baseCtx, &inspectioncore.InspectionRequest{}, func(nextCtx context.Context) error {
-			got = khictx.MustGetValue(nextCtx, inspectioncore.GlobalSharedMap)
-			return nil
+	testCases := []struct {
+		name               string
+		extraProviderFirst bool
+	}{
+		// Registers an additional CacheVersionProvider before AccessTokenInitializer.
+		{
+			name:               "extra provider registered before AccessTokenInitializer",
+			extraProviderFirst: true,
+		},
+		// Registers an additional CacheVersionProvider after AccessTokenInitializer.
+		{
+			name:               "extra provider registered after AccessTokenInitializer",
+			extraProviderFirst: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			taskServer, err := coreinspection.NewServer(&inspectioncore.IOConfig{TemporaryFolder: t.TempDir()})
+			if err != nil {
+				t.Fatalf("coreinspection.NewServer() failed: %v", err)
+			}
+			if err := taskServer.AddInspectionType(coreinspection.InspectionType{Id: "test-type", Name: "Test"}); err != nil {
+				t.Fatalf("AddInspectionType() failed: %v", err)
+			}
+
+			extraVersion := "ext-1"
+			extraOpt := coreinspection.RunContextOptionArrayElementFromValue(
+				inspectioncore.CacheVersionProvidersContextKey,
+				inspectioncore.CacheVersionProvider(func() string {
+					return extraVersion
+				}),
+			)
+			if tc.extraProviderFirst {
+				taskServer.AddRunContextOption(extraOpt)
+			}
+			store := initTestAccessTokenStore(t, taskServer)
+			if !tc.extraProviderFirst {
+				taskServer.AddRunContextOption(extraOpt)
+			}
+
+			computeCount := 0
+			var observedMaps []*typedmap.TypedMap
+			cachedTaskID := taskid.NewDefaultImplementationID[int](fmt.Sprintf("khi.google.com/test/global-cached-autocomplete-%t", tc.extraProviderFirst))
+			cachedTask := inspectiontaskbase.DefineCachedTask(
+				cachedTaskID,
+				func(_ *coretask.Binder) inspectiontaskbase.CachedTaskSpec[int] {
+					return inspectiontaskbase.CachedTaskSpec[int]{
+						Scope: inspectiontaskbase.CacheScopeGlobal,
+						InputDigest: func(ctx context.Context) string {
+							observedMaps = append(observedMaps, khictx.MustGetValue(ctx, inspectioncore.GlobalSharedMap))
+							return "static-query"
+						},
+						Compute: func(_ context.Context) (int, error) {
+							computeCount++
+							return computeCount, nil
+						},
+					}
+				},
+				coretask.WithLabelValue(inspectioncore.LabelKeyInspectionFeatureFlag, true),
+				coretask.WithLabelValue(inspectioncore.LabelKeyInspectionDefaultFeatureFlag, true),
+			)
+			if err := taskServer.AddTask(cachedTask); err != nil {
+				t.Fatalf("AddTask() failed: %v", err)
+			}
+
+			// Initial run populates the global cache and captures the shared GlobalSharedMap instance.
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts := []int{computeCount}
+			if len(observedMaps) == 0 {
+				t.Fatal("cached task did not run and capture GlobalSharedMap")
+			}
+
+			initialGlobalMap := observedMaps[0]
+			unrelatedKey := typedmap.NewTypedKey[string](fmt.Sprintf("text-form-pv-preserved-%t", tc.extraProviderFirst))
+			typedmap.Set(initialGlobalMap, unrelatedKey, "previous-user-input")
+
+			// Repeated run with unchanged versions hits the global cache.
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts = append(counts, computeCount)
+
+			// Updating the access token invalidates the cache without replacing GlobalSharedMap.
+			if err := store.Update("tok-1"); err != nil {
+				t.Fatalf("store.Update() failed: %v", err)
+			}
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts = append(counts, computeCount)
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts = append(counts, computeCount)
+
+			// Updating the independent provider also invalidates the cache regardless of registration order.
+			extraVersion = "ext-2"
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts = append(counts, computeCount)
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts = append(counts, computeCount)
+
+			// Clearing the access token invalidates the cache again.
+			store.Clear()
+			dryRunNewInspection(t, taskServer, "test-type")
+			counts = append(counts, computeCount)
+
+			wantCounts := []int{1, 1, 2, 2, 3, 3, 4}
+			if diff := cmp.Diff(wantCounts, counts); diff != "" {
+				t.Errorf("compute counts mismatch (-want +got):\n%s", diff)
+			}
+			if slices.ContainsFunc(observedMaps, func(m *typedmap.TypedMap) bool { return m != initialGlobalMap }) {
+				t.Errorf("GlobalSharedMap pointer was unexpectedly replaced across runs")
+			}
+			if got, found := typedmap.Get(initialGlobalMap, unrelatedKey); !found || got != "previous-user-input" {
+				t.Errorf("unrelated GlobalSharedMap entry = (%q, %v), want (%q, true)", got, found, "previous-user-input")
+			}
 		})
-		if err != nil {
-			t.Fatalf("interceptor() unexpected error: %v", err)
-		}
-		return got
 	}
+}
 
-	firstMap := captureMap()
-	if firstMap != initialMap {
-		t.Error("expected original GlobalSharedMap before any token update")
+func initTestAccessTokenStore(t *testing.T, taskServer *coreinspection.InspectionTaskServer) *accesstoken.Store {
+	t.Helper()
+	engine := coreinit.NewEngine(t.Context())
+	initCtx := engine.Context()
+	jobMode := true
+	coreinit.Set(initCtx, InspectionTaskServerKey, taskServer)
+	coreinit.Set(initCtx, JobParametersKey, &parameters.JobParameters{JobMode: &jobMode})
+	coreinit.Set(initCtx, AuthParametersKey, newTestAuthParameters(false))
+	if err := AccessTokenInitializer.Init(initCtx); err != nil {
+		t.Fatalf("AccessTokenInitializer.Init() failed: %v", err)
 	}
+	return coreinit.MustGet(initCtx, AccessTokenStoreKey)
+}
 
-	if err := store.Update("tok-1"); err != nil {
-		t.Fatalf("store.Update() unexpected error: %v", err)
+func dryRunNewInspection(t *testing.T, taskServer *coreinspection.InspectionTaskServer, inspectionTypeID string) {
+	t.Helper()
+	inspectionID, err := taskServer.CreateInspection(inspectionTypeID)
+	if err != nil {
+		t.Fatalf("CreateInspection() failed: %v", err)
 	}
-	secondMap := captureMap()
-	if secondMap == initialMap {
-		t.Error("expected a new GlobalSharedMap after store.Update()")
-	}
-	thirdMap := captureMap()
-	if thirdMap != secondMap {
-		t.Error("expected GlobalSharedMap to be reused while version is unchanged")
-	}
-
-	store.Clear()
-	fourthMap := captureMap()
-	if fourthMap == secondMap || fourthMap == initialMap {
-		t.Error("expected a fresh GlobalSharedMap after store.Clear()")
+	if _, err := taskServer.GetInspection(inspectionID).DryRun(t.Context(), &inspectioncore.InspectionRequest{Values: map[string]any{}}); err != nil {
+		t.Fatalf("DryRun() failed: %v", err)
 	}
 }
 

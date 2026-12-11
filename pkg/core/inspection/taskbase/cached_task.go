@@ -17,6 +17,8 @@ package inspectiontaskbase
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
@@ -41,7 +43,7 @@ type CacheScope int
 type CachedTaskSpec[T any] struct {
 	// Scope is the lifetime of the cached value. The zero value caches the value per inspection.
 	Scope CacheScope
-	// InputDigest returns a string that identifies the inputs. Compute runs only when it differs from the digest of the cached value.
+	// InputDigest returns a string that identifies the inputs. Compute runs only when the effective digest (combining this value with any registered CacheVersionProviders) differs from the cached value.
 	InputDigest func(ctx context.Context) string
 	// Compute computes the value from the inputs. An error is returned from the task and is not cached.
 	Compute func(ctx context.Context) (T, error)
@@ -53,7 +55,7 @@ type cachedEntry[T any] struct {
 	value       T
 }
 
-// DefineCachedTask defines a task with a Binder that reuses the previously computed value while the digest of its inputs is unchanged.
+// DefineCachedTask defines a task with a Binder that reuses the previously computed value while the effective digest of its inputs and registered CacheVersionProviders is unchanged.
 // bind declares the inputs on the Binder and returns the spec whose functions read them. Only the latest value is kept.
 func DefineCachedTask[T any](taskID taskid.TaskImplementationID[T], bind func(b *coretask.Binder) CachedTaskSpec[T], labelOpts ...coretask.LabelOpt) coretask.Task[T] {
 	return coretask.Define(taskID, func(b *coretask.Binder) func(ctx context.Context) (T, error) {
@@ -62,7 +64,7 @@ func DefineCachedTask[T any](taskID taskid.TaskImplementationID[T], bind func(b 
 		cacheKey := typedmap.NewTypedKey[cachedEntry[T]](fmt.Sprintf("cached-entry-%s", taskID.String()))
 		return func(ctx context.Context) (T, error) {
 			sharedMap := khictx.MustGetValue(ctx, sharedMapKey)
-			inputDigest := spec.InputDigest(ctx)
+			inputDigest := effectiveInputDigest(ctx, spec.InputDigest(ctx))
 			if cached, found := typedmap.Get(sharedMap, cacheKey); found && cached.inputDigest == inputDigest {
 				return cached.value, nil
 			}
@@ -87,4 +89,32 @@ func (s CacheScope) sharedMapKey() typedmap.TypedKey[*typedmap.TypedMap] {
 	default:
 		panic(fmt.Sprintf("unknown CacheScope %d", int(s)))
 	}
+}
+
+// effectiveInputDigest combines baseDigest with all non-nil CacheVersionProviders registered on ctx using length-prefixed framing to prevent boundary collisions.
+func effectiveInputDigest(ctx context.Context, baseDigest string) string {
+	providersPtr, err := khictx.GetValue(ctx, inspectioncore.CacheVersionProvidersContextKey)
+	if err != nil || providersPtr == nil {
+		return baseDigest
+	}
+	var sb strings.Builder
+	for _, provider := range *providersPtr {
+		if provider == nil {
+			continue
+		}
+		if sb.Len() == 0 {
+			writeLengthPrefixed(&sb, baseDigest)
+		}
+		writeLengthPrefixed(&sb, provider())
+	}
+	if sb.Len() == 0 {
+		return baseDigest
+	}
+	return sb.String()
+}
+
+func writeLengthPrefixed(sb *strings.Builder, value string) {
+	sb.WriteString(strconv.Itoa(len(value)))
+	sb.WriteByte(':')
+	sb.WriteString(value)
 }
