@@ -913,11 +913,14 @@ describe('McpTimelineRenderSmartComponent', () => {
     const queryParamsMap = new Map<string, string>([
       ['sceneId', 'scn_proxied'],
     ]);
-    document.getElementById('server-base-path')?.remove();
-    const metaTag = document.createElement('meta');
-    metaTag.id = 'server-base-path';
+    const originalMetaTag = document.getElementById('server-base-path');
+    const originalContent = originalMetaTag?.getAttribute('content') ?? null;
+    const metaTag = originalMetaTag ?? document.createElement('meta');
+    if (!originalMetaTag) {
+      metaTag.id = 'server-base-path';
+      document.head.appendChild(metaTag);
+    }
     metaTag.setAttribute('content', '/proxy/test123/');
-    document.head.appendChild(metaTag);
 
     try {
       TestBed.resetTestingModule();
@@ -1016,7 +1019,15 @@ describe('McpTimelineRenderSmartComponent', () => {
         '/proxy/test123/session/0?inspectionId=insp-1&timelineQuery=name+%3D%3D+%22node-3%22',
       );
     } finally {
-      metaTag.remove();
+      if (originalMetaTag) {
+        if (originalContent !== null) {
+          originalMetaTag.setAttribute('content', originalContent);
+        } else {
+          originalMetaTag.removeAttribute('content');
+        }
+      } else {
+        metaTag.remove();
+      }
     }
   });
 
