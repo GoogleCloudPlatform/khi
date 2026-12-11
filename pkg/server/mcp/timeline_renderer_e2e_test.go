@@ -370,6 +370,7 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 							TimeLabel:     "09:24:00",
 							TimelineID:    1,
 							ResourcePath:  "node/gke-prod-default-pool-a1b2c3",
+							Principal:     "system:node:gke-prod-default-pool-a1b2c3",
 							Title:         "Patch · Condition False",
 							Subtitle:      "+1 / -1 · 2 diff lines",
 							LogTimestamp:  "2026-10-01T09:24:00Z",

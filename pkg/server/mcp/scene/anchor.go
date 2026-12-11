@@ -42,6 +42,7 @@ type resolvedAnchorPoint struct {
 	timelineID    uint32
 	logID         uint32
 	revisionIndex *int
+	principal     string
 }
 
 type scopedTimelineOptions struct {
@@ -339,6 +340,7 @@ func resolveRevisionAnchor(
 		logID:         bounds.Revision.LogID,
 		revisionIndex: &revIdx,
 		time:          bounds.Revision.Time,
+		principal:     bounds.Revision.Principal,
 	}
 	if edge == RevisionEdgeEnd {
 		if bounds.NextRevisionTime != nil {

@@ -16,8 +16,8 @@
 
 @let deckVm = deck();
 @let renderedTethers = resolvedTethers();
+@let svgWidthPx = resolvedSvgWidthPx();
 @let svgHeightPx = resolvedSvgHeightPx();
-@let stageWidth = stageWidthPx();
 @let activeHoveredBadge = hoveredBadge();
 @let isInteractive = interactiveMode();
 
@@ -31,8 +31,8 @@
     <svg
       class="tether-strip"
       [attr.height]="svgHeightPx"
-      [attr.viewBox]="'0 0 ' + stageWidth + ' ' + svgHeightPx"
-      [attr.width]="stageWidth"
+      [attr.viewBox]="'0 0 ' + svgWidthPx + ' ' + svgHeightPx"
+      [attr.width]="svgWidthPx"
     >
       @for (tether of renderedTethers; track tether.id) {
         <g
@@ -62,12 +62,12 @@
           [style.--palette-on-main]="card.colors.onMain"
           [style.--palette-soft]="card.colors.soft"
           [style.--palette-surface]="card.colors.surface"
-          [style.grid-area]="card.gridArea"
           (mouseenter)="onCardMouseEnter(card.badge)"
           (mouseleave)="onCardMouseLeave()"
         >
           <header
             class="card-header"
+            [class.has-principal-row]="card.principal !== null"
             [class.has-query-row]="card.hasQueryMetadata"
           >
             <div class="header-top-row">
@@ -98,6 +98,17 @@
                 <span class="card-subtitle">{{ card.subtitle }}</span>
               }
             </div>
+            @if (card.principal; as principal) {
+              <div class="header-principal-row" [title]="principal.full">
+                <span class="principal-by">by</span>
+                <span
+                  class="principal-type"
+                  [class.is-user]="principal.type === PrincipalType.User"
+                  >{{ principal.type }}</span
+                >
+                <span class="principal-name">{{ principal.short }}</span>
+              </div>
+            }
             @if (card.hasQueryMetadata) {
               <div class="header-query-row">
                 @if (card.logTimestamp) {

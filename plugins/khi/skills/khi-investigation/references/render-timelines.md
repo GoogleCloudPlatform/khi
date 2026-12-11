@@ -21,7 +21,7 @@ Use `render_timelines` to turn verified KHI timelines, resource diffs, manifests
      - Labels, callouts, and X-axis ticks do not overlap or clip, and the time window frames the causal sequence tightly.
    - Refine a scene with `parentSceneId` when the PNG shows floating pins, label overlap, clipping, overly wide zoom, or missing causal context.
 5. **Copy traceability straight from `## Resolved evidence`**:
-   - Every annotated `render_timelines` response includes a deduplicated `## Resolved evidence` Markdown table echoing the exact resolved `Badge`, `Kind`, `UTC Time`, `Resource`, `KHI Pointer (timelineId / logId / revisionIndex)`, `Cloud Logging insertId`, and `Label` for every marker and excerpt card. Co-anchored marker and excerpt pairs sharing one badge merge into a single row, and revision anchors resolve their backing audit log `logId` and `insertId`.
+   - Every annotated `render_timelines` response includes a deduplicated `## Resolved evidence` Markdown table echoing the exact resolved `Badge`, `Kind`, `UTC Time`, `Resource`, `Principal`, `KHI Pointer (timelineId / logId / revisionIndex)`, `Cloud Logging insertId`, and `Label` for every marker and excerpt card. Co-anchored marker and excerpt pairs sharing one badge merge into a single row, and revision anchors resolve their backing audit log `logId`, `insertId`, and acting `Principal`.
    - Copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from that table into your Layer 2 evidence table. Do not call `get_log` solely to collect `insertId` values or OCR UUIDs from PNG screenshots, because bulk `get_log` calls waste latency and OCR risks character typos; copy them verbatim from `## Resolved evidence`.
 
 ## Anchoring Rules
@@ -62,7 +62,7 @@ Follow these schema rules when building `render_timelines` arguments:
 | `annotations.rowHighlights` | No hard cap | `roleLabel` max 40 chars such as `TRIGGER · Deploy`. Set `dimUnlistedRows: true` to focus attention. |
 | `annotations.connectors` | Max `8` | `style`: `curve` (default causal arrow), `step` (elbow arrow), or `caliper` (duration bar). `label` max 120 chars. |
 | `annotations.callouts` | Max `8` | `placement`: `auto`, `left`, `right`, `above`, `below`. Set `dashed: true` for secondary context. `label` max 120 chars. |
-| Excerpt deck total (`diffExcerpts` + `manifestExcerpts` + `logExcerpts`) | Max `6` total; use 1–3 for inline legibility | `note` max 120 chars. `paths` required on diff and manifest excerpts, evaluated on `managedFields`-stripped YAML. |
+| Excerpt deck total (`diffExcerpts` + `manifestExcerpts` + `logExcerpts`) | No hard cap; use 1–3 for inline legibility | `note` max 120 chars. `paths` required on diff and manifest excerpts, evaluated on `managedFields`-stripped YAML. |
 
 ## Badge Rules
 

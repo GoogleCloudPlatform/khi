@@ -26,6 +26,7 @@ import { Timeline } from 'src/app/store/domain/timeline';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { BASE_ROW_HEIGHT } from 'src/app/timeline/components/style-model';
 import { clampNumber } from 'src/app/utils/math-util';
+import { parsePrincipal } from 'src/app/utils/principal-util';
 
 /**
  * Height of the sticky timestamp ruler header inside TimelineFrameComponent in CSS pixels.
@@ -118,11 +119,6 @@ export const DECK_GRID_GAP_PX = 12;
 export const DECK_GRID_ROW_GAP_PX = 24;
 
 /**
- * Maximum number of evidence excerpt cards rendered in the bottom deck.
- */
-export const MAX_EXCERPT_DECK_CARDS = 6;
-
-/**
  * Layout preset identifier for the bottom evidence deck CSS grid.
  */
 export enum ExcerptDeckGridPreset {
@@ -136,10 +132,8 @@ export enum ExcerptDeckGridPreset {
   COLS_3 = 'cols-3',
   /** Four-column single-row layout when 4 cards fit without wrapping inside the stage limit. */
   COLS_4 = 'cols-4',
-  /** Two-by-two wrapped grid layout when 4 wide cards exceed a single horizontal row. */
-  GRID_2X2 = 'grid-2x2',
-  /** Three-by-two grid layout for 5 or 6 cards. */
-  GRID_3X2 = 'grid-3x2',
+  /** Three-column wrapped multi-row grid layout for 5 or more cards. */
+  GRID_3_COLS = 'grid-3-cols',
 }
 
 /**
@@ -210,6 +204,10 @@ const DECK_HEADER_TIME_FONT = '400 10px "Google Sans Code", monospace';
 const DECK_HEADER_ACTION_FONT = '500 10px Roboto, sans-serif';
 const DECK_TITLE_FONT = '500 11px Roboto, sans-serif';
 const DECK_SUBTITLE_FONT = '400 11px Roboto, sans-serif';
+const DECK_PRINCIPAL_BY_FONT = '400 10px Roboto, sans-serif';
+const DECK_PRINCIPAL_TYPE_FONT = '700 9px Roboto, sans-serif';
+const DECK_PRINCIPAL_NAME_FONT = '400 10px "Google Sans Code", monospace';
+const DECK_PRINCIPAL_CHROME_PX = 18;
 const DECK_META_FONT = '400 10px "Google Sans Code", monospace';
 const DECK_CODE_FONT = '400 11px "Google Sans Code", monospace';
 const DECK_NOTE_FONT = '400 11px Roboto, sans-serif';
@@ -427,6 +425,18 @@ function measureExcerptCardUnclampedWidthPx(
 
   let maxRowWidthPx = Math.max(headerTopRowWidthPx, titleRowWidthPx);
 
+  const trimmedPrincipal = card.principal?.trim() ?? '';
+  if (trimmedPrincipal !== '') {
+    const parsedPrincipal = parsePrincipal(trimmedPrincipal);
+    const principalRowWidthPx =
+      measureText('by', DECK_PRINCIPAL_BY_FONT) +
+      measureText(parsedPrincipal.type, DECK_PRINCIPAL_TYPE_FONT) +
+      measureText(parsedPrincipal.short, DECK_PRINCIPAL_NAME_FONT) +
+      DECK_PRINCIPAL_CHROME_PX +
+      DECK_CARD_HORIZONTAL_CHROME_PX;
+    maxRowWidthPx = Math.max(maxRowWidthPx, principalRowWidthPx);
+  }
+
   const metaSegments: string[] = [];
   if (card.logTimestamp) {
     metaSegments.push(`timestamp=${card.logTimestamp}`);
@@ -471,8 +481,7 @@ export function planExcerptDeckLayout(
   excerpts: readonly TimelineResolvedExcerptCard[],
   measureText: TextWidthMeasurer,
 ): ExcerptDeckLayoutPlan {
-  const visible = excerpts.slice(0, MAX_EXCERPT_DECK_CARDS);
-  if (visible.length === 0) {
+  if (excerpts.length === 0) {
     return {
       preset: ExcerptDeckGridPreset.EMPTY,
       columns: 0,
@@ -481,7 +490,7 @@ export function planExcerptDeckLayout(
   }
 
   let rawMaxCardWidthPx = MIN_DECK_CARD_WIDTH_PX;
-  for (const card of visible) {
+  for (const card of excerpts) {
     rawMaxCardWidthPx = Math.max(
       rawMaxCardWidthPx,
       measureExcerptCardUnclampedWidthPx(card, measureText),
@@ -495,7 +504,7 @@ export function planExcerptDeckLayout(
   let preset: ExcerptDeckGridPreset;
   let columns: number;
   let effectiveCardWidthPx = clampedMaxCardWidthPx;
-  switch (visible.length) {
+  switch (excerpts.length) {
     case 1:
       preset = ExcerptDeckGridPreset.COLS_1;
       columns = 1;
@@ -519,7 +528,7 @@ export function planExcerptDeckLayout(
       break;
     }
     default:
-      preset = ExcerptDeckGridPreset.GRID_3X2;
+      preset = ExcerptDeckGridPreset.GRID_3_COLS;
       columns = 3;
       break;
   }
@@ -562,6 +571,29 @@ export function estimateExcerptCardHeightPx(
   }
   visualLineCount = Math.max(1, visualLineCount);
 
+  let principalHeightPx = 0;
+  const trimmedPrincipal = card.principal?.trim() ?? '';
+  if (trimmedPrincipal !== '') {
+    const parsedPrincipal = parsePrincipal(trimmedPrincipal);
+    const principalPrefixWidthPx =
+      measureText('by', DECK_PRINCIPAL_BY_FONT) +
+      measureText(parsedPrincipal.type, DECK_PRINCIPAL_TYPE_FONT) +
+      DECK_PRINCIPAL_CHROME_PX +
+      DECK_CARD_HORIZONTAL_CHROME_PX;
+    const availablePrincipalNameWidthPx = Math.max(
+      80,
+      colWidthPx - principalPrefixWidthPx,
+    );
+    const principalRows = Math.max(
+      1,
+      Math.ceil(
+        measureText(parsedPrincipal.short, DECK_PRINCIPAL_NAME_FONT) /
+          availablePrincipalNameWidthPx,
+      ),
+    );
+    principalHeightPx = 4 + principalRows * 16;
+  }
+
   let noteHeightPx = 0;
   if (card.note) {
     const availableNoteTextWidthPx = Math.max(
@@ -578,7 +610,12 @@ export function estimateExcerptCardHeightPx(
   }
 
   return (
-    52 + (hasQueryMetadata ? 20 : 0) + visualLineCount * 20 + noteHeightPx + 16
+    52 +
+    principalHeightPx +
+    (hasQueryMetadata ? 20 : 0) +
+    visualLineCount * 20 +
+    noteHeightPx +
+    16
   );
 }
 
