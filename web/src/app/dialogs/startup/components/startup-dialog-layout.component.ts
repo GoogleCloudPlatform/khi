@@ -48,11 +48,20 @@ export class StartupDialogLayoutComponent {
   /** Whether the tasks are loading. */
   public readonly isLoading = input<boolean>(false);
 
+  /** Display name of the remote storage backend when remote import is enabled, or null when hidden. */
+  public readonly remoteStorageImportDisplayName = input<string | null>(null);
+
+  /** Display name of the remote storage backend when remote save is enabled, or null when hidden. */
+  public readonly remoteStorageSaveDisplayName = input<string | null>(null);
+
   /** Emitted when the user clicks the 'New Investigation' button. */
   public readonly newInvestigation = output<void>();
 
   /** Emitted when the user clicks the 'Open .khi file' button. */
   public readonly openKhiFile = output<void>();
+
+  /** Emitted when the user clicks the 'Open from <displayName>' button. */
+  public readonly openFromRemoteStorage = output<void>();
 
   /** Emitted when the user clicks the 'Start from Job Command' button. */
   public readonly startFromJobCommand = output<void>();
@@ -71,6 +80,9 @@ export class StartupDialogLayoutComponent {
 
   /** Emitted when an inspection result is downloaded. */
   public readonly downloadInspectionResult = output<string>();
+
+  /** Emitted when a completed inspection is saved to remote storage. */
+  public readonly saveInspectionToRemoteStorage = output<string>();
 
   /** Emitted when an inspection title is changed. */
   public readonly changeInspectionTitle = output<{

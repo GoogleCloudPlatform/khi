@@ -49,6 +49,16 @@
         Open .khi file
         <mat-icon>folder</mat-icon>
       </button>
+      @if (remoteStorageImportDisplayName(); as remoteName) {
+        <button
+          mat-stroked-button
+          class="open-remote-storage-button"
+          (click)="openFromRemoteStorage.emit()"
+        >
+          Open from {{ remoteName }}
+          <mat-icon>cloud_download</mat-icon>
+        </button>
+      }
       <p class="description">Import a previously exported inspection file.</p>
     </div>
   </div>

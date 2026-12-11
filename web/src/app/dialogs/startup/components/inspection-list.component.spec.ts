@@ -28,10 +28,12 @@ import { InspectionListItemComponent } from './inspection-list-item.component';
 })
 class MockInspectionListItemComponent {
   item = input.required<InspectionListItemViewModel>();
+  remoteStorageSaveDisplayName = input<string | null>(null);
   openInspectionResult = output<string>();
   openInspectionMetadata = output<string>();
   cancelInspection = output<string>();
   downloadInspectionResult = output<string>();
+  saveInspectionToRemoteStorage = output<string>();
   changeInspectionTitle = output<{ id: string; changeTo: string }>();
 }
 
@@ -189,5 +191,28 @@ describe('InspectionListComponent', () => {
     const request = { id: 'task-1', changeTo: 'New Title' };
     mockItemComponent.changeInspectionTitle.emit(request);
     expect(component.changeInspectionTitle.emit).toHaveBeenCalledWith(request);
+  });
+
+  // Verifies remoteStorageSaveDisplayName input and saveInspectionToRemoteStorage output propagate through InspectionListComponent.
+  it('propagates remoteStorageSaveDisplayName and saveInspectionToRemoteStorage to list items', () => {
+    const emittedIds: string[] = [];
+    component.saveInspectionToRemoteStorage.subscribe((id) =>
+      emittedIds.push(id),
+    );
+
+    fixture.componentRef.setInput(
+      'remoteStorageSaveDisplayName',
+      'Shared Archive',
+    );
+    fixture.detectChanges();
+    const mockItemComponent = fixture.debugElement.query(
+      By.css('khi-inspection-list-item'),
+    ).componentInstance as MockInspectionListItemComponent;
+    mockItemComponent.saveInspectionToRemoteStorage.emit('task-1');
+
+    expect(mockItemComponent.remoteStorageSaveDisplayName()).toBe(
+      'Shared Archive',
+    );
+    expect(emittedIds).toEqual(['task-1']);
   });
 });

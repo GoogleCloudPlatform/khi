@@ -143,4 +143,29 @@ describe('StartupSideMenuComponent', () => {
       'https://github.com/GoogleCloudPlatform/kubernetes-history-inspector#github',
     );
   });
+
+  // Verifies the remote storage import button is hidden when disabled and emits openFromRemoteStorage when enabled.
+  it('renders and triggers Open from <displayName> button only when remoteStorageImportDisplayName is provided', () => {
+    const initialBtn = fixture.debugElement.query(
+      By.css('.open-remote-storage-button'),
+    );
+    let emittedCount = 0;
+    component.openFromRemoteStorage.subscribe(() => emittedCount++);
+
+    fixture.componentRef.setInput(
+      'remoteStorageImportDisplayName',
+      'Shared Archive',
+    );
+    fixture.detectChanges();
+    const remoteBtn = fixture.debugElement.query(
+      By.css('.open-remote-storage-button'),
+    );
+    remoteBtn.nativeElement.click();
+
+    expect(initialBtn).toBeNull();
+    expect(remoteBtn.nativeElement.textContent).toContain(
+      'Open from Shared Archive',
+    );
+    expect(emittedCount).toBe(1);
+  });
 });

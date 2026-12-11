@@ -26,6 +26,7 @@ const meta: Meta<InspectionListItemComponent> = {
     openInspectionMetadata: { action: 'openInspectionMetadata' },
     cancelInspection: { action: 'cancelInspection' },
     downloadInspectionResult: { action: 'downloadInspectionResult' },
+    saveInspectionToRemoteStorage: { action: 'saveInspectionToRemoteStorage' },
     changeInspectionTitle: { action: 'changeInspectionTitle' },
   },
 };
@@ -89,6 +90,13 @@ export const Done: Story = {
       progresses: [],
       errors: [],
     },
+  },
+};
+
+export const DoneWithRemoteStorage: Story = {
+  args: {
+    ...Done.args,
+    remoteStorageSaveDisplayName: 'Shared Archive',
   },
 };
 

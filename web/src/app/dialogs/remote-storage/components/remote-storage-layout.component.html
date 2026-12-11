@@ -1,0 +1,377 @@
+<!--
+ Copyright 2026 Google LLC
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+
+<div class="dialog-header">
+  <h2 mat-dialog-title class="dialog-title">{{ dialogTitle() }}</h2>
+  @if (description()) {
+    <p class="dialog-subtitle">{{ description() }}</p>
+  }
+</div>
+
+<mat-dialog-content class="dialog-body">
+  @if (parameterFields().length > 0) {
+    <section class="parameter-bar" aria-label="Storage parameters">
+      <div class="parameter-fields">
+        @for (field of parameterFields(); track field.key) {
+          <div class="parameter-field">
+            <label class="parameter-label" [for]="'remote-param-' + field.key">
+              <span>{{ field.label }}</span>
+              @if (field.required) {
+                <span class="required-marker" aria-hidden="true">*</span>
+              }
+            </label>
+            <input
+              type="text"
+              class="text-input"
+              [class.input-invalid]="field.errorMessage !== null"
+              [id]="'remote-param-' + field.key"
+              [value]="field.value"
+              [placeholder]="field.placeholder"
+              [disabled]="isTransferring()"
+              [matTooltip]="field.description"
+              (input)="onParameterInput(field.key, $event)"
+              (keydown.enter)="applyParameters.emit()"
+            />
+            @if (field.errorMessage; as validationErr) {
+              <span class="field-error">{{ validationErr }}</span>
+            } @else if (field.description) {
+              <span class="field-hint">{{ field.description }}</span>
+            }
+          </div>
+        }
+      </div>
+      <div class="parameter-actions">
+        <button
+          type="button"
+          mat-stroked-button
+          class="apply-parameters-button"
+          [disabled]="isTransferring()"
+          (click)="applyParameters.emit()"
+        >
+          <mat-icon>refresh</mat-icon>
+          Apply
+        </button>
+      </div>
+    </section>
+  }
+
+  <div class="toolbar">
+    @if (supportsFolders() || breadcrumbs().length > 0) {
+      <nav class="breadcrumb-bar" aria-label="Folder breadcrumbs">
+        @for (
+          crumb of breadcrumbs();
+          track crumb.folderId;
+          let isLast = $last
+        ) {
+          @if (!$first) {
+            <mat-icon class="breadcrumb-separator">chevron_right</mat-icon>
+          }
+          @if (isLast) {
+            <span class="breadcrumb-current">{{ crumb.name }}</span>
+          } @else {
+            <button
+              type="button"
+              class="breadcrumb-link"
+              [disabled]="isTransferring()"
+              (click)="navigateToFolder.emit(crumb.folderId)"
+            >
+              {{ crumb.name }}
+            </button>
+          }
+        }
+        @if (currentFolderWebUrl(); as folderUrl) {
+          <a
+            mat-icon-button
+            class="external-folder-link"
+            [href]="folderUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            [matTooltip]="
+              'Open folder in ' + (displayName() || 'Remote Storage')
+            "
+          >
+            <mat-icon>open_in_new</mat-icon>
+          </a>
+        }
+      </nav>
+    }
+
+    <div class="search-bar">
+      <div class="search-input-wrapper">
+        <mat-icon class="search-icon">search</mat-icon>
+        <input
+          type="text"
+          class="search-input"
+          placeholder="Search folders and .khi files..."
+          aria-label="Search remote entries"
+          [(ngModel)]="searchQuery"
+          [disabled]="isTransferring()"
+          (keydown.enter)="searchSubmit.emit()"
+        />
+        @if (searchQuery()) {
+          <button
+            type="button"
+            mat-icon-button
+            class="clear-search-button"
+            aria-label="Clear search"
+            [disabled]="isTransferring()"
+            (click)="onClearSearch()"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        }
+      </div>
+      <button
+        type="button"
+        mat-stroked-button
+        class="search-submit-button"
+        [disabled]="isTransferring()"
+        (click)="searchSubmit.emit()"
+      >
+        Search
+      </button>
+    </div>
+  </div>
+
+  @if (outOfScopeMessage(); as scopeError) {
+    <div class="banner banner-warning out-of-scope-banner" role="alert">
+      <mat-icon class="banner-icon">warning</mat-icon>
+      <span class="banner-text">{{ scopeError }}</span>
+      <button
+        type="button"
+        mat-stroked-button
+        class="return-root-button"
+        [disabled]="isTransferring()"
+        (click)="returnToRoot.emit()"
+      >
+        <mat-icon>home</mat-icon>
+        Return to root folder
+      </button>
+    </div>
+  }
+
+  @if (errorMessage(); as err) {
+    <div class="banner banner-error error-banner" role="alert">
+      <mat-icon class="banner-icon">error</mat-icon>
+      <span class="banner-text">{{ err }}</span>
+    </div>
+  }
+
+  <div class="entry-list-container" role="listbox" aria-label="Remote entries">
+    @if (isLoadingList() && entries().length === 0) {
+      <div class="list-placeholder loading-state">
+        <mat-spinner diameter="32"></mat-spinner>
+        <span>Loading entries...</span>
+      </div>
+    } @else if (entries().length === 0) {
+      <div class="list-placeholder empty-state">
+        <mat-icon>folder</mat-icon>
+        <span>No folders or .khi files found.</span>
+      </div>
+    } @else {
+      <div class="entry-list">
+        @for (entry of entries(); track entry.id) {
+          <div
+            class="entry-row"
+            role="option"
+            tabindex="0"
+            [class.selected]="selectedEntryId() === entry.id"
+            [class.folder-row]="entry.kind === RemoteStorageEntryKind.FOLDER"
+            [attr.aria-selected]="selectedEntryId() === entry.id"
+            (click)="selectEntry.emit(entry)"
+            (dblclick)="entryDoubleClick.emit(entry)"
+            (keydown.enter)="entryDoubleClick.emit(entry)"
+            (keydown.space)="onEntrySpaceKey(entry, $event)"
+          >
+            <mat-icon class="entry-icon">
+              {{
+                entry.kind === RemoteStorageEntryKind.FOLDER
+                  ? "folder"
+                  : "description"
+              }}
+            </mat-icon>
+            <span class="entry-name" [title]="entry.name">{{
+              entry.name
+            }}</span>
+            <span class="entry-meta">
+              @if (entry.kind === RemoteStorageEntryKind.FOLDER) {
+                <span class="entry-kind-label">Folder</span>
+                <button
+                  type="button"
+                  mat-icon-button
+                  class="folder-open-button"
+                  aria-label="Open folder"
+                  matTooltip="Open folder"
+                  [disabled]="isTransferring()"
+                  (click)="onFolderOpenClick(entry, $event)"
+                >
+                  <mat-icon>chevron_right</mat-icon>
+                </button>
+              } @else {
+                @if (formatSize(entry.sizeBytes); as sizeLabel) {
+                  <span class="entry-size">{{ sizeLabel }}</span>
+                }
+                @if (formatModifiedTime(entry.modifiedTimeMs); as timeLabel) {
+                  <span class="entry-modified">{{ timeLabel }}</span>
+                }
+              }
+            </span>
+          </div>
+        }
+      </div>
+
+      @if (hasMoreEntries()) {
+        <div class="pagination-bar">
+          <button
+            type="button"
+            mat-stroked-button
+            class="load-more-button"
+            [disabled]="isLoadingList() || isTransferring()"
+            (click)="loadMore.emit()"
+          >
+            @if (isLoadingList()) {
+              Loading...
+            } @else {
+              Load more
+            }
+          </button>
+        </div>
+      }
+    }
+  </div>
+
+  @if (mode() === RemoteStorageDialogMode.Save) {
+    <div class="save-filename-bar">
+      <label class="save-filename-label" for="remote-save-filename">
+        File name
+      </label>
+      <input
+        id="remote-save-filename"
+        type="text"
+        class="text-input save-filename-input"
+        placeholder="inspection.khi"
+        [(ngModel)]="fileName"
+        [disabled]="isTransferring()"
+        (keydown.enter)="confirmPrimaryAction.emit()"
+      />
+      @if (currentFolderName()) {
+        <span class="save-destination-hint">
+          Destination: {{ currentFolderName() }}
+        </span>
+      }
+    </div>
+  }
+
+  @if (conflictPrompt(); as conflict) {
+    <div class="conflict-prompt" role="alert">
+      <div class="conflict-header">
+        <mat-icon class="banner-icon">warning</mat-icon>
+        <div class="conflict-copy">
+          <p class="conflict-title">
+            File already exists: {{ conflict.fileName }}
+          </p>
+          <p class="conflict-message">{{ conflict.message }}</p>
+        </div>
+      </div>
+      <div class="conflict-actions">
+        @if (conflict.supportsOverwrite) {
+          <button
+            type="button"
+            mat-flat-button
+            color="warn"
+            class="conflict-overwrite-button"
+            [disabled]="isTransferring()"
+            (click)="resolveConflict.emit(RemoteSaveConflictPolicy.OVERWRITE)"
+          >
+            Overwrite
+          </button>
+        }
+        <button
+          type="button"
+          mat-stroked-button
+          class="conflict-rename-button"
+          [disabled]="isTransferring()"
+          (click)="resolveConflict.emit(RemoteSaveConflictPolicy.RENAME)"
+        >
+          Save with new name
+        </button>
+        <button
+          type="button"
+          mat-button
+          class="conflict-cancel-button"
+          [disabled]="isTransferring()"
+          (click)="dismissConflict.emit()"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  }
+
+  @if (isTransferring()) {
+    <div class="transfer-progress-bar" role="status">
+      <div class="transfer-progress-info">
+        <div class="transfer-progress-header">
+          <span class="transfer-message">
+            {{ transferState().message || "Transferring..." }}
+          </span>
+          <span class="transfer-stats">
+            @if (transferByteSummary(); as byteSummary) {
+              <span>{{ byteSummary }}</span>
+            }
+            @if (transferProgressMode() === "determinate") {
+              <span>{{ transferState().progressPercentage.toFixed(0) }}%</span>
+            }
+          </span>
+        </div>
+        <mat-progress-bar
+          [mode]="transferProgressMode()"
+          [value]="transferState().progressPercentage"
+        ></mat-progress-bar>
+      </div>
+      <button
+        type="button"
+        mat-stroked-button
+        color="warn"
+        class="cancel-transfer-button"
+        (click)="cancelTransfer.emit()"
+      >
+        Cancel
+      </button>
+    </div>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end" class="dialog-actions">
+  <button
+    type="button"
+    mat-button
+    class="close-dialog-button"
+    (click)="closeDialog.emit()"
+  >
+    Close
+  </button>
+  <button
+    type="button"
+    mat-flat-button
+    color="primary"
+    class="primary-action-button"
+    [disabled]="isPrimaryActionDisabled()"
+    (click)="confirmPrimaryAction.emit()"
+  >
+    {{ primaryActionLabel() }}
+  </button>
+</mat-dialog-actions>

@@ -14,7 +14,13 @@
  * limitations under the License.
  */
 
-import { Component, inject, computed, InjectionToken } from '@angular/core';
+import {
+  Component,
+  inject,
+  computed,
+  InjectionToken,
+  OnInit,
+} from '@angular/core';
 import {
   MatDialog,
   MatDialogRef,
@@ -28,6 +34,9 @@ import { openNewInspectionDialog } from 'src/app/dialogs/new-inspection/new-insp
 import { NewInspectionDialogData } from 'src/app/dialogs/new-inspection/types/new-inspection.types';
 import { hasDryRunErrors } from 'src/app/dialogs/new-inspection/utils/new-inspection.utils';
 import { openJobCommandInputDialog } from '../job-command-input/job-command-input-smart.component';
+import { openRemoteStorageDialog } from 'src/app/dialogs/remote-storage/remote-storage-smart.component';
+import { RemoteStorageDialogMode } from 'src/app/dialogs/remote-storage/types/remote-storage-dialog.types';
+import { RemoteStorageClientService } from 'src/app/services/api/remote-storage-client.service';
 import {
   EXTENSION_STORE,
   ExtensionStore,
@@ -69,7 +78,7 @@ import { convertProtoListItemToInspectionMetadata } from 'src/app/services/api/i
   styleUrls: ['./startup-smart.component.scss'],
   host: { style: 'display: contents;' },
 })
-export class StartupDialogSmartComponent {
+export class StartupDialogSmartComponent implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly dialogRef = inject<MatDialogRef<void>>(MatDialogRef);
   private readonly backendAPI = inject<BackendAPI>(BACKEND_API);
@@ -79,6 +88,7 @@ export class StartupDialogSmartComponent {
     PROGRESS_DIALOG_STATUS_UPDATOR,
   );
   private readonly extension = inject<ExtensionStore>(EXTENSION_STORE);
+  private readonly remoteStorageClient = inject(RemoteStorageClientService);
 
   /**
    * The interval to refresh the start time of each tasks written as `xx seconds ago`.
@@ -96,6 +106,29 @@ export class StartupDialogSmartComponent {
       this.backendSync.connectionStatus() ===
         BackendConnectionStatus.Connecting && this.inspections().length === 0,
   );
+
+  /** Remote storage display name when importing from remote storage is enabled, or null otherwise. */
+  protected readonly remoteStorageImportDisplayName = computed(() =>
+    this.remoteStorageClient.enabled() &&
+    this.remoteStorageClient.capabilities().canImport
+      ? this.remoteStorageClient.displayName() || 'Remote Storage'
+      : null,
+  );
+
+  /** Remote storage display name when saving to remote storage is enabled, or null otherwise. */
+  protected readonly remoteStorageSaveDisplayName = computed(() =>
+    this.remoteStorageClient.enabled() &&
+    this.remoteStorageClient.capabilities().canSave
+      ? this.remoteStorageClient.displayName() || 'Remote Storage'
+      : null,
+  );
+
+  /**
+   * Loads remote storage backend capabilities when the startup dialog initializes.
+   */
+  public ngOnInit(): void {
+    void this.remoteStorageClient.loadInfo();
+  }
 
   private readonly ticker = toSignal(inject(STARTUP_TIME_REFRESH_OBSERVABLE));
 
@@ -207,6 +240,34 @@ export class StartupDialogSmartComponent {
 
   protected openKhiFile() {
     this.loader.uploadFromFile();
+  }
+
+  /**
+   * Opens the Remote Storage dialog in Open mode and loads the imported inspection upon completion.
+   */
+  protected async openFromRemoteStorage(): Promise<void> {
+    const dialogRef = openRemoteStorageDialog(this.dialog, {
+      mode: RemoteStorageDialogMode.Open,
+    });
+    const result = await firstValueFrom(dialogRef.afterClosed());
+    if (result?.mode === RemoteStorageDialogMode.Open) {
+      void this.loader.loadInspectionDataFromBackend(result.inspectionId);
+      this.dialogRef.close();
+    }
+  }
+
+  /**
+   * Opens the Remote Storage dialog in Save mode for the selected completed inspection.
+   */
+  protected saveInspectionToRemoteStorage(id: string): void {
+    const item = this.inspections().find((insp) => insp.id === id);
+    const defaultFileName =
+      item?.header?.suggestedFilename || item?.header?.inspectionName || id;
+    openRemoteStorageDialog(this.dialog, {
+      mode: RemoteStorageDialogMode.Save,
+      inspectionId: id,
+      defaultFileName,
+    });
   }
 
   protected cancelTask(id: string) {

@@ -18,11 +18,13 @@
   <khi-inspection-list
     [items]="items()"
     [isLoading]="isLoading()"
+    [remoteStorageSaveDisplayName]="remoteStorageSaveDisplayName()"
     (openInspectionResult)="openInspectionResult.emit($event)"
     (openInspectionMetadata)="openInspectionMetadata.emit($event)"
     (openInspectionRunTaskGraph)="openInspectionRunTaskGraph.emit($event)"
     (cancelInspection)="cancelInspection.emit($event)"
     (downloadInspectionResult)="downloadInspectionResult.emit($event)"
+    (saveInspectionToRemoteStorage)="saveInspectionToRemoteStorage.emit($event)"
     (changeInspectionTitle)="changeInspectionTitle.emit($event)"
     (createNewInspection)="createNewInspection.emit()"
   >

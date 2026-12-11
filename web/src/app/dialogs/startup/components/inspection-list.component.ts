@@ -48,6 +48,9 @@ export class InspectionListComponent {
   /** Whether the list is loading. */
   public readonly isLoading = input<boolean>(false);
 
+  /** Display name of the remote storage backend when remote save is enabled, or null when hidden. */
+  public readonly remoteStorageSaveDisplayName = input<string | null>(null);
+
   /** Emits when the user clicks to create a new inspection from the empty state. */
   public readonly createNewInspection = output<void>();
 
@@ -65,6 +68,9 @@ export class InspectionListComponent {
 
   /** Emits the ID of the inspection to download the result for. */
   public readonly downloadInspectionResult = output<string>();
+
+  /** Emits the ID of the completed inspection to save to remote storage. */
+  public readonly saveInspectionToRemoteStorage = output<string>();
 
   /** Emits the ID and the new title when an inspection title is changed. */
   public readonly changeInspectionTitle =

@@ -377,9 +377,9 @@ $chip-cancelled-dot: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 500);
 
   .primary-buttons {
     grid-area: left;
-    display: grid;
-    grid-auto-flow: column;
-    gap: 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
   }
 
   .misc-buttons {
