@@ -23,6 +23,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
+// TestSliceUnifiedDiff verifies JSONPath diff slicing includes ancestor headers, filter context lines, and replacement pairing without truncation.
 func TestSliceUnifiedDiff(t *testing.T) {
 	oldNodeManifest := `apiVersion: v1
 kind: Node
@@ -131,12 +132,12 @@ subsets:
 		opts              DiffSliceOptions
 		want              *DiffSliceResult
 	}{
+		// Retains shared status and conditions ancestors once across two disjoint condition subtrees while preserving omitted gap labels.
 		{
 			name:    "slices two disjoint condition subtrees via JSONPath filter preserving paired deletions and unchanged vs diff gaps",
 			oldText: oldNodeManifest,
 			newText: newNodeManifest,
 			opts: DiffSliceOptions{
-				MaxLines: 16,
 				Paths: []string{
 					"$.status.conditions[?(@.type=='MemoryPressure')]",
 					"$.status.conditions[?(@.type=='Ready')]",
@@ -146,6 +147,9 @@ subsets:
 				Changes:        workbench.LineChangeCount{Added: 4, Deleted: 4},
 				TotalDiffLines: 23,
 				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, OldLineNum: 9, NewLineNum: 9, Text: "status:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, OldLineNum: 10, NewLineNum: 10, Text: "  conditions:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 unchanged lines omitted"},
 					{Kind: ExcerptLineKindContext, OldLineNum: 14, NewLineNum: 14, Text: `  - lastTransitionTime: "09:00:00Z"`},
 					{Kind: ExcerptLineKindContext, OldLineNum: 15, NewLineNum: 15, Text: "    message: sufficient memory"},
 					{Kind: ExcerptLineKindContext, OldLineNum: 16, NewLineNum: 16, Text: "    reason: KubeletHasSufficientMem"},
@@ -181,6 +185,7 @@ subsets:
 				},
 			},
 		},
+		// Includes spec, status, conditions, sequence item start, and trailing type filter context while suppressing omitted bands between leading ancestors.
 		{
 			name:    "combines unchanged spec field and changed status field in a single diff card",
 			oldText: oldNodeManifest,
@@ -195,6 +200,7 @@ subsets:
 				Changes:        workbench.LineChangeCount{Added: 4, Deleted: 4},
 				TotalDiffLines: 23,
 				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, OldLineNum: 5, NewLineNum: 5, Text: "spec:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						OldLineNum: 6,
@@ -205,9 +211,10 @@ subsets:
 							{Text: "podCIDR: 10.0.0.0/24", Matched: true},
 						},
 					},
-					{Kind: ExcerptLineKindOmitted, Omitted: 7, Text: "7 unchanged lines omitted"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 8, Text: "8 diff lines omitted"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 7, Text: "7 unchanged lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 unchanged lines omitted"},
+					{Kind: ExcerptLineKindContext, OldLineNum: 9, NewLineNum: 9, Text: "status:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, OldLineNum: 10, NewLineNum: 10, Text: "  conditions:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, OldLineNum: 27, NewLineNum: 27, Text: "  - readyHeader: node-ready", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 28,
@@ -226,10 +233,13 @@ subsets:
 							{Text: "reason: KubeletNotReady", Matched: true},
 						},
 					},
-					{Kind: ExcerptLineKindOmitted, Omitted: 10, Text: "10 diff lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
+					{Kind: ExcerptLineKindContext, OldLineNum: 30, NewLineNum: 30, Text: "    type: Ready", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 diff lines omitted"},
 				},
 			},
 		},
+		// Retains spec ancestor above paired deletion and addition while folding unselected sibling changes inside the replacement block.
 		{
 			name: "keeps paired deletion and addition adjacent inside a multi-line replacement block",
 			oldText: `spec:
@@ -249,7 +259,8 @@ subsets:
 				Changes:        workbench.LineChangeCount{Added: 3, Deleted: 3},
 				TotalDiffLines: 7,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 diff lines omitted"},
+					{Kind: ExcerptLineKindContext, OldLineNum: 1, NewLineNum: 1, Text: "spec:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 					{
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 3,
@@ -272,6 +283,7 @@ subsets:
 				},
 			},
 		},
+		// Includes added ancestor headers for nested sequence and mapping paths on an initial revision.
 		{
 			name:              "initial revision slices multiple JSONPath subtrees across full added manifest",
 			oldText:           "ignored",
@@ -287,7 +299,11 @@ subsets:
 				Changes:        workbench.LineChangeCount{Added: 15},
 				TotalDiffLines: 15,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 8, Text: "8 diff lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 diff lines omitted"},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 5, Text: "subsets:", Ancestor: true},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 6, Text: "- addresses:", Ancestor: true},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 7, Text: "  - ip: 10.0.1.5", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 diff line omitted"},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 9,
@@ -313,6 +329,7 @@ subsets:
 				},
 			},
 		},
+		// Retains spec ancestor above multiple grouped replacement pairs while folding unselected changes between pairs.
 		{
 			name: "groups multiple selected replacement pairs while folding interior unselected changes",
 			oldText: `spec:
@@ -336,7 +353,8 @@ subsets:
 				Changes:        workbench.LineChangeCount{Added: 5, Deleted: 5},
 				TotalDiffLines: 11,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 diff lines omitted"},
+					{Kind: ExcerptLineKindContext, OldLineNum: 1, NewLineNum: 1, Text: "spec:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 					{
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 3,
@@ -393,6 +411,7 @@ subsets:
 	}
 }
 
+// TestSliceUnifiedDiff_GapAndBoundarySlices verifies ancestor retention and gap omission behavior across one-sided matches, swapped lists, middle hunks, and pure deletions.
 func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -401,6 +420,7 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 		opts    DiffSliceOptions
 		want    *DiffSliceResult
 	}{
+		// Retains the deleted oldOnly ancestor above the matched equal child when the path only exists in the old document.
 		{
 			name: "selects equal context line when path matches only old document and uses old highlight",
 			oldText: `oldOnly:
@@ -416,7 +436,8 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 				Changes:        workbench.LineChangeCount{Added: 1, Deleted: 1},
 				TotalDiffLines: 3,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
+					{Kind: ExcerptLineKindDeleted, OldLineNum: 1, Text: "oldOnly:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 diff line omitted"},
 					{
 						Kind:       ExcerptLineKindContext,
 						OldLineNum: 2,
@@ -430,6 +451,7 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 				},
 			},
 		},
+		// Retains the added newOnly ancestor above the matched equal child when the path only exists in the new document.
 		{
 			name: "selects equal context line when path matches only new document",
 			oldText: `oldOnly:
@@ -445,7 +467,8 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 				Changes:        workbench.LineChangeCount{Added: 1, Deleted: 1},
 				TotalDiffLines: 3,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 diff line omitted"},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 1, Text: "newOnly:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						OldLineNum: 2,
@@ -459,6 +482,7 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 				},
 			},
 		},
+		// Retains the items ancestor above the deleted item while excluding equal lines misaligned across swapped indices.
 		{
 			name: "excludes equal line aligned across swapped list indices unless selected in both",
 			oldText: `items:
@@ -476,6 +500,7 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 				Changes:        workbench.LineChangeCount{Added: 1, Deleted: 1},
 				TotalDiffLines: 4,
 				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, OldLineNum: 1, NewLineNum: 1, Text: "items:", Ancestor: true},
 					{Kind: ExcerptLineKindDeleted, OldLineNum: 2, Text: "- k: first"},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 				},
@@ -546,6 +571,7 @@ s: 19
 				},
 			},
 		},
+		// Retains the spec ancestor with an unchanged gap above a pure deletion at the end of the diff.
 		{
 			name: "slices pure deletion block at end of diff",
 			oldText: `metadata:
@@ -566,6 +592,8 @@ spec:
 				Changes:        workbench.LineChangeCount{Deleted: 1},
 				TotalDiffLines: 4,
 				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, OldLineNum: 3, NewLineNum: 3, Text: "spec:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 unchanged line omitted"},
 					{
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 5,
@@ -597,6 +625,54 @@ b: 20
 					{Kind: ExcerptLineKindDeleted, OldLineNum: 2, Text: "b: 2", Parts: []LinePart{{Text: "b: 2", Matched: true}}},
 					{Kind: ExcerptLineKindAdded, NewLineNum: 1, Text: "a: 10", Parts: []LinePart{{Text: "a: 10", Matched: true}}},
 					{Kind: ExcerptLineKindAdded, NewLineNum: 2, Text: "b: 20", Parts: []LinePart{{Text: "b: 20", Matched: true}}},
+				},
+			},
+		},
+		// Pairs both a changed sequence-item header ancestor and a changed selected field while folding an unselected sibling change in between.
+		{
+			name: "pairs changed sequence-item ancestor and selected field across an unselected sibling diff",
+			oldText: `conditions:
+- message: old-msg
+  other: old-other
+  status: "False"
+  type: Ready
+`,
+			newText: `conditions:
+- message: new-msg
+  other: new-other
+  status: "True"
+  type: Ready
+`,
+			opts: DiffSliceOptions{
+				Paths: []string{"$.conditions[?(@.type=='Ready')].status"},
+			},
+			want: &DiffSliceResult{
+				Changes:        workbench.LineChangeCount{Added: 3, Deleted: 3},
+				TotalDiffLines: 8,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, OldLineNum: 1, NewLineNum: 1, Text: "conditions:", Ancestor: true},
+					{Kind: ExcerptLineKindDeleted, OldLineNum: 2, Text: "- message: old-msg", Ancestor: true},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 2, Text: "- message: new-msg", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
+					{
+						Kind:       ExcerptLineKindDeleted,
+						OldLineNum: 4,
+						Text:       `  status: "False"`,
+						Parts: []LinePart{
+							{Text: "  "},
+							{Text: `status: "False"`, Matched: true},
+						},
+					},
+					{
+						Kind:       ExcerptLineKindAdded,
+						NewLineNum: 4,
+						Text:       `  status: "True"`,
+						Parts: []LinePart{
+							{Text: "  "},
+							{Text: `status: "True"`, Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindContext, OldLineNum: 5, NewLineNum: 5, Text: "  type: Ready", Ancestor: true},
 				},
 			},
 		},

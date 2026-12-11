@@ -139,6 +139,7 @@
                       ? 'line-' + line.kind
                       : 'line-' + card.kind
                   "
+                  [class.is-ancestor]="line.isAncestor"
                 >
                   @if (card.kind === TimelineExcerptKind.DIFF) {
                     <span class="line-num old-num">{{ line.gutterOld }}</span>

@@ -26,8 +26,6 @@ import (
 type ManifestSliceOptions struct {
 	// Paths specifies non-empty JSONPath selectors evaluated against the resource manifest.
 	Paths []string
-	// MaxLines caps the total number of manifest lines returned across all selected paths.
-	MaxLines int
 }
 
 // ManifestSliceResult holds the sliced lines and total line count for a resource manifest.
@@ -76,9 +74,8 @@ func SliceResourceManifest(
 	}, nil
 }
 
-// SliceManifestBody slices a managedFields-stripped YAML manifest using explicit JSONPath selectors and context folding.
+// SliceManifestBody slices a managedFields-stripped YAML manifest using explicit JSONPath selectors with ancestor context and folding.
 func SliceManifestBody(yamlBody string, opts ManifestSliceOptions) (*ManifestSliceResult, error) {
-	maxLines := normalizeMaxLines(opts.MaxLines)
 	compiledPaths, err := compileJSONPaths(opts.Paths)
 	if err != nil {
 		return nil, err
@@ -97,8 +94,8 @@ func SliceManifestBody(yamlBody string, opts ManifestSliceOptions) (*ManifestSli
 		}
 	}
 
+	roles := make([]sliceLineRole, totalLines)
 	matchSpansByLine := make(map[int][]byteSpan)
-	var rawIntervals []lineInterval
 
 	for _, p := range compiledPaths {
 		selections := evalCompiledJSONPath(doc, p)
@@ -113,22 +110,12 @@ func SliceManifestBody(yamlBody string, opts ManifestSliceOptions) (*ManifestSli
 				Preview:       buildManifestPreview(doc.lines),
 			}
 		}
-		for _, sel := range selections {
-			rawIntervals = append(rawIntervals, lineInterval{
-				start: sel.startLine - 1,
-				end:   sel.endLine,
-			})
-			if sel.highlightLine != 0 {
-				lineIdx := sel.highlightLine - 1
-				matchSpansByLine[lineIdx] = append(matchSpansByLine[lineIdx], sel.highlightSpan)
-			}
-		}
+		applySelectionsToRoles(roles, selections, matchSpansByLine)
 	}
 
-	merged := capIntervals(mergeIntervals(rawIntervals), maxLines)
 	return &ManifestSliceResult{
 		TotalLines: totalLines,
-		Lines:      renderLogIntervals(doc.lines, merged, matchSpansByLine, ""),
+		Lines:      renderBodyLines(doc.lines, roles, matchSpansByLine, ""),
 	}, nil
 }
 

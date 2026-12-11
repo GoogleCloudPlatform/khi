@@ -16,61 +16,94 @@ package scene
 
 import "github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 
-func buildSelectedLineBitmap(totalLines int, sels []yamlLineSelection, highlights map[int][]byteSpan) []bool {
+func buildSelectedLineRoles(totalLines int, sels []yamlLineSelection, highlights map[int][]byteSpan) []sliceLineRole {
 	if len(sels) == 0 {
 		return nil
 	}
-	selected := make([]bool, totalLines)
+	roles := make([]sliceLineRole, totalLines)
+	applySelectionsToRoles(roles, sels, highlights)
+	return roles
+}
+
+func applySelectionsToRoles(roles []sliceLineRole, sels []yamlLineSelection, highlights map[int][]byteSpan) {
 	for _, s := range sels {
-		lo := clampInt(s.startLine-1, 0, totalLines-1)
-		hi := clampInt(s.endLine-1, lo, totalLines-1)
-		for line := lo; line <= hi; line++ {
-			selected[line] = true
-		}
-		if s.highlightLine != 0 {
-			hlIdx := s.highlightLine - 1
-			highlights[hlIdx] = append(highlights[hlIdx], s.highlightSpan)
-		}
+		applySingleSelectionToRoles(roles, s, highlights)
 	}
-	return selected
 }
 
-func markMatchingDiffOps(ops []workbench.DiffOp, oldLineSet, newLineSet, selectedOp []bool) {
+func applySingleSelectionToRoles(roles []sliceLineRole, s yamlLineSelection, highlights map[int][]byteSpan) {
+	totalLines := len(roles)
+	lo := clampInt(s.startLine-1, 0, totalLines-1)
+	hi := clampInt(s.endLine-1, lo, totalLines-1)
+	for line := lo; line <= hi; line++ {
+		roles[line] = lineRoleSelected
+	}
+	markAncestorRoleLines(roles, s.leadingAncestorLines, lineRoleLeadingAncestor)
+	markAncestorRoleLines(roles, s.trailingAncestorLines, lineRoleTrailingAncestor)
+	if s.highlightLine != 0 {
+		hlIdx := s.highlightLine - 1
+		highlights[hlIdx] = append(highlights[hlIdx], s.highlightSpan)
+	}
+}
+
+func markAncestorRoleLines(roles []sliceLineRole, lines []int, role sliceLineRole) {
+	for _, line := range lines {
+		roles[line-1] = max(roles[line-1], role)
+	}
+}
+
+func markMatchingDiffOps(ops []workbench.DiffOp, oldRoles, newRoles, opRoles []sliceLineRole) {
 	for i, op := range ops {
-		if isDiffOpSelected(op, oldLineSet, newLineSet) {
-			selectedOp[i] = true
+		if role := diffOpRole(op, oldRoles, newRoles); role != lineRoleNone {
+			opRoles[i] = max(opRoles[i], role)
 		}
 	}
 }
 
-func isDiffOpSelected(op workbench.DiffOp, oldLineSet, newLineSet []bool) bool {
+func diffOpRole(op workbench.DiffOp, oldRoles, newRoles []sliceLineRole) sliceLineRole {
 	switch op.Kind {
 	case workbench.DiffOpDelete:
-		return len(oldLineSet) > 0 && oldLineSet[op.OldPos]
+		return roleAtLine(oldRoles, op.OldPos)
 	case workbench.DiffOpInsert:
-		return len(newLineSet) > 0 && newLineSet[op.NewPos]
+		return roleAtLine(newRoles, op.NewPos)
 	default:
-		if len(oldLineSet) > 0 && len(newLineSet) > 0 {
-			return oldLineSet[op.OldPos] && newLineSet[op.NewPos]
-		}
-		if len(newLineSet) > 0 {
-			return newLineSet[op.NewPos]
-		}
-		return oldLineSet[op.OldPos]
+		return equalDiffOpRole(oldRoles, newRoles, op.OldPos, op.NewPos)
 	}
 }
 
-// groupSelectedReplacementPairs keeps paired selected '-' and '+' sub-runs adjacent within multi-line replacement blocks
+func roleAtLine(roles []sliceLineRole, pos int) sliceLineRole {
+	if len(roles) == 0 {
+		return lineRoleNone
+	}
+	return roles[pos]
+}
+
+func equalDiffOpRole(oldRoles, newRoles []sliceLineRole, oldPos, newPos int) sliceLineRole {
+	if len(oldRoles) == 0 {
+		return roleAtLine(newRoles, newPos)
+	}
+	if len(newRoles) == 0 {
+		return oldRoles[oldPos]
+	}
+	oldRole := oldRoles[oldPos]
+	newRole := newRoles[newPos]
+	if oldRole == lineRoleNone || newRole == lineRoleNone {
+		return lineRoleNone
+	}
+	return max(oldRole, newRole)
+}
+
+// groupSelectedReplacementPairs keeps paired retained '-' and '+' sub-runs adjacent within multi-line replacement blocks
 // so unselected sibling changes in the same block fold into leading/interior/trailing omitted counts rather than splitting '-/+'.
-func groupSelectedReplacementPairs(ops []workbench.DiffOp, selected []bool) ([]workbench.DiffOp, []bool) {
+func groupSelectedReplacementPairs(ops []workbench.DiffOp, roles []sliceLineRole) ([]workbench.DiffOp, []sliceLineRole) {
 	outOps := make([]workbench.DiffOp, 0, len(ops))
-	outSel := make([]bool, 0, len(selected))
+	outRoles := make([]sliceLineRole, 0, len(roles))
 
 	i := 0
 	for i < len(ops) {
 		if ops[i].Kind != workbench.DiffOpDelete {
 			outOps = append(outOps, ops[i])
-			outSel = append(outSel, selected[i])
+			outRoles = append(outRoles, roles[i])
 			i++
 			continue
 		}
@@ -84,29 +117,29 @@ func groupSelectedReplacementPairs(ops []workbench.DiffOp, selected []bool) ([]w
 		}
 		if insStart == i {
 			outOps = append(outOps, ops[delStart:i]...)
-			outSel = append(outSel, selected[delStart:i]...)
+			outRoles = append(outRoles, roles[delStart:i]...)
 			continue
 		}
-		groupedOps, groupedSel := reorderReplacementBlock(ops[delStart:i], selected[delStart:i], insStart-delStart)
+		groupedOps, groupedRoles := reorderReplacementBlock(ops[delStart:i], roles[delStart:i], insStart-delStart)
 		outOps = append(outOps, groupedOps...)
-		outSel = append(outSel, groupedSel...)
+		outRoles = append(outRoles, groupedRoles...)
 	}
 
-	return outOps, outSel
+	return outOps, outRoles
 }
 
-func reorderReplacementBlock(blockOps []workbench.DiffOp, blockSel []bool, delCount int) ([]workbench.DiffOp, []bool) {
-	delRuns := collectSelectedRuns(blockSel, 0, delCount)
-	insRuns := collectSelectedRuns(blockSel, delCount, len(blockOps))
+func reorderReplacementBlock(blockOps []workbench.DiffOp, blockRoles []sliceLineRole, delCount int) ([]workbench.DiffOp, []sliceLineRole) {
+	delRuns := collectSelectedRuns(blockRoles, 0, delCount)
+	insRuns := collectSelectedRuns(blockRoles, delCount, len(blockOps))
 	if len(delRuns) == 0 || len(delRuns) != len(insRuns) {
-		return blockOps, blockSel
+		return blockOps, blockRoles
 	}
 
 	outOps := make([]workbench.DiffOp, 0, len(blockOps))
-	outSel := make([]bool, 0, len(blockSel))
+	outRoles := make([]sliceLineRole, 0, len(blockRoles))
 	appendSlice := func(lo, hi int) {
 		outOps = append(outOps, blockOps[lo:hi]...)
-		outSel = append(outSel, blockSel[lo:hi]...)
+		outRoles = append(outRoles, blockRoles[lo:hi]...)
 	}
 
 	// Leading unselected '-' and '+' ops before the first selected pair.
@@ -127,14 +160,14 @@ func reorderReplacementBlock(blockOps []workbench.DiffOp, blockSel []bool, delCo
 	lastK := len(delRuns) - 1
 	appendSlice(delRuns[lastK].end, delCount)
 	appendSlice(insRuns[lastK].end, len(blockOps))
-	return outOps, outSel
+	return outOps, outRoles
 }
 
-func collectSelectedRuns(selected []bool, lo, hi int) []lineInterval {
+func collectSelectedRuns(roles []sliceLineRole, lo, hi int) []lineInterval {
 	var runs []lineInterval
 	runStart := -1
 	for i := lo; i < hi; i++ {
-		if selected[i] {
+		if roles[i] != lineRoleNone {
 			if runStart < 0 {
 				runStart = i
 			}

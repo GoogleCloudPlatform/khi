@@ -30,8 +30,6 @@ type LogSliceOptions struct {
 	Windows []SliceWindow
 	// IncludeSummary controls whether the parser-distilled summary line is prepended when Windows is non-empty.
 	IncludeSummary *bool
-	// MaxLines caps the total number of body lines returned across all windows.
-	MaxLines int
 }
 
 // LogSliceResult holds the sliced lines and total expanded line count for a log entry.
@@ -66,7 +64,11 @@ type logSlicer struct {
 	expanded         []string
 	rawToExpStart    []int
 	rawToExpEnd      []int
+	expToRawLine     []int
 	parsedDoc        *indexedYAMLDocument
+	docParsed        bool
+	docErr           error
+	roles            []sliceLineRole
 	matchSpansByLine map[int][]byteSpan
 }
 
@@ -91,9 +93,8 @@ func SliceLogDetail(wb *workbench.Workbench, logID uint32, opts LogSliceOptions)
 	}, nil
 }
 
-// SliceLogBody expands multiline string scalars in yamlBody and slices matching JSONPath and/or query windows with context folding.
+// SliceLogBody expands multiline string scalars in yamlBody and slices matching JSONPath and/or query windows with ancestor context and folding.
 func SliceLogBody(yamlBody, summary string, opts LogSliceOptions) (*LogSliceResult, error) {
-	maxLines := normalizeMaxLines(opts.MaxLines)
 	includeSummary := opts.IncludeSummary == nil || *opts.IncludeSummary
 	windows, err := compileSliceWindows(opts.Windows)
 	if err != nil {
@@ -121,56 +122,62 @@ func SliceLogBody(yamlBody, summary string, opts LogSliceOptions) (*LogSliceResu
 		expanded:         expanded,
 		rawToExpStart:    rawToExpStart,
 		rawToExpEnd:      rawToExpEnd,
+		expToRawLine:     buildExpandedToRawLineMap(totalLines, rawToExpStart, rawToExpEnd),
+		roles:            make([]sliceLineRole, totalLines),
 		matchSpansByLine: make(map[int][]byteSpan),
 	}
-	var rawIntervals []lineInterval
 	for _, w := range windows {
-		ivs, err := slicer.sliceWindow(w)
-		if err != nil {
+		if err := slicer.applyWindow(w); err != nil {
 			return nil, err
 		}
-		rawIntervals = append(rawIntervals, ivs...)
 	}
 
 	prependedSummary := ""
 	if includeSummary && summary != "" {
 		prependedSummary = summary
 	}
-	merged := capIntervals(mergeIntervals(rawIntervals), maxLines)
 	return &LogSliceResult{
 		TotalLines: totalLines,
-		Lines:      renderLogIntervals(expanded, merged, slicer.matchSpansByLine, prependedSummary),
+		Lines:      renderBodyLines(expanded, slicer.roles, slicer.matchSpansByLine, prependedSummary),
 	}, nil
 }
 
 func (s *logSlicer) doc() (*indexedYAMLDocument, error) {
-	if s.parsedDoc != nil {
-		return s.parsedDoc, nil
+	if s.docParsed {
+		return s.parsedDoc, s.docErr
 	}
+	s.docParsed = true
 	doc, err := parseIndexedYAMLDocument(s.yamlBody)
 	if err != nil {
+		s.docErr = err
 		return nil, err
 	}
 	s.parsedDoc = doc
 	return doc, nil
 }
 
-func (s *logSlicer) sliceWindow(w compiledWindow) ([]lineInterval, error) {
+func (s *logSlicer) applyWindow(w compiledWindow) error {
 	if w.path == nil {
-		return s.findQueryIntervalsInScopes(w, []lineInterval{{start: 0, end: len(s.expanded)}}, "")
+		intervals, err := s.findQueryIntervalsInScopes(w, []lineInterval{{start: 0, end: len(s.expanded)}}, "")
+		if err != nil {
+			return err
+		}
+		_, _ = s.doc()
+		s.markIntervalsWithAncestors(intervals)
+		return nil
 	}
-	return s.slicePathWindow(w)
+	return s.applyPathWindow(w)
 }
 
-func (s *logSlicer) slicePathWindow(w compiledWindow) ([]lineInterval, error) {
+func (s *logSlicer) applyPathWindow(w compiledWindow) error {
 	doc, err := s.doc()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	selections := evalCompiledJSONPath(doc, *w.path)
 	if len(selections) == 0 {
 		matchedPrefix, availableKeys := diagnoseUnmatchedJSONPath(*w.path, doc)
-		return nil, &SliceQueryNotFoundError{
+		return &SliceQueryNotFoundError{
 			WindowIndex:   w.index,
 			Path:          w.path.raw,
 			MatchedPrefix: matchedPrefix,
@@ -179,24 +186,88 @@ func (s *logSlicer) slicePathWindow(w compiledWindow) ([]lineInterval, error) {
 			Summary:       s.summary,
 		}
 	}
+	if w.query == "" {
+		s.applyPathOnlySelections(selections)
+		return nil
+	}
+	return s.applyPathQueryWindow(w, selections)
+}
 
-	scopedIntervals := make([]lineInterval, 0, len(selections))
+func (s *logSlicer) applyPathOnlySelections(selections []yamlLineSelection) {
 	for _, sel := range selections {
 		expStart := s.rawToExpStart[sel.startLine-1]
 		expEnd := s.rawToExpEnd[sel.endLine-1]
-		scopedIntervals = append(scopedIntervals, lineInterval{start: expStart, end: expEnd})
-		if w.query == "" && sel.highlightLine != 0 {
-			expHL := s.rawToExpStart[sel.highlightLine-1]
-			hlLine, hlSpan := trimmedContentSpanOnLine(s.expanded, expHL+1)
-			if hlLine != 0 {
-				s.matchSpansByLine[expHL] = append(s.matchSpansByLine[expHL], hlSpan)
-			}
+		for expIdx := expStart; expIdx < expEnd; expIdx++ {
+			s.roles[expIdx] = lineRoleSelected
+		}
+		s.markSelectionAncestors(sel)
+		s.recordSelectionHighlight(sel)
+	}
+}
+
+func (s *logSlicer) recordSelectionHighlight(sel yamlLineSelection) {
+	if sel.highlightLine == 0 {
+		return
+	}
+	expHL := s.rawToExpStart[sel.highlightLine-1]
+	hlLine, hlSpan := trimmedContentSpanOnLine(s.expanded, expHL+1)
+	if hlLine != 0 {
+		s.matchSpansByLine[expHL] = append(s.matchSpansByLine[expHL], hlSpan)
+	}
+}
+
+func (s *logSlicer) applyPathQueryWindow(w compiledWindow, selections []yamlLineSelection) error {
+	scopedIntervals := make([]lineInterval, len(selections))
+	for i, sel := range selections {
+		scopedIntervals[i] = lineInterval{
+			start: s.rawToExpStart[sel.startLine-1],
+			end:   s.rawToExpEnd[sel.endLine-1],
 		}
 	}
-	if w.query == "" {
-		return scopedIntervals, nil
+	intervals, err := s.findQueryIntervalsInScopes(w, mergeIntervals(scopedIntervals), w.path.raw)
+	if err != nil {
+		return err
 	}
-	return s.findQueryIntervalsInScopes(w, mergeIntervals(scopedIntervals), w.path.raw)
+	s.markIntervalsWithAncestors(intervals)
+	for i, sel := range selections {
+		if intervalOverlapsAny(scopedIntervals[i], intervals) {
+			s.markSelectionAncestors(sel)
+		}
+	}
+	return nil
+}
+
+func (s *logSlicer) markSelectionAncestors(sel yamlLineSelection) {
+	s.markRawLinesWithRole(sel.leadingAncestorLines, lineRoleLeadingAncestor)
+	s.markRawLinesWithRole(sel.trailingAncestorLines, lineRoleTrailingAncestor)
+}
+
+func (s *logSlicer) markRawLinesWithRole(rawLines []int, role sliceLineRole) {
+	for _, rawLine := range rawLines {
+		expIdx := s.rawToExpStart[rawLine-1]
+		s.roles[expIdx] = max(s.roles[expIdx], role)
+	}
+}
+
+func (s *logSlicer) markIntervalsWithAncestors(intervals []lineInterval) {
+	for _, iv := range intervals {
+		for expIdx := iv.start; expIdx < iv.end; expIdx++ {
+			s.roles[expIdx] = lineRoleSelected
+			s.markExpandedLineAncestors(expIdx)
+		}
+	}
+}
+
+func (s *logSlicer) markExpandedLineAncestors(expIdx int) {
+	rawLine := s.expToRawLine[expIdx]
+	headerExpIdx := s.rawToExpStart[rawLine-1]
+	if expIdx > headerExpIdx {
+		s.roles[headerExpIdx] = max(s.roles[headerExpIdx], lineRoleLeadingAncestor)
+	}
+	if s.parsedDoc == nil {
+		return
+	}
+	s.markRawLinesWithRole(collectLineAncestorLines(s.parsedDoc, rawLine), lineRoleLeadingAncestor)
 }
 
 func (s *logSlicer) findQueryIntervalsInScopes(w compiledWindow, scopes []lineInterval, pathRaw string) ([]lineInterval, error) {
@@ -231,9 +302,9 @@ func (s *logSlicer) findQueryIntervalsInScopes(w compiledWindow, scopes []lineIn
 	return intervals, nil
 }
 
-func renderLogIntervals(
-	expanded []string,
-	intervals []lineInterval,
+func renderBodyLines(
+	lines []string,
+	roles []sliceLineRole,
 	matchSpansByLine map[int][]byteSpan,
 	prependedSummary string,
 ) []ExcerptLine {
@@ -244,34 +315,57 @@ func renderLogIntervals(
 			Text: prependedSummary,
 		})
 	}
-	if len(intervals) == 0 {
+
+	firstIdx := firstActiveRoleIndex(roles)
+	if firstIdx < 0 {
 		return out
 	}
+	if firstIdx > 0 {
+		out = append(out, makeLogOmittedLine(firstIdx))
+	}
 
-	if intervals[0].start > 0 {
-		out = append(out, makeLogOmittedLine(intervals[0].start))
-	}
-	for idx, iv := range intervals {
-		if idx > 0 {
-			if gap := iv.start - intervals[idx-1].end; gap > 0 {
-				out = append(out, makeLogOmittedLine(gap))
-			}
+	prevIdx := -1
+	for lineIdx, role := range roles {
+		if role == lineRoleNone {
+			continue
 		}
-		for lineIdx := iv.start; lineIdx < iv.end; lineIdx++ {
-			text := expanded[lineIdx]
-			out = append(out, ExcerptLine{
-				Kind:       ExcerptLineKindContext,
-				NewLineNum: lineIdx + 1,
-				Text:       text,
-				Parts:      buildLineParts(text, matchSpansByLine[lineIdx]),
-			})
+		if prevIdx >= 0 && lineIdx > prevIdx+1 && shouldEmitExcerptGap(roles[prevIdx], role) {
+			out = append(out, makeLogOmittedLine(lineIdx-prevIdx-1))
 		}
+		text := lines[lineIdx]
+		out = append(out, ExcerptLine{
+			Kind:       ExcerptLineKindContext,
+			NewLineNum: lineIdx + 1,
+			Text:       text,
+			Parts:      buildLineParts(text, matchSpansByLine[lineIdx]),
+			Ancestor:   role != lineRoleSelected,
+		})
+		prevIdx = lineIdx
 	}
-	lastEnd := intervals[len(intervals)-1].end
-	if trailing := len(expanded) - lastEnd; trailing > 0 {
+
+	if trailing := len(lines) - 1 - prevIdx; trailing > 0 {
 		out = append(out, makeLogOmittedLine(trailing))
 	}
 	return out
+}
+
+func buildExpandedToRawLineMap(expandedLen int, rawToExpStart, rawToExpEnd []int) []int {
+	expToRaw := make([]int, expandedLen)
+	for rawIdx, start := range rawToExpStart {
+		for expIdx := start; expIdx < rawToExpEnd[rawIdx]; expIdx++ {
+			expToRaw[expIdx] = rawIdx + 1
+		}
+	}
+	return expToRaw
+}
+
+func intervalOverlapsAny(target lineInterval, intervals []lineInterval) bool {
+	for _, iv := range intervals {
+		if target.start < iv.end && iv.start < target.end {
+			return true
+		}
+	}
+	return false
 }
 
 func makeLogOmittedLine(count int) ExcerptLine {

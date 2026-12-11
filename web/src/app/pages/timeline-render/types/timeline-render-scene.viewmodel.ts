@@ -317,6 +317,8 @@ export interface ExcerptLineViewModel {
   readonly index: number;
   /** Visual diff kind or structured log category. */
   readonly kind: TimelineExcerptLineKind;
+  /** True when this line provides structural YAML ancestor context rather than a directly selected target line. */
+  readonly isAncestor: boolean;
   /** Optional old line number for diff gutter rendering. */
   readonly gutterOld: string;
   /** Optional new line number for diff gutter rendering. */

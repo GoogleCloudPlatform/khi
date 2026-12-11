@@ -74,20 +74,38 @@ const mockScene = buildTimelineSceneViewModel({
         lines: [
           {
             kind: TimelineExcerptLineKind.CONTEXT,
+            oldLineNum: 9,
+            newLineNum: 9,
+            text: 'status:',
+            ancestor: true,
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
+            oldLineNum: 10,
+            newLineNum: 10,
+            text: '  conditions:',
+            ancestor: true,
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
             oldLineNum: 18,
             newLineNum: 18,
-            text: '  type: Ready',
+            text: '  - type: Ready',
+            ancestor: true,
           },
           {
             kind: TimelineExcerptLineKind.DELETED,
             oldLineNum: 19,
-            text: '  status: "True"',
+            text: '    status: "True"',
           },
           {
             kind: TimelineExcerptLineKind.ADDED,
             newLineNum: 19,
-            text: '  status: "False"',
-            parts: [{ text: '  status: ' }, { text: '"False"', matched: true }],
+            text: '    status: "False"',
+            parts: [
+              { text: '    status: ' },
+              { text: '"False"', matched: true },
+            ],
           },
           {
             kind: TimelineExcerptLineKind.OMITTED,
@@ -97,9 +115,9 @@ const mockScene = buildTimelineSceneViewModel({
           {
             kind: TimelineExcerptLineKind.ADDED,
             newLineNum: 26,
-            text: '  reason: KubeletNotReady',
+            text: '    reason: KubeletNotReady',
             parts: [
-              { text: '  reason: ' },
+              { text: '    reason: ' },
               { text: 'KubeletNotReady', matched: true },
             ],
           },
@@ -121,8 +139,32 @@ const mockScene = buildTimelineSceneViewModel({
         lines: [
           {
             kind: TimelineExcerptLineKind.OMITTED,
-            text: '11 lines omitted',
-            omitted: 11,
+            text: '5 lines omitted',
+            omitted: 5,
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
+            newLineNum: 6,
+            text: 'spec:',
+            ancestor: true,
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
+            newLineNum: 9,
+            text: '  metrics:',
+            ancestor: true,
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
+            newLineNum: 10,
+            text: '  - resource:',
+            ancestor: true,
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
+            newLineNum: 11,
+            text: '      name: cpu',
+            ancestor: true,
           },
           {
             kind: TimelineExcerptLineKind.CONTEXT,

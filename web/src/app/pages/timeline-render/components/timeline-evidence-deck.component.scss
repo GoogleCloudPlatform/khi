@@ -38,6 +38,9 @@ $diff-added-bg: mat.m2-get-color-from-palette(mat.$m2-green-palette, 50);
 $diff-added-fg: mat.m2-get-color-from-palette(mat.$m2-green-palette, 900);
 $diff-deleted-bg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 50);
 $diff-deleted-fg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 900);
+$ancestor-fg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 600);
+$ancestor-added-fg: mat.m2-get-color-from-palette(mat.$m2-green-palette, 700);
+$ancestor-deleted-fg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 700);
 $omitted-bg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 100);
 $omitted-fg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 600);
 $summary-bg: mat.m2-get-color-from-palette(mat.$m2-indigo-palette, 50);
@@ -402,6 +405,20 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
     grid-template:
       'num code' auto
       / 28px 1fr;
+  }
+
+  &.line-context.is-ancestor,
+  &.line-log.is-ancestor,
+  &.line-manifest.is-ancestor {
+    color: $ancestor-fg;
+  }
+
+  &.line-added.is-ancestor {
+    color: $ancestor-added-fg;
+  }
+
+  &.line-deleted.is-ancestor {
+    color: $ancestor-deleted-fg;
   }
 
   &.line-summary {

@@ -136,6 +136,7 @@ export interface TimelineExcerptLine {
   readonly text: string;
   readonly parts?: readonly TimelineExcerptLinePart[];
   readonly omitted?: number;
+  readonly ancestor?: boolean;
 }
 
 /**

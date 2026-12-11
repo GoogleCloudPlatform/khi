@@ -418,3 +418,189 @@ status:
 		})
 	}
 }
+
+// TestCollectLineAncestorLines verifies structural ancestor resolution for nested mappings, standalone sequence dashes, multiline block scalars, and root-level lines.
+func TestCollectLineAncestorLines(t *testing.T) {
+	const docYAML = `apiVersion: v1
+spec:
+  configBlock: |
+    listen: :8080
+    workers: 4
+  containers:
+  -
+    name: envoy
+    restartCount: 0
+  - name: app
+    lastState:
+      terminated:
+        exitCode: 137
+`
+	doc, err := parseIndexedYAMLDocument(docYAML)
+	if err != nil {
+		t.Fatalf("parseIndexedYAMLDocument() unexpected error = %v", err)
+	}
+
+	testCases := []struct {
+		name string
+		line int
+		want []int
+	}{
+		// Top-level root key has no enclosing ancestors.
+		{
+			name: "top-level scalar returns no ancestors",
+			line: 1,
+			want: nil,
+		},
+		// Interior line of a YAML literal block scalar includes both the block key line and outer mapping key.
+		{
+			name: "multiline block scalar body includes block header and parent key",
+			line: 5,
+			want: []int{2, 3},
+		},
+		// Key directly on a nested mapping startLine descends into that node and emits its exact parent chain.
+		{
+			name: "nested key on its own startLine includes enclosing sequence item and parents",
+			line: 8,
+			want: []int{2, 6, 7},
+		},
+		// Key beneath a standalone sequence dash includes the dash line and enclosing sequence/mapping headers.
+		{
+			name: "field under standalone sequence dash includes dash line and parent keys",
+			line: 9,
+			want: []int{2, 6, 7},
+		},
+		// Deeply nested field under a sequence mapping includes the sequence item start line and every parent header.
+		{
+			name: "deeply nested container field includes full ancestor chain",
+			line: 13,
+			want: []int{2, 6, 10, 11, 12},
+		},
+		// Line outside document bounds returns nil cleanly.
+		{
+			name: "out-of-range line returns nil",
+			line: 99,
+			want: nil,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := collectLineAncestorLines(doc, tc.line)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("collectLineAncestorLines(%d) mismatch (-want +got):\n%s", tc.line, diff)
+			}
+		})
+	}
+
+	// Returns nil when the YAML document has no root node (comment-only YAML).
+	t.Run("comment-only document with nil root returns nil", func(t *testing.T) {
+		emptyDoc, err := parseIndexedYAMLDocument("# comment only\n")
+		if err != nil {
+			t.Fatalf("parseIndexedYAMLDocument() unexpected error = %v", err)
+		}
+		if got := collectLineAncestorLines(emptyDoc, 1); got != nil {
+			t.Errorf("collectLineAncestorLines() = %v, want nil", got)
+		}
+	})
+}
+
+// TestEvalCompiledJSONPath_AncestorsAndChainedFilters verifies ancestor deduplication, boundary exclusion, alias safety, and chained filter context preservation.
+func TestEvalCompiledJSONPath_AncestorsAndChainedFilters(t *testing.T) {
+	const nestedYAML = `groups:
+- env: prod
+  items:
+  - label: primary
+    value: 42
+    name: app
+- env: staging
+  items:
+  - label: secondary
+    value: 7
+    name: app
+defaults: &base
+  sub:
+    replicas: 3
+    cpu: 100m
+outer:
+  service: *base
+`
+	doc, err := parseIndexedYAMLDocument(nestedYAML)
+	if err != nil {
+		t.Fatalf("parseIndexedYAMLDocument() unexpected error = %v", err)
+	}
+
+	type ancestorOutcome struct {
+		Start    int
+		End      int
+		Leading  []int
+		Trailing []int
+	}
+
+	testCases := []struct {
+		name string
+		path string
+		want []ancestorOutcome
+	}{
+		// Preserves both chained filter predicate lines (env: prod and name: app) around the target value without duplicates.
+		{
+			name: "chained filters preserve both leading and trailing filter predicate lines without duplicates",
+			path: "$.groups[?(@.env=='prod')].items[?(@.name=='app')].value",
+			want: []ancestorOutcome{
+				{
+					Start:    5,
+					End:      5,
+					Leading:  []int{1, 2, 3, 4},
+					Trailing: []int{6},
+				},
+			},
+		},
+		// Excludes filter lines that already fall inside the selected node's own startLine..endLine range.
+		{
+			name: "filter matching selected node boundary excludes self lines from leading and trailing ancestors",
+			path: "$.groups[?(@.env=='prod')].items[?(@.label=='primary' && @.name=='app')]",
+			want: []ancestorOutcome{
+				{
+					Start:    4,
+					End:      6,
+					Leading:  []int{1, 2, 3},
+					Trailing: nil,
+				},
+			},
+		},
+		// Stops ancestor traversal when a YAML alias points backward so out-of-order alias parents are omitted.
+		{
+			name: "backward YAML alias stops ancestor walk before alias reference",
+			path: "$.outer.service.sub.replicas",
+			want: []ancestorOutcome{
+				{
+					Start:    14,
+					End:      14,
+					Leading:  []int{13},
+					Trailing: nil,
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			compiled, err := compileJSONPaths([]string{tc.path})
+			if err != nil {
+				t.Fatalf("compileJSONPaths(%q) unexpected error = %v", tc.path, err)
+			}
+			sels := evalCompiledJSONPath(doc, compiled[0])
+			got := make([]ancestorOutcome, len(sels))
+			for i, s := range sels {
+				got[i] = ancestorOutcome{
+					Start:    s.startLine,
+					End:      s.endLine,
+					Leading:  s.leadingAncestorLines,
+					Trailing: s.trailingAncestorLines,
+				}
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("evalCompiledJSONPath(%q) ancestors mismatch (-want +got):\n%s", tc.path, diff)
+			}
+		})
+	}
+}
