@@ -16,6 +16,7 @@ package mdtemplate
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
@@ -135,12 +137,13 @@ func (s *Set) ToolResult(templateName string, data any) (*mcp.CallToolResult, an
 	}, nil, nil
 }
 
-// ErrorToolResult renders templateName with data and wraps it into an MCP CallToolResult with IsError set to true.
-func (s *Set) ErrorToolResult(templateName string, data any) (*mcp.CallToolResult, any, error) {
+// ErrorToolResult renders templateName with data, records code in request metadata, and wraps the output into an MCP CallToolResult with IsError set to true.
+func (s *Set) ErrorToolResult(ctx context.Context, code string, templateName string, data any) (*mcp.CallToolResult, any, error) {
 	res, extra, err := s.ToolResult(templateName, data)
 	if err != nil {
 		return nil, nil, err
 	}
+	metadata.SetErrorCode(ctx, code)
 	res.IsError = true
 	return res, extra, nil
 }
@@ -179,8 +182,9 @@ func FormatError(code string, bullets ...string) string {
 	return builder.String()
 }
 
-// ErrorResult formats an error and wraps it into an MCP CallToolResult with IsError set to true.
-func ErrorResult(code string, bullets ...string) (*mcp.CallToolResult, any, error) {
+// ErrorResult formats an error, records code in request metadata, and wraps it into an MCP CallToolResult with IsError set to true.
+func ErrorResult(ctx context.Context, code string, bullets ...string) (*mcp.CallToolResult, any, error) {
+	metadata.SetErrorCode(ctx, code)
 	return &mcp.CallToolResult{
 		IsError: true,
 		Content: []mcp.Content{
@@ -200,8 +204,9 @@ func FormatCELError(field, expression string, err error) string {
 	)
 }
 
-// CELErrorResult formats a CEL validation error into an MCP CallToolResult with IsError set to true.
-func CELErrorResult(field, expression string, err error) (*mcp.CallToolResult, any, error) {
+// CELErrorResult formats a CEL validation error, records INVALID_CEL in request metadata, and wraps it into an MCP CallToolResult with IsError set to true.
+func CELErrorResult(ctx context.Context, field, expression string, err error) (*mcp.CallToolResult, any, error) {
+	metadata.SetErrorCode(ctx, "INVALID_CEL")
 	return &mcp.CallToolResult{
 		IsError: true,
 		Content: []mcp.Content{

@@ -257,7 +257,7 @@ func TestSortPendingExcerpts_AndBadgeSync(t *testing.T) {
 			{explicitBadge: true, marker: ResolvedMarker{Badge: "E1", TimeMs: 300, TimelineID: 10, LogID: 55}},
 		}
 		overlay := &Overlay{}
-		if errRes := validateAndSyncExcerptBadges(ann, pending, markers, overlay); errRes != nil {
+		if errRes := validateAndSyncExcerptBadges(context.Background(), ann, pending, markers, overlay); errRes != nil {
 			t.Fatalf("validateAndSyncExcerptBadges() unexpected error = %+v", errRes)
 		}
 		gotBadges := []string{overlay.Excerpts[0].Badge, overlay.Excerpts[1].Badge, overlay.Excerpts[2].Badge, overlay.Excerpts[3].Badge, overlay.Excerpts[4].Badge}
@@ -274,7 +274,7 @@ func TestSortPendingExcerpts_AndBadgeSync(t *testing.T) {
 			{fieldPath: "annotations.diffExcerpts[0]", explicitBadge: true, card: ResolvedExcerptCard{Badge: "DUP", TimeLabel: "09:00:00Z"}},
 			{fieldPath: "annotations.logExcerpts[0]", explicitBadge: true, card: ResolvedExcerptCard{Badge: "DUP", TimeLabel: "09:01:00Z"}},
 		}
-		dupErr := validateAndSyncExcerptBadges(&Annotations{}, dupPending, nil, &Overlay{})
+		dupErr := validateAndSyncExcerptBadges(context.Background(), &Annotations{}, dupPending, nil, &Overlay{})
 		if dupErr == nil || !strings.Contains(dupErr.Content[0].(*mcpsdk.TextContent).Text, "Duplicate excerpt badge `DUP`") {
 			t.Errorf("unexpected duplicate error result: %+v", dupErr)
 		}
@@ -283,7 +283,7 @@ func TestSortPendingExcerpts_AndBadgeSync(t *testing.T) {
 			{fieldPath: "annotations.diffExcerpts[0]", explicitBadge: true, card: ResolvedExcerptCard{Badge: "E4", TimeLabel: "09:24:00Z"}},
 			{fieldPath: "annotations.logExcerpts[0]", explicitBadge: true, card: ResolvedExcerptCard{Badge: "E1", TimeLabel: "09:25:00Z"}},
 		}
-		orderErr := validateAndSyncExcerptBadges(&Annotations{}, orderPending, nil, &Overlay{})
+		orderErr := validateAndSyncExcerptBadges(context.Background(), &Annotations{}, orderPending, nil, &Overlay{})
 		if orderErr == nil {
 			t.Fatal("expected out-of-order error, got nil")
 		}

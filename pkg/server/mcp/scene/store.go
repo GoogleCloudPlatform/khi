@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -133,10 +134,10 @@ func (s *Store) Get(sceneID string) (Stored, error) {
 }
 
 // MergePatch resolves parentSceneID when set and merges patch overrides and annotations into a new immutable Spec.
-func (s *Store) MergePatch(parentSceneID string, patch Spec) (Spec, *mcpsdk.CallToolResult) {
+func (s *Store) MergePatch(ctx context.Context, parentSceneID string, patch Spec) (Spec, *mcpsdk.CallToolResult) {
 	if parentSceneID == "" {
 		if patch.Annotations != nil {
-			if errRes := applyClearLayers(&Annotations{}, patch.Annotations.ClearLayers); errRes != nil {
+			if errRes := applyClearLayers(ctx, &Annotations{}, patch.Annotations.ClearLayers); errRes != nil {
 				return Spec{}, errRes
 			}
 		}
@@ -151,31 +152,9 @@ func (s *Store) MergePatch(parentSceneID string, patch Spec) (Spec, *mcpsdk.Call
 		return merged, nil
 	}
 
-	parent, err := s.Get(parentSceneID)
-	if err != nil {
-		if errors.Is(err, ErrExpiredScene) {
-			res, _, _ := mdtemplate.ErrorResult(
-				"SCENE_EXPIRED",
-				fmt.Sprintf("Parent scene `%s` has expired.", parentSceneID),
-				"Create a new scene by specifying `inspectionId` and `filter`.",
-			)
-			return Spec{}, res
-		}
-		res, _, _ := mdtemplate.ErrorResult(
-			"SCENE_NOT_FOUND",
-			fmt.Sprintf("No scene with ID `%s` exists.", parentSceneID),
-			"Create a new scene by specifying `inspectionId` and `filter`.",
-		)
-		return Spec{}, res
-	}
-
-	if patch.InspectionID != "" && patch.InspectionID != parent.Spec.InspectionID {
-		res, _, _ := mdtemplate.ErrorResult(
-			"INVALID_ARGUMENT",
-			fmt.Sprintf("inspectionId `%s` does not match parentSceneId `%s` (`%s`).", patch.InspectionID, parentSceneID, parent.Spec.InspectionID),
-			"Omit `inspectionId` when patching a parent scene, or omit `parentSceneId` to create a new scene.",
-		)
-		return Spec{}, res
+	parent, errRes := s.resolveParentScene(ctx, parentSceneID, patch.InspectionID)
+	if errRes != nil {
+		return Spec{}, errRes
 	}
 
 	merged := parent.Spec.Clone()
@@ -195,7 +174,7 @@ func (s *Store) MergePatch(parentSceneID string, patch Spec) (Spec, *mcpsdk.Call
 
 	if patch.Annotations != nil {
 		var errRes *mcpsdk.CallToolResult
-		merged.Annotations, errRes = mergeAnnotations(merged.Annotations, patch.Annotations)
+		merged.Annotations, errRes = mergeAnnotations(ctx, merged.Annotations, patch.Annotations)
 		if errRes != nil {
 			return Spec{}, errRes
 		}
@@ -236,6 +215,38 @@ func (s *Store) ServeScene(w http.ResponseWriter, r *http.Request, sceneID strin
 	}
 }
 
+func (s *Store) resolveParentScene(ctx context.Context, parentSceneID, inspectionID string) (Stored, *mcpsdk.CallToolResult) {
+	parent, err := s.Get(parentSceneID)
+	if err != nil {
+		if errors.Is(err, ErrExpiredScene) {
+			res, _, _ := mdtemplate.ErrorResult(
+				ctx,
+				"SCENE_EXPIRED",
+				fmt.Sprintf("Parent scene `%s` has expired.", parentSceneID),
+				"Create a new scene by specifying `inspectionId` and `filter`.",
+			)
+			return Stored{}, res
+		}
+		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
+			"SCENE_NOT_FOUND",
+			fmt.Sprintf("No scene with ID `%s` exists.", parentSceneID),
+			"Create a new scene by specifying `inspectionId` and `filter`.",
+		)
+		return Stored{}, res
+	}
+	if inspectionID != "" && inspectionID != parent.Spec.InspectionID {
+		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
+			"INVALID_ARGUMENT",
+			fmt.Sprintf("inspectionId `%s` does not match parentSceneId `%s` (`%s`).", inspectionID, parentSceneID, parent.Spec.InspectionID),
+			"Omit `inspectionId` when patching a parent scene, or omit `parentSceneId` to create a new scene.",
+		)
+		return Stored{}, res
+	}
+	return parent, nil
+}
+
 func (s *Store) lookup(sceneID string) (sceneEntry, error) {
 	if sceneID == "" {
 		return sceneEntry{}, ErrUnknownScene
@@ -255,7 +266,7 @@ func (s *Store) lookup(sceneID string) (sceneEntry, error) {
 	return entry, nil
 }
 
-func applyClearLayers(out *Annotations, layers []AnnotationLayer) *mcpsdk.CallToolResult {
+func applyClearLayers(ctx context.Context, out *Annotations, layers []AnnotationLayer) *mcpsdk.CallToolResult {
 	for _, layer := range layers {
 		switch layer {
 		case AnnotationLayerAll:
@@ -280,6 +291,7 @@ func applyClearLayers(out *Annotations, layers []AnnotationLayer) *mcpsdk.CallTo
 			out.Callouts = nil
 		default:
 			res, _, _ := mdtemplate.ErrorResult(
+				ctx,
 				"INVALID_ARGUMENT",
 				fmt.Sprintf("Unknown annotation layer `%s` in `annotations.clearLayers`.", layer),
 				"Supported layers: `palette`, `markers`, `spans`, `rowHighlights`, `diffExcerpts`, `manifestExcerpts`, `logExcerpts`, `connectors`, `callouts`, `all`.",
@@ -324,12 +336,12 @@ func deleteNilIfEmpty[T any](s []T, del func(T) bool) []T {
 	return s
 }
 
-func mergeAnnotations(base, patch *Annotations) (*Annotations, *mcpsdk.CallToolResult) {
+func mergeAnnotations(ctx context.Context, base, patch *Annotations) (*Annotations, *mcpsdk.CallToolResult) {
 	var out Annotations
 	if base != nil {
 		out = *base
 	}
-	if errRes := applyClearLayers(&out, patch.ClearLayers); errRes != nil {
+	if errRes := applyClearLayers(ctx, &out, patch.ClearLayers); errRes != nil {
 		return nil, errRes
 	}
 	removeAnnotationsByID(&out, patch.RemoveIDs)

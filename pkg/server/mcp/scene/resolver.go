@@ -67,7 +67,7 @@ func Resolve(
 	if spec == nil || spec.Annotations == nil || isAnnotationsEmpty(spec.Annotations) {
 		return nil, nil, nil
 	}
-	rc, errRes, err := newSceneContext(wb, inspectionID, spec, applied)
+	rc, errRes, err := newSceneContext(ctx, wb, inspectionID, spec, applied)
 	if err != nil || errRes != nil {
 		return nil, errRes, err
 	}
@@ -83,24 +83,25 @@ func Resolve(
 }
 
 func newSceneContext(
+	ctx context.Context,
 	wb *workbench.Workbench,
 	inspectionID string,
 	spec *Spec,
 	applied workbench.AppliedFilter,
 ) (*sceneContext, *mcpsdk.CallToolResult, error) {
 	ann := spec.Annotations
-	paletteReg, errRes := buildPaletteRegistry(ann.Palette)
+	paletteReg, errRes := buildPaletteRegistry(ctx, ann.Palette)
 	if errRes != nil {
 		return nil, errRes, nil
 	}
-	if errRes := validateAnnotationCounts(ann); errRes != nil {
+	if errRes := validateAnnotationCounts(ctx, ann); errRes != nil {
 		return nil, errRes, nil
 	}
 	idx := wb.SearchIndex()
 	if idx == nil {
 		return nil, nil, fmt.Errorf("search index is not ready")
 	}
-	logMatcher, errRes, err := compileSceneLogQuery(idx, applied.LogQuery)
+	logMatcher, errRes, err := compileSceneLogQuery(ctx, idx, applied.LogQuery)
 	if err != nil || errRes != nil {
 		return nil, errRes, err
 	}
@@ -127,7 +128,7 @@ func (rc *sceneContext) resolveLayers(ctx context.Context) (*mcpsdk.CallToolResu
 	if errRes, err := rc.resolveSpans(ctx); err != nil || errRes != nil {
 		return errRes, err
 	}
-	if errRes, err := resolveRowHighlights(ctx, rc.wb, rc.inspectionID, rc.spec, rc.paletteReg, rc.autoInclude, rc.overlay); err != nil || errRes != nil {
+	if errRes, err := rc.resolveRowHighlights(ctx); err != nil || errRes != nil {
 		return errRes, err
 	}
 	if errRes, err := rc.resolveExcerpts(ctx, pendingMarkers); err != nil || errRes != nil {
@@ -157,7 +158,7 @@ func (rc *sceneContext) resolveConnector(
 	c *ConnectorAnnotation,
 ) (ResolvedConnector, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.connectors[%d]", index)
-	if errRes := validateOptionalAnnotationText(c.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
+	if errRes := validateOptionalAnnotationText(ctx, c.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
 		return ResolvedConnector{}, errRes, nil
 	}
 	style := c.Style
@@ -165,10 +166,10 @@ func (rc *sceneContext) resolveConnector(
 		style = ConnectorStyleCurve
 	}
 	if !slices.Contains(validConnectorStyles, style) {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.style` `%s` (use `curve`, `step`, or `caliper`).", fieldPath, style))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.style` `%s` (use `curve`, `step`, or `caliper`).", fieldPath, style))
 		return ResolvedConnector{}, res, nil
 	}
-	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, c.PaletteID)
+	paletteID, errRes := validateExplicitPaletteID(ctx, rc.paletteReg, fieldPath, c.PaletteID)
 	if errRes != nil {
 		return ResolvedConnector{}, errRes, nil
 	}
@@ -208,10 +209,10 @@ func (rc *sceneContext) resolveCallout(
 ) (ResolvedCallout, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.callouts[%d]", index)
 	if strings.TrimSpace(ca.Label) == "" {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
 		return ResolvedCallout{}, res, nil
 	}
-	if errRes := validateOptionalAnnotationText(ca.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
+	if errRes := validateOptionalAnnotationText(ctx, ca.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
 		return ResolvedCallout{}, errRes, nil
 	}
 	placement := ca.Placement
@@ -219,10 +220,10 @@ func (rc *sceneContext) resolveCallout(
 		placement = CalloutPlacementAuto
 	}
 	if !slices.Contains(validCalloutSides, placement) {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.placement` `%s` (use `auto`, `left`, `right`, `above`, or `below`).", fieldPath, placement))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.placement` `%s` (use `auto`, `left`, `right`, `above`, or `below`).", fieldPath, placement))
 		return ResolvedCallout{}, res, nil
 	}
-	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, ca.PaletteID)
+	paletteID, errRes := validateExplicitPaletteID(ctx, rc.paletteReg, fieldPath, ca.PaletteID)
 	if errRes != nil {
 		return ResolvedCallout{}, errRes, nil
 	}
@@ -270,54 +271,38 @@ func addNonZeroTimelineID(dest *roaring.Bitmap, timelineID uint32) {
 	}
 }
 
-func validateOptionalAnnotationText(text, fieldPath, fieldName string, maxRunes int) *mcpsdk.CallToolResult {
-	if utf8.RuneCountInString(text) > maxRunes {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.%s` exceeds maximum length of %d characters.", fieldPath, fieldName, maxRunes))
-		return res
-	}
-	return nil
-}
-
-func resolveRowHighlights(
-	ctx context.Context,
-	wb *workbench.Workbench,
-	inspectionID string,
-	spec *Spec,
-	paletteReg *paletteRegistry,
-	autoInclude *roaring.Bitmap,
-	overlay *Overlay,
-) (*mcpsdk.CallToolResult, error) {
-	ann := spec.Annotations
+func (rc *sceneContext) resolveRowHighlights(ctx context.Context) (*mcpsdk.CallToolResult, error) {
+	ann := rc.spec.Annotations
 	for i := range ann.RowHighlights {
 		rh := &ann.RowHighlights[i]
 		fieldPath := fmt.Sprintf("annotations.rowHighlights[%d]", i)
 		if rh.TimelineQuery == "" && len(rh.TimelineIDs) == 0 {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Specify at least one of `timelineQuery` or `timelineIds` in `%s`.", fieldPath))
+			res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Specify at least one of `timelineQuery` or `timelineIds` in `%s`.", fieldPath))
 			return res, nil
 		}
 		roleLabel := strings.TrimSpace(rh.RoleLabel)
-		if errRes := validateOptionalAnnotationText(roleLabel, fieldPath, "roleLabel", maxRoleLabelRunes); errRes != nil {
+		if errRes := validateOptionalAnnotationText(ctx, roleLabel, fieldPath, "roleLabel", maxRoleLabelRunes); errRes != nil {
 			return errRes, nil
 		}
-		paletteID, errRes := validateExplicitPaletteID(paletteReg, fieldPath, rh.PaletteID)
+		paletteID, errRes := validateExplicitPaletteID(ctx, rc.paletteReg, fieldPath, rh.PaletteID)
 		if errRes != nil {
 			return errRes, nil
 		}
 
 		includeSubtree := rh.IncludeSubtree == nil || *rh.IncludeSubtree
-		timelineIDs, errRes, err := resolveScopedTimelineIDs(ctx, wb, scopedTimelineOptions{
-			inspectionID:           inspectionID,
+		timelineIDs, errRes, err := resolveScopedTimelineIDs(ctx, rc.wb, scopedTimelineOptions{
+			inspectionID:           rc.inspectionID,
 			fieldPath:              fieldPath,
 			query:                  rh.TimelineQuery,
-			timelineExclusionQuery: spec.Filter.TimelineExclusionQuery,
+			timelineExclusionQuery: rc.spec.Filter.TimelineExclusionQuery,
 			timelineIDs:            rh.TimelineIDs,
 			includeSubtree:         includeSubtree,
-		}, autoInclude)
+		}, rc.autoInclude)
 		if err != nil || errRes != nil {
 			return errRes, err
 		}
 
-		overlay.RowHighlights = append(overlay.RowHighlights, ResolvedRowHighlight{
+		rc.overlay.RowHighlights = append(rc.overlay.RowHighlights, ResolvedRowHighlight{
 			ID:          fmt.Sprintf("row-highlight-%d", i+1),
 			RoleLabel:   roleLabel,
 			TimelineIDs: timelineIDs,
@@ -327,37 +312,45 @@ func resolveRowHighlights(
 	return nil, nil
 }
 
-func compileSceneLogQuery(idx *workbench.SearchIndex, logQuery string) (*workbench.LogQueryMatcher, *mcpsdk.CallToolResult, error) {
+func compileSceneLogQuery(ctx context.Context, idx *workbench.SearchIndex, logQuery string) (*workbench.LogQueryMatcher, *mcpsdk.CallToolResult, error) {
 	if strings.TrimSpace(logQuery) == "" {
 		return nil, nil, nil
 	}
 	matcher, err := workbench.NewLogQueryMatcher(idx, logQuery)
 	if err != nil {
-		res, _, celErr := mdtemplate.CELErrorResult("filter.logQuery", logQuery, err)
+		res, _, celErr := mdtemplate.CELErrorResult(ctx, "filter.logQuery", logQuery, err)
 		return nil, res, celErr
 	}
 	return matcher, nil, nil
 }
 
-func validateAnnotationCounts(ann *Annotations) *mcpsdk.CallToolResult {
+func validateOptionalAnnotationText(ctx context.Context, text, fieldPath, fieldName string, maxRunes int) *mcpsdk.CallToolResult {
+	if utf8.RuneCountInString(text) > maxRunes {
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.%s` exceeds maximum length of %d characters.", fieldPath, fieldName, maxRunes))
+		return res
+	}
+	return nil
+}
+
+func validateAnnotationCounts(ctx context.Context, ann *Annotations) *mcpsdk.CallToolResult {
 	if len(ann.Markers) > maxSceneMarkers {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`annotations.markers` exceeds maximum of %d items (got %d).", maxSceneMarkers, len(ann.Markers)))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`annotations.markers` exceeds maximum of %d items (got %d).", maxSceneMarkers, len(ann.Markers)))
 		return res
 	}
 	if len(ann.Spans) > maxSceneSpans {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`annotations.spans` exceeds maximum of %d items (got %d).", maxSceneSpans, len(ann.Spans)))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`annotations.spans` exceeds maximum of %d items (got %d).", maxSceneSpans, len(ann.Spans)))
 		return res
 	}
 	if totalExcerpts := len(ann.DiffExcerpts) + len(ann.ManifestExcerpts) + len(ann.LogExcerpts); totalExcerpts > maxSceneExcerpts {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of %d cards (got %d).", maxSceneExcerpts, totalExcerpts))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of %d cards (got %d).", maxSceneExcerpts, totalExcerpts))
 		return res
 	}
 	if len(ann.Connectors) > maxSceneConnectors {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`annotations.connectors` exceeds maximum of %d items (got %d).", maxSceneConnectors, len(ann.Connectors)))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`annotations.connectors` exceeds maximum of %d items (got %d).", maxSceneConnectors, len(ann.Connectors)))
 		return res
 	}
 	if len(ann.Callouts) > maxSceneCallouts {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`annotations.callouts` exceeds maximum of %d items (got %d).", maxSceneCallouts, len(ann.Callouts)))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`annotations.callouts` exceeds maximum of %d items (got %d).", maxSceneCallouts, len(ann.Callouts)))
 		return res
 	}
 	return nil

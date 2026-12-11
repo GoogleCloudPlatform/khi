@@ -113,7 +113,7 @@ func TestWorkbenchHandler_HandleRenderTimelines(t *testing.T) {
 	_, invalidCELErr := workbench.ValidateFilter(workbench.Filter{
 		TimelineQuery: "invalid &&& syntax",
 	})
-	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult("filter.timelineQuery", "invalid &&& syntax", invalidCELErr)
+	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult(context.Background(), "filter.timelineQuery", "invalid &&& syntax", invalidCELErr)
 
 	type renderTestOutcome struct {
 		Result                *mcpsdk.CallToolResult

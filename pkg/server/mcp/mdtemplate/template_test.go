@@ -15,6 +15,7 @@
 package mdtemplate
 
 import (
+	"context"
 	"embed"
 	"encoding/base64"
 	"errors"
@@ -29,6 +30,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 )
 
 //go:embed testdata/*.tmpl testdata/*.golden.md
@@ -411,7 +414,9 @@ func TestFormatErrorAndErrorResult(t *testing.T) {
 				t.Errorf("FormatError() mismatch (-want +got):\n%s", diff)
 			}
 
-			res, out, err := ErrorResult(tc.code, tc.bullets...)
+			ctx, rec := metadata.WithRecorder(context.Background())
+
+			res, out, err := ErrorResult(ctx, tc.code, tc.bullets...)
 			if err != nil {
 				t.Fatalf("ErrorResult() returned error: %v", err)
 			}
@@ -424,6 +429,9 @@ func TestFormatErrorAndErrorResult(t *testing.T) {
 			}
 			if diff := cmp.Diff(wantRes, res, ignoreMCPUnexported); diff != "" {
 				t.Errorf("ErrorResult() mismatch (-want +got):\n%s", diff)
+			}
+			if gotCode := rec.Snapshot().ErrorCode; gotCode != tc.code {
+				t.Errorf("metadata ErrorCode = %q, want %q", gotCode, tc.code)
 			}
 		})
 	}
@@ -498,7 +506,8 @@ func TestSet_InspectionsGolden(t *testing.T) {
 		t.Errorf("ToolResult() mismatch (-want +got):\n%s", diff)
 	}
 
-	errToolResult, errExtra, err := ts.ErrorToolResult("inspections.md.tmpl", data)
+	errCtx, errRec := metadata.WithRecorder(context.Background())
+	errToolResult, errExtra, err := ts.ErrorToolResult(errCtx, "TEST_ERROR_CODE", "inspections.md.tmpl", data)
 	if err != nil {
 		t.Fatalf("ts.ErrorToolResult() error: %v", err)
 	}
@@ -511,6 +520,9 @@ func TestSet_InspectionsGolden(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantErrToolResult, errToolResult, ignoreMCPUnexported); diff != "" {
 		t.Errorf("ErrorToolResult() mismatch (-want +got):\n%s", diff)
+	}
+	if gotCode := errRec.Snapshot().ErrorCode; gotCode != "TEST_ERROR_CODE" {
+		t.Errorf("metadata ErrorCode = %q, want %q", gotCode, "TEST_ERROR_CODE")
 	}
 
 	resResult, err := ts.ResourceResult("khi://inspections", "inspections.md.tmpl", data)
@@ -546,7 +558,9 @@ func TestFormatCELErrorAndCELErrorResult(t *testing.T) {
 		t.Errorf("FormatCELError() mismatch (-want +got):\n%s", diff)
 	}
 
-	res, out, err := CELErrorResult("filter.timelineQuery", "path.kind", errors.New("expression must evaluate to bool, got string"))
+	ctx, rec := metadata.WithRecorder(context.Background())
+
+	res, out, err := CELErrorResult(ctx, "filter.timelineQuery", "path.kind", errors.New("expression must evaluate to bool, got string"))
 	if err != nil {
 		t.Fatalf("CELErrorResult() returned error: %v", err)
 	}
@@ -559,6 +573,9 @@ func TestFormatCELErrorAndCELErrorResult(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantRes, res, ignoreMCPUnexported); diff != "" {
 		t.Errorf("CELErrorResult() mismatch (-want +got):\n%s", diff)
+	}
+	if gotCode := rec.Snapshot().ErrorCode; gotCode != "INVALID_CEL" {
+		t.Errorf("metadata ErrorCode = %q, want %q", gotCode, "INVALID_CEL")
 	}
 }
 
@@ -738,12 +755,13 @@ func TestSet_MissingTemplateErrors(t *testing.T) {
 				return res == nil && extra == nil, err
 			},
 		},
-		// Returns a wrapped error and nil results from ErrorToolResult when the template is missing.
+		// Returns a wrapped error and nil results from ErrorToolResult without recording an error code when the template is missing.
 		{
 			name: "ErrorToolResult",
 			call: func() (bool, error) {
-				res, extra, err := ts.ErrorToolResult("missing.md.tmpl", nil)
-				return res == nil && extra == nil, err
+				ctx, rec := metadata.WithRecorder(context.Background())
+				res, extra, err := ts.ErrorToolResult(ctx, "MISSING_TEMPLATE_CODE", "missing.md.tmpl", nil)
+				return res == nil && extra == nil && rec.Snapshot().ErrorCode == "", err
 			},
 		},
 		// Returns a wrapped error and nil ReadResourceResult from ResourceResult when the template is missing.

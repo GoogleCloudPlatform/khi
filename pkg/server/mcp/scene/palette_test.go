@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -157,7 +158,7 @@ func TestBuildPaletteRegistry_PresetsAndHex(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			reg, errRes := buildPaletteRegistry([]PaletteEntry{tc.entry})
+			reg, errRes := buildPaletteRegistry(context.Background(), []PaletteEntry{tc.entry})
 			if errRes != nil {
 				t.Fatalf("buildPaletteRegistry() unexpected error = %+v", errRes)
 			}
@@ -227,7 +228,7 @@ func TestBuildPaletteRegistry_ValidationErrors(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, errRes := buildPaletteRegistry(tc.entries)
+			_, errRes := buildPaletteRegistry(context.Background(), tc.entries)
 			if errRes == nil || !errRes.IsError || len(errRes.Content) == 0 {
 				t.Fatalf("buildPaletteRegistry() errRes = %+v, want error", errRes)
 			}
@@ -242,21 +243,21 @@ func TestBuildPaletteRegistry_ValidationErrors(t *testing.T) {
 }
 
 func TestValidateExplicitPaletteID(t *testing.T) {
-	emptyReg, _ := buildPaletteRegistry(nil)
-	populatedReg, _ := buildPaletteRegistry([]PaletteEntry{
+	emptyReg, _ := buildPaletteRegistry(context.Background(), nil)
+	populatedReg, _ := buildPaletteRegistry(context.Background(), []PaletteEntry{
 		{ID: "trigger", Color: "amber"},
 		{ID: "victim", Color: "red"},
 	})
 
 	t.Run("empty paletteId returns empty string without error", func(t *testing.T) {
-		got, errRes := validateExplicitPaletteID(emptyReg, "annotations.markers[0]", "  ")
+		got, errRes := validateExplicitPaletteID(context.Background(), emptyReg, "annotations.markers[0]", "  ")
 		if errRes != nil || got != "" {
 			t.Fatalf("validateExplicitPaletteID() = (%q, %+v), want (\"\", nil)", got, errRes)
 		}
 	})
 
 	t.Run("unknown paletteId with empty registry explains how to register", func(t *testing.T) {
-		_, errRes := validateExplicitPaletteID(emptyReg, "annotations.markers[0]", "victim")
+		_, errRes := validateExplicitPaletteID(context.Background(), emptyReg, "annotations.markers[0]", "victim")
 		if errRes == nil || !errRes.IsError {
 			t.Fatalf("expected UNKNOWN_PALETTE_ID error, got %+v", errRes)
 		}
@@ -267,7 +268,7 @@ func TestValidateExplicitPaletteID(t *testing.T) {
 	})
 
 	t.Run("unknown paletteId with populated registry lists registered IDs", func(t *testing.T) {
-		_, errRes := validateExplicitPaletteID(populatedReg, "annotations.spans[1]", "typo-id")
+		_, errRes := validateExplicitPaletteID(context.Background(), populatedReg, "annotations.spans[1]", "typo-id")
 		if errRes == nil || !errRes.IsError {
 			t.Fatalf("expected UNKNOWN_PALETTE_ID error, got %+v", errRes)
 		}
@@ -463,7 +464,7 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 
 // Verifies rowHighlights with an empty paletteId default to the built-in default palette while keeping explicit highlights unchanged.
 func TestAssignInheritedPaletteIDs_RowHighlightDefaultPalette(t *testing.T) {
-	reg, errRes := buildPaletteRegistry([]PaletteEntry{{ID: "trigger", Color: "amber"}})
+	reg, errRes := buildPaletteRegistry(context.Background(), []PaletteEntry{{ID: "trigger", Color: "amber"}})
 	if errRes != nil {
 		t.Fatalf("buildPaletteRegistry() unexpected error = %+v", errRes)
 	}
@@ -494,7 +495,7 @@ func TestAssignInheritedPaletteIDs_RowHighlightDefaultPalette(t *testing.T) {
 
 // Verifies spans and connectors inherit the narrowest (and later on ties) enclosing row highlight palette and fall back to default otherwise.
 func TestAssignInheritedPaletteIDs_SpansAndConnectors(t *testing.T) {
-	reg, errRes := buildPaletteRegistry([]PaletteEntry{
+	reg, errRes := buildPaletteRegistry(context.Background(), []PaletteEntry{
 		{ID: "trigger", Color: "amber"},
 		{ID: "victim", Color: "red"},
 		{ID: "control", Color: "green"},

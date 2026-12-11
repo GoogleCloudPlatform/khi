@@ -62,7 +62,7 @@ func TestWorkbenchHandler_DetailToolErrors(t *testing.T) {
 	_, invalidCELErr := workbench.ValidateFilter(workbench.Filter{
 		LogQuery: "invalid &&& syntax",
 	})
-	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult("filter.logQuery", "invalid &&& syntax", invalidCELErr)
+	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult(context.Background(), "filter.logQuery", "invalid &&& syntax", invalidCELErr)
 
 	_, invalidTokenErr := mdtemplate.DecodePageToken("!!!")
 	wantInvalidPageToken := wantErrorResult("INVALID_ARGUMENT",
@@ -195,6 +195,75 @@ func TestWorkbenchHandler_DetailToolErrors(t *testing.T) {
 			},
 			want: wantNegativeByteOffset,
 		},
+		// Rejects get_log when inspectionId is empty.
+		{
+			name: "get_log without inspectionId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetLog(context.Background(), nil, GetLogInput{LogID: "1"})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "inspectionId is required."),
+		},
+		// Rejects get_log when logId is not a positive decimal integer.
+		{
+			name: "get_log with a non-numeric logId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetLog(context.Background(), nil, GetLogInput{
+					InspectionID: inspectionID,
+					LogID:        "log-abc",
+				})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "logId must be a positive integer ID, got `log-abc`."),
+		},
+		// Rejects get_resource_revisions when inspectionId is empty.
+		{
+			name: "get_resource_revisions without inspectionId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetResourceRevisions(context.Background(), nil, GetResourceRevisionsInput{TimelineID: "1"})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "inspectionId is required."),
+		},
+		// Rejects get_resource_revisions when timelineId is not a positive decimal integer.
+		{
+			name: "get_resource_revisions with a non-numeric timelineId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetResourceRevisions(context.Background(), nil, GetResourceRevisionsInput{
+					InspectionID: inspectionID,
+					TimelineID:   "pod-1",
+				})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "timelineId must be a positive integer ID, got `pod-1`."),
+		},
+		// Rejects get_resource_manifest when inspectionId is empty.
+		{
+			name: "get_resource_manifest without inspectionId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetResourceManifest(context.Background(), nil, GetResourceManifestInput{
+					TimelineID:    "1",
+					RevisionIndex: &revisionIndex,
+				})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "inspectionId is required."),
+		},
+		// Rejects get_resource_manifest when timelineId is not a positive decimal integer.
+		{
+			name: "get_resource_manifest with a non-numeric timelineId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetResourceManifest(context.Background(), nil, GetResourceManifestInput{
+					InspectionID:  inspectionID,
+					TimelineID:    "pod-1",
+					RevisionIndex: &revisionIndex,
+				})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "timelineId must be a positive integer ID, got `pod-1`."),
+		},
+		// Rejects get_resource_diff when inspectionId is empty.
+		{
+			name: "get_resource_diff without inspectionId",
+			call: func() (*mcpsdk.CallToolResult, any, error) {
+				return handler.handleGetResourceDiff(context.Background(), nil, GetResourceDiffInput{TimelineID: "1"})
+			},
+			want: wantErrorResult("INVALID_ARGUMENT", "inspectionId is required."),
+		},
 	}
 
 	for _, tc := range testCases {
@@ -240,7 +309,7 @@ func TestRevisionLookupErrorResult(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			res, ok := revisionLookupErrorResult(tc.err, "insp", "10")
+			res, ok := revisionLookupErrorResult(context.Background(), tc.err, "insp", "10")
 			wantOK := tc.want != nil
 			if ok != wantOK {
 				t.Fatalf("revisionLookupErrorResult(%v) ok = %v, want %v", tc.err, ok, wantOK)
@@ -282,7 +351,7 @@ func TestByteOffsetBeyondBodyResult(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			res, ok := byteOffsetBeyondBodyResult(tc.byteOffset, tc.totalBytes)
+			res, ok := byteOffsetBeyondBodyResult(context.Background(), tc.byteOffset, tc.totalBytes)
 			wantOK := tc.want != nil
 			if ok != wantOK {
 				t.Fatalf("byteOffsetBeyondBodyResult(%d, %d) ok = %v, want %v", tc.byteOffset, tc.totalBytes, ok, wantOK)

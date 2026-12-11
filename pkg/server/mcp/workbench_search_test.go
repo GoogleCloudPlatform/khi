@@ -43,7 +43,7 @@ func TestWorkbenchHandler_HandleSearchTimelines(t *testing.T) {
 	_, invalidCELErr := workbench.ValidateFilter(workbench.Filter{
 		TimelineQuery: "invalid &&& syntax",
 	})
-	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult("filter.timelineQuery", "invalid &&& syntax", invalidCELErr)
+	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult(context.Background(), "filter.timelineQuery", "invalid &&& syntax", invalidCELErr)
 
 	testCases := []struct {
 		name  string
@@ -118,7 +118,7 @@ func TestWorkbenchHandler_HandleSearchLogs(t *testing.T) {
 	_, invalidCELErr := workbench.ValidateFilter(workbench.Filter{
 		LogQuery: "invalid &&& syntax",
 	})
-	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult("filter.logQuery", "invalid &&& syntax", invalidCELErr)
+	wantInvalidCELResult, _, _ := mdtemplate.CELErrorResult(context.Background(), "filter.logQuery", "invalid &&& syntax", invalidCELErr)
 
 	testCases := []struct {
 		name  string

@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -56,7 +57,7 @@ func idStr(id uint32) string {
 }
 
 func wantErrorResult(code string, bullets ...string) *mcpsdk.CallToolResult {
-	res, _, _ := mdtemplate.ErrorResult(code, bullets...)
+	res, _, _ := mdtemplate.ErrorResult(context.Background(), code, bullets...)
 	return res
 }
 
@@ -399,7 +400,7 @@ func TestStore_MergePatchAndZeroCostBranching(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			gotSpec, gotErrRes := tc.targetStore.MergePatch(tc.parentSceneID, tc.patch)
+			gotSpec, gotErrRes := tc.targetStore.MergePatch(context.Background(), tc.parentSceneID, tc.patch)
 			if tc.wantErrResult != nil {
 				if diff := cmp.Diff(tc.wantErrResult, gotErrRes, ignoreMCPUnexported); diff != "" {
 					t.Errorf("MergePatch() error result mismatch (-want +got):\n%s", diff)
@@ -526,7 +527,7 @@ func TestStore_ServeSceneAndConcurrentAccess(t *testing.T) {
 		wg.Go(func() {
 			_, _ = concurrentStore.Issue(root.SceneID, Spec{InspectionID: "insp-race"}, Document{InspectionID: "insp-race"})
 			_, _ = concurrentStore.Get(root.SceneID)
-			_, _ = concurrentStore.MergePatch(root.SceneID, Spec{MaxNodes: 75})
+			_, _ = concurrentStore.MergePatch(context.Background(), root.SceneID, Spec{MaxNodes: 75})
 			rec := httptest.NewRecorder()
 			concurrentStore.ServeScene(rec, httptest.NewRequest(http.MethodGet, "/api/v1/mcp-scenes/"+root.SceneID, nil), root.SceneID)
 		})
@@ -664,7 +665,7 @@ func TestMergeAnnotations_AllLayersAndRemoveIDs(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, errRes := mergeAnnotations(tc.base, tc.patch)
+			got, errRes := mergeAnnotations(context.Background(), tc.base, tc.patch)
 			if errRes != nil {
 				t.Fatalf("mergeAnnotations() unexpected error = %+v", errRes)
 			}

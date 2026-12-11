@@ -87,15 +87,15 @@ type renderTimelinesTemplateData struct {
 
 func (h *WorkbenchHandler) handleRenderTimelines(ctx context.Context, _ *mcpsdk.CallToolRequest, input RenderTimelinesInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.ParentSceneID == "" && input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "Specify inspectionId to create a new scene, or parentSceneId to patch an existing scene.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "Specify inspectionId to create a new scene, or parentSceneId to patch an existing scene.")
 	}
 
-	parsedInputIDs, errRes, err := parseTimelineIDArguments(input.TimelineIDs)
+	parsedInputIDs, errRes, err := parseTimelineIDArguments(ctx, input.TimelineIDs)
 	if err != nil || errRes != nil {
 		return errRes, nil, err
 	}
 
-	mergedSpec, errRes := h.sceneStore.MergePatch(input.ParentSceneID, scene.Spec{
+	mergedSpec, errRes := h.sceneStore.MergePatch(ctx, input.ParentSceneID, scene.Spec{
 		InspectionID:       input.InspectionID,
 		Filter:             input.Filter,
 		TimelineIDs:        parsedInputIDs,
@@ -109,10 +109,10 @@ func (h *WorkbenchHandler) handleRenderTimelines(ctx context.Context, _ *mcpsdk.
 	}
 
 	if field, err := workbench.ValidateFilter(mergedSpec.Filter); err != nil {
-		return mdtemplate.CELErrorResult(field, filterExpressionByField(mergedSpec.Filter, field), err)
+		return mdtemplate.CELErrorResult(ctx, field, filterExpressionByField(mergedSpec.Filter, field), err)
 	}
 	if mergedSpec.Filter.StartTime != nil && mergedSpec.Filter.EndTime != nil && mergedSpec.Filter.EndTime.Before(*mergedSpec.Filter.StartTime) {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "filter.endTime must not be before filter.startTime.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "filter.endTime must not be before filter.startTime.")
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, mergedSpec.InspectionID)
@@ -120,7 +120,7 @@ func (h *WorkbenchHandler) handleRenderTimelines(ctx context.Context, _ *mcpsdk.
 		return errRes, nil, err
 	}
 
-	if errRes, ok := verifyParsedTimelinesExist(wb, mergedSpec.InspectionID, mergedSpec.TimelineIDs); !ok {
+	if errRes, ok := verifyParsedTimelinesExist(ctx, wb, mergedSpec.InspectionID, mergedSpec.TimelineIDs); !ok {
 		return errRes, nil, nil
 	}
 
@@ -133,20 +133,22 @@ func (h *WorkbenchHandler) handleRenderTimelines(ctx context.Context, _ *mcpsdk.
 	renderReq := buildTimelineRenderRequest(input.ParentSceneID, mergedSpec, applied, overlay)
 	renderRes, err := h.renderer.RenderTimeline(ctx, renderReq)
 	if err != nil {
-		return mdtemplate.ErrorResult("RENDER_FAILED", fmt.Sprintf("Failed to render timelines: %s.", err.Error()))
+		return mdtemplate.ErrorResult(ctx, "RENDER_FAILED", fmt.Sprintf("Failed to render timelines: %s.", err.Error()))
 	}
 	if renderRes.RenderedCount == 0 {
 		return mdtemplate.ErrorResult(
+			ctx,
 			"NO_TIMELINES_MATCHED",
 			"No timelines matched the requested filter or timelineIds (rendered 0 timelines).",
 			"Verify `filter.timelineQuery`, `filter.logQuery`, `filter.startTime`/`filter.endTime`, and `timelineIds` with `search_timelines` before retrying `render_timelines`.",
 		)
 	}
 
-	return h.issueRenderedTimelineResult(mergedSpec, applied, renderReq, renderRes)
+	return h.issueRenderedTimelineResult(ctx, mergedSpec, applied, renderReq, renderRes)
 }
 
 func (h *WorkbenchHandler) issueRenderedTimelineResult(
+	ctx context.Context,
 	mergedSpec scene.Spec,
 	applied workbench.AppliedFilter,
 	renderReq TimelineRenderRequest,
@@ -155,7 +157,7 @@ func (h *WorkbenchHandler) issueRenderedTimelineResult(
 	grant := h.assetStore.Issue(renderRes.PNGBytes, "image/png", ".png")
 	storedScene, err := h.sceneStore.Issue(renderReq.ParentSceneID, mergedSpec, toSceneDocument(renderReq))
 	if err != nil {
-		return mdtemplate.ErrorResult("INTERNAL_ERROR", fmt.Sprintf("Failed to issue timeline scene: %s.", err.Error()))
+		return mdtemplate.ErrorResult(ctx, "INTERNAL_ERROR", fmt.Sprintf("Failed to issue timeline scene: %s.", err.Error()))
 	}
 
 	expiresAt := grant.ExpiresAt
@@ -184,7 +186,7 @@ func (h *WorkbenchHandler) issueRenderedTimelineResult(
 		Applied:         applied,
 	})
 	if err != nil {
-		return mdtemplate.ErrorResult("INTERNAL_ERROR", fmt.Sprintf("Failed to render render_timelines template: %s.", err.Error()))
+		return mdtemplate.ErrorResult(ctx, "INTERNAL_ERROR", fmt.Sprintf("Failed to render render_timelines template: %s.", err.Error()))
 	}
 
 	return &mcpsdk.CallToolResult{
@@ -200,7 +202,7 @@ func (h *WorkbenchHandler) issueRenderedTimelineResult(
 	}, nil, nil
 }
 
-func parseTimelineIDArguments(rawIDs []string) ([]uint32, *mcpsdk.CallToolResult, error) {
+func parseTimelineIDArguments(ctx context.Context, rawIDs []string) ([]uint32, *mcpsdk.CallToolResult, error) {
 	if len(rawIDs) == 0 {
 		return nil, nil, nil
 	}
@@ -208,7 +210,7 @@ func parseTimelineIDArguments(rawIDs []string) ([]uint32, *mcpsdk.CallToolResult
 	for i, rawID := range rawIDs {
 		id, ok := parseIDArgument(rawID)
 		if !ok {
-			res, _, err := invalidIDResult("timelineIds", rawID)
+			res, _, err := invalidIDResult(ctx, "timelineIds", rawID)
 			return nil, res, err
 		}
 		parsed[i] = id
@@ -216,14 +218,14 @@ func parseTimelineIDArguments(rawIDs []string) ([]uint32, *mcpsdk.CallToolResult
 	return parsed, nil, nil
 }
 
-func verifyParsedTimelinesExist(wb *workbench.Workbench, inspectionID string, parsedIDs []uint32) (*mcpsdk.CallToolResult, bool) {
+func verifyParsedTimelinesExist(ctx context.Context, wb *workbench.Workbench, inspectionID string, parsedIDs []uint32) (*mcpsdk.CallToolResult, bool) {
 	if len(parsedIDs) == 0 {
 		return nil, true
 	}
 	idx := wb.SearchIndex()
 	for _, id := range parsedIDs {
 		if idx == nil || idx.TimelineMap[id] == nil {
-			res, _, _ := timelineNotFoundResult(inspectionID, strconv.FormatUint(uint64(id), 10))
+			res, _, _ := timelineNotFoundResult(ctx, inspectionID, strconv.FormatUint(uint64(id), 10))
 			return res, false
 		}
 	}

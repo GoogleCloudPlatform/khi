@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,6 +31,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/oauth"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 )
 
 // TestIsGoogleCloudAuthError verifies classification of gRPC, REST, ADC, and OAuth credential failures.
@@ -108,11 +110,12 @@ func TestIsGoogleCloudAuthError(t *testing.T) {
 	}
 }
 
-// TestInspectionHandler_GoogleCloudAuthError_CustomBasePath verifies that GOOGLE_CLOUD_AUTH guidance prefixes the AccessTokenService endpoint with the configured basePath.
+// TestInspectionHandler_GoogleCloudAuthError_CustomBasePath verifies that GOOGLE_CLOUD_AUTH guidance prefixes the AccessTokenService endpoint with the configured basePath and records the error code.
 func TestInspectionHandler_GoogleCloudAuthError_CustomBasePath(t *testing.T) {
 	handler := NewInspectionHandler(nil, nil, nil, "/khi/")
+	ctx, rec := metadata.WithRecorder(context.Background())
 
-	res, _, err := handler.googleCloudAuthErrorResult("dry_run_inspection")
+	res, _, err := handler.googleCloudAuthErrorResult(ctx, "dry_run_inspection")
 
 	if err != nil {
 		t.Fatalf("googleCloudAuthErrorResult() unexpected error: %v", err)
@@ -124,5 +127,8 @@ func TestInspectionHandler_GoogleCloudAuthError_CustomBasePath(t *testing.T) {
 	gotText := fmt.Sprint(res.Content[0])
 	if !strings.Contains(gotText, wantEndpoint) {
 		t.Errorf("error guidance missing custom basePath endpoint %q:\n%s", wantEndpoint, gotText)
+	}
+	if gotCode := rec.Snapshot().ErrorCode; gotCode != "GOOGLE_CLOUD_AUTH" {
+		t.Errorf("metadata ErrorCode = %q, want %q", gotCode, "GOOGLE_CLOUD_AUTH")
 	}
 }

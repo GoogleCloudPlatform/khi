@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -34,8 +35,8 @@ type googleCloudAuthErrorData struct {
 }
 
 // googleCloudAuthErrorResult renders the GOOGLE_CLOUD_AUTH error guidance with local ADC and remote AccessTokenService instructions.
-func (h *InspectionHandler) googleCloudAuthErrorResult(retryTool string) (*mcpsdk.CallToolResult, any, error) {
-	return h.templates.ErrorToolResult("google_cloud_auth_error.md.tmpl", googleCloudAuthErrorData{
+func (h *InspectionHandler) googleCloudAuthErrorResult(ctx context.Context, retryTool string) (*mcpsdk.CallToolResult, any, error) {
+	return h.templates.ErrorToolResult(ctx, "GOOGLE_CLOUD_AUTH", "google_cloud_auth_error.md.tmpl", googleCloudAuthErrorData{
 		RetryTool:               retryTool,
 		AccessTokenEndpointPath: h.accessTokenEndpointPath,
 	})

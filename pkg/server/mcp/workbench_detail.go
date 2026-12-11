@@ -25,6 +25,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
@@ -107,14 +108,14 @@ type GetResourceDiffInput struct {
 
 func (h *WorkbenchHandler) handleGetTimelineLogs(ctx context.Context, _ *mcpsdk.CallToolRequest, input GetTimelineLogsInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	timelineID, ok := parseIDArgument(input.TimelineID)
 	if !ok {
-		return invalidIDResult("timelineId", input.TimelineID)
+		return invalidIDResult(ctx, "timelineId", input.TimelineID)
 	}
 	if field, err := workbench.ValidateFilter(workbench.Filter{LogQuery: input.Filter.LogQuery}); err != nil {
-		return mdtemplate.CELErrorResult(field, input.Filter.LogQuery, err)
+		return mdtemplate.CELErrorResult(ctx, field, input.Filter.LogQuery, err)
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)
@@ -126,29 +127,30 @@ func (h *WorkbenchHandler) handleGetTimelineLogs(ctx context.Context, _ *mcpsdk.
 	// full result set, then paginate the log entries here for the response.
 	res, err := wb.GetTimelineLogs(ctx, timelineID, input.Filter)
 	if errors.Is(err, workbench.ErrTimelineNotFound) {
-		return timelineNotFoundResult(input.InspectionID, input.TimelineID)
+		return timelineNotFoundResult(ctx, input.InspectionID, input.TimelineID)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
 	page, err := mdtemplate.Paginate(res.Logs, input.PageSize, defaultDetailPageSize, maxDetailPageSize, input.PageToken)
 	if err != nil {
-		return invalidPageTokenResult(err)
+		return invalidPageTokenResult(ctx, err)
 	}
+	metadata.SetHasMore(ctx, page.NextPageToken != "")
 
 	return h.templates.ToolResult("get_timeline_logs.md.tmpl", buildTimelineLogsTemplateData(res, page))
 }
 
 func (h *WorkbenchHandler) handleGetLog(ctx context.Context, _ *mcpsdk.CallToolRequest, input GetLogInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	logID, ok := parseIDArgument(input.LogID)
 	if !ok {
-		return invalidIDResult("logId", input.LogID)
+		return invalidIDResult(ctx, "logId", input.LogID)
 	}
 	if input.ByteOffset < 0 {
-		return negativeByteOffsetResult(input.ByteOffset)
+		return negativeByteOffsetResult(ctx, input.ByteOffset)
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)
@@ -158,7 +160,7 @@ func (h *WorkbenchHandler) handleGetLog(ctx context.Context, _ *mcpsdk.CallToolR
 
 	detail, err := wb.GetLogDetail(logID, input.ByteOffset)
 	if errors.Is(err, workbench.ErrLogNotFound) {
-		return mdtemplate.ErrorResult("LOG_NOT_FOUND",
+		return mdtemplate.ErrorResult(ctx, "LOG_NOT_FOUND",
 			fmt.Sprintf("No log with ID %s exists in inspection %s.", md.Code(input.LogID), md.Code(input.InspectionID)),
 			"Use a log ID from `search_logs` or `get_timeline_logs`.",
 		)
@@ -166,24 +168,24 @@ func (h *WorkbenchHandler) handleGetLog(ctx context.Context, _ *mcpsdk.CallToolR
 	if err != nil {
 		return nil, nil, err
 	}
-	if errRes, ok := byteOffsetBeyondBodyResult(input.ByteOffset, detail.Body.TotalBytes); ok {
+	if errRes, ok := byteOffsetBeyondBodyResult(ctx, input.ByteOffset, detail.Body.TotalBytes); ok {
 		return errRes, nil, nil
 	}
 
-	return h.templates.ToolResult("get_log.md.tmpl", buildLogTemplateData(detail))
+	return h.templates.ToolResult("get_log.md.tmpl", buildLogTemplateData(ctx, detail))
 }
 
 func (h *WorkbenchHandler) handleGetResourceRevisions(ctx context.Context, _ *mcpsdk.CallToolRequest, input GetResourceRevisionsInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	timelineID, ok := parseIDArgument(input.TimelineID)
 	if !ok {
-		return invalidIDResult("timelineId", input.TimelineID)
+		return invalidIDResult(ctx, "timelineId", input.TimelineID)
 	}
 	offset, err := mdtemplate.DecodePageToken(input.PageToken)
 	if err != nil {
-		return invalidPageTokenResult(err)
+		return invalidPageTokenResult(ctx, err)
 	}
 
 	pageSize := mdtemplate.NormalizePageSize(input.PageSize, defaultDetailPageSize, maxDetailPageSize)
@@ -201,28 +203,30 @@ func (h *WorkbenchHandler) handleGetResourceRevisions(ctx context.Context, _ *mc
 		Limit:     pageSize,
 	})
 	if errors.Is(err, workbench.ErrTimelineNotFound) {
-		return timelineNotFoundResult(input.InspectionID, input.TimelineID)
+		return timelineNotFoundResult(ctx, input.InspectionID, input.TimelineID)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return h.templates.ToolResult("get_resource_revisions.md.tmpl", buildResourceRevisionsTemplateData(res, offset))
+	data := buildResourceRevisionsTemplateData(res, offset)
+	metadata.SetHasMore(ctx, data.NextPageToken != "")
+	return h.templates.ToolResult("get_resource_revisions.md.tmpl", data)
 }
 
 func (h *WorkbenchHandler) handleGetResourceManifest(ctx context.Context, _ *mcpsdk.CallToolRequest, input GetResourceManifestInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	timelineID, ok := parseIDArgument(input.TimelineID)
 	if !ok {
-		return invalidIDResult("timelineId", input.TimelineID)
+		return invalidIDResult(ctx, "timelineId", input.TimelineID)
 	}
 	if (input.RevisionIndex == nil) == (input.Time == nil) {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "Specify exactly one of revisionIndex or time.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "Specify exactly one of revisionIndex or time.")
 	}
 	if input.ByteOffset < 0 {
-		return negativeByteOffsetResult(input.ByteOffset)
+		return negativeByteOffsetResult(ctx, input.ByteOffset)
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)
@@ -237,29 +241,29 @@ func (h *WorkbenchHandler) handleGetResourceManifest(ctx context.Context, _ *mcp
 		selector = workbench.RevisionAtTime(*input.Time)
 	}
 	manifest, err := wb.GetResourceManifest(timelineID, selector, input.ByteOffset, input.IncludeManagedFields)
-	if errRes, ok := revisionLookupErrorResult(err, input.InspectionID, input.TimelineID); ok {
+	if errRes, ok := revisionLookupErrorResult(ctx, err, input.InspectionID, input.TimelineID); ok {
 		return errRes, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if errRes, ok := byteOffsetBeyondBodyResult(input.ByteOffset, manifest.Body.TotalBytes); ok {
+	if errRes, ok := byteOffsetBeyondBodyResult(ctx, input.ByteOffset, manifest.Body.TotalBytes); ok {
 		return errRes, nil, nil
 	}
 
-	return h.templates.ToolResult("get_resource_manifest.md.tmpl", buildResourceManifestTemplateData(manifest))
+	return h.templates.ToolResult("get_resource_manifest.md.tmpl", buildResourceManifestTemplateData(ctx, manifest))
 }
 
 func (h *WorkbenchHandler) handleGetResourceDiff(ctx context.Context, _ *mcpsdk.CallToolRequest, input GetResourceDiffInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	timelineID, ok := parseIDArgument(input.TimelineID)
 	if !ok {
-		return invalidIDResult("timelineId", input.TimelineID)
+		return invalidIDResult(ctx, "timelineId", input.TimelineID)
 	}
 	if input.ByteOffset < 0 {
-		return negativeByteOffsetResult(input.ByteOffset)
+		return negativeByteOffsetResult(ctx, input.ByteOffset)
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)
@@ -268,28 +272,28 @@ func (h *WorkbenchHandler) handleGetResourceDiff(ctx context.Context, _ *mcpsdk.
 	}
 
 	diff, err := wb.GetResourceDiff(timelineID, input.RevisionIndex, input.ByteOffset, input.IncludeManagedFields)
-	if errRes, ok := revisionLookupErrorResult(err, input.InspectionID, input.TimelineID); ok {
+	if errRes, ok := revisionLookupErrorResult(ctx, err, input.InspectionID, input.TimelineID); ok {
 		return errRes, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if errRes, ok := byteOffsetBeyondBodyResult(input.ByteOffset, diff.Diff.TotalBytes); ok {
+	if errRes, ok := byteOffsetBeyondBodyResult(ctx, input.ByteOffset, diff.Diff.TotalBytes); ok {
 		return errRes, nil, nil
 	}
 
-	return h.templates.ToolResult("get_resource_diff.md.tmpl", buildResourceDiffTemplateData(diff))
+	return h.templates.ToolResult("get_resource_diff.md.tmpl", buildResourceDiffTemplateData(ctx, diff))
 }
 
 // revisionLookupErrorResult converts a timeline or revision lookup error into an MCP error result.
 // It returns false when err is not a lookup error.
-func revisionLookupErrorResult(err error, inspectionID, timelineID string) (*mcpsdk.CallToolResult, bool) {
+func revisionLookupErrorResult(ctx context.Context, err error, inspectionID, timelineID string) (*mcpsdk.CallToolResult, bool) {
 	switch {
 	case errors.Is(err, workbench.ErrTimelineNotFound):
-		res, _, _ := timelineNotFoundResult(inspectionID, timelineID)
+		res, _, _ := timelineNotFoundResult(ctx, inspectionID, timelineID)
 		return res, true
 	case errors.Is(err, workbench.ErrRevisionNotFound):
-		res, _, _ := mdtemplate.ErrorResult("REVISION_NOT_FOUND",
+		res, _, _ := mdtemplate.ErrorResult(ctx, "REVISION_NOT_FOUND",
 			fmt.Sprintf("Timeline %s has no matching revision: %s.", md.Code(timelineID), err.Error()),
 			"Use a revision index from `get_resource_revisions`.",
 		)
@@ -299,34 +303,34 @@ func revisionLookupErrorResult(err error, inspectionID, timelineID string) (*mcp
 	}
 }
 
-func timelineNotFoundResult(inspectionID, timelineID string) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("TIMELINE_NOT_FOUND",
+func timelineNotFoundResult(ctx context.Context, inspectionID, timelineID string) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "TIMELINE_NOT_FOUND",
 		fmt.Sprintf("No timeline with ID %s exists in inspection %s.", md.Code(timelineID), md.Code(inspectionID)),
 		"Use a timeline ID from `search_timelines` or `search_logs`.",
 	)
 }
 
-func invalidIDResult(field, value string) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("%s must be a positive integer ID, got %s.", field, md.Code(value)))
+func invalidIDResult(ctx context.Context, field, value string) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("%s must be a positive integer ID, got %s.", field, md.Code(value)))
 }
 
-func invalidPageTokenResult(err error) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("pageToken is invalid: %s.", err.Error()), "Pass the pageToken value from the previous response as is.")
+func invalidPageTokenResult(ctx context.Context, err error) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("pageToken is invalid: %s.", err.Error()), "Pass the pageToken value from the previous response as is.")
 }
 
-func negativeByteOffsetResult(byteOffset int) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("byteOffset must not be negative, got %s.", md.Code(strconv.Itoa(byteOffset))), "Pass the byteOffset value from the last line of the previous response as is.")
+func negativeByteOffsetResult(ctx context.Context, byteOffset int) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("byteOffset must not be negative, got %s.", md.Code(strconv.Itoa(byteOffset))), "Pass the byteOffset value from the last line of the previous response as is.")
 }
 
 // byteOffsetBeyondBodyResult returns an INVALID_ARGUMENT result when byteOffset points past the end of content of totalBytes bytes,
 // such as a log body, a manifest, or a diff.
 // A byteOffset equal to totalBytes is accepted because it reads the empty remainder of the content.
 // It returns false when byteOffset is within the content.
-func byteOffsetBeyondBodyResult(byteOffset, totalBytes int) (*mcpsdk.CallToolResult, bool) {
+func byteOffsetBeyondBodyResult(ctx context.Context, byteOffset, totalBytes int) (*mcpsdk.CallToolResult, bool) {
 	if byteOffset <= totalBytes {
 		return nil, false
 	}
-	res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT",
+	res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT",
 		fmt.Sprintf("byteOffset %s exceeds the content size of %d bytes.", md.Code(strconv.Itoa(byteOffset)), totalBytes),
 		"Pass the byteOffset value from the last line of the previous response as is.",
 	)

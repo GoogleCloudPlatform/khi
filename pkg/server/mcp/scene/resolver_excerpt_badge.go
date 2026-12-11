@@ -16,6 +16,7 @@ package scene
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -44,12 +45,13 @@ func sortPendingExcerpts(pending []pendingExcerpt) {
 }
 
 func validateAndSyncExcerptBadges(
+	ctx context.Context,
 	ann *Annotations,
 	pending []pendingExcerpt,
 	pendingMarkers []pendingMarker,
 	overlay *Overlay,
 ) *mcpsdk.CallToolResult {
-	usedBadges, errRes := validateExplicitExcerptBadges(pending)
+	usedBadges, errRes := validateExplicitExcerptBadges(ctx, pending)
 	if errRes != nil {
 		return errRes
 	}
@@ -58,7 +60,7 @@ func validateAndSyncExcerptBadges(
 	return nil
 }
 
-func validateExplicitExcerptBadges(pending []pendingExcerpt) (map[string]string, *mcpsdk.CallToolResult) {
+func validateExplicitExcerptBadges(ctx context.Context, pending []pendingExcerpt) (map[string]string, *mcpsdk.CallToolResult) {
 	usedBadges := make(map[string]string, len(pending))
 	prevSeqNum := 0
 	prevSeqBadge := ""
@@ -72,6 +74,7 @@ func validateExplicitExcerptBadges(pending []pendingExcerpt) (map[string]string,
 		badge := item.card.Badge
 		if prevField, dup := usedBadges[badge]; dup {
 			res, _, _ := mdtemplate.ErrorResult(
+				ctx,
 				"INVALID_ARGUMENT",
 				fmt.Sprintf("Duplicate excerpt badge `%s` in `%s.badge` (already used by `%s.badge`).", badge, item.fieldPath, prevField),
 				"Specify unique `badge` values across `diffExcerpts`, `manifestExcerpts`, and `logExcerpts`, or omit `badge` for automatic chronological numbering (`E1`..`En`).",
@@ -82,6 +85,7 @@ func validateExplicitExcerptBadges(pending []pendingExcerpt) (map[string]string,
 		if seqNum, ok := parseExcerptSeqBadge(badge); ok {
 			if seqNum < prevSeqNum {
 				res, _, _ := mdtemplate.ErrorResult(
+					ctx,
 					"INVALID_ARGUMENT",
 					fmt.Sprintf("Out-of-order manual excerpt badge `%s` in `%s.badge` (%s) appears chronologically after `%s` in `%s.badge` (%s).",
 						badge, item.fieldPath, item.card.TimeLabel, prevSeqBadge, prevSeqField, prevSeqTimeLabel),

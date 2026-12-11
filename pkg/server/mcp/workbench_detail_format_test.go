@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -206,7 +207,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_log.md.tmpl with linked timelines and a truncated body",
 			templateName: "get_log.md.tmpl",
-			data: buildLogTemplateData(&workbench.LogDetail{
+			data: buildLogTemplateData(context.Background(), &workbench.LogDetail{
 				LogID:    101,
 				Time:     time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC),
 				Severity: testSeverityError,
@@ -243,7 +244,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_log.md.tmpl without linked timelines",
 			templateName: "get_log.md.tmpl",
-			data: buildLogTemplateData(&workbench.LogDetail{
+			data: buildLogTemplateData(context.Background(), &workbench.LogDetail{
 				LogID:    102,
 				Time:     time.Date(2026, 10, 1, 10, 5, 0, 0, time.UTC),
 				Severity: testSeverityInfo,
@@ -369,7 +370,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_manifest.md.tmpl",
 			templateName: "get_resource_manifest.md.tmpl",
-			data: buildResourceManifestTemplateData(&workbench.ResourceManifest{
+			data: buildResourceManifestTemplateData(context.Background(), &workbench.ResourceManifest{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testCreateRevision,
@@ -397,7 +398,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_manifest.md.tmpl without a recorded body",
 			templateName: "get_resource_manifest.md.tmpl",
-			data: buildResourceManifestTemplateData(&workbench.ResourceManifest{
+			data: buildResourceManifestTemplateData(context.Background(), &workbench.ResourceManifest{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testNoBodyRevision,
@@ -420,7 +421,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_diff.md.tmpl against the previous revision",
 			templateName: "get_resource_diff.md.tmpl",
-			data: buildResourceDiffTemplateData(&workbench.ResourceDiff{
+			data: buildResourceDiffTemplateData(context.Background(), &workbench.ResourceDiff{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testUpdateRevision,
@@ -452,7 +453,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_diff.md.tmpl for a revision without a recorded body",
 			templateName: "get_resource_diff.md.tmpl",
-			data: buildResourceDiffTemplateData(&workbench.ResourceDiff{
+			data: buildResourceDiffTemplateData(context.Background(), &workbench.ResourceDiff{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testNoBodyRevision,
@@ -474,7 +475,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_diff.md.tmpl when previous revision had no recorded body",
 			templateName: "get_resource_diff.md.tmpl",
-			data: buildResourceDiffTemplateData(&workbench.ResourceDiff{
+			data: buildResourceDiffTemplateData(context.Background(), &workbench.ResourceDiff{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testUpdateRevision,
@@ -505,7 +506,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_diff.md.tmpl for the initial revision",
 			templateName: "get_resource_diff.md.tmpl",
-			data: buildResourceDiffTemplateData(&workbench.ResourceDiff{
+			data: buildResourceDiffTemplateData(context.Background(), &workbench.ResourceDiff{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testCreateRevision,
@@ -535,7 +536,7 @@ func TestWorkbenchDetail_Templates(t *testing.T) {
 		{
 			name:         "get_resource_diff.md.tmpl for a revision identical to the previous one",
 			templateName: "get_resource_diff.md.tmpl",
-			data: buildResourceDiffTemplateData(&workbench.ResourceDiff{
+			data: buildResourceDiffTemplateData(context.Background(), &workbench.ResourceDiff{
 				TimelineID: 10,
 				Segments:   testPodSegments,
 				Revision:   testUpdateRevision,

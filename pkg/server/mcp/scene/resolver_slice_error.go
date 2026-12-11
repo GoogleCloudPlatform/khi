@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -26,52 +27,60 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-func sliceErrorResult(err error, inspectionID string, timelineID, logID uint32, fieldPath string) (*mcpsdk.CallToolResult, bool) {
-	if res, ok := revisionLookupErrorResult(err, inspectionID, timelineID); ok {
+type sliceErrorTarget struct {
+	inspectionID string
+	timelineID   uint32
+	logID        uint32
+	fieldPath    string
+}
+
+func sliceErrorResult(ctx context.Context, err error, target sliceErrorTarget) (*mcpsdk.CallToolResult, bool) {
+	if res, ok := revisionLookupErrorResult(ctx, err, target.inspectionID, target.timelineID); ok {
 		return res, true
 	}
 	if errors.Is(err, workbench.ErrLogNotFound) {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"LOG_NOT_FOUND",
-			fmt.Sprintf("No log with ID %d exists in inspection %s.", logID, md.Code(inspectionID)),
+			fmt.Sprintf("No log with ID %d exists in inspection %s.", target.logID, md.Code(target.inspectionID)),
 			"Use a log ID from `search_logs` or `get_timeline_logs`.",
 		)
 		return res, true
 	}
 	var pathErr *InvalidJSONPathError
 	if errors.As(err, &pathErr) {
-		return invalidJSONPathErrorResult(pathErr, fieldPath), true
+		return invalidJSONPathErrorResult(ctx, pathErr, target.fieldPath), true
 	}
 	var winErr *InvalidSliceWindowError
 	if errors.As(err, &winErr) {
-		return invalidSliceWindowErrorResult(winErr, fieldPath), true
+		return invalidSliceWindowErrorResult(ctx, winErr, target.fieldPath), true
 	}
 	var notFoundErr *SliceQueryNotFoundError
 	if errors.As(err, &notFoundErr) {
-		return sliceQueryNotFoundErrorResult(notFoundErr, fieldPath), true
+		return sliceQueryNotFoundErrorResult(ctx, notFoundErr, target.fieldPath), true
 	}
 	return nil, false
 }
 
-func invalidJSONPathErrorResult(pathErr *InvalidJSONPathError, fieldPath string) *mcpsdk.CallToolResult {
+func invalidJSONPathErrorResult(ctx context.Context, pathErr *InvalidJSONPathError, fieldPath string) *mcpsdk.CallToolResult {
 	msg := fmt.Sprintf("`%s.paths` is required and must contain at least one JSONPath selector.", fieldPath)
 	if pathErr.PathIndex >= 0 {
 		msg = fmt.Sprintf("Invalid JSONPath %s in `%s.paths[%d]`: %s.", md.Code(pathErr.Path), fieldPath, pathErr.PathIndex, pathErr.Reason)
 	}
-	res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", msg)
+	res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", msg)
 	return res
 }
 
-func invalidSliceWindowErrorResult(winErr *InvalidSliceWindowError, fieldPath string) *mcpsdk.CallToolResult {
+func invalidSliceWindowErrorResult(ctx context.Context, winErr *InvalidSliceWindowError, fieldPath string) *mcpsdk.CallToolResult {
 	msg := fmt.Sprintf("Invalid `%s.windows`: %s.", fieldPath, winErr.Reason)
 	if winErr.WindowIndex >= 0 {
 		msg = fmt.Sprintf("Invalid `%s.windows[%d]`: %s.", fieldPath, winErr.WindowIndex, winErr.Reason)
 	}
-	res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", msg)
+	res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", msg)
 	return res
 }
 
-func sliceQueryNotFoundErrorResult(notFoundErr *SliceQueryNotFoundError, fieldPath string) *mcpsdk.CallToolResult {
+func sliceQueryNotFoundErrorResult(ctx context.Context, notFoundErr *SliceQueryNotFoundError, fieldPath string) *mcpsdk.CallToolResult {
 	bullets := []string{formatSliceNotFoundLead(notFoundErr, fieldPath)}
 	if notFoundErr.MatchedPrefix != "" && len(notFoundErr.AvailableKeys) > 0 {
 		bullets = append(bullets, fmt.Sprintf("Available keys under %s: `%s`.",
@@ -90,7 +99,7 @@ func sliceQueryNotFoundErrorResult(notFoundErr *SliceQueryNotFoundError, fieldPa
 		}
 	}
 	bullets = append(bullets, "Inspect the full content with `get_resource_diff` / `get_resource_manifest` / `get_log` to verify available fields.")
-	res, _, _ := mdtemplate.ErrorResult("SLICE_QUERY_NOT_FOUND", bullets...)
+	res, _, _ := mdtemplate.ErrorResult(ctx, "SLICE_QUERY_NOT_FOUND", bullets...)
 	return res
 }
 

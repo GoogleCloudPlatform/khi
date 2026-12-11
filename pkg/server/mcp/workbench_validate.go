@@ -24,6 +24,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
@@ -36,12 +37,12 @@ type ValidateReportInput struct {
 }
 
 func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.CallToolRequest, input ValidateReportInput) (*mcpsdk.CallToolResult, any, error) {
-	inspectionIDs, errRes, err := normalizeInspectionIDs(input.InspectionIDs)
+	inspectionIDs, errRes, err := normalizeInspectionIDs(ctx, input.InspectionIDs)
 	if err != nil || errRes != nil {
 		return errRes, nil, err
 	}
 	if strings.TrimSpace(input.Report) == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "report is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "report is required.")
 	}
 
 	res, err := h.manager.ValidateReport(ctx, inspectionIDs, input.Report)
@@ -49,21 +50,28 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 		var valErr *workbench.InspectionValidationError
 		if errors.As(err, &valErr) {
 			if errors.Is(err, workbench.ErrInspectionNotFound) {
-				return inspectionNotFoundResult(valErr.InspectionID)
+				return inspectionNotFoundResult(ctx, valErr.InspectionID)
 			}
 			if errors.Is(err, workbench.ErrInspectionNotReady) {
-				return inspectionNotReadyResult(valErr.InspectionID)
+				return inspectionNotReadyResult(ctx, valErr.InspectionID)
 			}
 		}
 		return nil, nil, err
 	}
 
+	metadata.SetValidationSummary(ctx, metadata.ValidationSummary{
+		InspectionCount:      len(inspectionIDs),
+		CheckedSpanCount:     len(md.ExtractInlineCodeSpans(input.Report)),
+		TotalFindings:        len(res.Findings),
+		LogExistenceFindings: countLogExistenceFindings(res),
+	})
+
 	return h.templates.ToolResult("validate_report.md.tmpl", res)
 }
 
-func normalizeInspectionIDs(rawIDs []string) ([]string, *mcpsdk.CallToolResult, error) {
+func normalizeInspectionIDs(ctx context.Context, rawIDs []string) ([]string, *mcpsdk.CallToolResult, error) {
 	if len(rawIDs) == 0 {
-		res, _, err := mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionIds must contain at least one inspection ID.")
+		res, _, err := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionIds must contain at least one inspection ID.")
 		return nil, res, err
 	}
 	seen := make(map[string]struct{}, len(rawIDs))
@@ -71,7 +79,7 @@ func normalizeInspectionIDs(rawIDs []string) ([]string, *mcpsdk.CallToolResult, 
 	for _, id := range rawIDs {
 		trimmed := strings.TrimSpace(id)
 		if trimmed == "" {
-			res, _, err := mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionIds must not contain empty inspection IDs.")
+			res, _, err := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionIds must not contain empty inspection IDs.")
 			return nil, res, err
 		}
 		if _, dup := seen[trimmed]; dup {
@@ -83,8 +91,17 @@ func normalizeInspectionIDs(rawIDs []string) ([]string, *mcpsdk.CallToolResult, 
 	return ids, nil, nil
 }
 
-func inspectionNotReadyResult(id string) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INSPECTION_NOT_READY",
+func inspectionNotReadyResult(ctx context.Context, id string) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_READY",
 		fmt.Sprintf("Inspection %s is not ready for report validation yet.", md.Code(id)),
 		fmt.Sprintf("Read `khi://inspections/%s` or call `wait_inspection` until it completes.", id))
+}
+
+func countLogExistenceFindings(res *workbench.ReportValidationResult) int {
+	for _, rule := range res.Rules {
+		if rule.ID == workbench.RuleIDLogExistence {
+			return rule.FindingCount
+		}
+	}
+	return len(res.Findings)
 }

@@ -71,16 +71,16 @@ func (rc *sceneContext) resolveAnchor(
 	fieldPath string,
 	anchor Anchor,
 ) (resolvedAnchorPoint, *mcpsdk.CallToolResult, error) {
-	ids, errRes := parseAnchorIDs(fieldPath, anchor)
+	ids, errRes := parseAnchorIDs(ctx, fieldPath, anchor)
 	if errRes != nil {
 		return resolvedAnchorPoint{}, errRes, nil
 	}
 
-	pt, errRes, err := rc.resolveAnchorPoint(fieldPath, anchor, ids)
+	pt, errRes, err := rc.resolveAnchorPoint(ctx, fieldPath, anchor, ids)
 	if err != nil || errRes != nil {
 		return resolvedAnchorPoint{}, errRes, err
 	}
-	if errRes := checkViewportRange(pt.time, rc.applied, rc.spec.Filter, fieldPath); errRes != nil {
+	if errRes := checkViewportRange(ctx, pt.time, rc.applied, rc.spec.Filter, fieldPath); errRes != nil {
 		return resolvedAnchorPoint{}, errRes, nil
 	}
 	if ids.logID != 0 {
@@ -92,16 +92,17 @@ func (rc *sceneContext) resolveAnchor(
 }
 
 func (rc *sceneContext) resolveAnchorPoint(
+	ctx context.Context,
 	fieldPath string,
 	anchor Anchor,
 	ids parsedAnchorIDs,
 ) (resolvedAnchorPoint, *mcpsdk.CallToolResult, error) {
 	switch {
 	case ids.logID != 0:
-		pt, errRes := rc.resolveLogAnchor(fieldPath, ids.logID, ids.timelineID)
+		pt, errRes := rc.resolveLogAnchor(ctx, fieldPath, ids.logID, ids.timelineID)
 		return pt, errRes, nil
 	case anchor.RevisionIndex != nil:
-		return resolveRevisionAnchor(rc.wb, revisionAnchorParams{
+		return resolveRevisionAnchor(ctx, rc.wb, revisionAnchorParams{
 			inspectionID:     rc.inspectionID,
 			applied:          rc.applied,
 			fieldPath:        fieldPath,
@@ -109,12 +110,13 @@ func (rc *sceneContext) resolveAnchorPoint(
 			anchorTimelineID: ids.timelineID,
 		})
 	default:
-		pt, errRes := rc.resolveTimeAnchor(anchor.Time.UTC(), ids.timelineID)
+		pt, errRes := rc.resolveTimeAnchor(ctx, anchor.Time.UTC(), ids.timelineID)
 		return pt, errRes, nil
 	}
 }
 
 func (rc *sceneContext) resolveTimeAnchor(
+	ctx context.Context,
 	anchorTime time.Time,
 	anchorTimelineID uint32,
 ) (resolvedAnchorPoint, *mcpsdk.CallToolResult) {
@@ -123,7 +125,7 @@ func (rc *sceneContext) resolveTimeAnchor(
 		return pt, nil
 	}
 	if rc.idx.TimelineMap[anchorTimelineID] == nil {
-		res, _, _ := timelineNotFoundResult(rc.inspectionID, anchorTimelineID)
+		res, _, _ := timelineNotFoundResult(ctx, rc.inspectionID, anchorTimelineID)
 		return resolvedAnchorPoint{}, res
 	}
 	pt.timelineID = anchorTimelineID
@@ -131,19 +133,21 @@ func (rc *sceneContext) resolveTimeAnchor(
 }
 
 func (rc *sceneContext) resolveLogAnchor(
+	ctx context.Context,
 	fieldPath string,
 	anchorLogID, anchorTimelineID uint32,
 ) (resolvedAnchorPoint, *mcpsdk.CallToolResult) {
 	logEntry := rc.idx.GetLog(anchorLogID)
 	if logEntry == nil || logEntry.ID == 0 {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"LOG_NOT_FOUND",
 			fmt.Sprintf("No log with ID %d exists in inspection %s.", anchorLogID, md.Code(rc.inspectionID)),
 			"Use a log ID from `search_logs` or `get_timeline_logs`.",
 		)
 		return resolvedAnchorPoint{}, res
 	}
-	timelineID, errRes := rc.resolveTimelineForLog(fieldPath, anchorLogID, anchorTimelineID)
+	timelineID, errRes := rc.resolveTimelineForLog(ctx, fieldPath, anchorLogID, anchorTimelineID)
 	if errRes != nil {
 		return resolvedAnchorPoint{}, errRes
 	}
@@ -155,6 +159,7 @@ func (rc *sceneContext) resolveLogAnchor(
 }
 
 func (rc *sceneContext) resolveTimelineForLog(
+	ctx context.Context,
 	fieldPath string,
 	logID, explicitTimelineID uint32,
 ) (uint32, *mcpsdk.CallToolResult) {
@@ -162,13 +167,13 @@ func (rc *sceneContext) resolveTimelineForLog(
 		return selectPrimaryTimelineForLog(rc.idx, logID), nil
 	}
 	if rc.idx.TimelineMap[explicitTimelineID] == nil {
-		res, _, _ := timelineNotFoundResult(rc.inspectionID, explicitTimelineID)
+		res, _, _ := timelineNotFoundResult(ctx, rc.inspectionID, explicitTimelineID)
 		return 0, res
 	}
 	if slices.Contains(rc.idx.GetTimelineIDsForLog(logID), explicitTimelineID) {
 		return explicitTimelineID, nil
 	}
-	return 0, logTimelineMismatchResult(rc.idx, fieldPath, logID, explicitTimelineID)
+	return 0, logTimelineMismatchResult(ctx, rc.idx, fieldPath, logID, explicitTimelineID)
 }
 
 func (rc *sceneContext) checkLogQueryMatch(
@@ -187,6 +192,7 @@ func (rc *sceneContext) checkLogQueryMatch(
 		return nil, nil
 	}
 	res, _, _ := mdtemplate.ErrorResult(
+		ctx,
 		"ANCHOR_FILTERED_OUT",
 		fmt.Sprintf("Log %d referenced by `%s` does not match `filter.logQuery` (%s) and would not be rendered on the timeline.", logID, fieldPath, md.Code(rc.applied.LogQuery)),
 		"Relax or remove `filter.logQuery` so anchored logs remain visible, and use `filter.timelineQuery`, `filter.timelineExclusionQuery`, or `timelineIds` to narrow rows instead.",
@@ -194,18 +200,19 @@ func (rc *sceneContext) checkLogQueryMatch(
 	return res, nil
 }
 
-func parseAnchorIDs(fieldPath string, anchor Anchor) (parsedAnchorIDs, *mcpsdk.CallToolResult) {
-	anchorLogID, errRes := parseOptionalPositiveID(anchor.LogID, fieldPath+".logId")
+func parseAnchorIDs(ctx context.Context, fieldPath string, anchor Anchor) (parsedAnchorIDs, *mcpsdk.CallToolResult) {
+	anchorLogID, errRes := parseOptionalPositiveID(ctx, anchor.LogID, fieldPath+".logId")
 	if errRes != nil {
 		return parsedAnchorIDs{}, errRes
 	}
-	anchorTimelineID, errRes := parseOptionalPositiveID(anchor.TimelineID, fieldPath+".timelineId")
+	anchorTimelineID, errRes := parseOptionalPositiveID(ctx, anchor.TimelineID, fieldPath+".timelineId")
 	if errRes != nil {
 		return parsedAnchorIDs{}, errRes
 	}
 	hasTime := anchor.Time != nil && !anchor.Time.IsZero()
 	if anchorLogID == 0 && anchor.RevisionIndex == nil && !hasTime {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"INVALID_ANCHOR",
 			fmt.Sprintf("Specify at least one of `logId`, `revisionIndex`, or `time` in `%s`.", fieldPath),
 		)
@@ -217,11 +224,12 @@ func parseAnchorIDs(fieldPath string, anchor Anchor) (parsedAnchorIDs, *mcpsdk.C
 	}, nil
 }
 
-func parsePositiveID(raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
+func parsePositiveID(ctx context.Context, raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
 	trimmed := strings.TrimSpace(raw)
 	id, err := strconv.ParseUint(trimmed, 10, 32)
 	if err != nil || id == 0 {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"INVALID_ARGUMENT",
 			fmt.Sprintf("`%s` must be a positive integer ID string, got %s.", fieldPath, md.Code(raw)),
 		)
@@ -230,22 +238,23 @@ func parsePositiveID(raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
 	return uint32(id), nil
 }
 
-func parseRequiredPositiveID(raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
+func parseRequiredPositiveID(ctx context.Context, raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
 	if strings.TrimSpace(raw) == "" {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s` is required.", fieldPath))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s` is required.", fieldPath))
 		return 0, res
 	}
-	return parsePositiveID(raw, fieldPath)
+	return parsePositiveID(ctx, raw, fieldPath)
 }
 
-func parseOptionalPositiveID(raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
+func parseOptionalPositiveID(ctx context.Context, raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
 	if strings.TrimSpace(raw) == "" {
 		return 0, nil
 	}
-	return parsePositiveID(raw, fieldPath)
+	return parsePositiveID(ctx, raw, fieldPath)
 }
 
 func logTimelineMismatchResult(
+	ctx context.Context,
 	idx *workbench.SearchIndex,
 	fieldPath string,
 	logID, requestedTimelineID uint32,
@@ -266,7 +275,7 @@ func logTimelineMismatchResult(
 			"Use one of the linked timeline IDs above, omit `timelineId` to auto-select the most specific linked row, or pin the log on a linked row and use `connectors` to point to another row.",
 		)
 	}
-	res, _, _ := mdtemplate.ErrorResult("INVALID_ANCHOR", bullets...)
+	res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ANCHOR", bullets...)
 	return res
 }
 
@@ -293,11 +302,13 @@ func formatTimelineHint(idx *workbench.SearchIndex, timelineID uint32) string {
 }
 
 func resolveRevisionAnchor(
+	ctx context.Context,
 	wb *workbench.Workbench,
 	params revisionAnchorParams,
 ) (resolvedAnchorPoint, *mcpsdk.CallToolResult, error) {
 	if params.anchorTimelineID == 0 {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"INVALID_ANCHOR",
 			fmt.Sprintf("`%s.timelineId` is required when specifying `revisionIndex`.", params.fieldPath),
 		)
@@ -309,6 +320,7 @@ func resolveRevisionAnchor(
 	}
 	if edge != RevisionEdgeStart && edge != RevisionEdgeEnd {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"INVALID_ANCHOR",
 			fmt.Sprintf("Unsupported `%s.revisionEdge` `%s` (use `start` or `end`).", params.fieldPath, edge),
 		)
@@ -316,7 +328,7 @@ func resolveRevisionAnchor(
 	}
 	bounds, err := wb.ResolveRevisionBounds(params.anchorTimelineID, *params.anchor.RevisionIndex)
 	if err != nil {
-		if errRes, handled := revisionLookupErrorResult(err, params.inspectionID, params.anchorTimelineID); handled {
+		if errRes, handled := revisionLookupErrorResult(ctx, err, params.inspectionID, params.anchorTimelineID); handled {
 			return resolvedAnchorPoint{}, errRes, nil
 		}
 		return resolvedAnchorPoint{}, nil, err
@@ -338,7 +350,7 @@ func resolveRevisionAnchor(
 	return pt, nil, nil
 }
 
-func checkViewportRange(anchorTime time.Time, applied workbench.AppliedFilter, rawFilter workbench.Filter, fieldPath string) *mcpsdk.CallToolResult {
+func checkViewportRange(ctx context.Context, anchorTime time.Time, applied workbench.AppliedFilter, rawFilter workbench.Filter, fieldPath string) *mcpsdk.CallToolResult {
 	if anchorTime.IsZero() {
 		return nil
 	}
@@ -353,6 +365,7 @@ func checkViewportRange(anchorTime time.Time, applied workbench.AppliedFilter, r
 
 	if (!minBound.IsZero() && anchorTime.Before(minBound)) || (!maxBound.IsZero() && anchorTime.After(maxBound)) {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"ANCHOR_OUT_OF_VIEWPORT",
 			fmt.Sprintf("Resolved anchor `%s` at `%s` falls outside the rendered viewport (`%s` to `%s`).",
 				fieldPath,
@@ -386,12 +399,12 @@ func resolveScopedTimelineIDs(
 	}
 
 	for i, rawID := range opts.timelineIDs {
-		tid, errRes := parsePositiveID(rawID, fmt.Sprintf("%s.timelineIds[%d]", opts.fieldPath, i))
+		tid, errRes := parsePositiveID(ctx, rawID, fmt.Sprintf("%s.timelineIds[%d]", opts.fieldPath, i))
 		if errRes != nil {
 			return nil, errRes, nil
 		}
 		if idx.TimelineMap[tid] == nil {
-			res, _, _ := timelineNotFoundResult(opts.inspectionID, tid)
+			res, _, _ := timelineNotFoundResult(ctx, opts.inspectionID, tid)
 			return nil, res, nil
 		}
 		// Auto-include only explicitly targeted root IDs; descendants are styled only when already rendered.
@@ -413,7 +426,7 @@ func resolveQueryScopedTimelines(
 	autoInclude *roaring.Bitmap,
 ) (*mcpsdk.CallToolResult, error) {
 	if _, err := workbench.ValidateFilter(workbench.Filter{TimelineQuery: opts.query}); err != nil {
-		res, _, celErr := mdtemplate.CELErrorResult(opts.fieldPath+".timelineQuery", opts.query, err)
+		res, _, celErr := mdtemplate.CELErrorResult(ctx, opts.fieldPath+".timelineQuery", opts.query, err)
 		return res, celErr
 	}
 	directCtx, err := workbench.NewPipeline(workbench.NewTimelineCELFilter(opts.query)).ExecuteToFilterContext(ctx, idx, nil)
@@ -508,13 +521,13 @@ func timelineDepth(idx *workbench.SearchIndex, timelineID uint32) int {
 	return len(segments)
 }
 
-func revisionLookupErrorResult(err error, inspectionID string, timelineID uint32) (*mcpsdk.CallToolResult, bool) {
+func revisionLookupErrorResult(ctx context.Context, err error, inspectionID string, timelineID uint32) (*mcpsdk.CallToolResult, bool) {
 	switch {
 	case errors.Is(err, workbench.ErrTimelineNotFound):
-		res, _, _ := timelineNotFoundResult(inspectionID, timelineID)
+		res, _, _ := timelineNotFoundResult(ctx, inspectionID, timelineID)
 		return res, true
 	case errors.Is(err, workbench.ErrRevisionNotFound):
-		res, _, _ := mdtemplate.ErrorResult("REVISION_NOT_FOUND",
+		res, _, _ := mdtemplate.ErrorResult(ctx, "REVISION_NOT_FOUND",
 			fmt.Sprintf("Timeline %d has no matching revision: %s.", timelineID, err.Error()),
 			"Use a revision index from `get_resource_revisions`.",
 		)
@@ -524,8 +537,8 @@ func revisionLookupErrorResult(err error, inspectionID string, timelineID uint32
 	}
 }
 
-func timelineNotFoundResult(inspectionID string, timelineID uint32) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("TIMELINE_NOT_FOUND",
+func timelineNotFoundResult(ctx context.Context, inspectionID string, timelineID uint32) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "TIMELINE_NOT_FOUND",
 		fmt.Sprintf("No timeline with ID %d exists in inspection %s.", timelineID, md.Code(inspectionID)),
 		"Use a timeline ID from `search_timelines` or `search_logs`.",
 	)

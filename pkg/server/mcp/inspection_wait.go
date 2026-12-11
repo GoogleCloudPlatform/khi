@@ -136,11 +136,11 @@ func (h *InspectionHandler) buildWaitInspectionData(id string, runner *coreinspe
 func (h *InspectionHandler) handleWaitInspection(ctx context.Context, req *mcpsdk.CallToolRequest, in WaitInspectionInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if !runner.Started() {
-		return inspectionNotStartedResult()
+		return inspectionNotStartedResult(ctx)
 	}
 
 	timeout := defaultWaitTimeoutSeconds
@@ -170,15 +170,15 @@ func (h *InspectionHandler) handleWaitInspection(ctx context.Context, req *mcpsd
 func (h *InspectionHandler) handleCancelInspection(ctx context.Context, req *mcpsdk.CallToolRequest, in CancelInspectionInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if !runner.Started() {
-		return inspectionNotStartedResult()
+		return inspectionNotStartedResult(ctx)
 	}
 
 	if err := runner.Cancel(); err != nil {
-		return inspectionAlreadyFinishedResult()
+		return inspectionAlreadyFinishedResult(ctx)
 	}
 
 	timer := time.NewTimer(cancelWaitTimeout)
@@ -203,13 +203,13 @@ func (h *InspectionHandler) handleCancelInspection(ctx context.Context, req *mcp
 	return h.templates.ToolResult("wait_inspection.md.tmpl", data)
 }
 
-func inspectionNotStartedResult() (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INSPECTION_NOT_STARTED",
+func inspectionNotStartedResult(ctx context.Context) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_STARTED",
 		"Call `run_inspection` to start the inspection.")
 }
 
-func inspectionAlreadyFinishedResult() (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INSPECTION_ALREADY_FINISHED",
+func inspectionAlreadyFinishedResult(ctx context.Context) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INSPECTION_ALREADY_FINISHED",
 		"Call `wait_inspection` to read the final status.")
 }
 

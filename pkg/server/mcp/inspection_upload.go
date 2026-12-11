@@ -36,11 +36,11 @@ type RequestFileUploadInput struct {
 func (h *InspectionHandler) handleRequestFileUpload(ctx context.Context, req *mcpsdk.CallToolRequest, in RequestFileUploadInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if runner.Started() {
-		return inspectionAlreadyStartedResult(in.InspectionID)
+		return inspectionAlreadyStartedResult(ctx, in.InspectionID)
 	}
 
 	// The dry run registers the upload token of each file field, so the URL is bound to a token that the run reads.
@@ -51,7 +51,7 @@ func (h *InspectionHandler) handleRequestFileUpload(ctx context.Context, req *mc
 
 	fileField, found := findFileField(dryRunOutcome.formFields, in.FieldID)
 	if !found {
-		return mdtemplate.ErrorResult("FILE_FIELD_NOT_FOUND",
+		return mdtemplate.ErrorResult(ctx, "FILE_FIELD_NOT_FOUND",
 			fmt.Sprintf("Inspection %s has no field %s with `Type: file`.", md.Code(in.InspectionID), md.Code(in.FieldID)),
 			"Call `dry_run_inspection` and use the ID of a field with `Type: file`.")
 	}

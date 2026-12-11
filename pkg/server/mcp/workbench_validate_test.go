@@ -546,3 +546,73 @@ func TestWorkbenchValidate_Template(t *testing.T) {
 		})
 	}
 }
+
+// TestCountLogExistenceFindings verifies log-existence rule count extraction and fallback when the rule is absent.
+func TestCountLogExistenceFindings(t *testing.T) {
+	testCases := []struct {
+		name string
+		res  *workbench.ReportValidationResult
+		want int
+	}{
+		// Extracts FindingCount from the matching log-existence rule when multiple rules are present.
+		{
+			name: "extracts count from log-existence rule among multiple rules",
+			res: &workbench.ReportValidationResult{
+				Rules: []workbench.ValidationRuleSummary{
+					{
+						ID:           "other-rule",
+						FindingCount: 3,
+					},
+					{
+						ID:           workbench.RuleIDLogExistence,
+						FindingCount: 1,
+					},
+				},
+				Findings: make([]workbench.ValidationFinding, 4),
+			},
+			want: 1,
+		},
+		// Returns zero when log-existence reports zero findings even if other rules reported findings.
+		{
+			name: "returns zero when log-existence has zero findings",
+			res: &workbench.ReportValidationResult{
+				Rules: []workbench.ValidationRuleSummary{
+					{
+						ID:           workbench.RuleIDLogExistence,
+						FindingCount: 0,
+					},
+					{
+						ID:           "other-rule",
+						FindingCount: 2,
+					},
+				},
+				Findings: make([]workbench.ValidationFinding, 2),
+			},
+			want: 0,
+		},
+		// Falls back to total findings count when the log-existence rule is absent from Rules.
+		{
+			name: "falls back to total findings when log-existence rule is absent",
+			res: &workbench.ReportValidationResult{
+				Rules: []workbench.ValidationRuleSummary{
+					{
+						ID:           "other-rule",
+						FindingCount: 2,
+					},
+				},
+				Findings: make([]workbench.ValidationFinding, 2),
+			},
+			want: 2,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := countLogExistenceFindings(tc.res)
+
+			if got != tc.want {
+				t.Errorf("countLogExistenceFindings() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

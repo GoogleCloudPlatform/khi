@@ -60,11 +60,11 @@ type inspectionStoreAsset struct {
 func (h *InspectionHandler) handleExportInspection(ctx context.Context, req *mcpsdk.CallToolRequest, in ExportInspectionInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if !runner.Started() {
-		return inspectionNotStartedResult()
+		return inspectionNotStartedResult(ctx)
 	}
 
 	metadata, err := runner.GetCurrentMetadata()
@@ -79,21 +79,21 @@ func (h *InspectionHandler) handleExportInspection(ctx context.Context, req *mcp
 		phase = progress.Snapshot().Phase
 	}
 	if phase != inspectionmetadata.TaskPhaseDone {
-		return inspectionExportNotReadyResult(in.InspectionID, phase)
+		return inspectionExportNotReadyResult(ctx, in.InspectionID, phase)
 	}
 
 	result, err := runner.Result()
 	if err != nil {
-		return inspectionDataUnavailableResult(in.InspectionID, err)
+		return inspectionDataUnavailableResult(ctx, in.InspectionID, err)
 	}
 	if result == nil || result.ResultStore == nil {
-		return mdtemplate.ErrorResult("INSPECTION_DATA_UNAVAILABLE",
+		return mdtemplate.ErrorResult(ctx, "INSPECTION_DATA_UNAVAILABLE",
 			fmt.Sprintf("Inspection %s has no stored `.khi` archive.", md.Code(in.InspectionID)))
 	}
 
 	sizeBytes, err := result.ResultStore.GetInspectionResultSizeInBytes()
 	if err != nil {
-		return inspectionDataUnavailableResult(in.InspectionID, err)
+		return inspectionDataUnavailableResult(ctx, in.InspectionID, err)
 	}
 
 	var suggestedName string
@@ -134,27 +134,27 @@ func (a inspectionStoreAsset) OpenRange(offset, length int64) (io.ReadCloser, er
 	return a.store.GetRangeReader(offset, length)
 }
 
-func inspectionExportNotReadyResult(id string, phase inspectionmetadata.TaskProgressPhase) (*mcpsdk.CallToolResult, any, error) {
+func inspectionExportNotReadyResult(ctx context.Context, id string, phase inspectionmetadata.TaskProgressPhase) (*mcpsdk.CallToolResult, any, error) {
 	switch phase {
 	case inspectionmetadata.TaskPhaseRunning:
-		return mdtemplate.ErrorResult("INSPECTION_NOT_READY",
+		return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_READY",
 			fmt.Sprintf("Inspection %s is still running (status: RUNNING).", md.Code(id)),
 			"Call `wait_inspection` until it reaches DONE, then call `export_inspection`.")
 	case inspectionmetadata.TaskPhaseError:
-		return mdtemplate.ErrorResult("INSPECTION_NOT_READY",
+		return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_READY",
 			fmt.Sprintf("Inspection %s finished with status ERROR and produced no `.khi` archive.", md.Code(id)),
 			"Call `wait_inspection` to see which task failed.")
 	case inspectionmetadata.TaskPhaseCancelled:
-		return mdtemplate.ErrorResult("INSPECTION_NOT_READY",
+		return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_READY",
 			fmt.Sprintf("Inspection %s was cancelled and produced no `.khi` archive.", md.Code(id)))
 	default:
-		return mdtemplate.ErrorResult("INSPECTION_NOT_READY",
+		return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_READY",
 			fmt.Sprintf("Inspection %s is in status %s and cannot be exported.", md.Code(id), phase))
 	}
 }
 
-func inspectionDataUnavailableResult(id string, cause error) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INSPECTION_DATA_UNAVAILABLE",
+func inspectionDataUnavailableResult(ctx context.Context, id string, cause error) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INSPECTION_DATA_UNAVAILABLE",
 		fmt.Sprintf("Failed to access `.khi` archive for inspection %s: %s.", md.Code(id), cause.Error()))
 }
 
