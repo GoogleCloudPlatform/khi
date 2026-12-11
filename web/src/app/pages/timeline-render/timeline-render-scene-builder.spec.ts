@@ -649,6 +649,54 @@ describe('buildTimelineSceneViewModel', () => {
     });
   });
 
+  // Maps optional backend ancestor flags onto ExcerptLineViewModel.isAncestor while defaulting omitted flags to false.
+  it('propagates ancestor flag onto formatted excerpt line view models', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-ancestor',
+            kind: TimelineExcerptKind.MANIFEST,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 20,
+            resourcePath: 'pod · default/web-1',
+            title: 'Manifest · Resource exists',
+            subtitle: '12 lines',
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                newLineNum: 6,
+                text: 'spec:',
+                ancestor: true,
+              },
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                newLineNum: 7,
+                text: '  nodeName: gke-node-1',
+                parts: [
+                  { text: '  ' },
+                  { text: 'nodeName: gke-node-1', matched: true },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(vm.deck.cards[0].lines.map((l) => l.isAncestor)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   it('caps deck cards at 6 under the 3x2 grid preset', () => {
     const vm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,

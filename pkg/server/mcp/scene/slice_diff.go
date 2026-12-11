@@ -30,8 +30,6 @@ const maxSlicePreviewLines = 6
 type DiffSliceOptions struct {
 	// Paths specifies non-empty JSONPath selectors evaluated against both old and new revisions.
 	Paths []string
-	// MaxLines caps the total number of diff lines returned across all selected paths.
-	MaxLines int
 }
 
 // DiffSliceResult holds the sliced lines and summary counts for a unified diff.
@@ -70,7 +68,7 @@ type diffSlicer struct {
 	hunks         []diffHunkRange
 	oldDoc        *indexedYAMLDocument
 	newDoc        *indexedYAMLDocument
-	selectedOp    []bool
+	opRoles       []sliceLineRole
 	oldHighlights map[int][]byteSpan
 	newHighlights map[int][]byteSpan
 }
@@ -95,12 +93,11 @@ func SliceResourceDiff(wb *workbench.Workbench, timelineID uint32, revisionIndex
 	}, nil
 }
 
-// SliceUnifiedDiff slices JSONPath-selected fields (both changed and unchanged) between oldText and newText with context folding.
+// SliceUnifiedDiff slices JSONPath-selected fields (both changed and unchanged) between oldText and newText with ancestor context and folding.
 func SliceUnifiedDiff(oldText, newText string, isInitialRevision bool, opts DiffSliceOptions) (*DiffSliceResult, error) {
 	if isInitialRevision {
 		oldText = ""
 	}
-	maxLines := normalizeMaxLines(opts.MaxLines)
 	compiledPaths, err := compileJSONPaths(opts.Paths)
 	if err != nil {
 		return nil, err
@@ -130,7 +127,7 @@ func SliceUnifiedDiff(oldText, newText string, isInitialRevision bool, opts Diff
 		hunks:         hunks,
 		oldDoc:        oldDoc,
 		newDoc:        newDoc,
-		selectedOp:    make([]bool, len(ops)),
+		opRoles:       make([]sliceLineRole, len(ops)),
 		oldHighlights: make(map[int][]byteSpan),
 		newHighlights: make(map[int][]byteSpan),
 	}
@@ -138,14 +135,12 @@ func SliceUnifiedDiff(oldText, newText string, isInitialRevision bool, opts Diff
 		return nil, err
 	}
 
-	orderedOps, orderedSelected := groupSelectedReplacementPairs(ops, slicer.selectedOp)
-	rawIntervals := collectSelectedRuns(orderedSelected, 0, len(orderedSelected))
-	matchSpansByOp := slicer.collectSelectedMatchSpans(orderedOps, orderedSelected)
-	merged := capIntervals(mergeIntervals(rawIntervals), maxLines)
+	orderedOps, orderedRoles := groupSelectedReplacementPairs(ops, slicer.opRoles)
+	matchSpansByOp := slicer.collectSelectedMatchSpans(orderedOps, orderedRoles)
 	return &DiffSliceResult{
 		Changes:        changes,
 		TotalDiffLines: countTotalHunkLines(hunks),
-		Lines:          renderDiffIntervals(orderedOps, hunks, merged, matchSpansByOp),
+		Lines:          renderDiffLines(orderedOps, hunks, orderedRoles, matchSpansByOp),
 	}, nil
 }
 
@@ -156,9 +151,9 @@ func (s *diffSlicer) selectPaths(paths []compiledJSONPath, newText string) error
 		if len(oldSels) == 0 && len(newSels) == 0 {
 			return s.unmatchedPathError(p, newText)
 		}
-		oldLineSet := buildSelectedLineBitmap(len(s.oldDoc.lines), oldSels, s.oldHighlights)
-		newLineSet := buildSelectedLineBitmap(len(s.newDoc.lines), newSels, s.newHighlights)
-		markMatchingDiffOps(s.ops, oldLineSet, newLineSet, s.selectedOp)
+		oldRoles := buildSelectedLineRoles(len(s.oldDoc.lines), oldSels, s.oldHighlights)
+		newRoles := buildSelectedLineRoles(len(s.newDoc.lines), newSels, s.newHighlights)
+		markMatchingDiffOps(s.ops, oldRoles, newRoles, s.opRoles)
 	}
 	return nil
 }
@@ -183,10 +178,10 @@ func (s *diffSlicer) unmatchedPathError(p compiledJSONPath, newText string) erro
 	}
 }
 
-func (s *diffSlicer) collectSelectedMatchSpans(orderedOps []workbench.DiffOp, orderedSelected []bool) map[int][]byteSpan {
+func (s *diffSlicer) collectSelectedMatchSpans(orderedOps []workbench.DiffOp, orderedRoles []sliceLineRole) map[int][]byteSpan {
 	matchSpansByOp := make(map[int][]byteSpan)
-	for i, sel := range orderedSelected {
-		if !sel {
+	for i, role := range orderedRoles {
+		if role != lineRoleSelected {
 			continue
 		}
 		op := orderedOps[i]
@@ -241,54 +236,59 @@ func collectDiffHunks(ops []workbench.DiffOp) []diffHunkRange {
 	return hunks
 }
 
-func renderDiffIntervals(
+func renderDiffLines(
 	ops []workbench.DiffOp,
 	hunks []diffHunkRange,
-	intervals []lineInterval,
+	roles []sliceLineRole,
 	matchSpansByOp map[int][]byteSpan,
 ) []ExcerptLine {
-	if len(intervals) == 0 {
+	firstIdx := firstActiveRoleIndex(roles)
+	if firstIdx < 0 {
 		return nil
 	}
-	var out []ExcerptLine
 
-	if leadCount := countSkippedDiffLines(ops, hunks, 0, intervals[0].start); leadCount > 0 {
+	var out []ExcerptLine
+	if leadCount := countSkippedDiffLines(ops, hunks, 0, firstIdx); leadCount > 0 {
 		out = append(out, makeDiffOmittedLine(leadCount, true))
 	}
 
-	for idx, iv := range intervals {
-		if idx > 0 {
-			prevEnd := intervals[idx-1].end
-			out = append(out, renderGap(ops, hunks, prevEnd, iv.start)...)
+	prevIdx := -1
+	for opIdx, role := range roles {
+		if role == lineRoleNone {
+			continue
 		}
-
-		for opIdx := iv.start; opIdx < iv.end; opIdx++ {
-			op := ops[opIdx]
-			line := ExcerptLine{
-				Text:  op.Line,
-				Parts: buildLineParts(op.Line, matchSpansByOp[opIdx]),
-			}
-			switch op.Kind {
-			case workbench.DiffOpEqual:
-				line.Kind = ExcerptLineKindContext
-				line.OldLineNum = op.OldPos + 1
-				line.NewLineNum = op.NewPos + 1
-			case workbench.DiffOpDelete:
-				line.Kind = ExcerptLineKindDeleted
-				line.OldLineNum = op.OldPos + 1
-			case workbench.DiffOpInsert:
-				line.Kind = ExcerptLineKindAdded
-				line.NewLineNum = op.NewPos + 1
-			}
-			out = append(out, line)
+		if prevIdx >= 0 && opIdx > prevIdx+1 && shouldEmitExcerptGap(roles[prevIdx], role) {
+			out = append(out, renderGap(ops, hunks, prevIdx+1, opIdx)...)
 		}
+		out = append(out, buildDiffExcerptLine(ops[opIdx], role, matchSpansByOp[opIdx]))
+		prevIdx = opIdx
 	}
 
-	lastEnd := intervals[len(intervals)-1].end
-	if trailCount := countSkippedDiffLines(ops, hunks, lastEnd, len(ops)); trailCount > 0 {
+	if trailCount := countSkippedDiffLines(ops, hunks, prevIdx+1, len(ops)); trailCount > 0 {
 		out = append(out, makeDiffOmittedLine(trailCount, true))
 	}
 	return out
+}
+
+func buildDiffExcerptLine(op workbench.DiffOp, role sliceLineRole, spans []byteSpan) ExcerptLine {
+	line := ExcerptLine{
+		Text:     op.Line,
+		Parts:    buildLineParts(op.Line, spans),
+		Ancestor: role != lineRoleSelected,
+	}
+	switch op.Kind {
+	case workbench.DiffOpEqual:
+		line.Kind = ExcerptLineKindContext
+		line.OldLineNum = op.OldPos + 1
+		line.NewLineNum = op.NewPos + 1
+	case workbench.DiffOpDelete:
+		line.Kind = ExcerptLineKindDeleted
+		line.OldLineNum = op.OldPos + 1
+	case workbench.DiffOpInsert:
+		line.Kind = ExcerptLineKindAdded
+		line.NewLineNum = op.NewPos + 1
+	}
+	return line
 }
 
 func gapHasChanges(ops []workbench.DiffOp, start, end int) bool {

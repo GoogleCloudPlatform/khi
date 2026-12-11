@@ -14,8 +14,13 @@
 
 package scene
 
-import "testing"
+import (
+	"testing"
 
+	"github.com/google/go-cmp/cmp"
+)
+
+// TestFilterExpr_Eval verifies filter expression evaluation and returned highlight nodes for boolean, numeric, string, null, and compound predicates.
 func TestFilterExpr_Eval(t *testing.T) {
 	const docYAML = `items:
 - name: alpha
@@ -39,25 +44,27 @@ func TestFilterExpr_Eval(t *testing.T) {
 	beta := doc.root.byKey["items"].seqItems[1]
 
 	testCases := []struct {
-		name      string
-		filterRaw string
-		candidate *indexedYAMLNode
-		wantMatch bool
-		wantHLKey string
+		name       string
+		filterRaw  string
+		candidate  *indexedYAMLNode
+		wantMatch  bool
+		wantHLKeys []string
 	}{
+		// Matches the left branch of an OR expression and returns its matched node.
 		{
-			name:      "or matches left branch",
-			filterRaw: `@.count == 10 || @.name == 'missing'`,
-			candidate: alpha,
-			wantMatch: true,
-			wantHLKey: "count",
+			name:       "or matches left branch",
+			filterRaw:  `@.count == 10 || @.name == 'missing'`,
+			candidate:  alpha,
+			wantMatch:  true,
+			wantHLKeys: []string{"count"},
 		},
+		// Falls through to the right branch of an OR expression and returns its matched node.
 		{
-			name:      "or falls through to right branch",
-			filterRaw: `@.count == 99 || @.name == 'alpha'`,
-			candidate: alpha,
-			wantMatch: true,
-			wantHLKey: "name",
+			name:       "or falls through to right branch",
+			filterRaw:  `@.count == 99 || @.name == 'alpha'`,
+			candidate:  alpha,
+			wantMatch:  true,
+			wantHLKeys: []string{"name"},
 		},
 		{
 			name:      "or returns false when both fail",
@@ -71,12 +78,21 @@ func TestFilterExpr_Eval(t *testing.T) {
 			candidate: alpha,
 			wantMatch: false,
 		},
+		// Combines matched nodes from both sides of an AND expression in evaluation order.
 		{
-			name:      "exists matches present non-null scalar and highlights it",
-			filterRaw: `@.count`,
-			candidate: alpha,
-			wantMatch: true,
-			wantHLKey: "count",
+			name:       "and returns highlights from both branches",
+			filterRaw:  `@.name == 'alpha' && @.count == 10`,
+			candidate:  alpha,
+			wantMatch:  true,
+			wantHLKeys: []string{"name", "count"},
+		},
+		// Matches a present non-null scalar and returns it as the highlight node.
+		{
+			name:       "exists matches present non-null scalar and highlights it",
+			filterRaw:  `@.count`,
+			candidate:  alpha,
+			wantMatch:  true,
+			wantHLKeys: []string{"count"},
 		},
 		{
 			name:      "exists rejects null and missing fields",
@@ -212,13 +228,19 @@ func TestFilterExpr_Eval(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseFilterExpression(%q) error = %v", tc.filterRaw, err)
 			}
-			gotMatch, gotHL := expr.eval(tc.candidate)
+			gotMatch, gotHLs := expr.eval(tc.candidate)
 			if gotMatch != tc.wantMatch {
 				t.Errorf("eval(%q) = %v, want %v", tc.filterRaw, gotMatch, tc.wantMatch)
 			}
-			if tc.wantHLKey != "" {
-				if gotHL == nil || gotHL.keyNode == nil || gotHL.keyNode.Value != tc.wantHLKey {
-					t.Errorf("eval(%q) highlight = %+v, want key %q", tc.filterRaw, gotHL, tc.wantHLKey)
+			if len(tc.wantHLKeys) > 0 {
+				gotKeys := make([]string, 0, len(gotHLs))
+				for _, hl := range gotHLs {
+					if hl != nil && hl.keyNode != nil {
+						gotKeys = append(gotKeys, hl.keyNode.Value)
+					}
+				}
+				if diff := cmp.Diff(tc.wantHLKeys, gotKeys); diff != "" {
+					t.Errorf("eval(%q) highlight keys mismatch (-want +got):\n%s", tc.filterRaw, diff)
 				}
 			}
 		})

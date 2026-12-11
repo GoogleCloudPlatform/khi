@@ -33,6 +33,7 @@ type indexedYAMLDocument struct {
 type indexedYAMLNode struct {
 	node      *yaml.Node
 	keyNode   *yaml.Node
+	parent    *indexedYAMLNode
 	startLine int // 1-based inclusive line in lines.
 	endLine   int // 1-based inclusive line in lines.
 	byKey     map[string]*indexedYAMLNode
@@ -41,15 +42,22 @@ type indexedYAMLNode struct {
 }
 
 type matchedYAMLNode struct {
-	target    *indexedYAMLNode
-	highlight *indexedYAMLNode
+	target      *indexedYAMLNode
+	highlight   *indexedYAMLNode
+	filterNodes []*indexedYAMLNode
 }
 
 type yamlLineSelection struct {
-	startLine     int // 1-based inclusive.
-	endLine       int // 1-based inclusive.
-	highlightLine int // 1-based line (0 when none).
-	highlightSpan byteSpan
+	startLine             int // 1-based inclusive.
+	endLine               int // 1-based inclusive.
+	highlightLine         int // 1-based line (0 when none).
+	highlightSpan         byteSpan
+	leadingAncestorLines  []int // 1-based lines preceding startLine.
+	trailingAncestorLines []int // 1-based filter context lines following endLine.
+}
+
+type yamlIndexBuilder struct {
+	lines []string
 }
 
 func parseIndexedYAMLDocument(yamlText string) (*indexedYAMLDocument, error) {
@@ -64,45 +72,47 @@ func parseIndexedYAMLDocument(yamlText string) (*indexedYAMLDocument, error) {
 	if len(doc.Content) == 0 {
 		return &indexedYAMLDocument{lines: lines}, nil
 	}
-	root := buildIndexedYAMLNode(doc.Content[0], nil, 1, len(lines)+1, lines)
+	builder := yamlIndexBuilder{lines: lines}
+	root := builder.buildNode(doc.Content[0], nil, nil, 1, len(lines)+1)
 	return &indexedYAMLDocument{
 		lines: lines,
 		root:  root,
 	}, nil
 }
 
-func buildIndexedYAMLNode(
+func (b yamlIndexBuilder) buildNode(
 	node *yaml.Node,
 	keyNode *yaml.Node,
+	parent *indexedYAMLNode,
 	minStartLine int,
 	nextBoundaryLine int,
-	lines []string,
 ) *indexedYAMLNode {
 	if node.Kind == yaml.AliasNode {
 		node = node.Alias
 	}
-	startLine := nodeFirstLine(node, keyNode, minStartLine, lines)
-	endLine := min(len(lines), max(startLine, nextBoundaryLine-1))
-	for endLine != startLine && (strings.TrimSpace(lines[endLine-1]) == "" || lines[endLine-1] == "...") {
+	startLine := nodeFirstLine(node, keyNode, minStartLine, b.lines)
+	endLine := min(len(b.lines), max(startLine, nextBoundaryLine-1))
+	for endLine != startLine && (strings.TrimSpace(b.lines[endLine-1]) == "" || b.lines[endLine-1] == "...") {
 		endLine--
 	}
 
 	idxNode := &indexedYAMLNode{
 		node:      node,
 		keyNode:   keyNode,
+		parent:    parent,
 		startLine: startLine,
 		endLine:   endLine,
 	}
 	switch node.Kind {
 	case yaml.MappingNode:
-		buildMappingYAMLNode(idxNode, nextBoundaryLine, lines)
+		b.buildMappingNode(idxNode, nextBoundaryLine)
 	case yaml.SequenceNode:
-		buildSequenceYAMLNode(idxNode, nextBoundaryLine, lines)
+		b.buildSequenceNode(idxNode, nextBoundaryLine)
 	}
 	return idxNode
 }
 
-func buildMappingYAMLNode(idxNode *indexedYAMLNode, nextBoundaryLine int, lines []string) {
+func (b yamlIndexBuilder) buildMappingNode(idxNode *indexedYAMLNode, nextBoundaryLine int) {
 	node := idxNode.node
 	pairCount := len(node.Content) / 2
 	byKey := make(map[string]*indexedYAMLNode, pairCount)
@@ -114,7 +124,7 @@ func buildMappingYAMLNode(idxNode *indexedYAMLNode, nextBoundaryLine int, lines 
 		if i+1 < pairCount {
 			childBoundary = node.Content[2*(i+1)].Line
 		}
-		child := buildIndexedYAMLNode(vNode, kNode, idxNode.startLine, childBoundary, lines)
+		child := b.buildNode(vNode, kNode, idxNode, idxNode.startLine, childBoundary)
 		if _, exists := byKey[kNode.Value]; !exists {
 			keyOrder = append(keyOrder, kNode.Value)
 		}
@@ -124,20 +134,20 @@ func buildMappingYAMLNode(idxNode *indexedYAMLNode, nextBoundaryLine int, lines 
 	idxNode.keyOrder = keyOrder
 }
 
-func buildSequenceYAMLNode(idxNode *indexedYAMLNode, nextBoundaryLine int, lines []string) {
+func (b yamlIndexBuilder) buildSequenceNode(idxNode *indexedYAMLNode, nextBoundaryLine int) {
 	node := idxNode.node
 	itemCount := len(node.Content)
 	seqItems := make([]*indexedYAMLNode, itemCount)
 	itemStarts := make([]int, itemCount)
 	for i, item := range node.Content {
-		itemStarts[i] = nodeFirstLine(item, nil, idxNode.startLine, lines)
+		itemStarts[i] = nodeFirstLine(item, nil, idxNode.startLine, b.lines)
 	}
 	for i, item := range node.Content {
 		childBoundary := nextBoundaryLine
 		if i+1 < itemCount {
 			childBoundary = itemStarts[i+1]
 		}
-		child := buildIndexedYAMLNode(item, nil, itemStarts[i], childBoundary, lines)
+		child := b.buildNode(item, nil, idxNode, itemStarts[i], childBoundary)
 		child.startLine = itemStarts[i]
 		seqItems[i] = child
 	}
@@ -167,14 +177,87 @@ func evalCompiledJSONPath(doc *indexedYAMLDocument, path compiledJSONPath) []yam
 	selections := make([]yamlLineSelection, 0, len(matched))
 	for _, m := range matched {
 		hlLine, hlSpan := computeNodeHighlight(doc.lines, m)
+		leadingAncestors, trailingAncestors := collectSelectionAncestorLines(m)
 		selections = append(selections, yamlLineSelection{
-			startLine:     m.target.startLine,
-			endLine:       m.target.endLine,
-			highlightLine: hlLine,
-			highlightSpan: hlSpan,
+			startLine:             m.target.startLine,
+			endLine:               m.target.endLine,
+			highlightLine:         hlLine,
+			highlightSpan:         hlSpan,
+			leadingAncestorLines:  leadingAncestors,
+			trailingAncestorLines: trailingAncestors,
 		})
 	}
 	return selections
+}
+
+// collectSelectionAncestorLines gathers structural YAML ancestor lines and filter-predicate context lines for a matched node.
+func collectSelectionAncestorLines(m matchedYAMLNode) (leading []int, trailing []int) {
+	leading = collectAncestorLines(m.target, m.target.startLine)
+	for _, fn := range m.filterNodes {
+		appendContextLine := func(line int) {
+			if line < m.target.startLine {
+				leading = append(leading, line)
+			} else if line > m.target.endLine {
+				trailing = append(trailing, line)
+			}
+		}
+		appendContextLine(fn.startLine)
+		for _, ancLine := range collectAncestorLines(fn, fn.startLine) {
+			appendContextLine(ancLine)
+		}
+	}
+	slices.Sort(leading)
+	leading = slices.Compact(leading)
+	slices.Sort(trailing)
+	trailing = slices.Compact(trailing)
+	return leading, trailing
+}
+
+// collectLineAncestorLines finds structural YAML ancestor lines enclosing the given 1-based raw YAML line.
+func collectLineAncestorLines(doc *indexedYAMLDocument, line int) []int {
+	if doc.root == nil {
+		return nil
+	}
+	node := findDeepestNodeAtLine(doc.root, line)
+	if node == nil {
+		return nil
+	}
+	lines := collectAncestorLines(node, line)
+	slices.Sort(lines)
+	return slices.Compact(lines)
+}
+
+func findDeepestNodeAtLine(n *indexedYAMLNode, line int) *indexedYAMLNode {
+	if line < n.startLine || line > n.endLine {
+		return nil
+	}
+	for _, k := range n.keyOrder {
+		if found := findDeepestNodeAtLine(n.byKey[k], line); found != nil {
+			return found
+		}
+	}
+	for _, item := range n.seqItems {
+		if found := findDeepestNodeAtLine(item, line); found != nil {
+			return found
+		}
+	}
+	return n
+}
+
+func collectAncestorLines(node *indexedYAMLNode, refLine int) []int {
+	var lines []int
+	limitLine := refLine
+	for cur := node; cur != nil && cur.parent != nil; cur = cur.parent {
+		// Stop if a YAML alias jumped backwards past limitLine so alias targets never emit out-of-order parents.
+		if cur.startLine > limitLine {
+			break
+		}
+		if cur.startLine < limitLine {
+			lines = append(lines, cur.startLine)
+			limitLine = cur.startLine
+		}
+	}
+	return lines
 }
 
 func computeNodeHighlight(lines []string, m matchedYAMLNode) (int, byteSpan) {
@@ -231,7 +314,16 @@ func advanceMatchedNodes(current []matchedYAMLNode, step jsonPathStep) []matched
 			candidates = collectSelfAndDescendants(item.target)
 		}
 		for _, cand := range candidates {
-			next = append(next, applySingleStep(cand, step)...)
+			stepMatches := applySingleStep(cand, step)
+			for _, sm := range stepMatches {
+				if len(item.filterNodes) > 0 {
+					combined := make([]*indexedYAMLNode, 0, len(item.filterNodes)+len(sm.filterNodes))
+					combined = append(combined, item.filterNodes...)
+					combined = append(combined, sm.filterNodes...)
+					sm.filterNodes = combined
+				}
+				next = append(next, sm)
+			}
 		}
 	}
 	return next
@@ -343,19 +435,27 @@ func applyFilterStep(cand *indexedYAMLNode, expr filterExpr) []matchedYAMLNode {
 	switch cand.node.Kind {
 	case yaml.SequenceNode:
 		for _, item := range cand.seqItems {
-			if ok, hl := expr.eval(item); ok {
-				out = append(out, matchedYAMLNode{target: item, highlight: hl})
+			if ok, hls := expr.eval(item); ok {
+				out = append(out, newFilterMatchedNode(item, hls))
 			}
 		}
 	case yaml.MappingNode:
 		for _, k := range cand.keyOrder {
 			child := cand.byKey[k]
-			if ok, hl := expr.eval(child); ok {
-				out = append(out, matchedYAMLNode{target: child, highlight: hl})
+			if ok, hls := expr.eval(child); ok {
+				out = append(out, newFilterMatchedNode(child, hls))
 			}
 		}
 	}
 	return out
+}
+
+func newFilterMatchedNode(target *indexedYAMLNode, highlights []*indexedYAMLNode) matchedYAMLNode {
+	return matchedYAMLNode{
+		target:      target,
+		highlight:   highlights[0],
+		filterNodes: highlights,
+	}
 }
 
 // diagnoseUnmatchedJSONPath finds the deepest matched prefix across docs and returns its available child keys.

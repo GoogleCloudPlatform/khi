@@ -212,7 +212,7 @@ type DiffExcerpt struct {
 	// Badge is an optional short pin badge, defaulting to sequential E1..En labels.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E1'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Paths specifies required non-empty JSONPath selectors evaluated against both old and new revisions.
-	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.conditions[?(@.type==\"Ready\")]') evaluated against both old and new managedFields-stripped revisions. Both changed (-/+) and unchanged fields are rendered with 'N lines omitted' bands."`
+	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.conditions[?(@.type==\"Ready\")]') evaluated against both old and new managedFields-stripped revisions. Ancestor YAML keys and filter-predicate lines are automatically included for context alongside changed (-/+) and unchanged fields."`
 	// Note is an optional one-line summary rendered in the card footer.
 	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim diff lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
@@ -230,7 +230,7 @@ type ManifestExcerpt struct {
 	// Badge is an optional short pin badge, defaulting to sequential E1..En labels.
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E1'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Paths specifies required non-empty JSONPath selectors within the resource YAML manifest.
-	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.currentMetrics[0].resource.current') within the managedFields-stripped resource YAML manifest. Disjoint matches are joined with 'N lines omitted' bands."`
+	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.currentMetrics[0].resource.current') within the managedFields-stripped resource YAML manifest. Ancestor YAML keys and filter-predicate lines are automatically included for context, with disjoint matches joined by 'N lines omitted' bands."`
 	// Note is an optional one-line summary rendered in the card footer.
 	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim manifest lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
@@ -389,6 +389,8 @@ type ExcerptLine struct {
 	Parts []LinePart `json:"parts,omitempty"`
 	// Omitted is the number of folded lines when Kind is ExcerptLineKindOmitted.
 	Omitted int `json:"omitted,omitempty"`
+	// Ancestor reports whether this line is a structural YAML ancestor or filter context line rather than a directly selected target line.
+	Ancestor bool `json:"ancestor,omitempty"`
 }
 
 // ResolvedPaletteColors holds derived foreground, badge text, soft fill, and surface tint CSS colors for a palette entry.

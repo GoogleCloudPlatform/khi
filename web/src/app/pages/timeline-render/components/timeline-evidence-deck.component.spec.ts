@@ -374,4 +374,103 @@ describe('TimelineEvidenceDeckComponent', () => {
       .nativeElement as HTMLElement;
     expect(getComputedStyle(noteEl).whiteSpace).toBe('normal');
   });
+
+  // Applies the is-ancestor modifier class only to ancestor scaffold lines across diff, manifest, and log cards.
+  it('applies is-ancestor class exclusively to ancestor lines', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 420,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-diff-anc',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'node · gke-node-1',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                oldLineNum: 9,
+                newLineNum: 9,
+                text: 'status:',
+                ancestor: true,
+              },
+              {
+                kind: TimelineExcerptLineKind.ADDED,
+                newLineNum: 10,
+                text: '  conditions:',
+                ancestor: true,
+              },
+              {
+                kind: TimelineExcerptLineKind.ADDED,
+                newLineNum: 11,
+                text: '  - status: "False"',
+                parts: [
+                  { text: '  - ' },
+                  { text: 'status: "False"', matched: true },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'ex-log-anc',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 10,
+            resourcePath: 'pod · default/app-0',
+            title: 'container · ERROR',
+            subtitle: '8 lines',
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                newLineNum: 4,
+                text: 'textPayload: |',
+                ancestor: true,
+              },
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                newLineNum: 7,
+                text: '  panic: out of memory',
+                parts: [
+                  { text: '  ' },
+                  { text: 'panic', matched: true },
+                  { text: ': out of memory' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', vm.stageWidthPx);
+    fixture.detectChanges();
+
+    const cards = fixture.debugElement.queryAll(By.css('.evidence-card'));
+    const diffLineFlags = cards[0]
+      .queryAll(By.css('.excerpt-line'))
+      .map((de) =>
+        (de.nativeElement as HTMLElement).classList.contains('is-ancestor'),
+      );
+    const logLineFlags = cards[1]
+      .queryAll(By.css('.excerpt-line'))
+      .map((de) =>
+        (de.nativeElement as HTMLElement).classList.contains('is-ancestor'),
+      );
+
+    expect(diffLineFlags).toEqual([true, true, false]);
+    expect(logLineFlags).toEqual([true, false]);
+  });
 });

@@ -32,10 +32,15 @@ const (
 	DefaultExcerptMaxMatches = 2
 	// MaxExcerptMaxMatches caps occurrences sliced per window.
 	MaxExcerptMaxMatches = 4
-	// DefaultExcerptMaxLines is the default maximum number of content lines rendered in one deck card.
-	DefaultExcerptMaxLines = 10
-	// MaxExcerptMaxLines caps content lines rendered in one deck card.
-	MaxExcerptMaxLines = 16
+)
+
+// sliceLineRole classifies why a YAML or diff line is retained in an excerpt.
+// Values are ordered by precedence so merging roles uses max(current, next).
+const (
+	lineRoleNone sliceLineRole = iota
+	lineRoleTrailingAncestor
+	lineRoleLeadingAncestor
+	lineRoleSelected
 )
 
 // InvalidSliceWindowError reports an invalid SliceWindow configuration such as an empty path and query.
@@ -65,6 +70,8 @@ type SliceQueryNotFoundError struct {
 	// Summary holds the log summary when slicing a log entry.
 	Summary string
 }
+
+type sliceLineRole uint8
 
 type byteSpan struct {
 	start int
@@ -103,13 +110,6 @@ func (e *SliceQueryNotFoundError) Error() string {
 	default:
 		return fmt.Sprintf("slice window %d query %q matched no lines", e.WindowIndex, e.Query)
 	}
-}
-
-func normalizeMaxLines(maxLines int) int {
-	if maxLines <= 0 {
-		return DefaultExcerptMaxLines
-	}
-	return min(maxLines, MaxExcerptMaxLines)
 }
 
 func compileSliceWindows(windows []SliceWindow) ([]compiledWindow, error) {
@@ -163,6 +163,21 @@ func clampInt(v, lo, hi int) int {
 	return min(max(v, lo), hi)
 }
 
+func firstActiveRoleIndex(roles []sliceLineRole) int {
+	for i, role := range roles {
+		if role != lineRoleNone {
+			return i
+		}
+	}
+	return -1
+}
+
+// shouldEmitExcerptGap reports whether an omitted-lines band should separate two displayed lines.
+// Gaps between consecutive leading ancestor headers are suppressed so deep YAML paths stay compact.
+func shouldEmitExcerptGap(prevRole, nextRole sliceLineRole) bool {
+	return prevRole != lineRoleLeadingAncestor || nextRole != lineRoleLeadingAncestor
+}
+
 func mergeIntervals(intervals []lineInterval) []lineInterval {
 	if len(intervals) == 0 {
 		return nil
@@ -184,25 +199,6 @@ func mergeIntervals(intervals []lineInterval) []lineInterval {
 		merged = append(merged, iv)
 	}
 	return merged
-}
-
-func capIntervals(intervals []lineInterval, maxLines int) []lineInterval {
-	remaining := maxLines
-	var out []lineInterval
-	for _, iv := range intervals {
-		if remaining <= 0 {
-			break
-		}
-		length := iv.end - iv.start
-		if length <= remaining {
-			out = append(out, iv)
-			remaining -= length
-			continue
-		}
-		out = append(out, lineInterval{start: iv.start, end: iv.start + remaining})
-		break
-	}
-	return out
 }
 
 func findQuerySpans(line string, w compiledWindow) []byteSpan {

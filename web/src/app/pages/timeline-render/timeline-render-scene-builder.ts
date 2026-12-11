@@ -2367,6 +2367,7 @@ function formatExcerptLine(
   return {
     index,
     kind: line.kind,
+    isAncestor: Boolean(line.ancestor),
     gutterOld:
       line.oldLineNum !== undefined && line.oldLineNum > 0
         ? String(line.oldLineNum)

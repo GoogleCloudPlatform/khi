@@ -472,7 +472,8 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				Title:        "Patch · Resource exists",
 				Subtitle:     "+2 / -2 · 7 diff lines",
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 diff lines omitted"},
+					{Kind: ExcerptLineKindContext, OldLineNum: 5, NewLineNum: 5, Text: "status:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 					{
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 7,
@@ -510,7 +511,9 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				Subtitle:     "4 lines",
 				Lines: []ExcerptLine{
 					{Kind: ExcerptLineKindSummary, Text: "Container app OOMKilled"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "message: |", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 4,

@@ -21,6 +21,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// TestSliceManifestBody verifies JSONPath manifest slicing includes ancestor headers, filter context lines, and full selected subtrees without line-count truncation.
 func TestSliceManifestBody(t *testing.T) {
 	const hpaManifestYAML = `apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -59,11 +60,11 @@ status:
 		opts ManifestSliceOptions
 		want *ManifestSliceResult
 	}{
+		// Retains structural ancestor headers and filter-predicate lines around disjoint spec and status subtrees while suppressing omitted bands between consecutive leading ancestors.
 		{
-			name: "slices disjoint spec and status subtrees via JSONPath with leading, interior, and trailing omitted bands",
+			name: "slices disjoint spec and status subtrees with ancestor headers and filter context",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
-				MaxLines: 12,
 				Paths: []string{
 					"$.spec.metrics[?(@.resource.name=='cpu')].resource.target",
 					"$.status.currentMetrics[?(@.resource.name=='cpu')].resource.current",
@@ -72,7 +73,11 @@ status:
 			want: &ManifestSliceResult{
 				TotalLines: 29,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 11, Text: "11 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "spec:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "  metrics:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 10, Text: "  - resource:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 11, Text: "      name: cpu", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 12,
@@ -84,7 +89,10 @@ status:
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 13, Text: "        averageUtilization: 40"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 14, Text: "        type: Utilization"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 8, Text: "8 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 20, Text: "status:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 21, Text: "  currentMetrics:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 22, Text: "  - resource:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 23,
@@ -96,12 +104,14 @@ status:
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 24, Text: "        averageUtilization: 85"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 25, Text: "        averageValue: 850m"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 26, Text: "      name: cpu", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 lines omitted"},
 				},
 			},
 		},
+		// Shares a single ancestor header when adjacent sibling fields under spec are selected.
 		{
-			name: "merges adjacent JSONPath fields cleanly without duplicate lines",
+			name: "merges adjacent JSONPath fields cleanly under shared ancestor without duplicate lines",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
 				Paths: []string{
@@ -112,7 +122,8 @@ status:
 			want: &ManifestSliceResult{
 				TotalLines: 29,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 6, Text: "6 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "spec:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 7,
@@ -135,12 +146,12 @@ status:
 				},
 			},
 		},
+		// Retains the entire selected subtree without truncating lines.
 		{
-			name: "caps large selected subtree at maxLines with trailing omitted band",
+			name: "retains full selected subtree without line truncation",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
-				MaxLines: 4,
-				Paths:    []string{"$.spec"},
+				Paths: []string{"$.spec"},
 			},
 			want: &ManifestSliceResult{
 				TotalLines: 29,
@@ -155,16 +166,26 @@ status:
 					{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  maxReplicas: 10"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 8, Text: "  minReplicas: 2"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "  metrics:"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 20, Text: "20 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 10, Text: "  - resource:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 11, Text: "      name: cpu"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 12, Text: "      target:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 13, Text: "        averageUtilization: 40"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 14, Text: "        type: Utilization"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 15, Text: "    type: Resource"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 16, Text: "  scaleTargetRef:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 17, Text: "    apiVersion: apps/v1"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 18, Text: "    kind: Deployment"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 19, Text: "    name: frontend-web"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 10, Text: "10 lines omitted"},
 				},
 			},
 		},
+		// Promotes a parent line from ancestor to selected when both child and parent paths are requested.
 		{
 			name: "highlights exact parent line even when child path two lines below was already registered",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
-				MaxLines: 4,
-				Paths:    []string{"$.spec.minReplicas", "$.spec"},
+				Paths: []string{"$.spec.minReplicas", "$.spec"},
 			},
 			want: &ManifestSliceResult{
 				TotalLines: 29,
@@ -187,12 +208,23 @@ status:
 						},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "  metrics:"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 20, Text: "20 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 10, Text: "  - resource:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 11, Text: "      name: cpu"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 12, Text: "      target:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 13, Text: "        averageUtilization: 40"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 14, Text: "        type: Utilization"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 15, Text: "    type: Resource"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 16, Text: "  scaleTargetRef:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 17, Text: "    apiVersion: apps/v1"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 18, Text: "    kind: Deployment"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 19, Text: "    name: frontend-web"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 10, Text: "10 lines omitted"},
 				},
 			},
 		},
+		// Includes ancestor keys above a sequence mapping item without highlighting the keyless item line.
 		{
-			name: "renders sequence mapping item without line highlight when keyNode is absent",
+			name: "renders sequence mapping item with ancestor headers and without line highlight when keyNode is absent",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
 				Paths: []string{"$.spec.metrics[0]"},
@@ -200,7 +232,9 @@ status:
 			want: &ManifestSliceResult{
 				TotalLines: 29,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 9, Text: "9 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "spec:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "  metrics:", Ancestor: true},
 					{Kind: ExcerptLineKindContext, NewLineNum: 10, Text: "  - resource:"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 11, Text: "      name: cpu"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 12, Text: "      target:"},
@@ -208,6 +242,82 @@ status:
 					{Kind: ExcerptLineKindContext, NewLineNum: 14, Text: "        type: Utilization"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 15, Text: "    type: Resource"},
 					{Kind: ExcerptLineKindOmitted, Omitted: 14, Text: "14 lines omitted"},
+				},
+			},
+		},
+		// Emits an omitted band when a trailing filter discriminator is followed by a separate later subtree.
+		{
+			name: "separates trailing filter discriminator from subsequent subtree with omitted band",
+			yaml: hpaManifestYAML,
+			opts: ManifestSliceOptions{
+				Paths: []string{
+					"$.status.currentMetrics[?(@.resource.name=='cpu')].resource.current.averageUtilization",
+					"$.status.desiredReplicas",
+				},
+			},
+			want: &ManifestSliceResult{
+				TotalLines: 29,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindOmitted, Omitted: 19, Text: "19 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 20, Text: "status:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 21, Text: "  currentMetrics:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 22, Text: "  - resource:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 23, Text: "      current:", Ancestor: true},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 24,
+						Text:       "        averageUtilization: 85",
+						Parts: []LinePart{
+							{Text: "        "},
+							{Text: "averageUtilization: 85", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 26, Text: "      name: cpu", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 29,
+						Text:       "  desiredReplicas: 9",
+						Parts: []LinePart{
+							{Text: "  "},
+							{Text: "desiredReplicas: 9", Matched: true},
+						},
+					},
+				},
+			},
+		},
+		// Emits an omitted band after a selected first line (index 0) before a later subtree.
+		{
+			name: "emits omitted band between line 1 selection and later nested field",
+			yaml: hpaManifestYAML,
+			opts: ManifestSliceOptions{
+				Paths: []string{
+					"$.apiVersion",
+					"$.spec.maxReplicas",
+				},
+			},
+			want: &ManifestSliceResult{
+				TotalLines: 29,
+				Lines: []ExcerptLine{
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 1,
+						Text:       "apiVersion: autoscaling/v2",
+						Parts:      []LinePart{{Text: "apiVersion: autoscaling/v2", Matched: true}},
+					},
+					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "spec:", Ancestor: true},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 7,
+						Text:       "  maxReplicas: 10",
+						Parts: []LinePart{
+							{Text: "  "},
+							{Text: "maxReplicas: 10", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindOmitted, Omitted: 22, Text: "22 lines omitted"},
 				},
 			},
 		},

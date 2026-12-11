@@ -50,7 +50,7 @@ type filterLiteral struct {
 }
 
 type filterExpr interface {
-	eval(candidate *indexedYAMLNode) (matched bool, highlight *indexedYAMLNode)
+	eval(candidate *indexedYAMLNode) (matched bool, highlights []*indexedYAMLNode)
 }
 
 type filterOrExpr struct {
@@ -69,38 +69,41 @@ type filterAtomExpr struct {
 	rhs      filterLiteral
 }
 
-func (e filterOrExpr) eval(candidate *indexedYAMLNode) (bool, *indexedYAMLNode) {
-	if ok, hl := e.left.eval(candidate); ok {
-		return true, hl
+func (e filterOrExpr) eval(candidate *indexedYAMLNode) (bool, []*indexedYAMLNode) {
+	if ok, hls := e.left.eval(candidate); ok {
+		return true, hls
 	}
 	return e.right.eval(candidate)
 }
 
-func (e filterAndExpr) eval(candidate *indexedYAMLNode) (bool, *indexedYAMLNode) {
+func (e filterAndExpr) eval(candidate *indexedYAMLNode) (bool, []*indexedYAMLNode) {
 	okL, hlL := e.left.eval(candidate)
 	if !okL {
 		return false, nil
 	}
-	okR, _ := e.right.eval(candidate)
+	okR, hlR := e.right.eval(candidate)
 	if !okR {
 		return false, nil
 	}
-	return true, hlL
+	combined := make([]*indexedYAMLNode, 0, len(hlL)+len(hlR))
+	combined = append(combined, hlL...)
+	combined = append(combined, hlR...)
+	return true, combined
 }
 
-func (e filterAtomExpr) eval(candidate *indexedYAMLNode) (bool, *indexedYAMLNode) {
+func (e filterAtomExpr) eval(candidate *indexedYAMLNode) (bool, []*indexedYAMLNode) {
 	targets := evalSteps([]*indexedYAMLNode{candidate}, e.relSteps)
 	if e.op == filterOpExists {
 		for _, m := range targets {
 			if m.target.node.Tag != "!!null" {
-				return true, m.target
+				return true, []*indexedYAMLNode{m.target}
 			}
 		}
 		return false, nil
 	}
 	for _, m := range targets {
 		if compareNodeWithLiteral(m.target.node, e.op, e.rhs) {
-			return true, m.target
+			return true, []*indexedYAMLNode{m.target}
 		}
 	}
 	return false, nil

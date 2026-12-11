@@ -21,6 +21,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// TestSliceLogBody verifies multiline expansion, JSONPath and substring window slicing, ancestor inclusion, and summary handling.
 func TestSliceLogBody(t *testing.T) {
 	const serializedLogYAML = `insertId: abc-123
 protoPayload:
@@ -41,13 +42,13 @@ timestamp: 2026-10-01T09:25:00Z
 		opts    LogSliceOptions
 		want    *LogSliceResult
 	}{
+		// Retains YAML ancestor keys and multiline block header for query-only windows with prepended summary.
 		{
 			name:    "expands multiline quoted string and slices multiple spots with prepended summary",
 			yaml:    serializedLogYAML,
 			summary: "Container web-1 terminated with OOMKilled",
 			opts: LogSliceOptions{
 				IncludeSummary: boolRef(true),
-				MaxLines:       10,
 				Windows: []SliceWindow{
 					{Query: "principalEmail", BeforeLines: 0, AfterLines: 0},
 					{Query: "handleRequest", BeforeLines: 0, AfterLines: 1},
@@ -57,7 +58,9 @@ timestamp: 2026-10-01T09:25:00Z
 				TotalLines: 16,
 				Lines: []ExcerptLine{
 					{Kind: ExcerptLineKindSummary, Text: "Container web-1 terminated with OOMKilled"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "protoPayload:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 3, Text: "  authenticationInfo:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 4,
@@ -68,7 +71,9 @@ timestamp: 2026-10-01T09:25:00Z
 							{Text: ": kubelet@node-1"},
 						},
 					},
-					{Kind: ExcerptLineKindOmitted, Omitted: 7, Text: "7 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "textPayload: |", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 12,
@@ -84,13 +89,13 @@ timestamp: 2026-10-01T09:25:00Z
 				},
 			},
 		},
+		// Retains ancestors for both a JSONPath scalar window and a path-scoped multiline query window.
 		{
 			name:    "combines JSONPath YAML selector with path-scoped multiline substring query",
 			yaml:    serializedLogYAML,
 			summary: "Container web-1 terminated with OOMKilled",
 			opts: LogSliceOptions{
 				IncludeSummary: boolRef(true),
-				MaxLines:       10,
 				Windows: []SliceWindow{
 					{Path: "$.protoPayload.authenticationInfo.principalEmail"},
 					{Path: "$.textPayload", Query: "handleRequest", AfterLines: 1},
@@ -100,7 +105,9 @@ timestamp: 2026-10-01T09:25:00Z
 				TotalLines: 16,
 				Lines: []ExcerptLine{
 					{Kind: ExcerptLineKindSummary, Text: "Container web-1 terminated with OOMKilled"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "protoPayload:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 3, Text: "  authenticationInfo:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 4,
@@ -110,7 +117,9 @@ timestamp: 2026-10-01T09:25:00Z
 							{Text: "principalEmail: kubelet@node-1", Matched: true},
 						},
 					},
-					{Kind: ExcerptLineKindOmitted, Omitted: 7, Text: "7 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "textPayload: |", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 12,
@@ -138,6 +147,7 @@ timestamp: 2026-10-01T09:25:00Z
 				},
 			},
 		},
+		// Keeps beforeLines context as selected while marking higher YAML ancestors with Ancestor=true.
 		{
 			name:    "omits summary when includeSummary is false and retains beforeLines context",
 			yaml:    serializedLogYAML,
@@ -151,7 +161,8 @@ timestamp: 2026-10-01T09:25:00Z
 			want: &LogSliceResult{
 				TotalLines: 16,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "protoPayload:", Ancestor: true},
 					{Kind: ExcerptLineKindContext, NewLineNum: 3, Text: "  authenticationInfo:"},
 					{
 						Kind:       ExcerptLineKindContext,
@@ -167,13 +178,13 @@ timestamp: 2026-10-01T09:25:00Z
 				},
 			},
 		},
+		// Retains the full expanded multiline scalar block when selected via JSONPath without truncation.
 		{
-			name:    "omits empty summary even when includeSummary is true and slices multiline block header",
+			name:    "omits empty summary even when includeSummary is true and slices full multiline block",
 			yaml:    serializedLogYAML,
 			summary: "",
 			opts: LogSliceOptions{
 				IncludeSummary: boolRef(true),
-				MaxLines:       2,
 				Windows: []SliceWindow{
 					{Path: "$.textPayload"},
 				},
@@ -191,10 +202,16 @@ timestamp: 2026-10-01T09:25:00Z
 						},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 10, Text: "  panic: runtime error: out of memory"},
-					{Kind: ExcerptLineKindOmitted, Omitted: 6, Text: "6 lines omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 11, Text: "  goroutine 1 [running]:"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 12, Text: "  main.handleRequest(0x1)"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 13, Text: "  \t/app/server.go:42"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 14, Text: "  main.main()"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 15, Text: "  \t/app/main.go:10"},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
 				},
 			},
 		},
+		// Includes the parent items key above matched sequence items while honoring path scope and maxMatches.
 		{
 			name: "respects path scope boundary, beforeLines, maxMatches across scopes, and query-over-node highlight",
 			yaml: `items:
@@ -213,7 +230,7 @@ afterItems: match-1
 			want: &LogSliceResult{
 				TotalLines: 4,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "items:", Ancestor: true},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 2,
@@ -274,6 +291,208 @@ outside: target
 						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+				},
+			},
+		},
+		// Retains nested YAML ancestors and the expanded multiline header when a query matches inside a nested quoted scalar.
+		{
+			name: "retains nested YAML ancestors and multiline block header for nested query match",
+			yaml: `protoPayload:
+  status:
+    message: "line1\nline2\nboom: timeout"
+`,
+			summary: "RPC timeout",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Query: "timeout"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 6,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "protoPayload:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "  status:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 3, Text: "    message: |", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 6,
+						Text:       "      boom: timeout",
+						Parts: []LinePart{
+							{Text: "      boom: "},
+							{Text: "timeout", Matched: true},
+						},
+					},
+				},
+			},
+		},
+		// Retains filter context only for the filtered sequence item whose expanded range contains a query hit, excluding adjacent non-matching items.
+		{
+			name: "retains filter predicate lines only for overlapping query-matched item",
+			yaml: `events:
+- detail: "step1\nstep2\nfailure: disk full"
+  env: prod
+- detail: "step1\nfailure: ignored"
+  env: prod
+`,
+			summary: "Worker failure",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.events[?(@.env=='prod')].detail", Query: "disk full"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 10,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "events:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "- detail: |", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 5,
+						Text:       "  failure: disk full",
+						Parts: []LinePart{
+							{Text: "  failure: "},
+							{Text: "disk full", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "  env: prod", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
+				},
+			},
+		},
+		// Excludes filter context of an earlier adjacent scope when the query matches only the second item.
+		{
+			name: "excludes filter predicate lines of non-overlapping earlier adjacent item",
+			yaml: `events:
+- detail: "step1\nignored"
+  env: prod
+- detail: "step1\nfailure: disk full"
+  env: prod
+`,
+			summary: "Second worker failure",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.events[?(@.env=='prod')].detail", Query: "disk full"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 9,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "events:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "- detail: |", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 8,
+						Text:       "  failure: disk full",
+						Parts: []LinePart{
+							{Text: "  failure: "},
+							{Text: "disk full", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "  env: prod", Ancestor: true},
+				},
+			},
+		},
+		// Excludes trailing filter context of an immediately touching later scope when the query matches only the first scope.
+		{
+			name: "excludes filter context of immediately touching later scope",
+			yaml: `groups:
+- tag: prod
+  msg: hit
+- msg: miss
+  tag: prod
+`,
+			summary: "First group matched",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.groups[?(@.tag=='prod')].msg", Query: "hit"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 5,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "groups:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "- tag: prod", Ancestor: true},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 3,
+						Text:       "  msg: hit",
+						Parts: []LinePart{
+							{Text: "  msg: "},
+							{Text: "hit", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+				},
+			},
+		},
+		// Excludes leading filter context of an immediately touching earlier scope when the query matches only the second scope.
+		{
+			name: "excludes filter context of immediately touching earlier scope",
+			yaml: `groups:
+- tag: prod
+  msg: hit
+- msg: miss
+  tag: prod
+`,
+			summary: "Second group matched",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.groups[?(@.tag=='prod')].msg", Query: "miss"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 5,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "groups:", Ancestor: true},
+					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 4,
+						Text:       "- msg: miss",
+						Parts: []LinePart{
+							{Text: "- msg: "},
+							{Text: "miss", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindContext, NewLineNum: 5, Text: "  tag: prod", Ancestor: true},
+				},
+			},
+		},
+		// Falls back cleanly without error when a query-only log body is not valid YAML.
+		{
+			name: "falls back gracefully when query-only log body is not valid YAML",
+			yaml: `raw: [unclosed
+error: panic occurred
+`,
+			summary: "Malformed YAML log",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Query: "panic"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 2,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 2,
+						Text:       "error: panic occurred",
+						Parts: []LinePart{
+							{Text: "error: "},
+							{Text: "panic", Matched: true},
+							{Text: " occurred"},
+						},
+					},
 				},
 			},
 		},
