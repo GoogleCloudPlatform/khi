@@ -4,6 +4,8 @@
 
 Branching logic inside `t.Run` bodies re-implements production behavior inside tests and hides assertion bugs behind conditional paths that may silently skip checks.
 
+Simple single-condition `if ... { t.Fatalf/Errorf(...) }` assertion and fail-fast guards in `*_test.go` incur **zero** cognitive complexity (including inside loops and closures), so `trun_cognitive` specifically measures real control-flow branching (`if`/`else`, compound `&&`/`||` conditions, loops, `switch`).
+
 ## Common Causes and How to Respond
 
 ### One test table mixes unrelated behaviors via mode flags
@@ -22,7 +24,9 @@ if diff := cmp.Diff(tc.want, got); diff != "" {
 
 ### Repeated inline fixture setup or assertion boilerplate
 
-Extract shared setup into a reusable `t.Helper()` builder shared across sibling tests (preferring separate `Test*` functions over fragmenting a single test into single-caller wrappers), and move multi-line assertion comparisons into a clearly named `t.Helper()` assertion function.
+Keep each subtest's setup -> act -> assert story linear and readable inside `t.Run` using plain `if err != nil { t.Fatalf(...) }` and `if diff := cmp.Diff(...); diff != "" { t.Errorf(...) }` guards. Do **not** fragment a single test into single-caller stateful `*Harness` / `*Builder` structs or `must*` wrappers solely to satisfy `trun_cognitive` (Goodharting).
+
+Reserve `t.Helper()` functions for stateless setup or assertion helpers shared across multiple tests, or move genuinely reusable fixtures to `pkg/testutil/...`.
 
 ### External harness or protocol requirement
 

@@ -233,9 +233,11 @@ func (a *fileAnalyzer) analyzeFuncDecl(fd *ast.FuncDecl) FuncMetrics {
 	startLine := a.fset.Position(fd.Pos()).Line
 	endLine := a.fset.Position(fd.End()).Line
 	isTestEntry := a.isTest && isGoTestEntryFunc(fd)
-	comp := AnalyzeBlockComplexity(a.fset, fd.Body)
+	var comp ComplexitySummary
 	if isTestEntry {
 		comp = AnalyzeSubtestBlockComplexity(a.fset, fd.Body)
+	} else {
+		comp = AnalyzeBlockComplexity(a.fset, fd.Body, a.isTest)
 	}
 	params := countFields(fd.Type.Params)
 	results := countFields(fd.Type.Results)
