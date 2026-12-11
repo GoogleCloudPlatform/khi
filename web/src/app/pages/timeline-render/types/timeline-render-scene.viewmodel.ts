@@ -32,6 +32,7 @@ import {
   ExcerptDeckLayoutPlan,
   TextWidthMeasurer,
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
+import { ResourceOperatorPrincipal } from 'src/app/utils/principal-util';
 
 /**
  * Target resource timeline, revision, or log entry to focus when opening a full KHI session.
@@ -337,8 +338,6 @@ export interface ExcerptLineViewModel {
 export interface ExcerptCardViewModel {
   /** Unique scene identifier matching the source excerpt card payload. */
   readonly id: string;
-  /** CSS grid area identifier assigned to this card. */
-  readonly gridArea: string;
   /** Short badge token rendered on the card header matching its timeline pin. */
   readonly badge: string;
   /** Evidence kind distinguishing resource manifest diffs, static manifests, and raw log excerpts. */
@@ -353,6 +352,8 @@ export interface ExcerptCardViewModel {
   readonly timeLabel: string;
   /** Full Kubernetes resource hierarchy path. */
   readonly resourcePath: string;
+  /** Parsed acting Kubernetes principal for revision-backed diff and manifest cards, or null when absent. */
+  readonly principal: ResourceOperatorPrincipal | null;
   /** Primary card title. */
   readonly title: string;
   /** Secondary subtitle or method name. */

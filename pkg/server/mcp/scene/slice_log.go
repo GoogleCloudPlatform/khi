@@ -272,7 +272,6 @@ func (s *logSlicer) markExpandedLineAncestors(expIdx int) {
 
 func (s *logSlicer) findQueryIntervalsInScopes(w compiledWindow, scopes []lineInterval, pathRaw string) ([]lineInterval, error) {
 	var intervals []lineInterval
-	matchedCount := 0
 	for _, scope := range scopes {
 		for lineIdx := scope.start; lineIdx < scope.end; lineIdx++ {
 			spans := findQuerySpans(s.expanded[lineIdx], w)
@@ -284,13 +283,9 @@ func (s *logSlicer) findQueryIntervalsInScopes(w compiledWindow, scopes []lineIn
 				start: max(scope.start, lineIdx-w.before),
 				end:   min(scope.end, lineIdx+w.after+1),
 			})
-			matchedCount++
-			if matchedCount == w.maxMatches {
-				return intervals, nil
-			}
 		}
 	}
-	if matchedCount == 0 {
+	if len(intervals) == 0 {
 		return nil, &SliceQueryNotFoundError{
 			WindowIndex:  w.index,
 			Path:         pathRaw,

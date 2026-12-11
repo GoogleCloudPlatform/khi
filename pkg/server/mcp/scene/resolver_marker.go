@@ -97,6 +97,7 @@ func (rc *sceneContext) resolveMarker(ctx context.Context, index int, m MarkerAn
 			TimeLabel:     formatShiftedClock(pt.time, rc.spec.TimezoneShiftHours),
 			TimelineID:    pt.timelineID,
 			ResourcePath:  resourcePath,
+			Principal:     pt.principal,
 			LogID:         pt.logID,
 			InsertID:      insertID,
 			RevisionIndex: pt.revisionIndex,

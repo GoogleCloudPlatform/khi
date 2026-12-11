@@ -113,6 +113,7 @@ func TestResolve_Excerpts(t *testing.T) {
 							TimeLabel:    "09:12:00Z",
 							TimelineID:   fx.podTimelineID,
 							ResourcePath: "pod · default/web-1",
+							Principal:    "kubelet",
 							Title:        "Create · Resource exists",
 							Subtitle:     "+6 / -0 · 6 diff lines",
 							Lines: []ExcerptLine{
@@ -183,6 +184,7 @@ func TestResolve_Excerpts(t *testing.T) {
 							TimeLabel:    "09:20:00Z",
 							TimelineID:   fx.nodeTimelineID,
 							ResourcePath: "node · gke-node-1",
+							Principal:    "kubelet",
 							Title:        "Manifest · Resource exists",
 							Subtitle:     "7 lines",
 							Lines: []ExcerptLine{
@@ -205,6 +207,7 @@ func TestResolve_Excerpts(t *testing.T) {
 							TimeLabel:    "09:28:00Z",
 							TimelineID:   fx.nodeTimelineID,
 							ResourcePath: "node · gke-node-1",
+							Principal:    "kubelet",
 							Title:        "Manifest · Resource exists",
 							Subtitle:     "7 lines",
 							Lines: []ExcerptLine{

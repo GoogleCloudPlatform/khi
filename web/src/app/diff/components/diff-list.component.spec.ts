@@ -20,8 +20,6 @@ import { By } from '@angular/platform-browser';
 import {
   DiffListComponent,
   formatTimeLabel,
-  parsePrincipal,
-  PrincipalType,
 } from 'src/app/diff/components/diff-list.component';
 import { Log } from 'src/app/store/domain/log';
 import { Revision, Timeline } from 'src/app/store/domain/timeline';
@@ -262,45 +260,6 @@ describe('DiffListComponent utils', () => {
 
     it('returns ??:??:?? if timeNs is 0n', () => {
       expect(formatTimeLabel(0n, 0)).toBe('??:??:??');
-    });
-  });
-
-  describe('parsePrincipal', () => {
-    it('returns empty/NotAvailable when value is empty', () => {
-      const principal = parsePrincipal('');
-      expect(principal.type).toBe(PrincipalType.NotAvailable);
-      expect(principal.short).toBe('');
-      expect(principal.full).toBe('');
-    });
-
-    it('handles system:serviceaccount: principals', () => {
-      const principal = parsePrincipal(
-        'system:serviceaccount:kube-system:default',
-      );
-      expect(principal.type).toBe(PrincipalType.ServiceAccount);
-      expect(principal.short).toBe('kube-system:default');
-      expect(principal.full).toBe('system:serviceaccount:kube-system:default');
-    });
-
-    it('handles system:node: principals', () => {
-      const principal = parsePrincipal('system:node:gke-cluster-pool-123');
-      expect(principal.type).toBe(PrincipalType.Node);
-      expect(principal.short).toBe('gke-cluster-pool-123');
-      expect(principal.full).toBe('system:node:gke-cluster-pool-123');
-    });
-
-    it('handles system: principals', () => {
-      const principal = parsePrincipal('system:kube-controller-manager');
-      expect(principal.type).toBe(PrincipalType.System);
-      expect(principal.short).toBe('kube-controller-manager');
-      expect(principal.full).toBe('system:kube-controller-manager');
-    });
-
-    it('defaults to User type for other values', () => {
-      const principal = parsePrincipal('user@example.com');
-      expect(principal.type).toBe(PrincipalType.User);
-      expect(principal.short).toBe('user@example.com');
-      expect(principal.full).toBe('user@example.com');
     });
   });
 });

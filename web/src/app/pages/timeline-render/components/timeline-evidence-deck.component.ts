@@ -42,9 +42,11 @@ import {
   TimelineSessionJumpTarget,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
 import { DECK_GRID_ROW_GAP_PX } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
+import { PrincipalType } from 'src/app/utils/principal-util';
 
 interface MeasuredDeckLayout {
   readonly layoutKey: string;
+  readonly widthPx: number;
   readonly heightPx: number;
   readonly anchorsByCardId: ReadonlyMap<string, ExcerptCardAnchorPoint>;
   readonly gutterXs: readonly number[];
@@ -69,6 +71,11 @@ export class TimelineEvidenceDeckComponent {
    * Exports TimelineExcerptLineKind enum to the template.
    */
   protected readonly TimelineExcerptLineKind = TimelineExcerptLineKind;
+
+  /**
+   * Exports PrincipalType enum to the template.
+   */
+  protected readonly PrincipalType = PrincipalType;
 
   private readonly deckRoot = viewChild<ElementRef<HTMLElement>>('deckRoot');
   private readonly cardsGrid = viewChild<ElementRef<HTMLElement>>('cardsGrid');
@@ -114,6 +121,17 @@ export class TimelineEvidenceDeckComponent {
   });
 
   /**
+   * Computes total SVG width in pixels using DOM measurement when available or the stage width fallback so viewBox coordinates match measured card offsets.
+   */
+  protected readonly resolvedSvgWidthPx = computed<number>(() => {
+    const measured = this.measuredLayout();
+    if (measured && measured.layoutKey === this.currentLayoutKey()) {
+      return measured.widthPx;
+    }
+    return this.stageWidthPx();
+  });
+
+  /**
    * Computes total SVG height in pixels using DOM measurement when available or the estimated height fallback.
    */
   protected readonly resolvedSvgHeightPx = computed<number>(() => {
@@ -136,12 +154,15 @@ export class TimelineEvidenceDeckComponent {
     if (!measured || measured.layoutKey !== this.currentLayoutKey()) {
       return deckVm.tethers;
     }
-    let row2LaneCounter = 0;
+    const stageWidth = this.stageWidthPx();
+    const widthScale = stageWidth > 0 ? measured.widthPx / stageWidth : 1;
+    let wrappedRowLaneCounter = 0;
     return deckVm.tethers.map((tether) => {
       const anchor = measured.anchorsByCardId.get(tether.cardId);
       if (!anchor) {
         return tether;
       }
+      const scaledPinX = Math.round(tether.pinX * widthScale * 10) / 10;
       const routing: ExcerptTetherRoutingOptions | undefined =
         tether.gridRowIndex > 0
           ? {
@@ -152,23 +173,17 @@ export class TimelineEvidenceDeckComponent {
               rowGapCorridorY:
                 Math.round((anchor.anchorY - DECK_GRID_ROW_GAP_PX / 2) * 10) /
                 10,
-              laneIndex: row2LaneCounter++,
+              laneIndex: wrappedRowLaneCounter++,
             }
           : undefined;
-      if (
-        tether.gridRowIndex === 0 &&
-        anchor.anchorX === tether.cardAnchorX &&
-        anchor.anchorY === tether.cardAnchorY
-      ) {
-        return tether;
-      }
       return {
         ...tether,
+        pinX: scaledPinX,
         cardAnchorX: anchor.anchorX,
         cardAnchorY: anchor.anchorY,
         jointCenterY: Math.round((anchor.anchorY - 2) * 10) / 10,
         svgPath: buildExcerptTetherSvgPath(
-          tether.pinX,
+          scaledPinX,
           anchor.anchorX,
           anchor.anchorY,
           routing,
@@ -212,8 +227,9 @@ export class TimelineEvidenceDeckComponent {
       return;
     }
 
+    const rootWidthPx = rootEl.clientWidth;
     const rootHeightPx = rootEl.clientHeight;
-    if (rootHeightPx <= 0) {
+    if (rootWidthPx <= 0 || rootHeightPx <= 0) {
       return;
     }
 
@@ -248,6 +264,7 @@ export class TimelineEvidenceDeckComponent {
     if (
       prev &&
       prev.layoutKey === layoutKey &&
+      prev.widthPx === rootWidthPx &&
       prev.heightPx === rootHeightPx &&
       areCardAnchorMapsEqual(prev.anchorsByCardId, nextAnchors) &&
       areNumberArraysEqual(prev.gutterXs, gutterXs)
@@ -257,6 +274,7 @@ export class TimelineEvidenceDeckComponent {
 
     this.measuredLayout.set({
       layoutKey,
+      widthPx: rootWidthPx,
       heightPx: rootHeightPx,
       anchorsByCardId: nextAnchors,
       gutterXs,

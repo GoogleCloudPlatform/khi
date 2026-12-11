@@ -211,9 +211,9 @@ timestamp: 2026-10-01T09:25:00Z
 				},
 			},
 		},
-		// Includes the parent items key above matched sequence items while honoring path scope and maxMatches.
+		// Includes the parent items key above matched sequence items while honoring path scope and beforeLines across scopes.
 		{
-			name: "respects path scope boundary, beforeLines, maxMatches across scopes, and query-over-node highlight",
+			name: "respects path scope boundary, beforeLines across scopes, and query-over-node highlight",
 			yaml: `items:
 - note: match-1
 - note: match-2
@@ -224,7 +224,7 @@ afterItems: match-1
 				IncludeSummary: boolRef(false),
 				Windows: []SliceWindow{
 					{Path: "$.items[0]"},
-					{Path: "$.items[*].note", Query: "match", BeforeLines: 1, MaxMatches: 2},
+					{Path: "$.items[*].note", Query: "match", BeforeLines: 1},
 				},
 			},
 			want: &LogSliceResult{
@@ -255,8 +255,9 @@ afterItems: match-1
 				},
 			},
 		},
+		// Keeps literal backslash-n scalars unexpanded and returns all query matches within the path scope without a match cap.
 		{
-			name: "keeps quoted lines containing literal backslash-n unexpanded and stops at maxMatches=1",
+			name: "keeps quoted lines containing literal backslash-n unexpanded and slices all in-scope query matches",
 			yaml: `literal: "keep \\n literal"
 hits:
   first: target
@@ -268,7 +269,7 @@ outside: target
 				IncludeSummary: boolRef(false),
 				Windows: []SliceWindow{
 					{Path: "$.literal"},
-					{Path: "$.hits", Query: "target", BeforeLines: 1, MaxMatches: 1},
+					{Path: "$.hits", Query: "target", BeforeLines: 1},
 				},
 			},
 			want: &LogSliceResult{
@@ -290,7 +291,45 @@ outside: target
 							{Text: "target", Matched: true},
 						},
 					},
-					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
+					{
+						Kind:       ExcerptLineKindContext,
+						NewLineNum: 4,
+						Text:       "  second: target",
+						Parts: []LinePart{
+							{Text: "  second: "},
+							{Text: "target", Matched: true},
+						},
+					},
+					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
+				},
+			},
+		},
+		// Returns more than four query matches in a single window now that maxMatches is removed.
+		{
+			name: "returns all five query matches in a single window without capping",
+			yaml: `events:
+  e1: boom
+  e2: boom
+  e3: boom
+  e4: boom
+  e5: boom
+`,
+			summary: "Five matches",
+			opts: LogSliceOptions{
+				IncludeSummary: boolRef(false),
+				Windows: []SliceWindow{
+					{Path: "$.events", Query: "boom"},
+				},
+			},
+			want: &LogSliceResult{
+				TotalLines: 6,
+				Lines: []ExcerptLine{
+					{Kind: ExcerptLineKindContext, NewLineNum: 1, Text: "events:", Ancestor: true},
+					{Kind: ExcerptLineKindContext, NewLineNum: 2, Text: "  e1: boom", Parts: []LinePart{{Text: "  e1: "}, {Text: "boom", Matched: true}}},
+					{Kind: ExcerptLineKindContext, NewLineNum: 3, Text: "  e2: boom", Parts: []LinePart{{Text: "  e2: "}, {Text: "boom", Matched: true}}},
+					{Kind: ExcerptLineKindContext, NewLineNum: 4, Text: "  e3: boom", Parts: []LinePart{{Text: "  e3: "}, {Text: "boom", Matched: true}}},
+					{Kind: ExcerptLineKindContext, NewLineNum: 5, Text: "  e4: boom", Parts: []LinePart{{Text: "  e4: "}, {Text: "boom", Matched: true}}},
+					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "  e5: boom", Parts: []LinePart{{Text: "  e5: "}, {Text: "boom", Matched: true}}},
 				},
 			},
 		},

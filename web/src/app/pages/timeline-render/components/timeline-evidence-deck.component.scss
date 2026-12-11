@@ -54,6 +54,9 @@ $note-bg: mat.m2-get-color-from-palette(mat.$m2-blue-gray-palette, 50);
 $manifest-tag-bg: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 50);
 $manifest-tag-border: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 700);
 $manifest-tag-fg: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 900);
+$principal-badge-bg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 900);
+$principal-badge-fg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 50);
+$principal-user-bg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 600);
 
 $fallback-palette-main: mat.m2-get-color-from-palette(
   mat.$m2-blue-palette,
@@ -137,6 +140,7 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   column-gap: 12px;
   display: grid;
   grid-area: cards;
+  grid-auto-rows: auto;
   padding: 0 12px 12px;
   position: relative;
   row-gap: 24px;
@@ -144,41 +148,23 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   z-index: 2;
 
   &.cols-1 {
-    grid-template:
-      'card-0' auto
-      / 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   &.cols-2 {
-    grid-template:
-      'card-0 card-1' auto
-      / 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   &.cols-3 {
-    grid-template:
-      'card-0 card-1 card-2' auto
-      / 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   &.cols-4 {
-    grid-template:
-      'card-0 card-1 card-2 card-3' auto
-      / 1fr 1fr 1fr 1fr;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  &.grid-2x2 {
-    grid-template:
-      'card-0 card-1' auto
-      'card-2 card-3' auto
-      / 1fr 1fr;
-  }
-
-  &.grid-3x2 {
-    grid-template:
-      'card-0 card-1 card-2' auto
-      'card-3 card-4 card-5' auto
-      / 1fr 1fr 1fr;
+  &.grid-3-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -216,10 +202,27 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   padding: 6px 10px;
   row-gap: 3px;
 
+  &.has-principal-row {
+    grid-template:
+      'top' auto
+      'sub' auto
+      'principal' auto
+      / 1fr;
+  }
+
   &.has-query-row {
     grid-template:
       'top' auto
       'sub' auto
+      'query' auto
+      / 1fr;
+  }
+
+  &.has-principal-row.has-query-row {
+    grid-template:
+      'top' auto
+      'sub' auto
+      'principal' auto
       'query' auto
       / 1fr;
   }
@@ -331,6 +334,50 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   font-size: 10px;
   grid-area: subtitle;
   white-space: nowrap;
+}
+
+.header-principal-row {
+  align-items: center;
+  column-gap: 4px;
+  display: grid;
+  font-size: 10px;
+  grid-area: principal;
+  grid-template:
+    'by type name' auto
+    / auto auto 1fr;
+  line-height: 15px;
+  min-width: 0;
+}
+
+.principal-by {
+  color: $text-secondary;
+  grid-area: by;
+  white-space: nowrap;
+}
+
+.principal-type {
+  background-color: $principal-badge-bg;
+  border-radius: 3px;
+  color: $principal-badge-fg;
+  font-size: 9px;
+  font-weight: 700;
+  grid-area: type;
+  line-height: 14px;
+  padding: 0 4px;
+  white-space: nowrap;
+
+  &.is-user {
+    background-color: $principal-user-bg;
+  }
+}
+
+.principal-name {
+  color: $text-primary;
+  font-family: 'Google Sans Code', monospace;
+  grid-area: name;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .header-query-row {

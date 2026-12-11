@@ -21,10 +21,10 @@ Embed the static PNG in Markdown ({{ code (printf "![Timeline](%s)" .ImageURL) }
 
 ## Resolved evidence
 
-| Badge | Kind | UTC Time | Resource | KHI Pointer (timelineId / logId / revisionIndex) | Cloud Logging insertId | Label |
-| --- | --- | --- | --- | --- | --- | --- |
+| Badge | Kind | UTC Time | Resource | Principal | KHI Pointer (timelineId / logId / revisionIndex) | Cloud Logging insertId | Label |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 {{- range .Evidence }}
-| {{ cell .Badge }} | {{ cell .Kind }} | {{ cell .UTCTime }} | {{ cell .Resource }} | {{ cell .KHIPointer }} | {{ if .InsertID }}{{ code .InsertID }}{{ else }}-{{ end }} | {{ cell .Label }} |
+| {{ cell .Badge }} | {{ cell .Kind }} | {{ cell .UTCTime }} | {{ cell .Resource }} | {{ cell .Principal }} | {{ cell .KHIPointer }} | {{ if .InsertID }}{{ code .InsertID }}{{ else }}-{{ end }} | {{ cell .Label }} |
 {{- end }}
 {{- end }}
 

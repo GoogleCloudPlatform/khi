@@ -107,7 +107,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 					},
 					Markers: []ResolvedMarker{
 						{ID: "marker-1", Badge: "1", Label: "Traffic surge started", Style: MarkerStyleReference, PaletteID: "default-reference", TimeMs: earlyRefTime.UnixMilli(), TimeLabel: "09:21:00Z"},
-						{ID: "marker-2", Badge: "E2", Label: "Node NotReady transition", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(24 * time.Minute).UnixMilli(), TimeLabel: "09:24:00Z", TimelineID: fx.nodeTimelineID, ResourcePath: "node · gke-node-1", LogID: nodeRev1Bounds.Revision.LogID, RevisionIndex: &revOne},
+						{ID: "marker-2", Badge: "E2", Label: "Node NotReady transition", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(24 * time.Minute).UnixMilli(), TimeLabel: "09:24:00Z", TimelineID: fx.nodeTimelineID, ResourcePath: "node · gke-node-1", Principal: "kubelet", LogID: nodeRev1Bounds.Revision.LogID, RevisionIndex: &revOne},
 						{ID: "marker-3", Badge: "OOM", Label: "App OOMKilled", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(25 * time.Minute).UnixMilli(), TimeLabel: "09:25:00Z", TimelineID: fx.appTimelineID, ResourcePath: "web-1/app · container", LogID: fx.oomEventLogID, InsertID: "evt-oom"},
 						{ID: "marker-4", Badge: "2", Label: "Post-incident check", Style: MarkerStyleReference, PaletteID: "default-reference", TimeMs: lateRefTime.UnixMilli(), TimeLabel: "09:36:00Z"},
 					},
@@ -121,6 +121,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							TimeLabel:    "09:12:00Z",
 							TimelineID:   fx.podTimelineID,
 							ResourcePath: "pod · default/web-1",
+							Principal:    "kubelet",
 							Title:        "Manifest · Resource exists",
 							Subtitle:     "6 lines",
 							Lines: []ExcerptLine{
@@ -142,6 +143,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							TimeLabel:    "09:24:00Z",
 							TimelineID:   fx.nodeTimelineID,
 							ResourcePath: "node · gke-node-1",
+							Principal:    "kubelet",
 							Title:        "Patch · Resource exists",
 							Subtitle:     "+2 / -2 · 7 diff lines",
 							Lines: []ExcerptLine{
@@ -163,6 +165,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							TimeLabel:    "09:24:00Z",
 							TimelineID:   fx.nodeTimelineID,
 							ResourcePath: "node · gke-node-1",
+							Principal:    "kubelet",
 							Title:        "Manifest · Resource exists",
 							Subtitle:     "7 lines",
 							Lines: []ExcerptLine{
