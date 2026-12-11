@@ -1,0 +1,57 @@
+{{- if eq .Status "IN_PROGRESS" -}}
+# Remote {{ .KindTitle }} Transfer {{ code .TransferID }}
+
+- Status: IN_PROGRESS
+{{- if .ProgressText }}
+- Progress: {{ .ProgressText }}
+{{- end }}
+{{- if .ProgressMessage }}
+- Message: {{ .ProgressMessage }}
+{{- end }}
+
+Call `wait_remote_transfer` with `transferId` {{ code .TransferID }} to continue waiting, or `cancel_remote_transfer` to cancel.
+{{- else if eq .Status "CANCELLED" -}}
+# Remote {{ .KindTitle }} Transfer {{ code .TransferID }}
+
+- Status: CANCELLED
+{{- else if .Import -}}
+# Remote Import Complete
+
+- Status: DONE
+- Transfer ID: {{ code .TransferID }}
+- Inspection ID: {{ code .Import.InspectionID }}
+{{- if .Import.InspectionName }}
+- Inspection name: {{ .Import.InspectionName }}
+{{- end }}
+- File size: {{ .Import.FileSizeBytes }} bytes
+{{- if .Import.SourceEntryID }}
+- Source entry ID: {{ code .Import.SourceEntryID }}
+{{- end }}
+{{- if .Import.SourceEntryName }}
+- Source file name: {{ code .Import.SourceEntryName }}
+{{- end }}
+{{- if .Import.SourceEntryWebURL }}
+- Source URL: {{ code .Import.SourceEntryWebURL }}
+{{- end }}
+
+Read `khi://inspections/{{ .Import.InspectionID }}` for the summary and filter vocabulary, then investigate with `search_timelines`, `search_logs`, `render_timelines`, `get_timeline_logs`, `get_log`, and `get_resource_revisions`.
+{{- else if .Save -}}
+# Remote Save Complete
+
+- Status: DONE
+- Transfer ID: {{ code .TransferID }}
+{{- if .Save.EntryID }}
+- Entry ID: {{ code .Save.EntryID }}
+{{- end }}
+{{- if .Save.FileName }}
+- File name: {{ code .Save.FileName }}
+{{- end }}
+- File size: {{ .Save.SizeBytes }} bytes
+- Overwritten: {{ .Save.Overwritten }}
+{{- if .Save.ParentFolderID }}
+- Parent folder ID: {{ code .Save.ParentFolderID }}
+{{- end }}
+{{- if .Save.WebURL }}
+- Web URL: {{ code .Save.WebURL }}
+{{- end }}
+{{- end }}
