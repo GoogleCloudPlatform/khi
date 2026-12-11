@@ -666,7 +666,13 @@ func TestResolveManifestRevisionViewportPinTime(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			gotTime, errRes := resolveManifestRevisionViewportPinTime(tc.revTime, tc.nextRevTime, tc.applied, tc.rawFilter, "annotations.manifestExcerpts[0].revisionIndex")
+			gotTime, errRes := resolveManifestRevisionViewportPinTime(context.Background(), manifestPinParams{
+				revTime:     tc.revTime,
+				nextRevTime: tc.nextRevTime,
+				applied:     tc.applied,
+				rawFilter:   tc.rawFilter,
+				fieldPath:   "annotations.manifestExcerpts[0].revisionIndex",
+			})
 			if tc.wantErrCode != "" {
 				if errRes == nil || !errRes.IsError || len(errRes.Content) == 0 {
 					t.Fatalf("resolveManifestRevisionViewportPinTime() errRes = %+v, want %s", errRes, tc.wantErrCode)

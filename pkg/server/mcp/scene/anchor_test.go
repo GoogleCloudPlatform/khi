@@ -536,6 +536,20 @@ func TestResolveAnchor(t *testing.T) {
 				"- `test.timelineId` must be a positive integer ID string, got `0`.",
 			}, "\n"),
 		},
+		// Rejects a time anchor whose explicit timelineId does not exist in the inspection.
+		{
+			name: "returns TIMELINE_NOT_FOUND when time anchor timelineId is unknown",
+			anchor: Anchor{
+				TimelineID: "999999",
+				Time:       &fallbackTime,
+			},
+			wantErr: strings.Join([]string{
+				"Error: TIMELINE_NOT_FOUND",
+				"",
+				"- No timeline with ID 999999 exists in inspection `" + fx.inspectionID + "`.",
+				"- Use a timeline ID from `search_timelines` or `search_logs`.",
+			}, "\n"),
+		},
 		// Rejects log anchor referencing an unknown timelineId with TIMELINE_NOT_FOUND.
 		{
 			name:   "returns TIMELINE_NOT_FOUND when log anchor specifies unknown timelineId",
@@ -628,7 +642,7 @@ func TestResolveAnchor(t *testing.T) {
 	t.Run("keeps last revision time when applied end time is earlier", func(t *testing.T) {
 		earlierApplied := applied
 		earlierApplied.EndTime = fx.baseTime.Add(5 * time.Minute)
-		got, errRes, err := resolveRevisionAnchor(fx.wb, revisionAnchorParams{
+		got, errRes, err := resolveRevisionAnchor(context.Background(), fx.wb, revisionAnchorParams{
 			inspectionID:     fx.inspectionID,
 			applied:          earlierApplied,
 			fieldPath:        "test",

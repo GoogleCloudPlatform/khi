@@ -104,21 +104,21 @@ func NewInspectionHandler(server *coreinspection.InspectionTaskServer, uploadURL
 
 // Register registers the inspection resources, resource templates, and tools to the MCP server.
 func (h *InspectionHandler) Register(srv *mcpsdk.Server) {
-	srv.AddResource(&mcpsdk.Resource{
+	AddResource(srv, &mcpsdk.Resource{
 		URI:         "khi://inspection-types",
 		Name:        "inspection-types",
 		Description: "List all inspection types.",
 		MIMEType:    "text/markdown",
 	}, h.handleListInspectionTypes)
 
-	srv.AddResource(&mcpsdk.Resource{
+	AddResource(srv, &mcpsdk.Resource{
 		URI:         "khi://inspections",
 		Name:        "inspections",
 		Description: "List all inspections. Read this resource first to find available inspection IDs.",
 		MIMEType:    "text/markdown",
 	}, h.handleListInspections)
 
-	srv.AddResourceTemplate(&mcpsdk.ResourceTemplate{
+	AddResourceTemplate(srv, &mcpsdk.ResourceTemplate{
 		URITemplate: "khi://inspections/{id}",
 		Name:        "inspection",
 		Description: "Inspection summary and filter vocabulary, or current progress status.",

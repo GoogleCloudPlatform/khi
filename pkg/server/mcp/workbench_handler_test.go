@@ -120,13 +120,13 @@ func wantTextResult(text string) *mcpsdk.CallToolResult {
 }
 
 func wantErrorResult(code string, bullets ...string) *mcpsdk.CallToolResult {
-	res, _, _ := mdtemplate.ErrorResult(code, bullets...)
+	res, _, _ := mdtemplate.ErrorResult(context.Background(), code, bullets...)
 	return res
 }
 
 func TestWorkbenchHandler_Golden(t *testing.T) {
 	templates := mdtemplate.MustParse(templateFS, "templates/*.md.tmpl")
-	res, _, err := templates.ErrorToolResult("workbench_loading.md.tmpl", workbenchLoadingData{
+	res, _, err := templates.ErrorToolResult(context.Background(), "WORKBENCH_LOADING", "workbench_loading.md.tmpl", workbenchLoadingData{
 		ID:            "2026-09-24-0130-a1b2",
 		Stage:         "BUILDING_INDEX",
 		ProgressRatio: 0.65,

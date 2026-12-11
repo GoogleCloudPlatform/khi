@@ -15,11 +15,13 @@
 package mcp
 
 import (
+	"context"
 	"net/http"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/constants"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 )
 
 // serverInstructions is the guidance that the initialize response gives to agents.
@@ -85,4 +87,22 @@ func (s *Server) HTTPHandler() http.Handler {
 // SSEHandler returns the http.Handler for the SSE transport (/mcp/sse).
 func (s *Server) SSEHandler() http.Handler {
 	return s.sseHandler
+}
+
+// AddResource registers resource on srv and records resource.URI in request metadata before invoking handler.
+func AddResource(srv *mcpsdk.Server, resource *mcpsdk.Resource, handler mcpsdk.ResourceHandler) {
+	uri := resource.URI
+	srv.AddResource(resource, func(ctx context.Context, req *mcpsdk.ReadResourceRequest) (*mcpsdk.ReadResourceResult, error) {
+		metadata.SetResourceTemplate(ctx, uri)
+		return handler(ctx, req)
+	})
+}
+
+// AddResourceTemplate registers tmpl on srv and records tmpl.URITemplate in request metadata before invoking handler.
+func AddResourceTemplate(srv *mcpsdk.Server, tmpl *mcpsdk.ResourceTemplate, handler mcpsdk.ResourceHandler) {
+	uriTemplate := tmpl.URITemplate
+	srv.AddResourceTemplate(tmpl, func(ctx context.Context, req *mcpsdk.ReadResourceRequest) (*mcpsdk.ReadResourceResult, error) {
+		metadata.SetResourceTemplate(ctx, uriTemplate)
+		return handler(ctx, req)
+	})
 }

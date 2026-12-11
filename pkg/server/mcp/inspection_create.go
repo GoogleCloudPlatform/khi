@@ -100,7 +100,7 @@ func (h *InspectionHandler) inspectionFeaturesResult(id string, runner *coreinsp
 func (h *InspectionHandler) handleCreateInspection(ctx context.Context, req *mcpsdk.CallToolRequest, in CreateInspectionInput) (*mcpsdk.CallToolResult, any, error) {
 	inspType := h.server.GetInspectionType(in.InspectionTypeID)
 	if inspType == nil {
-		return mdtemplate.ErrorResult("UNKNOWN_INSPECTION_TYPE",
+		return mdtemplate.ErrorResult(ctx, "UNKNOWN_INSPECTION_TYPE",
 			fmt.Sprintf("Unknown inspection type ID: %s", md.Code(in.InspectionTypeID)),
 			"Read `khi://inspection-types` to see available types.")
 	}
@@ -109,7 +109,7 @@ func (h *InspectionHandler) handleCreateInspection(ctx context.Context, req *mcp
 	if customName != "" {
 		// Checking before CreateInspection avoids leaving a runner behind on a duplicate name.
 		if !h.server.InspectionNameRegistry().IsNameAvailable("", customName) {
-			return mdtemplate.ErrorResult("INVALID_INSPECTION_NAME",
+			return mdtemplate.ErrorResult(ctx, "INVALID_INSPECTION_NAME",
 				fmt.Sprintf("Inspection name %q is already in use. Choose another name.", customName))
 		}
 	}
@@ -121,7 +121,7 @@ func (h *InspectionHandler) handleCreateInspection(ctx context.Context, req *mcp
 
 	if customName != "" {
 		if err := h.server.InspectionNameRegistry().ReserveName(id, customName); err != nil {
-			return mdtemplate.ErrorResult("INVALID_INSPECTION_NAME",
+			return mdtemplate.ErrorResult(ctx, "INVALID_INSPECTION_NAME",
 				fmt.Sprintf("Inspection name %q cannot be reserved: %v", customName, err))
 		}
 	} else {
@@ -135,15 +135,15 @@ func (h *InspectionHandler) handleCreateInspection(ctx context.Context, req *mcp
 func (h *InspectionHandler) handleUpdateInspectionFeatures(ctx context.Context, req *mcpsdk.CallToolRequest, in UpdateInspectionFeaturesInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if runner.Started() {
-		return inspectionAlreadyStartedResult(in.InspectionID)
+		return inspectionAlreadyStartedResult(ctx, in.InspectionID)
 	}
 
 	if len(in.EnabledFeatureIDs) == 0 {
-		return mdtemplate.ErrorResult("NO_FEATURES",
+		return mdtemplate.ErrorResult(ctx, "NO_FEATURES",
 			"Specify at least one feature ID to enable.",
 			"Use the IDs returned by `create_inspection`.")
 	}
@@ -169,7 +169,7 @@ func (h *InspectionHandler) handleUpdateInspectionFeatures(ctx context.Context, 
 		}
 	}
 	if len(unknown) > 0 {
-		return mdtemplate.ErrorResult("UNKNOWN_FEATURE",
+		return mdtemplate.ErrorResult(ctx, "UNKNOWN_FEATURE",
 			fmt.Sprintf("Unknown feature IDs: %s", strings.Join(unknown, ", ")),
 			"Use the IDs returned by `create_inspection`.")
 	}
@@ -181,14 +181,14 @@ func (h *InspectionHandler) handleUpdateInspectionFeatures(ctx context.Context, 
 	return h.inspectionFeaturesResult(in.InspectionID, runner)
 }
 
-func inspectionNotFoundResult(id string) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INSPECTION_NOT_FOUND",
+func inspectionNotFoundResult(ctx context.Context, id string) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INSPECTION_NOT_FOUND",
 		fmt.Sprintf("Inspection %s not found.", md.Code(id)),
 		"Read `khi://inspections` to see existing inspections.")
 }
 
-func inspectionAlreadyStartedResult(id string) (*mcpsdk.CallToolResult, any, error) {
-	return mdtemplate.ErrorResult("INSPECTION_ALREADY_STARTED",
+func inspectionAlreadyStartedResult(ctx context.Context, id string) (*mcpsdk.CallToolResult, any, error) {
+	return mdtemplate.ErrorResult(ctx, "INSPECTION_ALREADY_STARTED",
 		fmt.Sprintf("Inspection %s has already been started.", md.Code(id)),
 		"Create a new inspection with `create_inspection`.")
 }

@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
@@ -139,7 +141,7 @@ func buildTimelineLogsTemplateData(res *workbench.TimelineLogsResult, page mdtem
 	}
 }
 
-func buildLogTemplateData(detail *workbench.LogDetail) logTemplateData {
+func buildLogTemplateData(ctx context.Context, detail *workbench.LogDetail) logTemplateData {
 	linked := make([]linkedTimelineTemplateData, len(detail.LinkedTimelines))
 	for i, lt := range detail.LinkedTimelines {
 		linked[i] = toLinkedTimelineTemplateData(lt)
@@ -151,7 +153,7 @@ func buildLogTemplateData(detail *workbench.LogDetail) logTemplateData {
 		LogType:         detail.LogType,
 		Summary:         detail.Summary,
 		LinkedTimelines: linked,
-		BodySection:     formatBodySection("Body", "yaml", detail.Body),
+		BodySection:     formatBodySection(ctx, "Body", "yaml", detail.Body),
 	}
 }
 
@@ -185,10 +187,10 @@ func buildResourceRevisionsTemplateData(res *workbench.ResourceRevisionsResult, 
 	return data
 }
 
-func buildResourceManifestTemplateData(manifest *workbench.ResourceManifest) resourceManifestTemplateData {
+func buildResourceManifestTemplateData(ctx context.Context, manifest *workbench.ResourceManifest) resourceManifestTemplateData {
 	bodySection := "## Body (0 bytes)\n\nNo manifest body is recorded for this revision in the logs."
 	if manifest.Revision.HasBody {
-		bodySection = formatBodySection("Body", "yaml", manifest.Body)
+		bodySection = formatBodySection(ctx, "Body", "yaml", manifest.Body)
 	}
 	return resourceManifestTemplateData{
 		TimelineID:  formatID(manifest.TimelineID),
@@ -198,7 +200,7 @@ func buildResourceManifestTemplateData(manifest *workbench.ResourceManifest) res
 	}
 }
 
-func buildResourceDiffTemplateData(diff *workbench.ResourceDiff) resourceDiffTemplateData {
+func buildResourceDiffTemplateData(ctx context.Context, diff *workbench.ResourceDiff) resourceDiffTemplateData {
 	previousLine := "none"
 	if diff.Previous != nil {
 		previousLine = formatRevisionLine(*diff.Previous)
@@ -213,7 +215,7 @@ func buildResourceDiffTemplateData(diff *workbench.ResourceDiff) resourceDiffTem
 		if diff.Previous != nil && !diff.Previous.HasBody {
 			heading = "Diff (previous revision had no recorded manifest body)"
 		}
-		diffSection = formatBodySection(heading, "diff", diff.Diff)
+		diffSection = formatBodySection(ctx, heading, "diff", diff.Diff)
 	}
 	return resourceDiffTemplateData{
 		TimelineID:   formatID(diff.TimelineID),
@@ -258,12 +260,13 @@ func formatRevisionLine(rev workbench.ResourceRevision) string {
 }
 
 // formatBodySection renders a "## <heading> (N bytes)" section with the body in a fenced code block.
-// When the body is truncated, it ends with a "byteOffset: N" line, so the section must be the last part of a response.
-func formatBodySection(heading, lang string, body workbench.BodyChunk) string {
+// When the body is truncated, it records HasMore in request metadata and ends with a "byteOffset: N" line, so the section must be the last part of a response.
+func formatBodySection(ctx context.Context, heading, lang string, body workbench.BodyChunk) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "## %s (%d bytes)\n\n", heading, body.TotalBytes)
 	sb.WriteString(md.Fence(lang, body.Content))
 	if body.Truncated() {
+		metadata.SetHasMore(ctx, true)
 		fmt.Fprintf(&sb, "\n\nbyteOffset: %d", body.NextByteOffset)
 	}
 	return sb.String()

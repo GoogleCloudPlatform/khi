@@ -35,6 +35,20 @@ type pendingExcerpt struct {
 	card          ResolvedExcerptCard
 }
 
+type pathExcerptFields struct {
+	note            string
+	paletteID       string
+	rawTimelineID   string
+	timelineIDField string
+	paths           []string
+	fieldPath       string
+}
+
+type validatedPathExcerpt struct {
+	timelineID uint32
+	paletteID  string
+}
+
 type validatedManifestExcerpt struct {
 	timelineID uint32
 	paletteID  string
@@ -47,19 +61,27 @@ type validatedLogExcerpt struct {
 	paletteID          string
 }
 
+type manifestPinParams struct {
+	revTime     time.Time
+	nextRevTime *time.Time
+	applied     workbench.AppliedFilter
+	rawFilter   workbench.Filter
+	fieldPath   string
+}
+
 func (rc *sceneContext) resolveExcerpts(ctx context.Context, pendingMarkers []pendingMarker) (*mcpsdk.CallToolResult, error) {
 	ann := rc.spec.Annotations
 	var pending []pendingExcerpt
 
 	for i, de := range ann.DiffExcerpts {
-		item, errRes, err := rc.resolveDiffExcerpt(i, de)
+		item, errRes, err := rc.resolveDiffExcerpt(ctx, i, de)
 		if err != nil || errRes != nil {
 			return errRes, err
 		}
 		pending = append(pending, item)
 	}
 	for i, me := range ann.ManifestExcerpts {
-		item, errRes, err := rc.resolveManifestExcerpt(i, me)
+		item, errRes, err := rc.resolveManifestExcerpt(ctx, i, me)
 		if err != nil || errRes != nil {
 			return errRes, err
 		}
@@ -74,44 +96,44 @@ func (rc *sceneContext) resolveExcerpts(ctx context.Context, pendingMarkers []pe
 	}
 
 	sortPendingExcerpts(pending)
-	if errRes := validateAndSyncExcerptBadges(ann, pending, pendingMarkers, rc.overlay); errRes != nil {
+	if errRes := validateAndSyncExcerptBadges(ctx, ann, pending, pendingMarkers, rc.overlay); errRes != nil {
 		return errRes, nil
 	}
 	return nil, nil
 }
 
-func (rc *sceneContext) resolveDiffExcerpt(index int, de DiffExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
+func (rc *sceneContext) resolveDiffExcerpt(ctx context.Context, index int, de DiffExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.diffExcerpts[%d]", index)
-	if errRes := validateOptionalAnnotationText(de.Note, fieldPath, "note", maxAnnotationRunes); errRes != nil {
-		return pendingExcerpt{}, errRes, nil
-	}
-	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, de.PaletteID)
+	validated, errRes := rc.validatePathExcerpt(ctx, pathExcerptFields{
+		note:            de.Note,
+		paletteID:       de.PaletteID,
+		rawTimelineID:   de.Revision.TimelineID,
+		timelineIDField: fieldPath + ".revision.timelineId",
+		paths:           de.Paths,
+		fieldPath:       fieldPath,
+	})
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
-	}
-	timelineID, errRes := parseRequiredPositiveID(de.Revision.TimelineID, fieldPath+".revision.timelineId")
-	if errRes != nil {
-		return pendingExcerpt{}, errRes, nil
-	}
-	if len(de.Paths) == 0 {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.paths` is required and must contain at least one JSONPath selector.", fieldPath))
-		return pendingExcerpt{}, res, nil
 	}
 
-	sliced, err := SliceResourceDiff(rc.wb, timelineID, de.Revision.RevisionIndex, DiffSliceOptions{
+	sliced, err := SliceResourceDiff(rc.wb, validated.timelineID, de.Revision.RevisionIndex, DiffSliceOptions{
 		Paths: de.Paths,
 	})
 	if err != nil {
-		if errRes, handled := sliceErrorResult(err, rc.inspectionID, timelineID, 0, fieldPath); handled {
+		if errRes, handled := sliceErrorResult(ctx, err, sliceErrorTarget{
+			inspectionID: rc.inspectionID,
+			timelineID:   validated.timelineID,
+			fieldPath:    fieldPath,
+		}); handled {
 			return pendingExcerpt{}, errRes, nil
 		}
 		return pendingExcerpt{}, nil, fmt.Errorf("failed to slice resource diff for %s: %w", fieldPath, err)
 	}
-	if errRes := checkViewportRange(sliced.Revision.Time, rc.applied, rc.spec.Filter, fieldPath+".revision"); errRes != nil {
+	if errRes := checkViewportRange(ctx, sliced.Revision.Time, rc.applied, rc.spec.Filter, fieldPath+".revision"); errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
 
-	rc.autoInclude.Add(timelineID)
+	rc.autoInclude.Add(validated.timelineID)
 	revIdx := de.Revision.RevisionIndex
 	subtitle := fmt.Sprintf("+%d / -%d · %d diff lines", sliced.Slice.Changes.Added, sliced.Slice.Changes.Deleted, sliced.Slice.TotalDiffLines)
 	logTimestamp, insertID := resolveCloudLoggingMetadata(rc.wb, sliced.Revision.LogID, sliced.Revision.Time)
@@ -123,10 +145,10 @@ func (rc *sceneContext) resolveDiffExcerpt(index int, de DiffExcerpt) (pendingEx
 		card: ResolvedExcerptCard{
 			Kind:          ExcerptKindDiff,
 			Badge:         de.Badge,
-			PaletteID:     paletteID,
+			PaletteID:     validated.paletteID,
 			TimeMs:        sliced.Revision.Time.UnixMilli(),
 			TimeLabel:     formatShiftedClock(sliced.Revision.Time, rc.spec.TimezoneShiftHours),
-			TimelineID:    timelineID,
+			TimelineID:    validated.timelineID,
 			ResourcePath:  compactResourcePath(sliced.Segments),
 			Title:         formatRevisionExcerptTitle(sliced.Revision.Verb, sliced.Revision.State),
 			Subtitle:      subtitle,
@@ -140,9 +162,31 @@ func (rc *sceneContext) resolveDiffExcerpt(index int, de DiffExcerpt) (pendingEx
 	}, nil, nil
 }
 
-func (rc *sceneContext) resolveManifestExcerpt(index int, me ManifestExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
+func (rc *sceneContext) validatePathExcerpt(ctx context.Context, in pathExcerptFields) (validatedPathExcerpt, *mcpsdk.CallToolResult) {
+	if errRes := validateOptionalAnnotationText(ctx, in.note, in.fieldPath, "note", maxAnnotationRunes); errRes != nil {
+		return validatedPathExcerpt{}, errRes
+	}
+	paletteID, errRes := validateExplicitPaletteID(ctx, rc.paletteReg, in.fieldPath, in.paletteID)
+	if errRes != nil {
+		return validatedPathExcerpt{}, errRes
+	}
+	timelineID, errRes := parseRequiredPositiveID(ctx, in.rawTimelineID, in.timelineIDField)
+	if errRes != nil {
+		return validatedPathExcerpt{}, errRes
+	}
+	if len(in.paths) == 0 {
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.paths` is required and must contain at least one JSONPath selector.", in.fieldPath))
+		return validatedPathExcerpt{}, res
+	}
+	return validatedPathExcerpt{
+		timelineID: timelineID,
+		paletteID:  paletteID,
+	}, nil
+}
+
+func (rc *sceneContext) resolveManifestExcerpt(ctx context.Context, index int, me ManifestExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.manifestExcerpts[%d]", index)
-	validated, errRes := rc.validateManifestExcerpt(me, fieldPath)
+	validated, errRes := rc.validateManifestExcerpt(ctx, me, fieldPath)
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
@@ -151,13 +195,17 @@ func (rc *sceneContext) resolveManifestExcerpt(index int, me ManifestExcerpt) (p
 		Paths: me.Paths,
 	})
 	if err != nil {
-		if errRes, handled := sliceErrorResult(err, rc.inspectionID, validated.timelineID, 0, fieldPath); handled {
+		if errRes, handled := sliceErrorResult(ctx, err, sliceErrorTarget{
+			inspectionID: rc.inspectionID,
+			timelineID:   validated.timelineID,
+			fieldPath:    fieldPath,
+		}); handled {
 			return pendingExcerpt{}, errRes, nil
 		}
 		return pendingExcerpt{}, nil, fmt.Errorf("failed to slice resource manifest for %s: %w", fieldPath, err)
 	}
 
-	pinTime, errRes := rc.resolveManifestPinTime(me, sliced, fieldPath)
+	pinTime, errRes := rc.resolveManifestPinTime(ctx, me, sliced, fieldPath)
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
@@ -190,38 +238,34 @@ func (rc *sceneContext) resolveManifestExcerpt(index int, me ManifestExcerpt) (p
 	}, nil, nil
 }
 
-func (rc *sceneContext) validateManifestExcerpt(me ManifestExcerpt, fieldPath string) (validatedManifestExcerpt, *mcpsdk.CallToolResult) {
-	if errRes := validateOptionalAnnotationText(me.Note, fieldPath, "note", maxAnnotationRunes); errRes != nil {
-		return validatedManifestExcerpt{}, errRes
-	}
-	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, me.PaletteID)
+func (rc *sceneContext) validateManifestExcerpt(ctx context.Context, me ManifestExcerpt, fieldPath string) (validatedManifestExcerpt, *mcpsdk.CallToolResult) {
+	base, errRes := rc.validatePathExcerpt(ctx, pathExcerptFields{
+		note:            me.Note,
+		paletteID:       me.PaletteID,
+		rawTimelineID:   me.TimelineID,
+		timelineIDField: fieldPath + ".timelineId",
+		paths:           me.Paths,
+		fieldPath:       fieldPath,
+	})
 	if errRes != nil {
 		return validatedManifestExcerpt{}, errRes
 	}
-	timelineID, errRes := parseRequiredPositiveID(me.TimelineID, fieldPath+".timelineId")
-	if errRes != nil {
-		return validatedManifestExcerpt{}, errRes
-	}
-	if len(me.Paths) == 0 {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.paths` is required and must contain at least one JSONPath selector.", fieldPath))
-		return validatedManifestExcerpt{}, res
-	}
-	selector, errRes := rc.buildManifestSelector(timelineID, me, fieldPath)
+	selector, errRes := rc.buildManifestSelector(ctx, base.timelineID, me, fieldPath)
 	if errRes != nil {
 		return validatedManifestExcerpt{}, errRes
 	}
 	return validatedManifestExcerpt{
-		timelineID: timelineID,
-		paletteID:  paletteID,
+		timelineID: base.timelineID,
+		paletteID:  base.paletteID,
 		selector:   selector,
 	}, nil
 }
 
-func (rc *sceneContext) buildManifestSelector(timelineID uint32, me ManifestExcerpt, fieldPath string) (workbench.RevisionSelector, *mcpsdk.CallToolResult) {
+func (rc *sceneContext) buildManifestSelector(ctx context.Context, timelineID uint32, me ManifestExcerpt, fieldPath string) (workbench.RevisionSelector, *mcpsdk.CallToolResult) {
 	hasRev := me.RevisionIndex != nil
 	hasTime := me.Time != nil && !me.Time.IsZero()
 	if (hasRev && me.Time != nil) || (!hasRev && !hasTime) {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Specify exactly one of `revisionIndex` or `time` in `%s`.", fieldPath))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Specify exactly one of `revisionIndex` or `time` in `%s`.", fieldPath))
 		return workbench.RevisionSelector{}, res
 	}
 	if !hasTime {
@@ -229,17 +273,18 @@ func (rc *sceneContext) buildManifestSelector(timelineID uint32, me ManifestExce
 	}
 	idx := rc.wb.SearchIndex()
 	if idx.TimelineMap[timelineID] == nil {
-		res, _, _ := timelineNotFoundResult(rc.inspectionID, timelineID)
+		res, _, _ := timelineNotFoundResult(ctx, rc.inspectionID, timelineID)
 		return workbench.RevisionSelector{}, res
 	}
 	queryTime := me.Time.UTC()
-	if errRes := checkViewportRange(queryTime, rc.applied, rc.spec.Filter, fieldPath+".time"); errRes != nil {
+	if errRes := checkViewportRange(ctx, queryTime, rc.applied, rc.spec.Filter, fieldPath+".time"); errRes != nil {
 		return workbench.RevisionSelector{}, errRes
 	}
 	return workbench.RevisionAtTime(queryTime), nil
 }
 
 func (rc *sceneContext) resolveManifestPinTime(
+	ctx context.Context,
 	me ManifestExcerpt,
 	sliced *ResourceManifestSlice,
 	fieldPath string,
@@ -247,18 +292,18 @@ func (rc *sceneContext) resolveManifestPinTime(
 	if me.Time != nil {
 		return me.Time.UTC(), nil
 	}
-	return resolveManifestRevisionViewportPinTime(
-		sliced.Revision.Time,
-		sliced.NextRevisionTime,
-		rc.applied,
-		rc.spec.Filter,
-		fieldPath+".revisionIndex",
-	)
+	return resolveManifestRevisionViewportPinTime(ctx, manifestPinParams{
+		revTime:     sliced.Revision.Time,
+		nextRevTime: sliced.NextRevisionTime,
+		applied:     rc.applied,
+		rawFilter:   rc.spec.Filter,
+		fieldPath:   fieldPath + ".revisionIndex",
+	})
 }
 
 func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le LogExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.logExcerpts[%d]", index)
-	validated, errRes := rc.validateLogExcerpt(le, fieldPath)
+	validated, errRes := rc.validateLogExcerpt(ctx, le, fieldPath)
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
@@ -267,16 +312,20 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 		Windows: le.Windows,
 	})
 	if err != nil {
-		if errRes, handled := sliceErrorResult(err, rc.inspectionID, 0, validated.logID, fieldPath); handled {
+		if errRes, handled := sliceErrorResult(ctx, err, sliceErrorTarget{
+			inspectionID: rc.inspectionID,
+			logID:        validated.logID,
+			fieldPath:    fieldPath,
+		}); handled {
 			return pendingExcerpt{}, errRes, nil
 		}
 		return pendingExcerpt{}, nil, fmt.Errorf("failed to slice log detail for %s: %w", fieldPath, err)
 	}
-	if errRes := checkViewportRange(sliced.Time, rc.applied, rc.spec.Filter, fieldPath+".logId"); errRes != nil {
+	if errRes := checkViewportRange(ctx, sliced.Time, rc.applied, rc.spec.Filter, fieldPath+".logId"); errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
 
-	tid, errRes := rc.resolveTimelineForLog(fieldPath, validated.logID, validated.explicitTimelineID)
+	tid, errRes := rc.resolveTimelineForLog(ctx, fieldPath, validated.logID, validated.explicitTimelineID)
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
@@ -314,19 +363,19 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 	}, nil, nil
 }
 
-func (rc *sceneContext) validateLogExcerpt(le LogExcerpt, fieldPath string) (validatedLogExcerpt, *mcpsdk.CallToolResult) {
-	if errRes := validateOptionalAnnotationText(le.Note, fieldPath, "note", maxAnnotationRunes); errRes != nil {
+func (rc *sceneContext) validateLogExcerpt(ctx context.Context, le LogExcerpt, fieldPath string) (validatedLogExcerpt, *mcpsdk.CallToolResult) {
+	if errRes := validateOptionalAnnotationText(ctx, le.Note, fieldPath, "note", maxAnnotationRunes); errRes != nil {
 		return validatedLogExcerpt{}, errRes
 	}
-	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, le.PaletteID)
+	paletteID, errRes := validateExplicitPaletteID(ctx, rc.paletteReg, fieldPath, le.PaletteID)
 	if errRes != nil {
 		return validatedLogExcerpt{}, errRes
 	}
-	logID, errRes := parseRequiredPositiveID(le.LogID, fieldPath+".logId")
+	logID, errRes := parseRequiredPositiveID(ctx, le.LogID, fieldPath+".logId")
 	if errRes != nil {
 		return validatedLogExcerpt{}, errRes
 	}
-	explicitTimelineID, errRes := parseOptionalPositiveID(le.TimelineID, fieldPath+".timelineId")
+	explicitTimelineID, errRes := parseOptionalPositiveID(ctx, le.TimelineID, fieldPath+".timelineId")
 	if errRes != nil {
 		return validatedLogExcerpt{}, errRes
 	}
@@ -337,27 +386,21 @@ func (rc *sceneContext) validateLogExcerpt(le LogExcerpt, fieldPath string) (val
 	}, nil
 }
 
-func resolveManifestRevisionViewportPinTime(
-	revTime time.Time,
-	nextRevTime *time.Time,
-	applied workbench.AppliedFilter,
-	rawFilter workbench.Filter,
-	fieldPath string,
-) (time.Time, *mcpsdk.CallToolResult) {
-	if revTime.IsZero() {
-		return revTime, nil
+func resolveManifestRevisionViewportPinTime(ctx context.Context, params manifestPinParams) (time.Time, *mcpsdk.CallToolResult) {
+	if params.revTime.IsZero() {
+		return params.revTime, nil
 	}
-	minBound, maxBound := excerptViewportBounds(applied, rawFilter)
-	if !maxBound.IsZero() && revTime.After(maxBound) {
-		return time.Time{}, checkViewportRange(revTime, applied, rawFilter, fieldPath)
+	minBound, maxBound := excerptViewportBounds(params.applied, params.rawFilter)
+	if !maxBound.IsZero() && params.revTime.After(maxBound) {
+		return time.Time{}, checkViewportRange(ctx, params.revTime, params.applied, params.rawFilter, params.fieldPath)
 	}
-	if !minBound.IsZero() && revTime.Before(minBound) && nextRevTime != nil && !nextRevTime.After(minBound) {
-		return time.Time{}, checkViewportRange(revTime, applied, rawFilter, fieldPath)
+	if !minBound.IsZero() && params.revTime.Before(minBound) && params.nextRevTime != nil && !params.nextRevTime.After(minBound) {
+		return time.Time{}, checkViewportRange(ctx, params.revTime, params.applied, params.rawFilter, params.fieldPath)
 	}
 
-	pinTime := revTime
-	if !applied.StartTime.IsZero() && pinTime.Before(applied.StartTime) {
-		pinTime = applied.StartTime
+	pinTime := params.revTime
+	if !params.applied.StartTime.IsZero() && pinTime.Before(params.applied.StartTime) {
+		pinTime = params.applied.StartTime
 	}
 	return pinTime, nil
 }

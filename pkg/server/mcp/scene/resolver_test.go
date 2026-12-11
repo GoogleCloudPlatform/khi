@@ -748,6 +748,18 @@ func TestResolve_Errors(t *testing.T) {
 			spec:     Spec{InspectionID: fx.inspectionID, Annotations: &Annotations{Callouts: []CalloutAnnotation{{}}}},
 			wantCode: "INVALID_ARGUMENT",
 		},
+		// Rejects a rowHighlight that specifies neither timelineQuery nor timelineIds.
+		{
+			name: "empty rowHighlight selector returns INVALID_ARGUMENT",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					RowHighlights: []RowHighlight{{}},
+				},
+			},
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "annotations.rowHighlights[0]",
+		},
 		// Rejects connector labels exceeding maxAnnotationRunes with INVALID_ARGUMENT.
 		{
 			name: "connector label exceeding maxAnnotationRunes returns INVALID_ARGUMENT",
@@ -759,6 +771,40 @@ func TestResolve_Errors(t *testing.T) {
 			},
 			wantCode:   "INVALID_ARGUMENT",
 			wantSubstr: "`annotations.connectors[0].label` exceeds maximum length of 120 characters.",
+		},
+		// Rejects a connector whose from anchor is empty and reports the .from field path.
+		{
+			name: "connector with invalid from anchor returns INVALID_ANCHOR",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					Connectors: []ConnectorAnnotation{
+						{
+							Label: "edge",
+							To:    Anchor{Time: timeRef(fx.baseTime.Add(20 * time.Minute))},
+						},
+					},
+				},
+			},
+			wantCode:   "INVALID_ANCHOR",
+			wantSubstr: "`annotations.connectors[0].from`",
+		},
+		// Rejects a connector whose to anchor is empty and reports the .to field path.
+		{
+			name: "connector with invalid to anchor returns INVALID_ANCHOR",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					Connectors: []ConnectorAnnotation{
+						{
+							Label: "edge",
+							From:  Anchor{Time: timeRef(fx.baseTime.Add(20 * time.Minute))},
+						},
+					},
+				},
+			},
+			wantCode:   "INVALID_ANCHOR",
+			wantSubstr: "`annotations.connectors[0].to`",
 		},
 		// Rejects callout labels exceeding maxAnnotationRunes with INVALID_ARGUMENT.
 		{
@@ -781,7 +827,24 @@ func TestResolve_Errors(t *testing.T) {
 					Callouts: []CalloutAnnotation{{Label: "ok", PaletteID: "missing", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
 				},
 			},
-			wantCode: "UNKNOWN_PALETTE_ID",
+			wantCode:   "UNKNOWN_PALETTE_ID",
+			wantSubstr: "`annotations.callouts[0].paletteId`",
+		},
+		// Rejects a callout whose anchor is empty and reports the .anchor field path.
+		{
+			name: "callout with invalid anchor returns INVALID_ANCHOR",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					Callouts: []CalloutAnnotation{
+						{
+							Label: "note",
+						},
+					},
+				},
+			},
+			wantCode:   "INVALID_ANCHOR",
+			wantSubstr: "`annotations.callouts[0].anchor`",
 		},
 	}
 
@@ -903,7 +966,7 @@ func TestValidateAnnotationCounts(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			errRes := validateAnnotationCounts(tc.ann)
+			errRes := validateAnnotationCounts(context.Background(), tc.ann)
 			if tc.wantErr == "" {
 				if errRes != nil {
 					t.Fatalf("validateAnnotationCounts() unexpected error = %+v", errRes)
@@ -1324,5 +1387,92 @@ func assertResolveErrorSubstrs(t *testing.T, ctx context.Context, fx resolverFix
 		if !strings.Contains(textContent.Text, sub) {
 			t.Errorf("error text = %q, want substring %q", textContent.Text, sub)
 		}
+	}
+}
+
+// TestResolve_ConnectorAndCalloutBoundaries verifies exact max-length labels and auto-include behavior for time-only vs timeline-scoped connector and callout anchors.
+func TestResolve_ConnectorAndCalloutBoundaries(t *testing.T) {
+	fx := setupResolverFixture(t)
+	ctx := context.Background()
+	t1 := fx.baseTime.Add(20 * time.Minute)
+	t2 := fx.baseTime.Add(25 * time.Minute)
+	exactLabel := strings.Repeat("x", maxAnnotationRunes)
+
+	testCases := []struct {
+		name            string
+		annotations     *Annotations
+		wantAutoInclude []uint32
+	}{
+		// Accepts exact maxAnnotationRunes labels with time-only anchors without auto-including timeline ID 0.
+		{
+			name: "time-only anchors with exact max label omit zero timeline from AutoIncludeTimelineIDs",
+			annotations: &Annotations{
+				Connectors: []ConnectorAnnotation{
+					{
+						Label: exactLabel,
+						From:  Anchor{Time: &t1},
+						To:    Anchor{Time: &t2},
+					},
+				},
+				Callouts: []CalloutAnnotation{
+					{
+						Label:  exactLabel,
+						Anchor: Anchor{Time: &t1},
+					},
+				},
+			},
+			wantAutoInclude: nil,
+		},
+		// Auto-includes non-zero timeline IDs from connector endpoints and callout anchors.
+		{
+			name: "timeline-scoped connector and callout anchors populate AutoIncludeTimelineIDs",
+			annotations: &Annotations{
+				Connectors: []ConnectorAnnotation{
+					{
+						Label: "link",
+						From: Anchor{
+							TimelineID: idStr(fx.nodeTimelineID),
+							Time:       &t1,
+						},
+						To: Anchor{
+							TimelineID: idStr(fx.podTimelineID),
+							Time:       &t2,
+						},
+					},
+				},
+				Callouts: []CalloutAnnotation{
+					{
+						Label: "callout",
+						Anchor: Anchor{
+							TimelineID: idStr(fx.appTimelineID),
+							Time:       &t2,
+						},
+					},
+				},
+			},
+			wantAutoInclude: []uint32{fx.nodeTimelineID, fx.podTimelineID, fx.appTimelineID},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := Spec{
+				InspectionID: fx.inspectionID,
+				Annotations:  tc.annotations,
+			}
+			applied := fx.wb.ResolveFilter(spec.Filter)
+
+			overlay, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
+
+			if err != nil {
+				t.Fatalf("Resolve() unexpected error = %v", err)
+			}
+			if errRes != nil {
+				t.Fatalf("Resolve() unexpected tool error = %+v", errRes)
+			}
+			if diff := cmp.Diff(tc.wantAutoInclude, overlay.AutoIncludeTimelineIDs); diff != "" {
+				t.Errorf("AutoIncludeTimelineIDs mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

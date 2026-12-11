@@ -137,10 +137,10 @@ func (h *WorkbenchHandler) acquireWorkbench(ctx context.Context, inspectionID st
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			p := handle.Progress()
-			return h.workbenchLoadingResult(inspectionID, loadStageName(p.Stage), p.Percentage/100.0)
+			return h.workbenchLoadingResult(ctx, inspectionID, loadStageName(p.Stage), p.Percentage/100.0)
 		}
 		if errors.Is(err, workbench.ErrInspectionNotFound) {
-			res, _, err := inspectionNotFoundResult(inspectionID)
+			res, _, err := inspectionNotFoundResult(ctx, inspectionID)
 			return nil, res, err
 		}
 		return nil, nil, err
@@ -153,7 +153,7 @@ func (h *WorkbenchHandler) acquireWorkbench(ctx context.Context, inspectionID st
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			_, pct, _, _ := wb.IndexStatus()
-			return h.workbenchLoadingResult(inspectionID, "BUILDING_INDEX", pct/100.0)
+			return h.workbenchLoadingResult(ctx, inspectionID, "BUILDING_INDEX", pct/100.0)
 		}
 		return nil, nil, err
 	}
@@ -161,8 +161,8 @@ func (h *WorkbenchHandler) acquireWorkbench(ctx context.Context, inspectionID st
 	return wb, nil, nil
 }
 
-func (h *WorkbenchHandler) workbenchLoadingResult(inspectionID, stage string, progressRatio float64) (*workbench.Workbench, *mcpsdk.CallToolResult, error) {
-	res, _, err := h.templates.ErrorToolResult("workbench_loading.md.tmpl", workbenchLoadingData{
+func (h *WorkbenchHandler) workbenchLoadingResult(ctx context.Context, inspectionID, stage string, progressRatio float64) (*workbench.Workbench, *mcpsdk.CallToolResult, error) {
+	res, _, err := h.templates.ErrorToolResult(ctx, "WORKBENCH_LOADING", "workbench_loading.md.tmpl", workbenchLoadingData{
 		ID:            inspectionID,
 		Stage:         stage,
 		ProgressRatio: progressRatio,

@@ -51,10 +51,10 @@ func (rc *sceneContext) resolveMarkerAnchors(ctx context.Context) ([]pendingMark
 func (rc *sceneContext) resolveMarker(ctx context.Context, index int, m MarkerAnnotation) (pendingMarker, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.markers[%d]", index)
 	if strings.TrimSpace(m.Label) == "" {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
 		return pendingMarker{}, res, nil
 	}
-	if errRes := validateOptionalAnnotationText(m.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
+	if errRes := validateOptionalAnnotationText(ctx, m.Label, fieldPath, "label", maxAnnotationRunes); errRes != nil {
 		return pendingMarker{}, errRes, nil
 	}
 	style := m.Style
@@ -62,10 +62,10 @@ func (rc *sceneContext) resolveMarker(ctx context.Context, index int, m MarkerAn
 		style = MarkerStylePin
 	}
 	if !slices.Contains(validMarkerStyles, style) {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.style` `%s` (use `pin` or `reference`).", fieldPath, style))
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.style` `%s` (use `pin` or `reference`).", fieldPath, style))
 		return pendingMarker{}, res, nil
 	}
-	paletteID, errRes := validateExplicitPaletteID(rc.paletteReg, fieldPath, m.PaletteID)
+	paletteID, errRes := validateExplicitPaletteID(ctx, rc.paletteReg, fieldPath, m.PaletteID)
 	if errRes != nil {
 		return pendingMarker{}, errRes, nil
 	}

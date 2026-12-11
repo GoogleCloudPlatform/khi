@@ -90,12 +90,12 @@ type inspectionIDData struct {
 }
 
 // prepareParameters validates and converts input parameters and injects the registered inspection name if omitted.
-func (h *InspectionHandler) prepareParameters(id string, rawParams map[string]any) (map[string]any, *mcpsdk.CallToolResult, error) {
+func (h *InspectionHandler) prepareParameters(ctx context.Context, id string, rawParams map[string]any) (map[string]any, *mcpsdk.CallToolResult, error) {
 	preparedParams, err := convertMCPParameters(rawParams)
 	if err != nil {
 		var invErr *invalidParameterError
 		if errors.As(err, &invErr) {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_PARAMETERS",
+			res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_PARAMETERS",
 				fmt.Sprintf("Parameter %s must be a string, boolean, or an array of strings.", md.Code(invErr.Key)))
 			return nil, res, nil
 		}
@@ -122,7 +122,7 @@ func (h *InspectionHandler) prepareParameters(id string, rawParams map[string]an
 //
 // retryTool is the tool name that the GOOGLE_CLOUD_AUTH error tells the agent to call again after login.
 func (h *InspectionHandler) dryRun(ctx context.Context, id string, runner *coreinspection.InspectionTaskRunner, rawParams map[string]any, expandFieldID string, retryTool string) (*dryRunResult, *mcpsdk.CallToolResult, error) {
-	preparedParams, errRes, err := h.prepareParameters(id, rawParams)
+	preparedParams, errRes, err := h.prepareParameters(ctx, id, rawParams)
 	if errRes != nil || err != nil {
 		return nil, errRes, err
 	}
@@ -132,7 +132,7 @@ func (h *InspectionHandler) dryRun(ctx context.Context, id string, runner *corei
 	})
 	if err != nil {
 		if isGoogleCloudAuthError(err) {
-			authRes, _, _ := h.googleCloudAuthErrorResult(retryTool)
+			authRes, _, _ := h.googleCloudAuthErrorResult(ctx, retryTool)
 			return nil, authRes, nil
 		}
 		return nil, nil, err
@@ -175,11 +175,11 @@ func (h *InspectionHandler) dryRun(ctx context.Context, id string, runner *corei
 func (h *InspectionHandler) handleDryRunInspection(ctx context.Context, req *mcpsdk.CallToolRequest, in DryRunInspectionInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if runner.Started() {
-		return inspectionAlreadyStartedResult(in.InspectionID)
+		return inspectionAlreadyStartedResult(ctx, in.InspectionID)
 	}
 
 	dryRunOutcome, errRes, err := h.dryRun(ctx, in.InspectionID, runner, in.Parameters, in.FieldID, "dry_run_inspection")
@@ -193,11 +193,11 @@ func (h *InspectionHandler) handleDryRunInspection(ctx context.Context, req *mcp
 func (h *InspectionHandler) handleRunInspection(ctx context.Context, req *mcpsdk.CallToolRequest, in RunInspectionInput) (*mcpsdk.CallToolResult, any, error) {
 	runner := h.server.GetInspection(in.InspectionID)
 	if runner == nil {
-		return inspectionNotFoundResult(in.InspectionID)
+		return inspectionNotFoundResult(ctx, in.InspectionID)
 	}
 
 	if runner.Started() {
-		return inspectionAlreadyStartedResult(in.InspectionID)
+		return inspectionAlreadyStartedResult(ctx, in.InspectionID)
 	}
 
 	dryRunOutcome, errRes, err := h.dryRun(ctx, in.InspectionID, runner, in.Parameters, "", "run_inspection")
@@ -215,7 +215,7 @@ func (h *InspectionHandler) handleRunInspection(ctx context.Context, req *mcpsdk
 	}
 	if len(bullets) > 0 {
 		bullets = append([]string{"The inspection has parameter errors. Fix them and call `dry_run_inspection` again."}, bullets...)
-		return mdtemplate.ErrorResult("INVALID_PARAMETERS", bullets...)
+		return mdtemplate.ErrorResult(ctx, "INVALID_PARAMETERS", bullets...)
 	}
 
 	// Pass the defaults that the dry run showed so that a default computed again at run time cannot differ from them.

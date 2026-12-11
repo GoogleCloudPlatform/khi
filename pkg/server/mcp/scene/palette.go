@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -77,9 +78,10 @@ type paletteRegistry struct {
 	registeredIDs []string
 }
 
-func buildPaletteRegistry(entries []PaletteEntry) (*paletteRegistry, *mcpsdk.CallToolResult) {
+func buildPaletteRegistry(ctx context.Context, entries []PaletteEntry) (*paletteRegistry, *mcpsdk.CallToolResult) {
 	if len(entries) > maxScenePaletteEntries {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"INVALID_ARGUMENT",
 			fmt.Sprintf("`annotations.palette` exceeds maximum of %d entries (got %d).", maxScenePaletteEntries, len(entries)),
 		)
@@ -95,20 +97,21 @@ func buildPaletteRegistry(entries []PaletteEntry) (*paletteRegistry, *mcpsdk.Cal
 		fieldPath := fmt.Sprintf("annotations.palette[%d]", i)
 		id := strings.TrimSpace(pe.ID)
 		if id == "" {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.id` is required.", fieldPath))
+			res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.id` is required.", fieldPath))
 			return nil, res
 		}
 		if utf8.RuneCountInString(id) > maxPaletteIDRunes {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.id` exceeds maximum length of %d characters.", fieldPath, maxPaletteIDRunes))
+			res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.id` exceeds maximum length of %d characters.", fieldPath, maxPaletteIDRunes))
 			return nil, res
 		}
 		if _, dup := reg.byID[id]; dup {
-			res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Duplicate palette ID `%s` in `%s.id`.", id, fieldPath))
+			res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Duplicate palette ID `%s` in `%s.id`.", id, fieldPath))
 			return nil, res
 		}
 		rgb, ok := parsePaletteColor(pe.Color)
 		if !ok {
 			res, _, _ := mdtemplate.ErrorResult(
+				ctx,
 				"INVALID_ARGUMENT",
 				fmt.Sprintf("Unsupported color `%s` in `%s.color`.", pe.Color, fieldPath),
 				"Use a preset name (`blue`, `amber`, `red`, `green`, `purple`, `teal`, `indigo`, `pink`, `brown`, `slate`) or 6-digit hex `#RRGGBB`.",
@@ -123,7 +126,7 @@ func buildPaletteRegistry(entries []PaletteEntry) (*paletteRegistry, *mcpsdk.Cal
 	return reg, nil
 }
 
-func validateExplicitPaletteID(reg *paletteRegistry, fieldPath, rawID string) (string, *mcpsdk.CallToolResult) {
+func validateExplicitPaletteID(ctx context.Context, reg *paletteRegistry, fieldPath, rawID string) (string, *mcpsdk.CallToolResult) {
 	pid := strings.TrimSpace(rawID)
 	if pid == "" {
 		return "", nil
@@ -131,6 +134,7 @@ func validateExplicitPaletteID(reg *paletteRegistry, fieldPath, rawID string) (s
 	if _, ok := reg.byID[pid]; !ok {
 		if len(reg.registeredIDs) == 0 {
 			res, _, _ := mdtemplate.ErrorResult(
+				ctx,
 				"UNKNOWN_PALETTE_ID",
 				fmt.Sprintf("`%s.paletteId` references unregistered palette ID `%s` (`annotations.palette` is empty).", fieldPath, pid),
 				"Register `{ id, color }` in `annotations.palette` (presets: `blue`, `amber`, `red`, `green`, `purple`, `teal`, `indigo`, `pink`, `brown`, `slate`, or `#RRGGBB`), or omit `paletteId` to inherit automatically.",
@@ -138,6 +142,7 @@ func validateExplicitPaletteID(reg *paletteRegistry, fieldPath, rawID string) (s
 			return "", res
 		}
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"UNKNOWN_PALETTE_ID",
 			fmt.Sprintf("`%s.paletteId` references unregistered palette ID `%s`.", fieldPath, pid),
 			fmt.Sprintf("Registered palette IDs: `%s`. Add `%s` to `annotations.palette` or use one of the registered IDs.", strings.Join(reg.registeredIDs, "`, `"), pid),

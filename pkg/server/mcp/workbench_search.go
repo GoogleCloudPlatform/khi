@@ -96,10 +96,10 @@ type searchLogsTemplateData struct {
 
 func (h *WorkbenchHandler) handleSearchTimelines(ctx context.Context, _ *mcpsdk.CallToolRequest, input SearchTimelinesInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	if field, err := workbench.ValidateFilter(input.Filter); err != nil {
-		return mdtemplate.CELErrorResult(field, filterExpressionByField(input.Filter, field), err)
+		return mdtemplate.CELErrorResult(ctx, field, filterExpressionByField(input.Filter, field), err)
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)
@@ -134,10 +134,10 @@ func (h *WorkbenchHandler) handleSearchTimelines(ctx context.Context, _ *mcpsdk.
 
 func (h *WorkbenchHandler) handleSearchLogs(ctx context.Context, _ *mcpsdk.CallToolRequest, input SearchLogsInput) (*mcpsdk.CallToolResult, any, error) {
 	if input.InspectionID == "" {
-		return mdtemplate.ErrorResult("INVALID_ARGUMENT", "inspectionId is required.")
+		return mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", "inspectionId is required.")
 	}
 	if field, err := workbench.ValidateFilter(input.Filter); err != nil {
-		return mdtemplate.CELErrorResult(field, filterExpressionByField(input.Filter, field), err)
+		return mdtemplate.CELErrorResult(ctx, field, filterExpressionByField(input.Filter, field), err)
 	}
 
 	wb, errRes, err := h.acquireWorkbench(ctx, input.InspectionID)

@@ -62,7 +62,7 @@ func (rc *sceneContext) resolveSingleSpan(
 	s *SpanAnnotation,
 ) (ResolvedSpan, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.spans[%d]", index)
-	style, errRes := validateSpanStyle(rc.paletteReg, fieldPath, s)
+	style, errRes := validateSpanStyle(ctx, rc.paletteReg, fieldPath, s)
 	if errRes != nil {
 		return ResolvedSpan{}, errRes, nil
 	}
@@ -106,43 +106,6 @@ func (rc *sceneContext) resolveSingleSpan(
 	}, nil, nil
 }
 
-// validateSpanStyle validates a span's label, pattern, label placement, and explicit palette ID.
-func validateSpanStyle(reg *paletteRegistry, fieldPath string, s *SpanAnnotation) (validatedSpanStyle, *mcpsdk.CallToolResult) {
-	if strings.TrimSpace(s.Label) == "" {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
-		return validatedSpanStyle{}, res
-	}
-	if utf8.RuneCountInString(s.Label) > maxAnnotationRunes {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` exceeds maximum length of %d characters.", fieldPath, maxAnnotationRunes))
-		return validatedSpanStyle{}, res
-	}
-	pattern := s.Pattern
-	if pattern == "" {
-		pattern = SpanPatternSolid
-	}
-	if !slices.Contains(validSpanPatterns, pattern) {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.pattern` `%s` (use `solid`, `hatched`, or `outline`).", fieldPath, pattern))
-		return validatedSpanStyle{}, res
-	}
-	labelPlacement := s.LabelPlacement
-	if labelPlacement == "" {
-		labelPlacement = SpanLabelPlacementAuto
-	}
-	if !slices.Contains(validSpanLabelPlacements, labelPlacement) {
-		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.labelPlacement` `%s` (use `auto`, `above`, or `inside`).", fieldPath, labelPlacement))
-		return validatedSpanStyle{}, res
-	}
-	paletteID, errRes := validateExplicitPaletteID(reg, fieldPath, s.PaletteID)
-	if errRes != nil {
-		return validatedSpanStyle{}, errRes
-	}
-	return validatedSpanStyle{
-		pattern:        pattern,
-		labelPlacement: labelPlacement,
-		paletteID:      paletteID,
-	}, nil
-}
-
 // resolveSpanBounds resolves start and end anchors, enforces chronological order, and registers auto-included timelines.
 func (rc *sceneContext) resolveSpanBounds(
 	ctx context.Context,
@@ -159,6 +122,7 @@ func (rc *sceneContext) resolveSpanBounds(
 	}
 	if endPt.time.Before(startPt.time) {
 		res, _, _ := mdtemplate.ErrorResult(
+			ctx,
 			"INVALID_ANCHOR",
 			fmt.Sprintf("`%s.end` (%s) must not be before `%s.start` (%s).", fieldPath, mdtemplate.FormatTime(endPt.time), fieldPath, mdtemplate.FormatTime(startPt.time)),
 		)
@@ -171,4 +135,41 @@ func (rc *sceneContext) resolveSpanBounds(
 		rc.autoInclude.Add(endPt.timelineID)
 	}
 	return spanBounds{start: startPt, end: endPt}, nil, nil
+}
+
+// validateSpanStyle validates a span's label, pattern, label placement, and explicit palette ID.
+func validateSpanStyle(ctx context.Context, reg *paletteRegistry, fieldPath string, s *SpanAnnotation) (validatedSpanStyle, *mcpsdk.CallToolResult) {
+	if strings.TrimSpace(s.Label) == "" {
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
+		return validatedSpanStyle{}, res
+	}
+	if utf8.RuneCountInString(s.Label) > maxAnnotationRunes {
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`%s.label` exceeds maximum length of %d characters.", fieldPath, maxAnnotationRunes))
+		return validatedSpanStyle{}, res
+	}
+	pattern := s.Pattern
+	if pattern == "" {
+		pattern = SpanPatternSolid
+	}
+	if !slices.Contains(validSpanPatterns, pattern) {
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.pattern` `%s` (use `solid`, `hatched`, or `outline`).", fieldPath, pattern))
+		return validatedSpanStyle{}, res
+	}
+	labelPlacement := s.LabelPlacement
+	if labelPlacement == "" {
+		labelPlacement = SpanLabelPlacementAuto
+	}
+	if !slices.Contains(validSpanLabelPlacements, labelPlacement) {
+		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Unsupported `%s.labelPlacement` `%s` (use `auto`, `above`, or `inside`).", fieldPath, labelPlacement))
+		return validatedSpanStyle{}, res
+	}
+	paletteID, errRes := validateExplicitPaletteID(ctx, reg, fieldPath, s.PaletteID)
+	if errRes != nil {
+		return validatedSpanStyle{}, errRes
+	}
+	return validatedSpanStyle{
+		pattern:        pattern,
+		labelPlacement: labelPlacement,
+		paletteID:      paletteID,
+	}, nil
 }

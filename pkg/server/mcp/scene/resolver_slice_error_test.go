@@ -15,6 +15,7 @@
 package scene
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -250,7 +251,12 @@ func TestSliceErrorResult(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			res, handled := sliceErrorResult(tc.err, "insp-1", tc.timelineID, tc.logID, tc.fieldPath)
+			res, handled := sliceErrorResult(context.Background(), tc.err, sliceErrorTarget{
+				inspectionID: "insp-1",
+				timelineID:   tc.timelineID,
+				logID:        tc.logID,
+				fieldPath:    tc.fieldPath,
+			})
 			got := sliceErrorOutcome{Handled: handled, Result: res}
 			if diff := cmp.Diff(tc.want, got, ignoreMCPUnexported); diff != "" {
 				t.Errorf("sliceErrorResult() mismatch (-want +got):\n%s", diff)

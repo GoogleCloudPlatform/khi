@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -354,7 +356,9 @@ func TestInspectionTools_ExportImportedInspection(t *testing.T) {
 
 // TestInspectionExportNotReadyResult_UnknownPhase verifies the fallback error formatting for unrecognized task progress phases.
 func TestInspectionExportNotReadyResult_UnknownPhase(t *testing.T) {
-	res, _, err := inspectionExportNotReadyResult("insp-unknown", inspectionmetadata.TaskProgressPhase("PENDING"))
+	ctx, rec := metadata.WithRecorder(context.Background())
+
+	res, _, err := inspectionExportNotReadyResult(ctx, "insp-unknown", inspectionmetadata.TaskProgressPhase("PENDING"))
 
 	if err != nil {
 		t.Fatalf("inspectionExportNotReadyResult() unexpected error: %v", err)
@@ -362,6 +366,9 @@ func TestInspectionExportNotReadyResult_UnknownPhase(t *testing.T) {
 	gotText, gotIsError := toolResultText(t, "export_inspection", res)
 	want := "Error: INSPECTION_NOT_READY\n\n- Inspection `insp-unknown` is in status PENDING and cannot be exported."
 	checkToolResult(t, "export_inspection", gotText, gotIsError, want, true)
+	if gotCode := rec.Snapshot().ErrorCode; gotCode != "INSPECTION_NOT_READY" {
+		t.Errorf("metadata ErrorCode = %q, want %q", gotCode, "INSPECTION_NOT_READY")
+	}
 }
 
 // TestInspectionTools_ExportNonDonePhases verifies that RUNNING, ERROR, and CANCELLED inspections return INSPECTION_NOT_READY.
