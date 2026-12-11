@@ -1,0 +1,42 @@
+# Remote Storage
+
+- Status: {{ if .Enabled }}ENABLED{{ else }}DISABLED{{ end }}
+{{- if not .Enabled }}
+
+No remote inspection storage backend is configured on this KHI server. Use `export_inspection` to download local `.khi` archives via HTTP.
+{{- else }}
+{{- if .DisplayName }}
+- Provider: {{ .DisplayName }}
+{{- end }}
+{{- if .Description }}
+- Description: {{ .Description }}
+{{- end }}
+
+## Capabilities
+
+| Capability | Supported |
+| --- | --- |
+{{- range .Capabilities }}
+| {{ code .Name }} | {{ .Supported }} |
+{{- end }}
+{{- if .ParameterSpecs }}
+
+## Parameters
+
+Pass provider parameters in the `parameters` object of remote storage tools.
+
+| Key | Label | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+{{- range .ParameterSpecs }}
+| {{ code .Key }} | {{ cell .Label }} | {{ .Required }} | {{ if .DefaultValue }}{{ code .DefaultValue }}{{ end }} | {{ cell .Description }} |
+{{- end }}
+{{- end }}
+{{- if or .CanList .CanImport .CanSave }}
+
+## Next Steps
+{{ if .CanList }}
+- Browse folders and `.khi` archives with `list_remote_files`.{{- end }}{{ if .CanImport }}
+- Import a remote `.khi` archive into KHI with `import_remote_inspection`.{{- end }}{{ if .CanSave }}
+- Save a completed local inspection (`DONE`) to remote storage with `save_inspection_to_remote`.{{- end }}
+{{- end }}
+{{- end }}
