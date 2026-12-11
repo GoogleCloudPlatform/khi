@@ -125,11 +125,7 @@ export class TimelineEvidenceDeckComponent {
    */
   protected readonly resolvedSvgWidthPx = computed<number>(() => {
     const measured = this.measuredLayout();
-    if (
-      measured &&
-      measured.layoutKey === this.currentLayoutKey() &&
-      measured.widthPx > 0
-    ) {
+    if (measured && measured.layoutKey === this.currentLayoutKey()) {
       return measured.widthPx;
     }
     return this.stageWidthPx();
@@ -159,40 +155,27 @@ export class TimelineEvidenceDeckComponent {
       return deckVm.tethers;
     }
     const stageWidth = this.stageWidthPx();
-    const effectiveWidth = measured.widthPx > 0 ? measured.widthPx : stageWidth;
-    const widthScale =
-      stageWidth > 0 && effectiveWidth > 0 ? effectiveWidth / stageWidth : 1;
+    const widthScale = stageWidth > 0 ? measured.widthPx / stageWidth : 1;
     let wrappedRowLaneCounter = 0;
     return deckVm.tethers.map((tether) => {
       const anchor = measured.anchorsByCardId.get(tether.cardId);
       if (!anchor) {
         return tether;
       }
-      const scaledPinX =
-        widthScale === 1
-          ? tether.pinX
-          : Math.round(tether.pinX * widthScale * 10) / 10;
+      const scaledPinX = Math.round(tether.pinX * widthScale * 10) / 10;
       const routing: ExcerptTetherRoutingOptions | undefined =
         tether.gridRowIndex > 0
           ? {
               gutterXs:
                 measured.gutterXs.length > 0
                   ? measured.gutterXs
-                  : computeDeckGutterXs(deckVm.columns, effectiveWidth),
+                  : computeDeckGutterXs(deckVm.columns, this.stageWidthPx()),
               rowGapCorridorY:
                 Math.round((anchor.anchorY - DECK_GRID_ROW_GAP_PX / 2) * 10) /
                 10,
               laneIndex: wrappedRowLaneCounter++,
             }
           : undefined;
-      if (
-        tether.gridRowIndex === 0 &&
-        scaledPinX === tether.pinX &&
-        anchor.anchorX === tether.cardAnchorX &&
-        anchor.anchorY === tether.cardAnchorY
-      ) {
-        return tether;
-      }
       return {
         ...tether,
         pinX: scaledPinX,

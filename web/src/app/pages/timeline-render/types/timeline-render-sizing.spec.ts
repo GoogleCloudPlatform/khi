@@ -604,38 +604,38 @@ describe('timeline-render-sizing', () => {
     expect(longWidth).toBeGreaterThan(shortWidth);
   });
 
-  // Accounts for principal row height and wrapped principal lines in estimateExcerptCardHeightPx.
-  it('should add single-line and wrapped principal row height in estimateExcerptCardHeightPx', () => {
+  // Computes exact card heights across query metadata, multi-line bodies, notes, and single/wrapped principal rows.
+  it('should compute exact heights including single-line and boundary-wrapped principal rows in estimateExcerptCardHeightPx', () => {
     const baseCard = makeExcerptCard('h1', TimelineExcerptKind.DIFF, 'a: 1');
-    const shortPrincipalCard: TimelineResolvedExcerptCard = {
+    const fullCard: TimelineResolvedExcerptCard = {
       ...baseCard,
       principal: 'system:node:gke-node-1',
+      lines: [
+        { kind: TimelineExcerptLineKind.DELETED, text: 'a: 1' },
+        { kind: TimelineExcerptLineKind.ADDED, text: 'a: 2' },
+      ],
+      note: 'short note',
     };
-    const wrappedPrincipalCard: TimelineResolvedExcerptCard = {
+    const boundaryWrappedPrincipalCard: TimelineResolvedExcerptCard = {
       ...baseCard,
-      principal: `system:serviceaccount:${'ns-service-'.repeat(6)}`,
+      // 'by'(14) + 'System'(42) + 18 + 26 = 100px prefix -> 200px available at colWidth=300px;
+      // 30-char short name (210px) wraps to 2 rows only when all prefix chrome terms are subtracted.
+      principal: `system:${'a'.repeat(30)}`,
     };
 
-    const baseHeight = estimateExcerptCardHeightPx(
-      baseCard,
-      300,
-      false,
-      fixedCharWidthMeasurer,
-    );
-    const shortHeight = estimateExcerptCardHeightPx(
-      shortPrincipalCard,
-      300,
-      false,
-      fixedCharWidthMeasurer,
-    );
-    const wrappedHeight = estimateExcerptCardHeightPx(
-      wrappedPrincipalCard,
-      300,
-      false,
-      fixedCharWidthMeasurer,
-    );
-
-    expect(shortHeight).toBe(baseHeight + 20);
-    expect(wrappedHeight).toBeGreaterThan(shortHeight);
+    expect(
+      estimateExcerptCardHeightPx(baseCard, 300, false, fixedCharWidthMeasurer),
+    ).toBe(88);
+    expect(
+      estimateExcerptCardHeightPx(fullCard, 300, true, fixedCharWidthMeasurer),
+    ).toBe(178);
+    expect(
+      estimateExcerptCardHeightPx(
+        boundaryWrappedPrincipalCard,
+        300,
+        false,
+        fixedCharWidthMeasurer,
+      ),
+    ).toBe(124);
   });
 });

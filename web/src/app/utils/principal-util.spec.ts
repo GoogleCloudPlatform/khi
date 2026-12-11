@@ -82,6 +82,24 @@ describe('parsePrincipal', () => {
         short: 'system:node:custom',
       },
     },
+    {
+      desc: 'returns empty NotAvailable metadata for a whitespace-only principal string',
+      input: '   \t\n  ',
+      want: {
+        type: PrincipalType.NotAvailable,
+        full: '',
+        short: '',
+      },
+    },
+    {
+      desc: 'trims leading and trailing whitespace before classifying principal prefixes',
+      input: '  system:serviceaccount:kube-system:default  ',
+      want: {
+        type: PrincipalType.ServiceAccount,
+        full: 'system:serviceaccount:kube-system:default',
+        short: 'kube-system:default',
+      },
+    },
   ];
 
   for (const tc of cases) {

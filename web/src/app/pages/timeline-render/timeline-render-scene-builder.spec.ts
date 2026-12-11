@@ -822,6 +822,48 @@ describe('buildTimelineSceneViewModel', () => {
     ]);
   });
 
+  // Returns an empty deck and no pins when a precomputed deckPlan reports zero columns despite non-empty excerpts.
+  it('returns an empty deck when deckPlan has zero columns', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      deckPlan: {
+        preset: ExcerptDeckGridPreset.EMPTY,
+        columns: 0,
+        requiredDeckWidthPx: 0,
+      },
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-ignored',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'pod · default/web-0',
+            title: 'k8s-event · Warning',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'OOM' }],
+          },
+        ],
+      },
+    });
+
+    expect(vm.excerptPins).toEqual([]);
+    expect(vm.deck).toEqual({
+      gridPreset: ExcerptDeckGridPreset.EMPTY,
+      columns: 0,
+      tetherStripHeightPx: 0,
+      estimatedHeightPx: 0,
+      tethers: [],
+      cards: [],
+    });
+  });
+
   it('expands stage width horizontally for wide evidence deck cards and falls back to 2x2 when 4 columns exceed 4096px', () => {
     const fixedMeasurer: TextWidthMeasurer = (text: string) => text.length * 7;
     const makeLogCard = (id: string, index: number, lineText: string) => ({

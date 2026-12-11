@@ -32,7 +32,7 @@ export enum PrincipalType {
 export interface ResourceOperatorPrincipal {
   /** Classified principal category used for badge text and styling. */
   readonly type: PrincipalType;
-  /** Original unmodified principal string from the revision record. */
+  /** Trimmed full principal string from the revision record. */
   readonly full: string;
   /** Display-friendly principal string with well-known Kubernetes prefixes stripped. */
   readonly short: string;
@@ -46,37 +46,38 @@ const SYSTEM_PREFIX = 'system:';
  * Parses a Kubernetes principal string (for example, 'system:serviceaccount:...') into a structured ResourceOperatorPrincipal.
  */
 export function parsePrincipal(value: string): ResourceOperatorPrincipal {
-  if (value === '') {
+  const trimmed = value.trim();
+  if (trimmed === '') {
     return {
       type: PrincipalType.NotAvailable,
       full: '',
       short: '',
     };
   }
-  if (value.startsWith(SERVICE_ACCOUNT_PREFIX)) {
+  if (trimmed.startsWith(SERVICE_ACCOUNT_PREFIX)) {
     return {
       type: PrincipalType.ServiceAccount,
-      full: value,
-      short: value.slice(SERVICE_ACCOUNT_PREFIX.length),
+      full: trimmed,
+      short: trimmed.slice(SERVICE_ACCOUNT_PREFIX.length),
     };
   }
-  if (value.startsWith(NODE_PREFIX)) {
+  if (trimmed.startsWith(NODE_PREFIX)) {
     return {
       type: PrincipalType.Node,
-      full: value,
-      short: value.slice(NODE_PREFIX.length),
+      full: trimmed,
+      short: trimmed.slice(NODE_PREFIX.length),
     };
   }
-  if (value.startsWith(SYSTEM_PREFIX)) {
+  if (trimmed.startsWith(SYSTEM_PREFIX)) {
     return {
       type: PrincipalType.System,
-      full: value,
-      short: value.slice(SYSTEM_PREFIX.length),
+      full: trimmed,
+      short: trimmed.slice(SYSTEM_PREFIX.length),
     };
   }
   return {
     type: PrincipalType.User,
-    full: value,
-    short: value,
+    full: trimmed,
+    short: trimmed,
   };
 }

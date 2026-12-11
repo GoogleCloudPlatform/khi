@@ -652,4 +652,84 @@ describe('TimelineEvidenceDeckComponent', () => {
     expect(curves[6].getAttribute('d') ?? '').toContain(` ${row2TopY}`);
     expect(curves[6].getAttribute('d') ?? '').toContain(' Q ');
   });
+
+  // Scales tether pinX proportionally to measured DOM width, skips zero-dimension measurements, and falls back to scale 1 when stageWidthPx is zero.
+  it('scales tether pinX to measured container width and guards zero-sized measurements', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-scale-1',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_012_340,
+            timeLabel: '00:16:52',
+            timelineId: 10,
+            resourcePath: 'node · gke-node-1',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            lines: [{ kind: TimelineExcerptLineKind.ADDED, text: 'a: 1' }],
+          },
+        ],
+      },
+    });
+
+    const hostEl = fixture.nativeElement as HTMLElement;
+    hostEl.style.width = '0px';
+    hostEl.style.height = '120px';
+    hostEl.style.overflow = 'hidden';
+
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', vm.stageWidthPx);
+    fixture.detectChanges();
+
+    // Zero width with positive height must skip DOM measurement and keep stageWidthPx fallback.
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    const tetherSvg = fixture.debugElement.query(By.css('svg.tether-strip'))
+      .nativeElement as SVGSVGElement;
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(vm.stageWidthPx);
+
+    // Positive width with zero height must also skip DOM measurement.
+    const deckRoot = fixture.debugElement.query(By.css('.evidence-deck-root'))
+      .nativeElement as HTMLElement;
+    hostEl.style.width = '500px';
+    deckRoot.style.height = '0px';
+    deckRoot.style.overflow = 'hidden';
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(vm.stageWidthPx);
+
+    // Positive measured width and height scales pinX precisely to tenths of a pixel and ignores repeated identical syncs.
+    deckRoot.style.height = '';
+    deckRoot.style.overflow = '';
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    const curveEl = fixture.debugElement.query(By.css('path.tether-curve'))
+      .nativeElement as SVGPathElement;
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(500);
+    expect(curveEl.getAttribute('d') ?? '').toMatch(/^M 135\.8 0 /);
+
+    // Re-running syncMeasuredAnchors without geometry changes preserves the measured layout, then resizing updates widthPx.
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(500);
+
+    hostEl.style.width = '640px';
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(640);
+
+    // Zero stageWidthPx falls back to scale 1 so pinX remains finite and unmodified.
+    fixture.componentRef.setInput('stageWidthPx', 0);
+    fixture.detectChanges();
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(curveEl.getAttribute('d') ?? '').toMatch(/^M 431\.4 0 /);
+  });
 });
