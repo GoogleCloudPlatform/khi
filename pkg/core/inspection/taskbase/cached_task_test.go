@@ -22,6 +22,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
+	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
@@ -165,4 +166,245 @@ func TestDefineCachedTask(t *testing.T) {
 			t.Errorf("Inputs() mismatch (-want +got):\n%s", diff)
 		}
 	})
+}
+
+// TestEffectiveInputDigest verifies length-prefixed digest framing, nil/empty provider handling, and collision freedom across version boundaries.
+func TestEffectiveInputDigest(t *testing.T) {
+	staticProvider := func(v string) inspectioncore.CacheVersionProvider {
+		return func() string { return v }
+	}
+	emptySlice := []inspectioncore.CacheVersionProvider{}
+	onlyNilSlice := []inspectioncore.CacheVersionProvider{nil, nil}
+	singleEmptyToken := []inspectioncore.CacheVersionProvider{staticProvider("")}
+	twoEmptyTokens := []inspectioncore.CacheVersionProvider{staticProvider(""), staticProvider("")}
+	splitAB := []inspectioncore.CacheVersionProvider{staticProvider("a"), staticProvider("bc")}
+	splitABC := []inspectioncore.CacheVersionProvider{staticProvider("ab"), staticProvider("c")}
+	mixedNilProviders := []inspectioncore.CacheVersionProvider{nil, staticProvider("v1"), nil, staticProvider("v2")}
+	baseSplit1 := []inspectioncore.CacheVersionProvider{staticProvider("bc")}
+	baseSplit2 := []inspectioncore.CacheVersionProvider{staticProvider("c")}
+
+	testCases := []struct {
+		name         string
+		baseDigest   string
+		setKey       bool
+		providersPtr *[]inspectioncore.CacheVersionProvider
+		want         string
+	}{
+		// Returns baseDigest directly when CacheVersionProvidersContextKey is absent.
+		{
+			name:       "absent context key returns base digest",
+			baseDigest: "input-a",
+			setKey:     false,
+			want:       "input-a",
+		},
+		// Returns baseDigest directly when CacheVersionProvidersContextKey holds a nil slice pointer.
+		{
+			name:         "nil slice pointer returns base digest",
+			baseDigest:   "input-a",
+			setKey:       true,
+			providersPtr: nil,
+			want:         "input-a",
+		},
+		// Returns baseDigest directly when the registered provider slice is empty.
+		{
+			name:         "empty provider slice returns base digest",
+			baseDigest:   "input-a",
+			setKey:       true,
+			providersPtr: &emptySlice,
+			want:         "input-a",
+		},
+		// Returns baseDigest directly when all registered provider entries are nil.
+		{
+			name:         "all-nil providers return base digest",
+			baseDigest:   "input-a",
+			setKey:       true,
+			providersPtr: &onlyNilSlice,
+			want:         "input-a",
+		},
+		// Skips nil providers and frames remaining providers with explicit lengths.
+		{
+			name:         "skips nil entries and frames active providers",
+			baseDigest:   "base",
+			setKey:       true,
+			providersPtr: &mixedNilProviders,
+			want:         "4:base2:v12:v2",
+		},
+		// Distinguishes ["a", "bc"] from ["ab", "c"] using length prefixes.
+		{
+			name:         "frames a followed by bc",
+			baseDigest:   "x",
+			setKey:       true,
+			providersPtr: &splitAB,
+			want:         "1:x1:a2:bc",
+		},
+		// Produces a distinct digest for ["ab", "c"] compared to ["a", "bc"].
+		{
+			name:         "frames ab followed by c",
+			baseDigest:   "x",
+			setKey:       true,
+			providersPtr: &splitABC,
+			want:         "1:x2:ab1:c",
+		},
+		// Distinguishes base="a", token="bc" from base="ab", token="c".
+		{
+			name:         "frames base a with token bc",
+			baseDigest:   "a",
+			setKey:       true,
+			providersPtr: &baseSplit1,
+			want:         "1:a2:bc",
+		},
+		// Produces a distinct digest for base="ab", token="c".
+		{
+			name:         "frames base ab with token c",
+			baseDigest:   "ab",
+			setKey:       true,
+			providersPtr: &baseSplit2,
+			want:         "2:ab1:c",
+		},
+		// Distinguishes one empty version token from two empty version tokens.
+		{
+			name:         "frames single empty token",
+			baseDigest:   "x",
+			setKey:       true,
+			providersPtr: &singleEmptyToken,
+			want:         "1:x0:",
+		},
+		// Produces a distinct digest for two empty version tokens.
+		{
+			name:         "frames two empty tokens",
+			baseDigest:   "x",
+			setKey:       true,
+			providersPtr: &twoEmptyTokens,
+			want:         "1:x0:0:",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.setKey {
+				ctx = khictx.WithValue(ctx, inspectioncore.CacheVersionProvidersContextKey, tc.providersPtr)
+			}
+			got := effectiveInputDigest(ctx, tc.baseDigest)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("effectiveInputDigest() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestDefineCachedTask_CacheVersionProviders verifies cache invalidation across scopes, multi-provider composition, boundary collision prevention, nil provider safety, and GlobalSharedMap preservation.
+func TestDefineCachedTask_CacheVersionProviders(t *testing.T) {
+	taskID := taskid.NewDefaultImplementationID[int]("versioned-cached-task")
+	formHistoryKey := typedmap.NewTypedKey[string]("text-form-pv-test")
+
+	newCounterTask := func(scope CacheScope, computeCount *int) coretask.Task[int] {
+		return DefineCachedTask(taskID, func(b *coretask.Binder) CachedTaskSpec[int] {
+			return CachedTaskSpec[int]{
+				Scope: scope,
+				InputDigest: func(_ context.Context) string {
+					return "fixed-input"
+				},
+				Compute: func(_ context.Context) (int, error) {
+					*computeCount++
+					return *computeCount, nil
+				},
+			}
+		})
+	}
+
+	runStep := func(t *testing.T, ctx context.Context, task coretask.Task[int]) int {
+		t.Helper()
+		res, _, err := inspectiontest.Run(t, ctx, task, inspectioncore.TaskModeRun, map[string]any{})
+		if err != nil {
+			t.Fatalf("inspectiontest.Run() unexpected error: %v", err)
+		}
+		return res
+	}
+
+	testCases := []struct {
+		name            string
+		scope           CacheScope
+		newInspection   bool
+		includeNil      bool
+		versionSequence [][2]string
+		wantResults     []int
+	}{
+		// Recomputes in CacheScopeInspection when a single provider changes and hits cache while unchanged.
+		{
+			name:            "inspection scope recomputes on single provider change",
+			scope:           CacheScopeInspection,
+			newInspection:   false,
+			versionSequence: [][2]string{{"v1", "e1"}, {"v1", "e1"}, {"v2", "e1"}},
+			wantResults:     []int{1, 1, 2},
+		},
+		// Recomputes in CacheScopeGlobal across inspections when either provider changes and hits cache when both are unchanged.
+		{
+			name:            "global scope recomputes when either of multiple providers changes",
+			scope:           CacheScopeGlobal,
+			newInspection:   true,
+			versionSequence: [][2]string{{"v1", "e1"}, {"v1", "e1"}, {"v2", "e1"}, {"v2", "e1"}, {"v2", "e2"}},
+			wantResults:     []int{1, 1, 2, 2, 3},
+		},
+		// Avoids false cache hits across ambiguous token boundaries such as ["a", "bc"] vs ["ab", "c"].
+		{
+			name:            "boundary ambiguity does not false-hit cache",
+			scope:           CacheScopeGlobal,
+			newInspection:   true,
+			versionSequence: [][2]string{{"a", "bc"}, {"ab", "c"}},
+			wantResults:     []int{1, 2},
+		},
+		// Safely ignores nil providers mixed into the slice while still invalidating on active provider changes.
+		{
+			name:            "nil providers are safely ignored",
+			scope:           CacheScopeInspection,
+			newInspection:   false,
+			includeNil:      true,
+			versionSequence: [][2]string{{"v1", "e1"}, {"v1", "e1"}, {"v2", "e1"}},
+			wantResults:     []int{1, 1, 2},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			computeCount := 0
+			task := newCounterTask(tc.scope, &computeCount)
+
+			var v1, v2 string
+			providers := []inspectioncore.CacheVersionProvider{
+				func() string { return v1 },
+				func() string { return v2 },
+			}
+			if tc.includeNil {
+				providers = []inspectioncore.CacheVersionProvider{nil, providers[0], nil, providers[1], nil}
+			}
+
+			baseCtx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+			baseCtx = khictx.WithValue(baseCtx, inspectioncore.CacheVersionProvidersContextKey, &providers)
+			initialGlobalMap := khictx.MustGetValue(baseCtx, inspectioncore.GlobalSharedMap)
+			typedmap.Set(initialGlobalMap, formHistoryKey, "saved-form-value")
+
+			gotResults := make([]int, 0, len(tc.versionSequence))
+			for i, pair := range tc.versionSequence {
+				v1, v2 = pair[0], pair[1]
+				runCtx := baseCtx
+				if tc.newInspection && i > 0 {
+					runCtx = inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+					runCtx = khictx.WithValue(runCtx, inspectioncore.GlobalSharedMap, initialGlobalMap)
+					runCtx = khictx.WithValue(runCtx, inspectioncore.CacheVersionProvidersContextKey, &providers)
+				}
+				gotResults = append(gotResults, runStep(t, runCtx, task))
+			}
+
+			if diff := cmp.Diff(tc.wantResults, gotResults); diff != "" {
+				t.Errorf("results mismatch (-want +got):\n%s", diff)
+			}
+			if gotGlobalMap := khictx.MustGetValue(baseCtx, inspectioncore.GlobalSharedMap); gotGlobalMap != initialGlobalMap {
+				t.Error("expected GlobalSharedMap pointer to remain unchanged across version updates")
+			}
+			if gotHistory, found := typedmap.Get(initialGlobalMap, formHistoryKey); !found || gotHistory != "saved-form-value" {
+				t.Errorf("GlobalSharedMap unrelated entry = (%q, %v), want (%q, true)", gotHistory, found, "saved-form-value")
+			}
+		})
+	}
 }

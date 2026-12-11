@@ -16,6 +16,7 @@ package gcpcommon_impl
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
@@ -91,19 +92,27 @@ func TestAPIClientFactoryTask(t *testing.T) {
 	}
 }
 
-// TestAPIClientFactoryTask_RebuildsOnAuthVersionChange verifies that apiClientFactoryTask reuses the cached factory while auth version is unchanged and rebuilds it when the version increments.
+// TestAPIClientFactoryTask_RebuildsOnAuthVersionChange verifies that apiClientFactoryTask reuses the cached factory while all registered CacheVersionProviders are unchanged and rebuilds whenever any provider changes.
 func TestAPIClientFactoryTask_RebuildsOnAuthVersionChange(t *testing.T) {
 	var authVersion uint64
+	envVersion := "env-a"
 	optionCallCount := 0
 	mockOption := func(_ *googlecloud.ClientFactory) error {
 		optionCallCount++
 		return nil
 	}
 
+	providers := []inspectioncore.CacheVersionProvider{
+		func() string {
+			return strconv.FormatUint(authVersion, 10)
+		},
+		func() string {
+			return envVersion
+		},
+	}
+
 	ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
-	ctx = khictx.WithValue(ctx, gcpcommon.APIClientAuthVersionProviderContextKey, func() uint64 {
-		return authVersion
-	})
+	ctx = khictx.WithValue(ctx, inspectioncore.CacheVersionProvidersContextKey, &providers)
 	givenOpts := tasktest.Given(gcpcommon.APIClientFactoryOptionsTaskID.Ref(), []googlecloud.ClientFactoryOption{mockOption})
 
 	first, _, err := inspectiontest.Run(t, ctx, apiClientFactoryTask, inspectioncore.TaskModeDryRun, map[string]any{}, givenOpts)
@@ -115,7 +124,7 @@ func TestAPIClientFactoryTask_RebuildsOnAuthVersionChange(t *testing.T) {
 		t.Fatalf("second Run() unexpected error: %v", err)
 	}
 	if first != second {
-		t.Error("expected cached ClientFactory instance when auth version is unchanged")
+		t.Error("expected cached ClientFactory instance when cache version providers are unchanged")
 	}
 
 	authVersion++
@@ -126,7 +135,16 @@ func TestAPIClientFactoryTask_RebuildsOnAuthVersionChange(t *testing.T) {
 	if third == first {
 		t.Error("expected a rebuilt ClientFactory instance after auth version incremented")
 	}
-	if optionCallCount != 2 {
-		t.Errorf("optionCallCount = %d, want 2", optionCallCount)
+
+	envVersion = "env-b"
+	fourth, _, err := inspectiontest.Run(t, ctx, apiClientFactoryTask, inspectioncore.TaskModeDryRun, map[string]any{}, givenOpts)
+	if err != nil {
+		t.Fatalf("fourth Run() unexpected error: %v", err)
+	}
+	if fourth == third {
+		t.Error("expected a rebuilt ClientFactory instance after second cache version provider changed")
+	}
+	if optionCallCount != 3 {
+		t.Errorf("optionCallCount = %d, want 3", optionCallCount)
 	}
 }
