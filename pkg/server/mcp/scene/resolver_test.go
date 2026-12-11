@@ -745,6 +745,41 @@ func TestResolve_Errors(t *testing.T) {
 			spec:     Spec{InspectionID: fx.inspectionID, Annotations: &Annotations{Callouts: []CalloutAnnotation{{}}}},
 			wantCode: "INVALID_ARGUMENT",
 		},
+		// Rejects connector labels exceeding maxAnnotationRunes with INVALID_ARGUMENT.
+		{
+			name: "connector label exceeding maxAnnotationRunes returns INVALID_ARGUMENT",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					Connectors: []ConnectorAnnotation{{Label: strings.Repeat("c", maxAnnotationRunes+1)}},
+				},
+			},
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "`annotations.connectors[0].label` exceeds maximum length of 120 characters.",
+		},
+		// Rejects callout labels exceeding maxAnnotationRunes with INVALID_ARGUMENT.
+		{
+			name: "callout label exceeding maxAnnotationRunes returns INVALID_ARGUMENT",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					Callouts: []CalloutAnnotation{{Label: strings.Repeat("l", maxAnnotationRunes+1)}},
+				},
+			},
+			wantCode:   "INVALID_ARGUMENT",
+			wantSubstr: "`annotations.callouts[0].label` exceeds maximum length of 120 characters.",
+		},
+		// Rejects callouts referencing an unregistered paletteId with UNKNOWN_PALETTE_ID.
+		{
+			name: "callout unknown paletteId returns UNKNOWN_PALETTE_ID",
+			spec: Spec{
+				InspectionID: fx.inspectionID,
+				Annotations: &Annotations{
+					Callouts: []CalloutAnnotation{{Label: "ok", PaletteID: "missing", Anchor: Anchor{LogID: idStr(fx.oomEventLogID)}}},
+				},
+			},
+			wantCode: "UNKNOWN_PALETTE_ID",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -752,6 +787,27 @@ func TestResolve_Errors(t *testing.T) {
 			assertResolveError(t, ctx, fx, tc.spec, tc.wantCode, tc.wantSubstr)
 		})
 	}
+
+	// Returns an internal error when Resolve is invoked before the workbench search index is built.
+	t.Run("unindexed workbench returns search index not ready error", func(t *testing.T) {
+		unindexedWB := workbench.NewWorkbench("wb-unready", "insp-unready")
+		t.Cleanup(unindexedWB.Close)
+		spec := Spec{
+			InspectionID: "insp-unready",
+			Annotations: &Annotations{
+				Markers: []MarkerAnnotation{{Label: "Marker", Anchor: Anchor{Time: &narrowStart}}},
+			},
+		}
+
+		_, errRes, err := Resolve(ctx, unindexedWB, "insp-unready", &spec, workbench.AppliedFilter{})
+
+		if errRes != nil {
+			t.Fatalf("Resolve() unexpected tool error = %+v", errRes)
+		}
+		if err == nil || !strings.Contains(err.Error(), "search index is not ready") {
+			t.Errorf("Resolve() err = %v, want substring %q", err, "search index is not ready")
+		}
+	})
 }
 
 func assertResolveError(t *testing.T, ctx context.Context, fx resolverFixture, spec Spec, wantCode, wantSubstr string) {
@@ -859,5 +915,411 @@ func TestValidateAnnotationCounts(t *testing.T) {
 				t.Errorf("error text = %q, want substring %q", gotText, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestResolve_LogTimelineMembership verifies explicit logId+timelineId validation across all annotation layers, candidate hints, unlinked logs, and omitted-timelineId auto-selection.
+func TestResolve_LogTimelineMembership(t *testing.T) {
+	fx := setupResolverFixture(t)
+	ctx := context.Background()
+	revOne := 1
+	idx := fx.wb.SearchIndex()
+	podHint := formatTimelineHint(idx, fx.podTimelineID)
+	appHint := formatTimelineHint(idx, fx.appTimelineID)
+	nodeHint := formatTimelineHint(idx, fx.nodeTimelineID)
+
+	type resolvedLogTimelines struct {
+		MarkerTimelineID        uint32
+		ConnectorFromTimelineID uint32
+		ConnectorToTimelineID   uint32
+		CalloutTimelineID       uint32
+		LogExcerptTimelineID    uint32
+		AutoInclude             []uint32
+	}
+
+	// Succeeds when a multi-timeline log explicitly selects either linked timeline or omits timelineId to auto-select the leaf timeline.
+	t.Run("accepts linked timelineIds and auto-selects primary timeline when omitted", func(t *testing.T) {
+		successCases := []struct {
+			name        string
+			timelineIDs []string
+			want        []resolvedLogTimelines
+		}{
+			// Pins all log-anchored layers to each explicitly requested linked row (pod or container) for a multi-timeline log.
+			{
+				name:        "explicit linked timelines for multi-timeline log",
+				timelineIDs: []string{idStr(fx.podTimelineID), idStr(fx.appTimelineID)},
+				want: []resolvedLogTimelines{
+					{
+						MarkerTimelineID:        fx.podTimelineID,
+						ConnectorFromTimelineID: fx.podTimelineID,
+						ConnectorToTimelineID:   fx.podTimelineID,
+						CalloutTimelineID:       fx.podTimelineID,
+						LogExcerptTimelineID:    fx.podTimelineID,
+						AutoInclude:             []uint32{fx.podTimelineID},
+					},
+					{
+						MarkerTimelineID:        fx.appTimelineID,
+						ConnectorFromTimelineID: fx.appTimelineID,
+						ConnectorToTimelineID:   fx.appTimelineID,
+						CalloutTimelineID:       fx.appTimelineID,
+						LogExcerptTimelineID:    fx.appTimelineID,
+						AutoInclude:             []uint32{fx.appTimelineID},
+					},
+				},
+			},
+			// Preserves selectPrimaryTimelineForLog auto-selection of the deepest linked row when timelineId is omitted.
+			{
+				name:        "omitted timelineId auto-selects deepest linked timeline",
+				timelineIDs: []string{""},
+				want: []resolvedLogTimelines{
+					{
+						MarkerTimelineID:        fx.appTimelineID,
+						ConnectorFromTimelineID: fx.appTimelineID,
+						ConnectorToTimelineID:   fx.appTimelineID,
+						CalloutTimelineID:       fx.appTimelineID,
+						LogExcerptTimelineID:    fx.appTimelineID,
+						AutoInclude:             []uint32{fx.appTimelineID},
+					},
+				},
+			},
+		}
+
+		for _, tc := range successCases {
+			t.Run(tc.name, func(t *testing.T) {
+				got := make([]resolvedLogTimelines, 0, len(tc.timelineIDs))
+				for _, tid := range tc.timelineIDs {
+					anchor := Anchor{LogID: idStr(fx.oomEventLogID), TimelineID: tid}
+					spec := Spec{
+						InspectionID: fx.inspectionID,
+						Annotations: &Annotations{
+							Markers:     []MarkerAnnotation{{Anchor: anchor, Label: "OOM"}},
+							Spans:       []SpanAnnotation{{Label: "OOM instant", Start: anchor, End: anchor}},
+							Connectors:  []ConnectorAnnotation{{From: anchor, To: anchor}},
+							Callouts:    []CalloutAnnotation{{Anchor: anchor, Label: "OOM callout"}},
+							LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), TimelineID: tid}},
+						},
+					}
+					applied := fx.wb.ResolveFilter(spec.Filter)
+
+					gotOverlay, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
+
+					if err != nil {
+						t.Fatalf("Resolve(timelineId=%q) unexpected error = %v", tid, err)
+					}
+					if errRes != nil {
+						t.Fatalf("Resolve(timelineId=%q) unexpected tool error = %+v", tid, errRes)
+					}
+					got = append(got, resolvedLogTimelines{
+						MarkerTimelineID:        gotOverlay.Markers[0].TimelineID,
+						ConnectorFromTimelineID: gotOverlay.Connectors[0].FromTimelineID,
+						ConnectorToTimelineID:   gotOverlay.Connectors[0].ToTimelineID,
+						CalloutTimelineID:       gotOverlay.Callouts[0].TimelineID,
+						LogExcerptTimelineID:    gotOverlay.Excerpts[0].TimelineID,
+						AutoInclude:             gotOverlay.AutoIncludeTimelineIDs,
+					})
+				}
+
+				if diff := cmp.Diff(tc.want, got); diff != "" {
+					t.Errorf("resolved log timelines mismatch (-want +got):\n%s", diff)
+				}
+			})
+		}
+	})
+
+	// Keeps AutoIncludeTimelineIDs empty when time-only connectors and callouts omit timelineId.
+	t.Run("time-only connector and callout omit zero timelineId from autoInclude", func(t *testing.T) {
+		t1 := fx.baseTime.Add(20 * time.Minute)
+		t2 := fx.baseTime.Add(25 * time.Minute)
+		spec := Spec{
+			InspectionID: fx.inspectionID,
+			Annotations: &Annotations{
+				Connectors: []ConnectorAnnotation{
+					{From: Anchor{Time: &t1}, To: Anchor{Time: &t2}, Style: ConnectorStyleCaliper},
+				},
+				Callouts: []CalloutAnnotation{
+					{Anchor: Anchor{Time: &t1}, Label: "Timeline-free note"},
+				},
+			},
+		}
+		applied := fx.wb.ResolveFilter(spec.Filter)
+
+		gotOverlay, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
+
+		if err != nil || errRes != nil {
+			t.Fatalf("Resolve() failed: err=%v errRes=%+v", err, errRes)
+		}
+		if len(gotOverlay.AutoIncludeTimelineIDs) != 0 {
+			t.Errorf("AutoIncludeTimelineIDs = %v, want empty", gotOverlay.AutoIncludeTimelineIDs)
+		}
+	})
+
+	// Rejects an existing but unlinked timelineId paired with a logId across every log-anchored annotation layer and lists linked candidates.
+	t.Run("rejects unlinked timelineId with candidate hints across all layers", func(t *testing.T) {
+		badAnchor := Anchor{LogID: idStr(fx.oomEventLogID), TimelineID: idStr(fx.nodeTimelineID)}
+		validRevAnchor := Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne}
+		errorCases := []struct {
+			name        string
+			annotations *Annotations
+			wantSubstrs []string
+		}{
+			// Rejects markers pairing oomEventLogID with the unlinked node row.
+			{
+				name: "marker with unlinked timelineId",
+				annotations: &Annotations{
+					Markers: []MarkerAnnotation{{Anchor: badAnchor, Label: "Misplaced pin"}},
+				},
+				wantSubstrs: []string{"`annotations.markers[0].anchor`", nodeHint, podHint, appHint},
+			},
+			// Rejects span start anchors pairing oomEventLogID with the unlinked node row.
+			{
+				name: "span start with unlinked timelineId",
+				annotations: &Annotations{
+					Spans: []SpanAnnotation{{Label: "Bad span start", Start: badAnchor, End: Anchor{LogID: idStr(fx.oomEventLogID)}}},
+				},
+				wantSubstrs: []string{"`annotations.spans[0].start`", nodeHint, podHint, appHint},
+			},
+			// Rejects span end anchors pairing oomEventLogID with the unlinked node row.
+			{
+				name: "span end with unlinked timelineId",
+				annotations: &Annotations{
+					Spans: []SpanAnnotation{{Label: "Bad span end", Start: validRevAnchor, End: badAnchor}},
+				},
+				wantSubstrs: []string{"`annotations.spans[0].end`", nodeHint, podHint, appHint},
+			},
+			// Rejects connector from anchors pairing oomEventLogID with the unlinked node row.
+			{
+				name: "connector from with unlinked timelineId",
+				annotations: &Annotations{
+					Connectors: []ConnectorAnnotation{{From: badAnchor, To: Anchor{LogID: idStr(fx.oomEventLogID)}}},
+				},
+				wantSubstrs: []string{"`annotations.connectors[0].from`", nodeHint, podHint, appHint},
+			},
+			// Rejects connector to anchors pairing oomEventLogID with the unlinked node row.
+			{
+				name: "connector to with unlinked timelineId",
+				annotations: &Annotations{
+					Connectors: []ConnectorAnnotation{{From: validRevAnchor, To: badAnchor}},
+				},
+				wantSubstrs: []string{"`annotations.connectors[0].to`", nodeHint, podHint, appHint},
+			},
+			// Rejects callouts pairing oomEventLogID with the unlinked node row.
+			{
+				name: "callout with unlinked timelineId",
+				annotations: &Annotations{
+					Callouts: []CalloutAnnotation{{Anchor: badAnchor, Label: "Misplaced callout"}},
+				},
+				wantSubstrs: []string{"`annotations.callouts[0].anchor`", nodeHint, podHint, appHint},
+			},
+			// Rejects logExcerpts pairing oomEventLogID with the unlinked node row.
+			{
+				name: "logExcerpt with unlinked timelineId",
+				annotations: &Annotations{
+					LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), TimelineID: idStr(fx.nodeTimelineID)}},
+				},
+				wantSubstrs: []string{"`annotations.logExcerpts[0]`", nodeHint, podHint, appHint},
+			},
+			// Reports that an unlinked log has zero linked timelines when paired with an explicit timelineId on a marker.
+			{
+				name: "marker with unlinked log and explicit timelineId reports zero linked timelines",
+				annotations: &Annotations{
+					Markers: []MarkerAnnotation{{Anchor: Anchor{LogID: idStr(fx.unlinkedLogID), TimelineID: idStr(fx.nodeTimelineID)}, Label: "Orphan log"}},
+				},
+				wantSubstrs: []string{"`annotations.markers[0].anchor`", nodeHint, "is not linked to any timeline in this inspection."},
+			},
+			// Reports that an unlinked log has zero linked timelines when paired with an explicit timelineId on a logExcerpt.
+			{
+				name: "logExcerpt with unlinked log and explicit timelineId reports zero linked timelines",
+				annotations: &Annotations{
+					LogExcerpts: []LogExcerpt{{LogID: idStr(fx.unlinkedLogID), TimelineID: idStr(fx.nodeTimelineID)}},
+				},
+				wantSubstrs: []string{"`annotations.logExcerpts[0]`", nodeHint, "is not linked to any timeline in this inspection."},
+			},
+		}
+
+		for _, tc := range errorCases {
+			t.Run(tc.name, func(t *testing.T) {
+				spec := Spec{
+					InspectionID: fx.inspectionID,
+					Annotations:  tc.annotations,
+				}
+				assertResolveErrorSubstrs(t, ctx, fx, spec, "INVALID_ANCHOR", tc.wantSubstrs)
+			})
+		}
+	})
+}
+
+// TestResolve_FilterLogQueryConsistency verifies explicit logId anchors fail with ANCHOR_FILTERED_OUT when excluded by filter.logQuery, while matching logId anchors and revisionIndex anchors succeed.
+func TestResolve_FilterLogQueryConsistency(t *testing.T) {
+	fx := setupResolverFixture(t)
+	ctx := context.Background()
+	revZero := 0
+	revOne := 1
+	revAnchor := Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne}
+	oomAnchor := Anchor{LogID: idStr(fx.oomEventLogID), TimelineID: idStr(fx.appTimelineID)}
+
+	// Rejects explicit logId anchors across all layers when filter.logQuery excludes the target log.
+	t.Run("rejects explicit logId anchors excluded by filter.logQuery", func(t *testing.T) {
+		excludingFilter := workbench.Filter{LogQuery: `severity == INFO`}
+		errorCases := []struct {
+			name        string
+			annotations *Annotations
+			wantField   string
+		}{
+			// Rejects a marker whose anchored ERROR log is hidden by severity == INFO.
+			{
+				name:        "marker logId excluded by filter.logQuery",
+				annotations: &Annotations{Markers: []MarkerAnnotation{{Anchor: oomAnchor, Label: "Hidden OOM"}}},
+				wantField:   "`annotations.markers[0].anchor.logId`",
+			},
+			// Rejects a span whose start logId is hidden by severity == INFO.
+			{
+				name:        "span start logId excluded by filter.logQuery",
+				annotations: &Annotations{Spans: []SpanAnnotation{{Label: "Hidden span", Start: oomAnchor, End: oomAnchor}}},
+				wantField:   "`annotations.spans[0].start.logId`",
+			},
+			// Rejects a connector whose destination logId is hidden by severity == INFO.
+			{
+				name:        "connector to logId excluded by filter.logQuery",
+				annotations: &Annotations{Connectors: []ConnectorAnnotation{{From: revAnchor, To: oomAnchor}}},
+				wantField:   "`annotations.connectors[0].to.logId`",
+			},
+			// Rejects a callout whose anchored logId is hidden by severity == INFO.
+			{
+				name:        "callout logId excluded by filter.logQuery",
+				annotations: &Annotations{Callouts: []CalloutAnnotation{{Anchor: oomAnchor, Label: "Hidden callout"}}},
+				wantField:   "`annotations.callouts[0].anchor.logId`",
+			},
+			// Rejects a logExcerpt whose target logId is hidden by severity == INFO.
+			{
+				name:        "logExcerpt logId excluded by filter.logQuery",
+				annotations: &Annotations{LogExcerpts: []LogExcerpt{{LogID: idStr(fx.oomEventLogID), TimelineID: idStr(fx.appTimelineID)}}},
+				wantField:   "`annotations.logExcerpts[0].logId`",
+			},
+		}
+
+		for _, tc := range errorCases {
+			t.Run(tc.name, func(t *testing.T) {
+				spec := Spec{
+					InspectionID: fx.inspectionID,
+					Filter:       excludingFilter,
+					Annotations:  tc.annotations,
+				}
+				assertResolveErrorSubstrs(t, ctx, fx, spec, "ANCHOR_FILTERED_OUT", []string{
+					tc.wantField,
+					"`severity == INFO`",
+					"Relax or remove `filter.logQuery`",
+				})
+			})
+		}
+	})
+
+	// Allows matching logId anchors and revisionIndex anchors even when filter.logQuery excludes the revision's backing audit log.
+	t.Run("allows matching logId anchors and does not reject revisionIndex anchors under filter.logQuery", func(t *testing.T) {
+		// Node rev 1 is WARNING and pod rev 0 is INFO, so severity >= ERROR excludes their audit logs while matching oomEventLogID.
+		spec := Spec{
+			InspectionID: fx.inspectionID,
+			Filter:       workbench.Filter{LogQuery: `severity >= ERROR`},
+			Annotations: &Annotations{
+				Markers: []MarkerAnnotation{
+					{Anchor: revAnchor, Label: "Node NotReady revision"},
+					{Anchor: oomAnchor, Label: "Container OOMKilled"},
+				},
+				Spans: []SpanAnnotation{
+					{
+						Label: "Revision to OOM window",
+						Start: Anchor{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: &revOne, RevisionEdge: RevisionEdgeStart},
+						End:   oomAnchor,
+					},
+				},
+				Connectors: []ConnectorAnnotation{
+					{From: revAnchor, To: oomAnchor, Label: "Led to OOM"},
+				},
+				Callouts: []CalloutAnnotation{
+					{Anchor: revAnchor, Label: "Revision callout"},
+					{Anchor: oomAnchor, Label: "OOM callout"},
+				},
+				DiffExcerpts: []DiffExcerpt{
+					{Revision: RevisionRef{TimelineID: idStr(fx.nodeTimelineID), RevisionIndex: 1}, Paths: []string{"$.status.reason"}},
+				},
+				ManifestExcerpts: []ManifestExcerpt{
+					{TimelineID: idStr(fx.podTimelineID), RevisionIndex: &revZero, Paths: []string{"$.status.phase"}},
+				},
+				LogExcerpts: []LogExcerpt{
+					{LogID: idStr(fx.oomEventLogID), TimelineID: idStr(fx.appTimelineID)},
+				},
+			},
+		}
+		applied := fx.wb.ResolveFilter(spec.Filter)
+
+		gotOverlay, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &spec, applied)
+
+		if err != nil {
+			t.Fatalf("Resolve() unexpected error = %v", err)
+		}
+		if errRes != nil {
+			t.Fatalf("Resolve() unexpected tool error = %+v", errRes)
+		}
+		type resolvedLayerCounts struct {
+			Markers    int
+			Spans      int
+			Excerpts   int
+			Connectors int
+			Callouts   int
+		}
+		gotCounts := resolvedLayerCounts{
+			Markers:    len(gotOverlay.Markers),
+			Spans:      len(gotOverlay.Spans),
+			Excerpts:   len(gotOverlay.Excerpts),
+			Connectors: len(gotOverlay.Connectors),
+			Callouts:   len(gotOverlay.Callouts),
+		}
+		wantCounts := resolvedLayerCounts{
+			Markers:    2,
+			Spans:      1,
+			Excerpts:   3,
+			Connectors: 1,
+			Callouts:   2,
+		}
+		if diff := cmp.Diff(wantCounts, gotCounts); diff != "" {
+			t.Errorf("resolved layer counts mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	// Rejects invalid filter.logQuery CEL syntax with INVALID_CEL when Resolve is invoked directly.
+	t.Run("invalid filter.logQuery returns INVALID_CEL", func(t *testing.T) {
+		spec := Spec{
+			InspectionID: fx.inspectionID,
+			Filter:       workbench.Filter{LogQuery: `severity ==`},
+			Annotations: &Annotations{
+				Markers: []MarkerAnnotation{{Anchor: oomAnchor, Label: "OOM"}},
+			},
+		}
+		assertResolveErrorSubstrs(t, ctx, fx, spec, "INVALID_CEL", []string{"`filter.logQuery`"})
+	})
+}
+
+func assertResolveErrorSubstrs(t *testing.T, ctx context.Context, fx resolverFixture, spec Spec, wantCode string, wantSubstrs []string) {
+	t.Helper()
+	specCopy := spec.Clone()
+	applied := fx.wb.ResolveFilter(specCopy.Filter)
+	_, errRes, err := Resolve(ctx, fx.wb, fx.inspectionID, &specCopy, applied)
+	if err != nil {
+		t.Fatalf("Resolve() unexpected error = %v", err)
+	}
+	if errRes == nil || !errRes.IsError || len(errRes.Content) == 0 {
+		t.Fatalf("Resolve() errRes = %+v, want error result with code %s", errRes, wantCode)
+	}
+	textContent, ok := errRes.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		t.Fatalf("errRes.Content[0] = %T, want *mcpsdk.TextContent", errRes.Content[0])
+	}
+	wantHeader := "Error: " + wantCode
+	if !strings.HasPrefix(textContent.Text, wantHeader) {
+		t.Errorf("error text = %q, want prefix %q", textContent.Text, wantHeader)
+	}
+	for _, sub := range wantSubstrs {
+		if !strings.Contains(textContent.Text, sub) {
+			t.Errorf("error text = %q, want substring %q", textContent.Text, sub)
+		}
 	}
 }

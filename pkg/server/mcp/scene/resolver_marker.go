@@ -16,6 +16,7 @@ package scene
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -34,11 +35,11 @@ type pendingMarker struct {
 	marker        ResolvedMarker
 }
 
-func (rc *sceneContext) resolveMarkerAnchors() ([]pendingMarker, *mcpsdk.CallToolResult, error) {
+func (rc *sceneContext) resolveMarkerAnchors(ctx context.Context) ([]pendingMarker, *mcpsdk.CallToolResult, error) {
 	markers := rc.spec.Annotations.Markers
 	pending := make([]pendingMarker, 0, len(markers))
 	for i := range markers {
-		pm, errRes, err := rc.resolveMarker(i, markers[i])
+		pm, errRes, err := rc.resolveMarker(ctx, i, markers[i])
 		if err != nil || errRes != nil {
 			return nil, errRes, err
 		}
@@ -47,7 +48,7 @@ func (rc *sceneContext) resolveMarkerAnchors() ([]pendingMarker, *mcpsdk.CallToo
 	return pending, nil, nil
 }
 
-func (rc *sceneContext) resolveMarker(index int, m MarkerAnnotation) (pendingMarker, *mcpsdk.CallToolResult, error) {
+func (rc *sceneContext) resolveMarker(ctx context.Context, index int, m MarkerAnnotation) (pendingMarker, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.markers[%d]", index)
 	if strings.TrimSpace(m.Label) == "" {
 		res, _, _ := mdtemplate.ErrorResult("INVALID_ARGUMENT", fmt.Sprintf("`%s.label` is required.", fieldPath))
@@ -68,7 +69,7 @@ func (rc *sceneContext) resolveMarker(index int, m MarkerAnnotation) (pendingMar
 	if errRes != nil {
 		return pendingMarker{}, errRes, nil
 	}
-	pt, errRes, err := resolveAnchor(rc.wb, rc.inspectionID, rc.applied, rc.spec.Filter, fieldPath+".anchor", m.Anchor)
+	pt, errRes, err := rc.resolveAnchor(ctx, fieldPath+".anchor", m.Anchor)
 	if err != nil || errRes != nil {
 		return pendingMarker{}, errRes, err
 	}

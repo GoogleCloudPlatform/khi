@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,10 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-const defaultHeaderSlack = time.Second
+const (
+	defaultHeaderSlack     = time.Second
+	maxLinkedTimelineHints = 10
+)
 
 type resolvedAnchorPoint struct {
 	time          time.Time
@@ -49,12 +53,168 @@ type scopedTimelineOptions struct {
 	includeSubtree         bool
 }
 
+type parsedAnchorIDs struct {
+	logID      uint32
+	timelineID uint32
+}
+
 type revisionAnchorParams struct {
 	inspectionID     string
 	applied          workbench.AppliedFilter
 	fieldPath        string
 	anchor           Anchor
 	anchorTimelineID uint32
+}
+
+func (rc *sceneContext) resolveAnchor(
+	ctx context.Context,
+	fieldPath string,
+	anchor Anchor,
+) (resolvedAnchorPoint, *mcpsdk.CallToolResult, error) {
+	ids, errRes := parseAnchorIDs(fieldPath, anchor)
+	if errRes != nil {
+		return resolvedAnchorPoint{}, errRes, nil
+	}
+
+	pt, errRes, err := rc.resolveAnchorPoint(fieldPath, anchor, ids)
+	if err != nil || errRes != nil {
+		return resolvedAnchorPoint{}, errRes, err
+	}
+	if errRes := checkViewportRange(pt.time, rc.applied, rc.spec.Filter, fieldPath); errRes != nil {
+		return resolvedAnchorPoint{}, errRes, nil
+	}
+	if ids.logID != 0 {
+		if errRes, err := rc.checkLogQueryMatch(ctx, fieldPath+".logId", ids.logID); err != nil || errRes != nil {
+			return resolvedAnchorPoint{}, errRes, err
+		}
+	}
+	return pt, nil, nil
+}
+
+func (rc *sceneContext) resolveAnchorPoint(
+	fieldPath string,
+	anchor Anchor,
+	ids parsedAnchorIDs,
+) (resolvedAnchorPoint, *mcpsdk.CallToolResult, error) {
+	switch {
+	case ids.logID != 0:
+		pt, errRes := rc.resolveLogAnchor(fieldPath, ids.logID, ids.timelineID)
+		return pt, errRes, nil
+	case anchor.RevisionIndex != nil:
+		return resolveRevisionAnchor(rc.wb, revisionAnchorParams{
+			inspectionID:     rc.inspectionID,
+			applied:          rc.applied,
+			fieldPath:        fieldPath,
+			anchor:           anchor,
+			anchorTimelineID: ids.timelineID,
+		})
+	default:
+		pt, errRes := rc.resolveTimeAnchor(anchor.Time.UTC(), ids.timelineID)
+		return pt, errRes, nil
+	}
+}
+
+func (rc *sceneContext) resolveTimeAnchor(
+	anchorTime time.Time,
+	anchorTimelineID uint32,
+) (resolvedAnchorPoint, *mcpsdk.CallToolResult) {
+	pt := resolvedAnchorPoint{time: anchorTime}
+	if anchorTimelineID == 0 {
+		return pt, nil
+	}
+	if rc.idx.TimelineMap[anchorTimelineID] == nil {
+		res, _, _ := timelineNotFoundResult(rc.inspectionID, anchorTimelineID)
+		return resolvedAnchorPoint{}, res
+	}
+	pt.timelineID = anchorTimelineID
+	return pt, nil
+}
+
+func (rc *sceneContext) resolveLogAnchor(
+	fieldPath string,
+	anchorLogID, anchorTimelineID uint32,
+) (resolvedAnchorPoint, *mcpsdk.CallToolResult) {
+	logEntry := rc.idx.GetLog(anchorLogID)
+	if logEntry == nil || logEntry.ID == 0 {
+		res, _, _ := mdtemplate.ErrorResult(
+			"LOG_NOT_FOUND",
+			fmt.Sprintf("No log with ID %d exists in inspection %s.", anchorLogID, md.Code(rc.inspectionID)),
+			"Use a log ID from `search_logs` or `get_timeline_logs`.",
+		)
+		return resolvedAnchorPoint{}, res
+	}
+	timelineID, errRes := rc.resolveTimelineForLog(fieldPath, anchorLogID, anchorTimelineID)
+	if errRes != nil {
+		return resolvedAnchorPoint{}, errRes
+	}
+	return resolvedAnchorPoint{
+		logID:      anchorLogID,
+		timelineID: timelineID,
+		time:       time.Unix(0, logEntry.Timestamp).UTC(),
+	}, nil
+}
+
+func (rc *sceneContext) resolveTimelineForLog(
+	fieldPath string,
+	logID, explicitTimelineID uint32,
+) (uint32, *mcpsdk.CallToolResult) {
+	if explicitTimelineID == 0 {
+		return selectPrimaryTimelineForLog(rc.idx, logID), nil
+	}
+	if rc.idx.TimelineMap[explicitTimelineID] == nil {
+		res, _, _ := timelineNotFoundResult(rc.inspectionID, explicitTimelineID)
+		return 0, res
+	}
+	if slices.Contains(rc.idx.GetTimelineIDsForLog(logID), explicitTimelineID) {
+		return explicitTimelineID, nil
+	}
+	return 0, logTimelineMismatchResult(rc.idx, fieldPath, logID, explicitTimelineID)
+}
+
+func (rc *sceneContext) checkLogQueryMatch(
+	ctx context.Context,
+	fieldPath string,
+	logID uint32,
+) (*mcpsdk.CallToolResult, error) {
+	if rc.logMatcher == nil {
+		return nil, nil
+	}
+	matched, err := rc.logMatcher.Matches(ctx, logID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to evaluate filter.logQuery for %s: %w", fieldPath, err)
+	}
+	if matched {
+		return nil, nil
+	}
+	res, _, _ := mdtemplate.ErrorResult(
+		"ANCHOR_FILTERED_OUT",
+		fmt.Sprintf("Log %d referenced by `%s` does not match `filter.logQuery` (%s) and would not be rendered on the timeline.", logID, fieldPath, md.Code(rc.applied.LogQuery)),
+		"Relax or remove `filter.logQuery` so anchored logs remain visible, and use `filter.timelineQuery`, `filter.timelineExclusionQuery`, or `timelineIds` to narrow rows instead.",
+	)
+	return res, nil
+}
+
+func parseAnchorIDs(fieldPath string, anchor Anchor) (parsedAnchorIDs, *mcpsdk.CallToolResult) {
+	anchorLogID, errRes := parseOptionalPositiveID(anchor.LogID, fieldPath+".logId")
+	if errRes != nil {
+		return parsedAnchorIDs{}, errRes
+	}
+	anchorTimelineID, errRes := parseOptionalPositiveID(anchor.TimelineID, fieldPath+".timelineId")
+	if errRes != nil {
+		return parsedAnchorIDs{}, errRes
+	}
+	hasTime := anchor.Time != nil && !anchor.Time.IsZero()
+	if anchorLogID == 0 && anchor.RevisionIndex == nil && !hasTime {
+		res, _, _ := mdtemplate.ErrorResult(
+			"INVALID_ANCHOR",
+			fmt.Sprintf("Specify at least one of `logId`, `revisionIndex`, or `time` in `%s`.", fieldPath),
+		)
+		return parsedAnchorIDs{}, res
+	}
+	return parsedAnchorIDs{
+		logID:      anchorLogID,
+		timelineID: anchorTimelineID,
+	}, nil
 }
 
 func parsePositiveID(raw, fieldPath string) (uint32, *mcpsdk.CallToolResult) {
@@ -85,105 +245,51 @@ func parseOptionalPositiveID(raw, fieldPath string) (uint32, *mcpsdk.CallToolRes
 	return parsePositiveID(raw, fieldPath)
 }
 
-func resolveAnchor(
-	wb *workbench.Workbench,
-	inspectionID string,
-	applied workbench.AppliedFilter,
-	rawFilter workbench.Filter,
+func logTimelineMismatchResult(
+	idx *workbench.SearchIndex,
 	fieldPath string,
-	anchor Anchor,
-) (resolvedAnchorPoint, *mcpsdk.CallToolResult, error) {
-	anchorLogID, errRes := parseOptionalPositiveID(anchor.LogID, fieldPath+".logId")
-	if errRes != nil {
-		return resolvedAnchorPoint{}, errRes, nil
+	logID, requestedTimelineID uint32,
+) *mcpsdk.CallToolResult {
+	requestedLabel := formatTimelineHint(idx, requestedTimelineID)
+	linked := idx.GetTimelineIDsForLog(logID)
+	bullets := []string{
+		fmt.Sprintf("Log %d is not linked to timeline %s in `%s`.", logID, requestedLabel, fieldPath),
 	}
-	anchorTimelineID, errRes := parseOptionalPositiveID(anchor.TimelineID, fieldPath+".timelineId")
-	if errRes != nil {
-		return resolvedAnchorPoint{}, errRes, nil
-	}
-
-	hasLog := anchorLogID != 0
-	hasRev := anchor.RevisionIndex != nil
-	hasTime := anchor.Time != nil && !anchor.Time.IsZero()
-	if !hasLog && !hasRev && !hasTime {
-		res, _, _ := mdtemplate.ErrorResult(
-			"INVALID_ANCHOR",
-			fmt.Sprintf("Specify at least one of `logId`, `revisionIndex`, or `time` in `%s`.", fieldPath),
+	if len(linked) == 0 {
+		bullets = append(bullets,
+			fmt.Sprintf("Log %d is not linked to any timeline in this inspection.", logID),
+			"Omit `timelineId` on this anchor, or anchor to a log or revision on the target row and use `connectors` to show cross-row causality.",
 		)
-		return resolvedAnchorPoint{}, res, nil
+	} else {
+		bullets = append(bullets,
+			fmt.Sprintf("Timelines linked to log %d: %s.", logID, formatLinkedTimelineHints(idx, linked)),
+			"Use one of the linked timeline IDs above, omit `timelineId` to auto-select the most specific linked row, or pin the log on a linked row and use `connectors` to point to another row.",
+		)
 	}
-
-	idx := wb.SearchIndex()
-	if idx == nil {
-		return resolvedAnchorPoint{}, nil, fmt.Errorf("search index is not ready")
-	}
-	var pt resolvedAnchorPoint
-
-	switch {
-	case hasLog:
-		pt, errRes = resolveLogAnchor(idx, inspectionID, anchorLogID, anchorTimelineID)
-		if errRes != nil {
-			return resolvedAnchorPoint{}, errRes, nil
-		}
-
-	case hasRev:
-		var err error
-		pt, errRes, err = resolveRevisionAnchor(wb, revisionAnchorParams{
-			inspectionID:     inspectionID,
-			applied:          applied,
-			fieldPath:        fieldPath,
-			anchor:           anchor,
-			anchorTimelineID: anchorTimelineID,
-		})
-		if err != nil || errRes != nil {
-			return resolvedAnchorPoint{}, errRes, err
-		}
-
-	case hasTime:
-		pt.time = anchor.Time.UTC()
-		if anchorTimelineID != 0 {
-			if idx.TimelineMap[anchorTimelineID] == nil {
-				res, _, _ := timelineNotFoundResult(inspectionID, anchorTimelineID)
-				return resolvedAnchorPoint{}, res, nil
-			}
-			pt.timelineID = anchorTimelineID
-		}
-	}
-
-	if errRes := checkViewportRange(pt.time, applied, rawFilter, fieldPath); errRes != nil {
-		return resolvedAnchorPoint{}, errRes, nil
-	}
-	return pt, nil, nil
+	res, _, _ := mdtemplate.ErrorResult("INVALID_ANCHOR", bullets...)
+	return res
 }
 
-func resolveLogAnchor(
-	idx *workbench.SearchIndex,
-	inspectionID string,
-	anchorLogID, anchorTimelineID uint32,
-) (resolvedAnchorPoint, *mcpsdk.CallToolResult) {
-	logEntry := idx.GetLog(anchorLogID)
-	if logEntry == nil || logEntry.ID == 0 {
-		res, _, _ := mdtemplate.ErrorResult(
-			"LOG_NOT_FOUND",
-			fmt.Sprintf("No log with ID %d exists in inspection %s.", anchorLogID, md.Code(inspectionID)),
-			"Use a log ID from `search_logs` or `get_timeline_logs`.",
-		)
-		return resolvedAnchorPoint{}, res
-	}
-	pt := resolvedAnchorPoint{
-		logID: anchorLogID,
-		time:  time.Unix(0, logEntry.Timestamp).UTC(),
-	}
-	if anchorTimelineID != 0 {
-		if idx.TimelineMap[anchorTimelineID] == nil {
-			res, _, _ := timelineNotFoundResult(inspectionID, anchorTimelineID)
-			return resolvedAnchorPoint{}, res
+func formatLinkedTimelineHints(idx *workbench.SearchIndex, linkedTimelineIDs []uint32) string {
+	sorted := slices.Clone(linkedTimelineIDs)
+	slices.Sort(sorted)
+	hints := make([]string, 0, min(len(sorted), maxLinkedTimelineHints))
+	for _, tid := range sorted {
+		if len(hints) == maxLinkedTimelineHints {
+			return fmt.Sprintf("%s (and %d more)", strings.Join(hints, ", "), len(sorted)-maxLinkedTimelineHints)
 		}
-		pt.timelineID = anchorTimelineID
-		return pt, nil
+		hints = append(hints, formatTimelineHint(idx, tid))
 	}
-	pt.timelineID = selectPrimaryTimelineForLog(idx, anchorLogID)
-	return pt, nil
+	return strings.Join(hints, ", ")
+}
+
+func formatTimelineHint(idx *workbench.SearchIndex, timelineID uint32) string {
+	idCode := md.Code(strconv.FormatUint(uint64(timelineID), 10))
+	segments, ok := idx.TimelineSegments(timelineID)
+	if !ok {
+		return idCode
+	}
+	return fmt.Sprintf("%s (%s)", idCode, workbench.FormatTimelinePath(segments))
 }
 
 func resolveRevisionAnchor(
