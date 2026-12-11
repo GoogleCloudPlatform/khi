@@ -690,3 +690,52 @@ func TestWaitForPopupOpen(t *testing.T) {
 		})
 	}
 }
+
+// TestOAuthServer_Scopes verifies Scopes returns a defensive copy of configured scopes and handles nil oauthConfig safely.
+func TestOAuthServer_Scopes(t *testing.T) {
+	testCases := []struct {
+		name        string
+		oauthConfig *oauth2.Config
+		want        []string
+	}{
+		// Returns a copy of all configured scopes when oauthConfig is populated.
+		{
+			name: "returns configured scopes",
+			oauthConfig: &oauth2.Config{
+				Scopes: []string{
+					"https://www.googleapis.com/auth/cloud-platform",
+					"https://www.googleapis.com/auth/drive.readonly",
+				},
+			},
+			want: []string{
+				"https://www.googleapis.com/auth/cloud-platform",
+				"https://www.googleapis.com/auth/drive.readonly",
+			},
+		},
+		// Returns nil safely when oauthConfig is nil.
+		{
+			name:        "returns nil when oauthConfig is nil",
+			oauthConfig: nil,
+			want:        nil,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			server := &OAuthServer{oauthConfig: tc.oauthConfig}
+
+			got := server.Scopes()
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("Scopes() mismatch (-want +got):\n%s", diff)
+			}
+			if len(got) > 0 {
+				got[0] = "mutated-scope"
+				if diff := cmp.Diff(tc.want, server.Scopes()); diff != "" {
+					t.Errorf("Scopes() did not return a defensive copy (-want +got):\n%s", diff)
+				}
+			}
+		})
+	}
+}
