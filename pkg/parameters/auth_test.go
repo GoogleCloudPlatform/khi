@@ -70,38 +70,136 @@ func TestAuthParameters(t *testing.T) {
 	}
 }
 
+// TestAuthParameters_GetOAuthConfig verifies OAuth config generation, scope merging, deduplication, and RFC 6749 token validation.
 func TestAuthParameters_GetOAuthConfig(t *testing.T) {
+	baseParams := func() *AuthParameters {
+		return &AuthParameters{
+			OAuthClientID:     testutil.P("client-id"),
+			OAuthClientSecret: testutil.P("client-secret"),
+			OAuthRedirectURI:  testutil.P("https://example.com/callback"),
+		}
+	}
+
 	testCases := []struct {
-		name     string
-		params   *AuthParameters
-		expected *oauth2.Config
+		name             string
+		params           *AuthParameters
+		additionalScopes []string
+		want             *oauth2.Config
+		wantErr          bool
 	}{
+		// Uses only DefaultOAuthScope when no additional scopes are provided.
 		{
-			name: "with values",
-			params: &AuthParameters{
-				OAuthClientID:     testutil.P("client-id"),
-				OAuthClientSecret: testutil.P("client-secret"),
-				OAuthRedirectURI:  testutil.P("https://example.com/callback"),
-			},
-			expected: &oauth2.Config{
+			name:             "default scope only",
+			params:           baseParams(),
+			additionalScopes: nil,
+			want: &oauth2.Config{
 				ClientID:     "client-id",
 				ClientSecret: "client-secret",
 				RedirectURL:  "https://example.com/callback",
-				Scopes:       []string{"https://www.googleapis.com/auth/cloud-platform"},
+				Scopes:       []string{DefaultOAuthScope},
 				Endpoint:     google.Endpoint,
 			},
 		},
+		// Appends trimmed additional scopes, ignores empty entries, and deduplicates preserving first-seen order.
+		{
+			name:   "merges trims and deduplicates additional scopes",
+			params: baseParams(),
+			additionalScopes: []string{
+				"  https://www.googleapis.com/auth/drive.readonly  ",
+				"",
+				"   ",
+				DefaultOAuthScope,
+				"https://www.googleapis.com/auth/userinfo.email",
+				"https://www.googleapis.com/auth/drive.readonly",
+			},
+			want: &oauth2.Config{
+				ClientID:     "client-id",
+				ClientSecret: "client-secret",
+				RedirectURL:  "https://example.com/callback",
+				Scopes: []string{
+					DefaultOAuthScope,
+					"https://www.googleapis.com/auth/drive.readonly",
+					"https://www.googleapis.com/auth/userinfo.email",
+				},
+				Endpoint: google.Endpoint,
+			},
+		},
+		// Accepts every RFC 6749 section 3.3 scope-token boundary byte (0x21 '!', 0x23 '#', 0x5B '[', 0x5D ']', 0x7E '~').
+		{
+			name:   "accepts RFC 6749 section 3.3 boundary characters",
+			params: baseParams(),
+			additionalScopes: []string{
+				"scope:!#[]~",
+			},
+			want: &oauth2.Config{
+				ClientID:     "client-id",
+				ClientSecret: "client-secret",
+				RedirectURL:  "https://example.com/callback",
+				Scopes: []string{
+					DefaultOAuthScope,
+					"scope:!#[]~",
+				},
+				Endpoint: google.Endpoint,
+			},
+		},
+		// Rejects an additional scope containing internal whitespace.
+		{
+			name:   "rejects scope with internal whitespace",
+			params: baseParams(),
+			additionalScopes: []string{
+				"https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email",
+			},
+			wantErr: true,
+		},
+		// Rejects an additional scope containing double quotes disallowed by RFC 6749 section 3.3.
+		{
+			name:   "rejects scope with double quote",
+			params: baseParams(),
+			additionalScopes: []string{
+				`https://www.googleapis.com/auth/"drive"`,
+			},
+			wantErr: true,
+		},
+		// Rejects an additional scope containing a backslash disallowed by RFC 6749 section 3.3.
+		{
+			name:   "rejects scope with backslash",
+			params: baseParams(),
+			additionalScopes: []string{
+				`https://www.googleapis.com/auth/drive\foo`,
+			},
+			wantErr: true,
+		},
+		// Rejects an additional scope containing non-ASCII bytes disallowed by RFC 6749 section 3.3.
+		{
+			name:   "rejects scope with non-ASCII character",
+			params: baseParams(),
+			additionalScopes: []string{
+				"https://www.googleapis.com/auth/drive-日本語",
+			},
+			wantErr: true,
+		},
 	}
+
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			prepareFlagParsingTest(t)
-			got := tc.params.GetOAuthConfig()
-			if diff := cmp.Diff(tc.expected, got, cmpopts.IgnoreUnexported(oauth2.Config{})); diff != "" {
-				t.Errorf("unexpected result (-want +got)\n%s", diff)
+
+			got, err := tc.params.GetOAuthConfig(tc.additionalScopes)
+
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("GetOAuthConfig() error = %v, wantErr = %v", err, tc.wantErr)
+			}
+			if tc.wantErr {
+				if got != nil {
+					t.Errorf("GetOAuthConfig() config = %+v, want nil on error", got)
+				}
+				return
+			}
+			if diff := cmp.Diff(tc.want, got, cmpopts.IgnoreUnexported(oauth2.Config{})); diff != "" {
+				t.Errorf("GetOAuthConfig() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
-
 }
 
 func TestAuthParameters_OAuthEnabled(t *testing.T) {

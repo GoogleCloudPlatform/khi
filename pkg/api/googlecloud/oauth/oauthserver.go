@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -124,6 +125,14 @@ func NewOAuthServer(engine *gin.Engine, oauthConfig *oauth2.Config, oauthRedirec
 // TokenSource returns an oauth2.TokenSource that can be used to retrieve OAuth2 tokens from this server. This is the primary method for external components to obtain tokens managed by this OAuthServer.
 func (s *OAuthServer) TokenSource() oauth2.TokenSource {
 	return s.tokenSource
+}
+
+// Scopes returns a defensive copy of the OAuth 2.0 scopes configured on this server, or nil when oauthConfig is unset.
+func (s *OAuthServer) Scopes() []string {
+	if s.oauthConfig == nil {
+		return nil
+	}
+	return slices.Clone(s.oauthConfig.Scopes)
 }
 
 // configureServer configures the Gin engine to handle OAuth redirect callbacks. It registers a GET handler for the specified

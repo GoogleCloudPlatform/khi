@@ -16,12 +16,17 @@ package parameters
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/flag"
 )
+
+// DefaultOAuthScope is the baseline Google Cloud OAuth 2.0 scope always requested when OAuth is enabled.
+const DefaultOAuthScope = "https://www.googleapis.com/auth/cloud-platform"
 
 // Auth holds the singleton instance of AuthParameters.
 var Auth *AuthParameters = &AuthParameters{}
@@ -93,13 +98,50 @@ func (a *AuthParameters) OAuthEnabled() bool {
 	return *a.OAuthClientID != "" && *a.OAuthClientSecret != "" && *a.OAuthRedirectURI != "" && *a.OAuthRedirectTargetServingPath != ""
 }
 
-// GetOAuthConfig returns the *oauth2.Config constructed from the given parameter.
-func (a *AuthParameters) GetOAuthConfig() *oauth2.Config {
+// GetOAuthConfig constructs an *oauth2.Config combining DefaultOAuthScope with additionalScopes in deduplicated first-seen order.
+// It trims surrounding whitespace, ignores empty entries, and returns an error if any scope violates RFC 6749 section 3.3 token syntax.
+func (a *AuthParameters) GetOAuthConfig(additionalScopes []string) (*oauth2.Config, error) {
+	scopes, err := mergeOAuthScopes([]string{DefaultOAuthScope}, additionalScopes)
+	if err != nil {
+		return nil, err
+	}
 	return &oauth2.Config{
 		ClientID:     *a.OAuthClientID,
 		ClientSecret: *a.OAuthClientSecret,
 		RedirectURL:  *a.OAuthRedirectURI,
-		Scopes:       []string{"https://www.googleapis.com/auth/cloud-platform"},
+		Scopes:       scopes,
 		Endpoint:     google.Endpoint,
+	}, nil
+}
+
+// mergeOAuthScopes validates and deduplicates OAuth 2.0 scopes across scopeGroups while preserving first-seen order.
+func mergeOAuthScopes(scopeGroups ...[]string) ([]string, error) {
+	merged := make([]string, 0, len(scopeGroups))
+	for _, group := range scopeGroups {
+		for _, rawScope := range group {
+			scope := strings.TrimSpace(rawScope)
+			if scope == "" {
+				continue
+			}
+			if err := validateOAuthScope(scope); err != nil {
+				return nil, err
+			}
+			if !slices.Contains(merged, scope) {
+				merged = append(merged, scope)
+			}
+		}
 	}
+	return merged, nil
+}
+
+// validateOAuthScope verifies that scope conforms to RFC 6749 section 3.3 scope-token grammar (%x21 / %x23-5B / %x5D-7E).
+func validateOAuthScope(scope string) error {
+	for i := range len(scope) {
+		b := scope[i]
+		isAllowed := b == 0x21 || (b >= 0x23 && b <= 0x5B) || (b >= 0x5D && b <= 0x7E)
+		if !isAllowed {
+			return fmt.Errorf("invalid OAuth scope %q: contains disallowed byte 0x%02x", scope, b)
+		}
+	}
+	return nil
 }
