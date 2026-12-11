@@ -1108,6 +1108,43 @@ describe('LegacyPollingInterceptor', () => {
       expect(canceledJobIds).toEqual(['job-import-cancel']);
     });
 
+    // Verifies breaking early from an active ImportRemoteInspection stream cancels the server polling job even without AbortSignal.
+    it('cancels the server polling job when consumer breaks out of ImportRemoteInspection early', async () => {
+      const canceledJobIds: string[] = [];
+      const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          return create(ImportRemoteInspectionSyncResponseSchema, {
+            jobId: 'job-import-early-break',
+            isDone: false,
+            progress: create(RemoteTransferProgressSchema, {
+              progressPercentage: 10,
+              message: 'Downloading...',
+            }),
+          });
+        }
+        if (methodName === 'CancelImportRemoteInspectionSync') {
+          const req = reqMsg as CancelImportRemoteInspectionSyncRequest;
+          canceledJobIds.push(req.jobId);
+          return create(CancelImportRemoteInspectionSyncResponseSchema, {
+            canceled: true,
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+
+      for await (const res of client.importRemoteInspection({
+        entryId: 'entry-early-break',
+      })) {
+        expect(res.payload.case).toBe('progress');
+        break;
+      }
+
+      expect(canceledJobIds).toEqual(['job-import-early-break']);
+    });
+
     // Verifies ImportRemoteInspection retries transient Unavailable poll failures and succeeds.
     it('survives transient 503 error during ImportRemoteInspection polling', async () => {
       let pollCalls = 0;

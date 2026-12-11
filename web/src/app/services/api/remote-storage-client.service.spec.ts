@@ -206,19 +206,39 @@ describe('RemoteStorageClientService', () => {
     expect(service.displayName()).toBe('Updated Storage');
   });
 
-  // Verifies loadInfo fails closed to a disabled state when the backend RPC rejects.
+  // Verifies loadInfo fails closed on transient RPC failure without poisoning the cache so subsequent calls can recover.
   it('fails closed to disabled info when getRemoteStorageInfo throws', async () => {
-    mockRemoteStorageClient.getRemoteStorageInfo.and.rejectWith(
-      new ConnectError('unavailable', Code.Unavailable),
+    mockRemoteStorageClient.getRemoteStorageInfo.and.returnValues(
+      Promise.reject(new ConnectError('unavailable', Code.Unavailable)),
+      Promise.resolve(
+        create(GetRemoteStorageInfoResponseSchema, {
+          enabled: true,
+          displayName: 'Recovered Storage',
+          capabilities: create(RemoteStorageCapabilitiesSchema, {
+            canImport: true,
+          }),
+        }),
+      ),
     );
 
-    const info = await service.loadInfo();
+    const failedInfo = await service.loadInfo();
 
-    expect(info.enabled).toBeFalse();
-    expect(info.displayName).toBe('');
+    expect(failedInfo.enabled).toBeFalse();
+    expect(failedInfo.displayName).toBe('');
+    expect(service.info()).toBeNull();
     expect(service.enabled()).toBeFalse();
     expect(service.capabilities().canImport).toBeFalse();
     expect(service.capabilities().canSave).toBeFalse();
+
+    const recoveredInfo = await service.loadInfo();
+
+    expect(mockRemoteStorageClient.getRemoteStorageInfo).toHaveBeenCalledTimes(
+      2,
+    );
+    expect(recoveredInfo.enabled).toBeTrue();
+    expect(recoveredInfo.displayName).toBe('Recovered Storage');
+    expect(service.enabled()).toBeTrue();
+    expect(service.capabilities().canImport).toBeTrue();
   });
 
   // Verifies listEntries forwards request fields and converts timestamps, sizes, and breadcrumbs.
