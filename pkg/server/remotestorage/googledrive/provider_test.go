@@ -36,6 +36,7 @@ type fakeDriveClient struct {
 	listResults      []*DriveListResult
 	listResultByName map[string][]*DriveFile
 	listErr          error
+	listErrAfter     int
 	downloadErr      error
 	createErr        error
 	updateErr        error
@@ -44,7 +45,7 @@ type fakeDriveClient struct {
 	recordedUpdate   *DriveUploadParams
 	uploadedBytes    []byte
 	reportUploadProg bool
-	uploadProgOffset int64
+	uploadProgBytes  int64
 }
 
 func (c *fakeDriveClient) GetFile(_ context.Context, fileID string) (*DriveFile, error) {
@@ -60,23 +61,32 @@ func (c *fakeDriveClient) ListFiles(_ context.Context, params DriveListParams) (
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.recordedLists = append(c.recordedLists, params)
-	if c.listErr != nil {
+	if c.listErr != nil && len(c.recordedLists) > c.listErrAfter {
 		return nil, c.listErr
-	}
-	if len(c.listResultByName) > 0 {
-		for fileName, matched := range c.listResultByName {
-			if strings.Contains(params.Query, "name = '"+escapeDriveQueryLiteral(fileName)+"'") {
-				return &DriveListResult{
-					Files: matched,
-				}, nil
-			}
-		}
-		return &DriveListResult{}, nil
 	}
 	if len(c.listResults) > 0 {
 		res := c.listResults[0]
 		c.listResults = c.listResults[1:]
 		return res, nil
+	}
+	if len(c.listResultByName) > 0 {
+		if strings.Contains(params.Query, "name = '") {
+			for fileName, matched := range c.listResultByName {
+				if strings.Contains(params.Query, "name = '"+escapeDriveQueryLiteral(fileName)+"'") {
+					return &DriveListResult{
+						Files: matched,
+					}, nil
+				}
+			}
+			return &DriveListResult{}, nil
+		}
+		var all []*DriveFile
+		for _, matched := range c.listResultByName {
+			all = append(all, matched...)
+		}
+		return &DriveListResult{
+			Files: all,
+		}, nil
 	}
 	return &DriveListResult{}, nil
 }
@@ -108,8 +118,11 @@ func (c *fakeDriveClient) handleUpload(ctx context.Context, params DriveUploadPa
 		return nil, readErr
 	}
 	if c.reportUploadProg && params.OnProgress != nil {
-		reported := int64(len(data)) + c.uploadProgOffset
-		params.OnProgress(reported, reported)
+		reported := c.uploadProgBytes
+		if reported <= 0 {
+			reported = int64(len(data))
+		}
+		params.OnProgress(reported, int64(len(data)))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -1038,25 +1051,20 @@ func TestProvider_DownloadEntry_MidStreamCancel(t *testing.T) {
 	}
 }
 
-// TestProvider_UploadEntry verifies creating new files, overwrite, rename disambiguation, and progress callbacks.
+// TestProvider_UploadEntry verifies creating new files, overwriting in place, and network progress reporting without Read shadowing.
 func TestProvider_UploadEntry(t *testing.T) {
-	occupiedUpTo99 := map[string][]*DriveFile{
-		"cluster.khi": {{ID: "e0", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
-	}
-	for i := 1; i < maxRenameAttempts; i++ {
-		name := formatDisambiguatedFileName("cluster.khi", i)
-		occupiedUpTo99[name] = []*DriveFile{{ID: name, Name: name, MimeType: defaultArchiveMimeType}}
-	}
-
 	testCases := []struct {
-		name             string
-		req              remotestorage.UploadRequest
-		existingByName   map[string][]*DriveFile
-		payload          []byte
-		reportUploadProg bool
-		want             *remotestorage.UploadResult
-		wantCreatedName  string
-		wantUpdatedID    string
+		name               string
+		req                remotestorage.UploadRequest
+		existingByName     map[string][]*DriveFile
+		payload            []byte
+		reportUploadProg   bool
+		uploadProgBytes    int64
+		want               *remotestorage.UploadResult
+		wantCreatedName    string
+		wantUpdatedID      string
+		wantProgressBytes  []int64
+		wantProgressStatus []float64
 	}{
 		// Creates a new file when only trashed, folder, or differently named distractors are returned, inferring SizeBytes from streamed bytes when TotalSizeBytes is zero.
 		{
@@ -1085,9 +1093,11 @@ func TestProvider_UploadEntry(t *testing.T) {
 				},
 				Overwritten: false,
 			},
-			wantCreatedName: "cluster.khi",
+			wantCreatedName:    "cluster.khi",
+			wantProgressBytes:  []int64{12},
+			wantProgressStatus: []float64{100},
 		},
-		// Overwrites an existing file in place when ConflictPolicyOverwrite is specified.
+		// Overwrites an existing file in place and surfaces intermediate Drive OnProgress bytes below total payload size without Read shadowing.
 		{
 			name: "overwrites existing file in place",
 			req: remotestorage.UploadRequest{
@@ -1108,6 +1118,7 @@ func TestProvider_UploadEntry(t *testing.T) {
 			},
 			payload:          []byte("new-binary"),
 			reportUploadProg: true,
+			uploadProgBytes:  4,
 			want: &remotestorage.UploadResult{
 				Entry: remotestorage.Entry{
 					ID:             "existing-id",
@@ -1119,31 +1130,9 @@ func TestProvider_UploadEntry(t *testing.T) {
 				},
 				Overwritten: true,
 			},
-			wantUpdatedID: "existing-id",
-		},
-		// Allocates the final allowed disambiguated filename at maxRenameAttempts when all earlier suffixes are occupied.
-		{
-			name: "renames colliding file up to maxRenameAttempts boundary",
-			req: remotestorage.UploadRequest{
-				FolderID:       "sub-1",
-				FileName:       "cluster.khi",
-				TotalSizeBytes: 7,
-				ConflictPolicy: remotestorage.ConflictPolicyRename,
-			},
-			existingByName: occupiedUpTo99,
-			payload:        []byte("renamed"),
-			want: &remotestorage.UploadResult{
-				Entry: remotestorage.Entry{
-					ID:             "created-file-id",
-					Name:           "cluster (100).khi",
-					Kind:           remotestorage.EntryKindInspectionFile,
-					SizeBytes:      7,
-					WebURL:         "https://drive.google.com/file/d/created-file-id/view",
-					ParentFolderID: "sub-1",
-				},
-				Overwritten: false,
-			},
-			wantCreatedName: "cluster (100).khi",
+			wantUpdatedID:      "existing-id",
+			wantProgressBytes:  []int64{4, 10},
+			wantProgressStatus: []float64{40, 100},
 		},
 	}
 
@@ -1156,15 +1145,18 @@ func TestProvider_UploadEntry(t *testing.T) {
 				},
 				listResultByName: tc.existingByName,
 				reportUploadProg: tc.reportUploadProg,
+				uploadProgBytes:  tc.uploadProgBytes,
 			}
 			provider := NewProvider(Config{
 				RootResolver:  NewStaticRootFolderResolver("root-1"),
 				ClientFactory: &fakeClientFactory{client: client},
 			})
 
-			var updates []remotestorage.TransferProgress
+			var gotBytes []int64
+			var gotPercentages []float64
 			onProgress := func(p remotestorage.TransferProgress) error {
-				updates = append(updates, p)
+				gotBytes = append(gotBytes, p.BytesTransferred)
+				gotPercentages = append(gotPercentages, p.ProgressPercentage)
 				return nil
 			}
 
@@ -1179,24 +1171,151 @@ func TestProvider_UploadEntry(t *testing.T) {
 			if !bytes.Equal(client.uploadedBytes, tc.payload) {
 				t.Errorf("uploaded payload = %q, want %q", string(client.uploadedBytes), string(tc.payload))
 			}
-			if tc.wantCreatedName != "" {
-				if client.recordedCreate == nil || client.recordedCreate.Name != tc.wantCreatedName {
-					t.Errorf("recordedCreate = %+v, want Name %q", client.recordedCreate, tc.wantCreatedName)
-				}
+			if diff := cmp.Diff(tc.wantProgressBytes, gotBytes); diff != "" {
+				t.Errorf("progress bytes mismatch (-want +got):\n%s", diff)
 			}
-			if tc.wantUpdatedID != "" {
-				if client.recordedUpdate == nil || client.recordedUpdate.FileID != tc.wantUpdatedID {
-					t.Errorf("recordedUpdate = %+v, want FileID %q", client.recordedUpdate, tc.wantUpdatedID)
-				}
+			if diff := cmp.Diff(tc.wantProgressStatus, gotPercentages); diff != "" {
+				t.Errorf("progress percentages mismatch (-want +got):\n%s", diff)
 			}
-			if len(updates) < 2 {
-				t.Fatalf("upload progress updates count = %d, want >= 2", len(updates))
+			if tc.wantCreatedName != "" && (client.recordedCreate == nil || client.recordedCreate.Name != tc.wantCreatedName) {
+				t.Errorf("recordedCreate = %+v, want Name %q", client.recordedCreate, tc.wantCreatedName)
 			}
-			if updates[0].BytesTransferred != int64(len(tc.payload)) {
-				t.Errorf("first upload progress BytesTransferred = %d, want %d", updates[0].BytesTransferred, len(tc.payload))
+			if tc.wantUpdatedID != "" && (client.recordedUpdate == nil || client.recordedUpdate.FileID != tc.wantUpdatedID) {
+				t.Errorf("recordedUpdate = %+v, want FileID %q", client.recordedUpdate, tc.wantUpdatedID)
 			}
-			if updates[len(updates)-1].ProgressPercentage != 100 {
-				t.Errorf("final upload ProgressPercentage = %v, want 100", updates[len(updates)-1].ProgressPercentage)
+		})
+	}
+}
+
+// TestProvider_UploadEntry_RenameDisambiguation verifies single-query bulk listing, pagination, distractor filtering, and empty-stem handling under ConflictPolicyRename.
+func TestProvider_UploadEntry_RenameDisambiguation(t *testing.T) {
+	occupiedUpTo99 := map[string][]*DriveFile{
+		"cluster.khi": {{ID: "e0", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
+	}
+	for i := 1; i < maxRenameAttempts; i++ {
+		name := formatDisambiguatedFileName("cluster.khi", i)
+		occupiedUpTo99[name] = []*DriveFile{{ID: name, Name: name, MimeType: defaultArchiveMimeType}}
+	}
+
+	testCases := []struct {
+		name            string
+		fileName        string
+		existingByName  map[string][]*DriveFile
+		listResults     []*DriveListResult
+		wantCreatedName string
+		wantLists       []DriveListParams
+	}{
+		// Allocates the final allowed disambiguated filename at maxRenameAttempts using one bulk ListFiles query instead of per-attempt lookups.
+		{
+			name:            "maxRenameAttempts boundary in one bulk query",
+			fileName:        "cluster.khi",
+			existingByName:  occupiedUpTo99,
+			wantCreatedName: "cluster (100).khi",
+			wantLists: []DriveListParams{
+				{
+					Query:    "'sub-1' in parents and name = 'cluster.khi' and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+					PageSize: 10,
+				},
+				{
+					Query:    "'sub-1' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder' and name contains 'cluster'",
+					PageSize: maxListPageSize,
+				},
+			},
+		},
+		// Follows NextPageToken across paginated bulk listings and ignores trashed or folder distractors when choosing the first free suffix.
+		{
+			name:     "paginated bulk listing ignores trashed and folder distractors",
+			fileName: "cluster.khi",
+			listResults: []*DriveListResult{
+				{
+					Files: []*DriveFile{{ID: "e0", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
+				},
+				{
+					Files: []*DriveFile{
+						{ID: "e1", Name: "cluster (1).khi", MimeType: defaultArchiveMimeType},
+						{ID: "trashed-2", Name: "cluster (2).khi", MimeType: defaultArchiveMimeType, Trashed: true},
+						{ID: "folder-2", Name: "cluster (2).khi", MimeType: driveFolderMimeType},
+					},
+					NextPageToken: "rename-page-2",
+				},
+				{
+					Files: []*DriveFile{
+						{ID: "e3", Name: "cluster (3).khi", MimeType: defaultArchiveMimeType},
+					},
+				},
+			},
+			wantCreatedName: "cluster (2).khi",
+			wantLists: []DriveListParams{
+				{
+					Query:    "'sub-1' in parents and name = 'cluster.khi' and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+					PageSize: 10,
+				},
+				{
+					Query:    "'sub-1' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder' and name contains 'cluster'",
+					PageSize: maxListPageSize,
+				},
+				{
+					Query:     "'sub-1' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder' and name contains 'cluster'",
+					PageSize:  maxListPageSize,
+					PageToken: "rename-page-2",
+				},
+			},
+		},
+		// Omits the name contains clause when disambiguating an extension-only filename with an empty stem.
+		{
+			name:     "extension-only filename omits stem filter",
+			fileName: ".khi",
+			listResults: []*DriveListResult{
+				{Files: []*DriveFile{{ID: "dot-0", Name: ".khi", MimeType: defaultArchiveMimeType}}},
+				{Files: []*DriveFile{{ID: "dot-1", Name: " (1).khi", MimeType: defaultArchiveMimeType}}},
+			},
+			wantCreatedName: " (2).khi",
+			wantLists: []DriveListParams{
+				{
+					Query:    "'sub-1' in parents and name = '.khi' and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+					PageSize: 10,
+				},
+				{
+					Query:    "'sub-1' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+					PageSize: maxListPageSize,
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeDriveClient{
+				files: map[string]*DriveFile{
+					"root-1": {ID: "root-1", Name: "Root", MimeType: driveFolderMimeType},
+					"sub-1":  {ID: "sub-1", Name: "Sub", MimeType: driveFolderMimeType, Parents: []string{"root-1"}},
+				},
+				listResults:      tc.listResults,
+				listResultByName: tc.existingByName,
+			}
+			provider := NewProvider(Config{
+				RootResolver:  NewStaticRootFolderResolver("root-1"),
+				ClientFactory: &fakeClientFactory{client: client},
+			})
+
+			got, err := provider.UploadEntry(context.Background(), remotestorage.UploadRequest{
+				FolderID:       "sub-1",
+				FileName:       tc.fileName,
+				TotalSizeBytes: 7,
+				ConflictPolicy: remotestorage.ConflictPolicyRename,
+			}, strings.NewReader("renamed"), nil)
+
+			if err != nil {
+				t.Fatalf("UploadEntry() unexpected error: %v", err)
+			}
+			if got.Entry.Name != tc.wantCreatedName {
+				t.Errorf("UploadEntry().Entry.Name = %q, want %q", got.Entry.Name, tc.wantCreatedName)
+			}
+			if client.recordedCreate == nil || client.recordedCreate.Name != tc.wantCreatedName {
+				t.Errorf("recordedCreate = %+v, want Name %q", client.recordedCreate, tc.wantCreatedName)
+			}
+			if diff := cmp.Diff(tc.wantLists, client.recordedLists); diff != "" {
+				t.Errorf("ListFiles calls mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -1219,13 +1338,14 @@ func TestProvider_UploadEntry_Errors(t *testing.T) {
 		req              remotestorage.UploadRequest
 		factoryErr       error
 		listErr          error
+		listErrAfter     int
 		createErr        error
 		existingByName   map[string][]*DriveFile
 		files            map[string]*DriveFile
 		cancelCtx        bool
 		onProgress       remotestorage.ProgressFunc
 		reportUploadProg bool
-		uploadProgOffset int64
+		uploadProgBytes  int64
 		wantErr          error
 	}{
 		// Rejects uploads immediately when provider is configured in read-only mode.
@@ -1303,6 +1423,20 @@ func TestProvider_UploadEntry_Errors(t *testing.T) {
 			listErr: remotestorage.ErrPermissionDenied,
 			wantErr: remotestorage.ErrPermissionDenied,
 		},
+		// Propagates Drive ListFiles errors during bulk rename candidate listing.
+		{
+			name: "rename candidate ListFiles error propagated",
+			req: remotestorage.UploadRequest{
+				FileName:       "cluster.khi",
+				ConflictPolicy: remotestorage.ConflictPolicyRename,
+			},
+			existingByName: map[string][]*DriveFile{
+				"cluster.khi": {{ID: "existing-1", Name: "cluster.khi", MimeType: defaultArchiveMimeType}},
+			},
+			listErr:      remotestorage.ErrPermissionDenied,
+			listErrAfter: 1,
+			wantErr:      remotestorage.ErrPermissionDenied,
+		},
 		// Propagates Drive CreateFile errors.
 		{
 			name:      "CreateFile error propagated",
@@ -1317,16 +1451,21 @@ func TestProvider_UploadEntry_Errors(t *testing.T) {
 			cancelCtx: true,
 			wantErr:   context.Canceled,
 		},
-		// Aborts upload and returns the callback error when onProgress fails during body reading.
+		// Aborts upload via upload context cancellation when the first Drive OnProgress callback returns an error for bytes below total size.
 		{
-			name: "onProgress error during read aborts upload",
+			name: "onProgress error on initial Drive OnProgress aborts upload",
 			req:  remotestorage.UploadRequest{FileName: "cluster.khi", TotalSizeBytes: 8},
-			onProgress: func(_ remotestorage.TransferProgress) error {
-				return abortErr
+			onProgress: func(progress remotestorage.TransferProgress) error {
+				if progress.BytesTransferred == 4 {
+					return abortErr
+				}
+				return nil
 			},
-			wantErr: abortErr,
+			reportUploadProg: true,
+			uploadProgBytes:  4,
+			wantErr:          abortErr,
 		},
-		// Aborts upload via upload context cancellation when Drive client OnProgress callback returns an error.
+		// Aborts upload via upload context cancellation when Drive client OnProgress callback returns an error on a later chunk.
 		{
 			name: "onProgress error from Drive OnProgress cancels upload",
 			req:  remotestorage.UploadRequest{FileName: "cluster.khi", TotalSizeBytes: progressMinStepBytes + 8},
@@ -1337,7 +1476,7 @@ func TestProvider_UploadEntry_Errors(t *testing.T) {
 				return nil
 			},
 			reportUploadProg: true,
-			uploadProgOffset: progressMinStepBytes,
+			uploadProgBytes:  progressMinStepBytes + 8,
 			wantErr:          abortErr,
 		},
 		// Propagates onProgress error returned during the final completion notification.
@@ -1365,10 +1504,11 @@ func TestProvider_UploadEntry_Errors(t *testing.T) {
 			client := &fakeDriveClient{
 				files:            files,
 				listErr:          tc.listErr,
+				listErrAfter:     tc.listErrAfter,
 				createErr:        tc.createErr,
 				listResultByName: tc.existingByName,
 				reportUploadProg: tc.reportUploadProg,
-				uploadProgOffset: tc.uploadProgOffset,
+				uploadProgBytes:  tc.uploadProgBytes,
 			}
 			provider := NewProvider(Config{
 				ReadOnly:     tc.readOnly,

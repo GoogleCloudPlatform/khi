@@ -18,8 +18,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 )
 
@@ -241,6 +239,12 @@ func TestParseDriveURI(t *testing.T) {
 			rawURI:  "drive://bad.id",
 			wantErr: remotestorage.ErrInvalidArgument,
 		},
+		// Rejects URLs whose path consists solely of an account prefix /u/<N>.
+		{
+			name:    "https URL with only account prefix",
+			rawURI:  "https://drive.google.com/u/0/",
+			wantErr: remotestorage.ErrInvalidArgument,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -290,38 +294,6 @@ func TestEscapeDriveQueryLiteral(t *testing.T) {
 
 			if got != tc.want {
 				t.Errorf("escapeDriveQueryLiteral(%q) = %q, want %q", tc.input, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestStripAccountIndexPrefix verifies stripping of a two-segment /u/<N> prefix.
-func TestStripAccountIndexPrefix(t *testing.T) {
-	testCases := []struct {
-		name     string
-		segments []string
-		want     []string
-	}{
-		// Strips an exact two-segment u/<N> prefix to an empty slice.
-		{
-			name:     "exact two-segment account prefix",
-			segments: []string{"u", "0"},
-			want:     []string{},
-		},
-		// Leaves segments without a /u/<N> prefix unchanged.
-		{
-			name:     "non-account prefix preserved",
-			segments: []string{"drive", "folders"},
-			want:     []string{"drive", "folders"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := stripAccountIndexPrefix(tc.segments)
-
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("stripAccountIndexPrefix() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

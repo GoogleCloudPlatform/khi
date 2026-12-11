@@ -413,3 +413,105 @@ func TestStripDriveUserPrefix(t *testing.T) {
 		})
 	}
 }
+
+// TestParseGoogleDriveURI verifies parsing of all supported Google Drive file and folder URI formats and rejection of invalid inputs.
+func TestParseGoogleDriveURI(t *testing.T) {
+	testCases := []struct {
+		name    string
+		rawURI  string
+		wantID  string
+		wantErr bool
+	}{
+		// Parses a standard drive://<id> URI.
+		{
+			name:   "drive scheme URI",
+			rawURI: "  DRIVE://aAzZ09_-1/  ",
+			wantID: "aAzZ09_-1",
+		},
+		// Parses /file/d/<id>/view URLs with query parameters.
+		{
+			name:   "file view URL",
+			rawURI: "https://drive.google.com/file/d/1FileId_abc-123/view?usp=sharing",
+			wantID: "1FileId_abc-123",
+		},
+		// Parses /file/d/<id> URLs without trailing action segments.
+		{
+			name:   "file URL without action",
+			rawURI: "https://drive.google.com/file/d/1FileId_noAction",
+			wantID: "1FileId_noAction",
+		},
+		// Parses account-scoped /file/u/<N>/d/<id>/view URLs.
+		{
+			name:   "file URL with account prefix",
+			rawURI: "https://drive.google.com/file/u/0/d/1FileId_acct/view",
+			wantID: "1FileId_acct",
+		},
+		// Parses /uc?id=<id> download URLs.
+		{
+			name:   "uc download URL",
+			rawURI: "https://drive.google.com/uc?export=download&id=1UcId_77",
+			wantID: "1UcId_77",
+		},
+		// Parses /open?id=<id> URLs.
+		{
+			name:   "open query URL",
+			rawURI: "https://drive.google.com/open?id=1OpenId_99",
+			wantID: "1OpenId_99",
+		},
+		// Parses /drive/folders/<id> URLs.
+		{
+			name:   "drive folders URL",
+			rawURI: "https://drive.google.com/drive/folders/1Folder_10",
+			wantID: "1Folder_10",
+		},
+		// Rejects empty or whitespace-only URIs.
+		{
+			name:    "empty URI",
+			rawURI:  "   ",
+			wantErr: true,
+		},
+		// Rejects bare IDs without a URI scheme.
+		{
+			name:    "bare ID without scheme",
+			rawURI:  "1FileId_abc-123",
+			wantErr: true,
+		},
+		// Rejects /uc URLs with extra path segments.
+		{
+			name:    "uc URL with extra path segment",
+			rawURI:  "https://drive.google.com/uc/extra?id=1UcId_77",
+			wantErr: true,
+		},
+		// Rejects /file/d/<id> URLs with extra trailing segments.
+		{
+			name:    "file URL with extra trailing segments",
+			rawURI:  "https://drive.google.com/file/d/1FileId/view/extra",
+			wantErr: true,
+		},
+		// Rejects /file/<other>/<id> URLs missing the /d/ marker segment.
+		{
+			name:    "file URL without d segment",
+			rawURI:  "https://drive.google.com/file/x/1FileId",
+			wantErr: true,
+		},
+		// Rejects URIs whose extracted ID contains disallowed characters.
+		{
+			name:    "invalid extracted ID",
+			rawURI:  "https://drive.google.com/uc?id=bad!id",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGoogleDriveURI(tc.rawURI)
+
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ParseGoogleDriveURI(%q) error = %v, wantErr = %v", tc.rawURI, err, tc.wantErr)
+			}
+			if !tc.wantErr && got != tc.wantID {
+				t.Errorf("ParseGoogleDriveURI(%q) = %q, want %q", tc.rawURI, got, tc.wantID)
+			}
+		})
+	}
+}

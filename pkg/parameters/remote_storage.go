@@ -102,64 +102,89 @@ func (p *RemoteStorageParameters) GoogleDriveOAuthScope() string {
 	return drive.DriveScope
 }
 
+// ParseGoogleDriveURI parses a Google Drive file or folder URI and returns its validated Drive identifier.
+// Supported forms are drive://<id>, https://drive.google.com/file/d/<id>[/<action>],
+// https://drive.google.com/open?id=<id>, https://drive.google.com/uc?id=<id>,
+// https://drive.google.com/drive/folders/<id>, and their /u/<N>/ account-scoped variants.
+func ParseGoogleDriveURI(rawURI string) (string, error) {
+	trimmed := strings.TrimSpace(rawURI)
+	if trimmed == "" {
+		return "", fmt.Errorf("Google Drive URI must not be empty")
+	}
+	return parseGoogleDriveURL(trimmed, true)
+}
+
 func normalizeGoogleDriveRootFolderID(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
 	}
 	if strings.Contains(trimmed, "://") {
-		folderID, err := extractFolderIDFromDriveURL(trimmed)
-		if err != nil {
-			return "", err
-		}
-		if !isValidGoogleDriveFolderID(folderID) {
-			return "", fmt.Errorf("malformed Google Drive folder ID %q in URL", folderID)
-		}
-		return folderID, nil
+		return parseGoogleDriveURL(trimmed, false)
 	}
-	if !isValidGoogleDriveFolderID(trimmed) {
+	if !isValidGoogleDriveID(trimmed) {
 		return "", fmt.Errorf("malformed Google Drive folder ID %q", trimmed)
 	}
 	return trimmed, nil
 }
 
-func extractFolderIDFromDriveURL(rawURL string) (string, error) {
+func parseGoogleDriveURL(rawURL string, allowFilePaths bool) (string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("failed to parse Google Drive folder URL: %w", err)
+		return "", fmt.Errorf("failed to parse Google Drive URL: %w", err)
 	}
+	var id string
 	switch strings.ToLower(parsed.Scheme) {
 	case "drive":
-		return extractFolderIDFromDriveScheme(parsed)
+		id, err = extractIDFromDriveScheme(parsed)
 	case "https":
-		return extractFolderIDFromHTTPSFolderURL(parsed)
+		id, err = extractIDFromHTTPSDriveURL(parsed, allowFilePaths)
 	default:
-		return "", fmt.Errorf("unsupported Google Drive folder URL scheme %q", parsed.Scheme)
+		return "", fmt.Errorf("unsupported Google Drive URL scheme %q", parsed.Scheme)
 	}
+	if err != nil {
+		return "", err
+	}
+	if !isValidGoogleDriveID(id) {
+		return "", fmt.Errorf("invalid Google Drive ID %q", id)
+	}
+	return id, nil
 }
 
-func extractFolderIDFromDriveScheme(parsed *url.URL) (string, error) {
+func extractIDFromDriveScheme(parsed *url.URL) (string, error) {
 	if parsed.User != nil || parsed.Port() != "" || parsed.RawQuery != "" {
-		return "", fmt.Errorf("malformed drive:// folder URI")
+		return "", fmt.Errorf("malformed drive:// URI")
 	}
 	if parsed.Path != "" && parsed.Path != "/" {
-		return "", fmt.Errorf("drive:// folder URI must not include path segments")
+		return "", fmt.Errorf("drive:// URI must not include path segments")
 	}
 	return parsed.Host, nil
 }
 
-func extractFolderIDFromHTTPSFolderURL(parsed *url.URL) (string, error) {
+func extractIDFromHTTPSDriveURL(parsed *url.URL, allowFilePaths bool) (string, error) {
 	if !strings.EqualFold(parsed.Hostname(), googleDriveHost) || parsed.Port() != "" || parsed.User != nil {
 		return "", fmt.Errorf("unsupported Google Drive host %q", parsed.Host)
 	}
 	segments := stripDriveUserPrefix(splitTrimmedPathSegments(parsed.Path))
 	if len(segments) == 0 {
-		return "", fmt.Errorf("unsupported Google Drive folder URL path %q", parsed.Path)
+		return "", fmt.Errorf("unsupported Google Drive URL path %q", parsed.Path)
 	}
+	return extractIDFromDrivePathSegments(segments, parsed.Query(), parsed.Path, allowFilePaths)
+}
+
+func extractIDFromDrivePathSegments(segments []string, query url.Values, rawPath string, allowFilePaths bool) (string, error) {
 	switch segments[0] {
 	case "open":
 		if len(segments) == 1 {
-			return parsed.Query().Get("id"), nil
+			return query.Get("id"), nil
+		}
+	case "uc":
+		if allowFilePaths && len(segments) == 1 {
+			return query.Get("id"), nil
+		}
+	case "file":
+		if allowFilePaths {
+			return extractFilePathID(segments[1:], rawPath)
 		}
 	case "drive":
 		rest := stripDriveUserPrefix(segments[1:])
@@ -167,22 +192,21 @@ func extractFolderIDFromHTTPSFolderURL(parsed *url.URL) (string, error) {
 			return rest[1], nil
 		}
 	}
-	return "", fmt.Errorf("unsupported Google Drive folder URL path %q", parsed.Path)
+	return "", fmt.Errorf("unsupported Google Drive URL path %q", rawPath)
+}
+
+func extractFilePathID(tail []string, rawPath string) (string, error) {
+	rest := stripDriveUserPrefix(tail)
+	if (len(rest) == 2 || len(rest) == 3) && rest[0] == "d" {
+		return rest[1], nil
+	}
+	return "", fmt.Errorf("unsupported Google Drive URL path %q", rawPath)
 }
 
 func splitTrimmedPathSegments(rawPath string) []string {
-	trimmed := strings.Trim(rawPath, "/")
-	if trimmed == "" {
-		return nil
-	}
-	parts := strings.Split(trimmed, "/")
-	segments := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part != "" {
-			segments = append(segments, part)
-		}
-	}
-	return segments
+	return strings.FieldsFunc(rawPath, func(r rune) bool {
+		return r == '/'
+	})
 }
 
 func stripDriveUserPrefix(segments []string) []string {
@@ -201,7 +225,7 @@ func isASCIIDigits(value string) bool {
 	return true
 }
 
-func isValidGoogleDriveFolderID(id string) bool {
+func isValidGoogleDriveID(id string) bool {
 	if id == "" {
 		return false
 	}

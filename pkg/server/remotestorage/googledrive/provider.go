@@ -105,10 +105,9 @@ type contextProgressWriter struct {
 	transferred int64
 }
 
-type contextProgressReader struct {
+type contextCountingReader struct {
 	ctx      context.Context
 	src      io.Reader
-	reporter *transferProgressReporter
 	readSize int64
 }
 
@@ -504,13 +503,42 @@ func findExistingFileByName(ctx context.Context, client DriveClient, folderID st
 }
 
 func findUniqueFileName(ctx context.Context, client DriveClient, folderID string, baseFileName string) (string, error) {
-	for i := 1; i <= maxRenameAttempts; i++ {
-		candidate := formatDisambiguatedFileName(baseFileName, i)
-		existing, err := findExistingFileByName(ctx, client, folderID, candidate)
+	ext := path.Ext(baseFileName)
+	stem := strings.TrimSuffix(baseFileName, ext)
+	q := fmt.Sprintf(
+		"'%s' in parents and trashed = false and mimeType != '%s'",
+		escapeDriveQueryLiteral(folderID),
+		driveFolderMimeType,
+	)
+	if stem != "" {
+		q += fmt.Sprintf(" and name contains '%s'", escapeDriveQueryLiteral(stem))
+	}
+
+	existingNames := make(map[string]struct{})
+	pageToken := ""
+	for {
+		res, err := client.ListFiles(ctx, DriveListParams{
+			Query:     q,
+			PageSize:  maxListPageSize,
+			PageToken: pageToken,
+		})
 		if err != nil {
 			return "", err
 		}
-		if existing == nil {
+		for _, f := range res.Files {
+			if !f.Trashed && f.MimeType != driveFolderMimeType {
+				existingNames[f.Name] = struct{}{}
+			}
+		}
+		if res.NextPageToken == "" {
+			break
+		}
+		pageToken = res.NextPageToken
+	}
+
+	for i := 1; i <= maxRenameAttempts; i++ {
+		candidate := formatDisambiguatedFileName(baseFileName, i)
+		if _, exists := existingNames[candidate]; !exists {
 			return candidate, nil
 		}
 	}
@@ -533,10 +561,11 @@ func executeDriveUpload(ctx context.Context, client DriveClient, exec uploadExec
 		fmt.Sprintf("Uploaded %s", exec.target.fileName),
 		exec.onProgress,
 	)
-	pr := &contextProgressReader{
-		ctx:      uploadCtx,
-		src:      exec.src,
-		reporter: reporter,
+	// Track streamed bytes and honor cancellation without emitting progress from Read,
+	// because googleapi buffers source reads ahead of actual network upload progress.
+	pr := &contextCountingReader{
+		ctx: uploadCtx,
+		src: exec.src,
 	}
 	uploadParams := DriveUploadParams{
 		Name:           exec.target.fileName,
@@ -677,18 +706,12 @@ func (w *contextProgressWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (r *contextProgressReader) Read(p []byte) (int, error) {
+func (r *contextCountingReader) Read(p []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
 	n, err := r.src.Read(p)
-	if n == 0 {
-		return 0, err
-	}
 	r.readSize += int64(n)
-	if progErr := r.reporter.report(r.readSize); progErr != nil {
-		return n, progErr
-	}
 	return n, err
 }
 
