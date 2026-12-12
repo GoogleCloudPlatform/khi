@@ -80,8 +80,28 @@ import {
   WorkbenchService,
 } from 'src/app/generated/api/v1/workbench_pb';
 import {
+  CancelImportRemoteInspectionSyncRequest,
+  CancelImportRemoteInspectionSyncResponseSchema,
+  CancelSaveInspectionToRemoteSyncRequest,
+  CancelSaveInspectionToRemoteSyncResponseSchema,
+  ImportRemoteInspectionResultSchema,
+  ImportRemoteInspectionSyncRequest,
+  ImportRemoteInspectionSyncResponseSchema,
+  RemoteSaveConflictPolicy,
+  RemoteStorageEntryKind,
+  RemoteStorageEntrySchema,
+  RemoteStorageErrorCode,
+  RemoteStorageService,
+  RemoteTransferProgressSchema,
+  SaveInspectionToRemoteResultSchema,
+  SaveInspectionToRemoteSyncRequest,
+  SaveInspectionToRemoteSyncResponseSchema,
+} from 'src/app/generated/api/v1/remote_storage_pb';
+import {
   createLegacyPollingInterceptor,
   isLegacyPollingMode,
+  REMOTE_STORAGE_ERROR_METADATA_HEADER,
+  REMOTE_STORAGE_OUT_OF_SCOPE_METADATA_VALUE,
 } from 'src/app/services/api/legacy-polling.interceptor';
 import { environment } from 'src/environments/environment';
 
@@ -954,6 +974,556 @@ describe('LegacyPollingInterceptor', () => {
 
       expect(pollCalls).toBeGreaterThan(0);
       expect(canceled).toBeTrue();
+    });
+
+    // Verifies ImportRemoteInspection sends initial parameters only once and yields progress followed by result.
+    it('adapts ImportRemoteInspection, sends payload only on initial poll, and yields progress and result', async () => {
+      let pollCalls = 0;
+      const observedRequests: {
+        entryId: string;
+        uri: string;
+        parameters: Record<string, string>;
+        jobId: string;
+      }[] = [];
+      const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          const req = reqMsg as ImportRemoteInspectionSyncRequest;
+          observedRequests.push({
+            entryId: req.entryId,
+            uri: req.uri,
+            parameters: { ...req.parameters },
+            jobId: req.jobId,
+          });
+          pollCalls++;
+          if (pollCalls === 1) {
+            return create(ImportRemoteInspectionSyncResponseSchema, {
+              jobId: 'job-import-1',
+              isDone: false,
+              progress: create(RemoteTransferProgressSchema, {
+                progressPercentage: 40,
+                bytesTransferred: 400n,
+                totalBytes: 1000n,
+                message: 'Downloading archive...',
+              }),
+            });
+          }
+          return create(ImportRemoteInspectionSyncResponseSchema, {
+            jobId: 'job-import-1',
+            isDone: true,
+            result: create(ImportRemoteInspectionResultSchema, {
+              inspectionId: 'insp-remote-1',
+              inspectionName: 'Remote Cluster',
+              fileSizeBytes: 1000n,
+              sourceEntry: create(RemoteStorageEntrySchema, {
+                id: 'entry-1',
+                name: 'remote.khi',
+                kind: RemoteStorageEntryKind.INSPECTION_FILE,
+              }),
+            }),
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const events: string[] = [];
+
+      for await (const res of client.importRemoteInspection({
+        entryId: 'entry-1',
+        uri: '',
+        parameters: { bucket: 'logs-bucket' },
+      })) {
+        if (res.payload.case === 'progress') {
+          events.push(
+            `progress:${res.payload.value.progressPercentage}:${res.payload.value.message}`,
+          );
+        } else if (res.payload.case === 'result') {
+          events.push(`result:${res.payload.value.inspectionId}`);
+        }
+      }
+
+      expect(pollCalls).toBe(2);
+      expect(observedRequests).toEqual([
+        {
+          entryId: 'entry-1',
+          uri: '',
+          parameters: { bucket: 'logs-bucket' },
+          jobId: '',
+        },
+        {
+          entryId: '',
+          uri: '',
+          parameters: {},
+          jobId: 'job-import-1',
+        },
+      ]);
+      expect(events).toEqual([
+        'progress:40:Downloading archive...',
+        'result:insp-remote-1',
+      ]);
+    });
+
+    // Verifies aborting an active ImportRemoteInspection stream cancels the server polling job.
+    it('adapts ImportRemoteInspection and sends CancelImportRemoteInspectionSync on abort', async () => {
+      let pollCalls = 0;
+      const canceledJobIds: string[] = [];
+      const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          pollCalls++;
+          return create(ImportRemoteInspectionSyncResponseSchema, {
+            jobId: 'job-import-cancel',
+            isDone: false,
+            progress: create(RemoteTransferProgressSchema, {
+              progressPercentage: 25,
+              message: 'Downloading...',
+            }),
+          });
+        }
+        if (methodName === 'CancelImportRemoteInspectionSync') {
+          const req = reqMsg as CancelImportRemoteInspectionSyncRequest;
+          canceledJobIds.push(req.jobId);
+          return create(CancelImportRemoteInspectionSyncResponseSchema, {
+            canceled: true,
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const abortCtrl = new AbortController();
+      const observedCases: (string | undefined)[] = [];
+
+      for await (const res of client.importRemoteInspection(
+        { entryId: 'entry-cancel' },
+        { signal: abortCtrl.signal },
+      )) {
+        observedCases.push(res.payload.case);
+        abortCtrl.abort();
+      }
+
+      expect(pollCalls).toBe(1);
+      expect(observedCases).toEqual(['progress']);
+      expect(canceledJobIds).toEqual(['job-import-cancel']);
+    });
+
+    // Verifies a non-retryable poll failure after a job starts cancels the server polling job even without AbortSignal.
+    it('cancels the server polling job when ImportRemoteInspection exits early on poll error', async () => {
+      let pollCalls = 0;
+      const canceledJobIds: string[] = [];
+      const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          pollCalls++;
+          if (pollCalls === 1) {
+            return create(ImportRemoteInspectionSyncResponseSchema, {
+              jobId: 'job-import-early-error',
+              isDone: false,
+              progress: create(RemoteTransferProgressSchema, {
+                progressPercentage: 10,
+                message: 'Downloading...',
+              }),
+            });
+          }
+          throw new ConnectError('poll failed', Code.InvalidArgument);
+        }
+        if (methodName === 'CancelImportRemoteInspectionSync') {
+          const req = reqMsg as CancelImportRemoteInspectionSyncRequest;
+          canceledJobIds.push(req.jobId);
+          return create(CancelImportRemoteInspectionSyncResponseSchema, {
+            canceled: true,
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const received: string[] = [];
+
+      await expectAsync(
+        (async () => {
+          for await (const res of client.importRemoteInspection({
+            entryId: 'entry-early-error',
+          })) {
+            received.push(res.payload.case ?? '');
+          }
+        })(),
+      ).toBeRejectedWithError(ConnectError);
+
+      expect(pollCalls).toBe(2);
+      expect(received).toEqual(['progress']);
+      expect(canceledJobIds).toEqual(['job-import-early-error']);
+    });
+
+    // Verifies ImportRemoteInspection retries transient Unavailable poll failures and succeeds.
+    it('survives transient 503 error during ImportRemoteInspection polling', async () => {
+      let pollCalls = 0;
+      const mockTransport = createMockUnaryTransport((methodName) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          pollCalls++;
+          if (pollCalls === 1) {
+            throw new ConnectError('503 Service Unavailable', Code.Unavailable);
+          }
+          return create(ImportRemoteInspectionSyncResponseSchema, {
+            jobId: 'job-import-retry',
+            isDone: true,
+            result: create(ImportRemoteInspectionResultSchema, {
+              inspectionId: 'insp-retry-ok',
+              inspectionName: 'Recovered',
+            }),
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const importedIds: string[] = [];
+
+      for await (const res of client.importRemoteInspection({
+        entryId: 'entry-retry',
+      })) {
+        if (res.payload.case === 'result') {
+          importedIds.push(res.payload.value.inspectionId);
+        }
+      }
+
+      expect(pollCalls).toBe(2);
+      expect(importedIds).toEqual(['insp-retry-ok']);
+    });
+
+    // Verifies ImportRemoteInspection aborts when consecutive transient poll errors exceed the maximum threshold.
+    it('aborts ImportRemoteInspection when consecutive transient errors exceed limit', async () => {
+      let pollCalls = 0;
+      const mockTransport = createMockUnaryTransport((methodName) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          pollCalls++;
+          throw new ConnectError('502 Bad Gateway', Code.Unavailable);
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+
+      await expectAsync(
+        (async () => {
+          for await (const res of client.importRemoteInspection({
+            entryId: 'entry-fail',
+          })) {
+            expect(res).toBeDefined();
+          }
+        })(),
+      ).toBeRejectedWithError(ConnectError);
+      expect(pollCalls).toBe(6);
+    });
+
+    // Verifies ImportRemoteInspection fails immediately on a non-retryable unary RPC error.
+    it('fails immediately on non-retryable error during ImportRemoteInspection polling', async () => {
+      let pollCalls = 0;
+      const mockTransport = createMockUnaryTransport((methodName) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          pollCalls++;
+          throw new ConnectError('invalid entry', Code.InvalidArgument);
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+
+      await expectAsync(
+        (async () => {
+          for await (const res of client.importRemoteInspection({
+            entryId: 'bad-entry',
+          })) {
+            expect(res).toBeDefined();
+          }
+        })(),
+      ).toBeRejectedWithError(ConnectError);
+      expect(pollCalls).toBe(1);
+    });
+
+    // Verifies SaveInspectionToRemote sends initial metadata once and yields progress and result.
+    it('adapts SaveInspectionToRemote, sends payload only on initial poll, and yields progress and result', async () => {
+      let pollCalls = 0;
+      const observedRequests: {
+        inspectionId: string;
+        folderId: string;
+        fileName: string;
+        conflictPolicy: RemoteSaveConflictPolicy;
+        parameters: Record<string, string>;
+        jobId: string;
+      }[] = [];
+      const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
+        if (methodName === 'SaveInspectionToRemoteSync') {
+          const req = reqMsg as SaveInspectionToRemoteSyncRequest;
+          observedRequests.push({
+            inspectionId: req.inspectionId,
+            folderId: req.folderId,
+            fileName: req.fileName,
+            conflictPolicy: req.conflictPolicy,
+            parameters: { ...req.parameters },
+            jobId: req.jobId,
+          });
+          pollCalls++;
+          if (pollCalls === 1) {
+            return create(SaveInspectionToRemoteSyncResponseSchema, {
+              jobId: 'job-save-1',
+              isDone: false,
+              progress: create(RemoteTransferProgressSchema, {
+                progressPercentage: 60,
+                bytesTransferred: 600n,
+                totalBytes: 1000n,
+                message: 'Uploading archive...',
+              }),
+            });
+          }
+          return create(SaveInspectionToRemoteSyncResponseSchema, {
+            jobId: 'job-save-1',
+            isDone: true,
+            result: create(SaveInspectionToRemoteResultSchema, {
+              savedEntry: create(RemoteStorageEntrySchema, {
+                id: 'saved-entry-1',
+                name: 'cluster.khi',
+                kind: RemoteStorageEntryKind.INSPECTION_FILE,
+              }),
+              overwritten: true,
+            }),
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const events: string[] = [];
+
+      for await (const res of client.saveInspectionToRemote({
+        inspectionId: 'insp-1',
+        folderId: 'folder-1',
+        fileName: 'cluster.khi',
+        conflictPolicy: RemoteSaveConflictPolicy.OVERWRITE,
+        parameters: { prefix: 'prod' },
+      })) {
+        if (res.payload.case === 'progress') {
+          events.push(`progress:${res.payload.value.progressPercentage}`);
+        } else if (res.payload.case === 'result') {
+          events.push(
+            `result:${res.payload.value.savedEntry?.id}:${res.payload.value.overwritten}`,
+          );
+        }
+      }
+
+      expect(pollCalls).toBe(2);
+      expect(observedRequests).toEqual([
+        {
+          inspectionId: 'insp-1',
+          folderId: 'folder-1',
+          fileName: 'cluster.khi',
+          conflictPolicy: RemoteSaveConflictPolicy.OVERWRITE,
+          parameters: { prefix: 'prod' },
+          jobId: '',
+        },
+        {
+          inspectionId: '',
+          folderId: '',
+          fileName: '',
+          conflictPolicy: RemoteSaveConflictPolicy.UNSPECIFIED,
+          parameters: {},
+          jobId: 'job-save-1',
+        },
+      ]);
+      expect(events).toEqual(['progress:60', 'result:saved-entry-1:true']);
+    });
+
+    // Verifies aborting an active SaveInspectionToRemote stream cancels the server polling job.
+    it('adapts SaveInspectionToRemote and sends CancelSaveInspectionToRemoteSync on abort', async () => {
+      let pollCalls = 0;
+      const canceledJobIds: string[] = [];
+      const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
+        if (methodName === 'SaveInspectionToRemoteSync') {
+          pollCalls++;
+          return create(SaveInspectionToRemoteSyncResponseSchema, {
+            jobId: 'job-save-cancel',
+            isDone: false,
+            progress: create(RemoteTransferProgressSchema, {
+              progressPercentage: 15,
+              message: 'Uploading...',
+            }),
+          });
+        }
+        if (methodName === 'CancelSaveInspectionToRemoteSync') {
+          const req = reqMsg as CancelSaveInspectionToRemoteSyncRequest;
+          canceledJobIds.push(req.jobId);
+          return create(CancelSaveInspectionToRemoteSyncResponseSchema, {
+            canceled: true,
+          });
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const abortCtrl = new AbortController();
+
+      for await (const res of client.saveInspectionToRemote(
+        {
+          inspectionId: 'insp-1',
+          folderId: 'folder-1',
+          fileName: 'cluster.khi',
+          conflictPolicy: RemoteSaveConflictPolicy.FAIL,
+        },
+        { signal: abortCtrl.signal },
+      )) {
+        expect(res.payload.case).toBe('progress');
+        abortCtrl.abort();
+      }
+
+      expect(pollCalls).toBe(1);
+      expect(canceledJobIds).toEqual(['job-save-cancel']);
+    });
+
+    // Verifies terminal SaveInspectionToRemoteSync errors map RemoteStorageErrorCode to the matching ConnectError code.
+    it('maps terminal RemoteStorageErrorCode values to matching ConnectError codes', async () => {
+      const errorCases: readonly {
+        readonly protoCode: RemoteStorageErrorCode;
+        readonly expectedCode: Code;
+        readonly expectOutOfScopeMetadata: boolean;
+      }[] = [
+        {
+          protoCode: RemoteStorageErrorCode.ALREADY_EXISTS,
+          expectedCode: Code.AlreadyExists,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.PERMISSION_DENIED,
+          expectedCode: Code.PermissionDenied,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.OUT_OF_SCOPE,
+          expectedCode: Code.PermissionDenied,
+          expectOutOfScopeMetadata: true,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.NOT_FOUND,
+          expectedCode: Code.NotFound,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.UNAUTHENTICATED,
+          expectedCode: Code.Unauthenticated,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.INVALID_ARGUMENT,
+          expectedCode: Code.InvalidArgument,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.FAILED_PRECONDITION,
+          expectedCode: Code.FailedPrecondition,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.CANCELED,
+          expectedCode: Code.Canceled,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.INTERNAL,
+          expectedCode: Code.Internal,
+          expectOutOfScopeMetadata: false,
+        },
+        {
+          protoCode: RemoteStorageErrorCode.UNSPECIFIED,
+          expectedCode: Code.Internal,
+          expectOutOfScopeMetadata: false,
+        },
+      ];
+
+      for (const testCase of errorCases) {
+        const mockTransport = createMockUnaryTransport((methodName) => {
+          if (methodName === 'SaveInspectionToRemoteSync') {
+            return create(SaveInspectionToRemoteSyncResponseSchema, {
+              jobId: 'job-err',
+              isDone: true,
+              errorMessage: `error-${testCase.protoCode}`,
+              errorCode: testCase.protoCode,
+            });
+          }
+          throw new Error(`Unexpected method: ${methodName}`);
+        });
+        const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+        const clientTransport = createMockStreamTransport(interceptor);
+        const client = createClient(RemoteStorageService, clientTransport);
+
+        let caughtError: unknown = null;
+        try {
+          for await (const res of client.saveInspectionToRemote({
+            inspectionId: 'insp-1',
+            conflictPolicy: RemoteSaveConflictPolicy.FAIL,
+          })) {
+            expect(res).toBeDefined();
+          }
+        } catch (err) {
+          caughtError = err;
+        }
+
+        expect(caughtError instanceof ConnectError).toBeTrue();
+        const connectErr = caughtError as ConnectError;
+        expect(connectErr.code).toBe(testCase.expectedCode);
+        expect(connectErr.rawMessage).toBe(`error-${testCase.protoCode}`);
+        expect(
+          connectErr.metadata.get(REMOTE_STORAGE_ERROR_METADATA_HEADER),
+        ).toBe(
+          testCase.expectOutOfScopeMetadata
+            ? REMOTE_STORAGE_OUT_OF_SCOPE_METADATA_VALUE
+            : null,
+        );
+      }
+    });
+
+    // Verifies aborting during a failing poll exits quietly and swallows cancellation RPC errors cleanly.
+    it('exits quietly when aborted during a failing poll and ignores cancel RPC rejection', async () => {
+      let pollCalls = 0;
+      let cancelAttempted = false;
+      const abortCtrl = new AbortController();
+      const mockTransport = createMockUnaryTransport((methodName) => {
+        if (methodName === 'ImportRemoteInspectionSync') {
+          pollCalls++;
+          if (pollCalls === 1) {
+            return create(ImportRemoteInspectionSyncResponseSchema, {
+              jobId: 'job-abort-on-err',
+              isDone: false,
+            });
+          }
+          abortCtrl.abort();
+          throw new ConnectError('aborted', Code.Canceled);
+        }
+        if (methodName === 'CancelImportRemoteInspectionSync') {
+          cancelAttempted = true;
+          throw new ConnectError('cancel failed', Code.Unavailable);
+        }
+        throw new Error(`Unexpected method: ${methodName}`);
+      });
+      const interceptor = createLegacyPollingInterceptor(mockTransport, true);
+      const clientTransport = createMockStreamTransport(interceptor);
+      const client = createClient(RemoteStorageService, clientTransport);
+      const received: unknown[] = [];
+
+      for await (const res of client.importRemoteInspection(
+        { entryId: 'entry-abort' },
+        { signal: abortCtrl.signal },
+      )) {
+        received.push(res);
+      }
+
+      expect(pollCalls).toBe(2);
+      expect(received).toEqual([]);
+      expect(cancelAttempted).toBeTrue();
     });
   });
 });

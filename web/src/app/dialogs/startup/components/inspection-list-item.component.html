@@ -136,6 +136,16 @@
           >
             <mat-icon>download</mat-icon>Download
           </button>
+          @if (remoteStorageSaveDisplayName(); as remoteName) {
+            <button
+              mat-stroked-button
+              class="save-remote-storage-button"
+              [matTooltip]="'Save the .khi file to ' + remoteName"
+              (click)="saveInspectionToRemoteStorage.emit(i.id)"
+            >
+              <mat-icon>cloud_upload</mat-icon>Save to {{ remoteName }}
+            </button>
+          }
         }
         @if (isCancellable()) {
           <button

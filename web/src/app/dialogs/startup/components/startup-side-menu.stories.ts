@@ -24,6 +24,7 @@ const meta: Meta<StartupSideMenuComponent> = {
   argTypes: {
     newInvestigation: { action: 'newInvestigation' },
     openKhiFile: { action: 'openKhiFile' },
+    openFromRemoteStorage: { action: 'openFromRemoteStorage' },
     startFromJobCommand: { action: 'startFromJobCommand' },
   },
 };
@@ -51,5 +52,12 @@ export const Default: Story = {
         url: 'https://github.com/GoogleCloudPlatform/kubernetes-history-inspector',
       },
     ],
+  },
+};
+
+export const WithRemoteStorage: Story = {
+  args: {
+    ...Default.args,
+    remoteStorageImportDisplayName: 'Shared Archive',
   },
 };

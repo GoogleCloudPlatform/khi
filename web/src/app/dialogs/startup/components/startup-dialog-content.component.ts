@@ -35,6 +35,9 @@ export class StartupDialogContentComponent {
   /** Whether the list is loading. */
   public readonly isLoading = input<boolean>(false);
 
+  /** Display name of the remote storage backend when remote save is enabled, or null when hidden. */
+  public readonly remoteStorageSaveDisplayName = input<string | null>(null);
+
   /** Emitted when the user clicks to create a new inspection from the empty state. */
   public readonly createNewInspection = output<void>();
 
@@ -52,6 +55,9 @@ export class StartupDialogContentComponent {
 
   /** Emitted when an inspection result is downloaded. */
   public readonly downloadInspectionResult = output<string>();
+
+  /** Emitted when a completed inspection is saved to remote storage. */
+  public readonly saveInspectionToRemoteStorage = output<string>();
 
   /** Emitted when an inspection title is changed. */
   public readonly changeInspectionTitle = output<{

@@ -125,3 +125,29 @@ export const Loading: Story = {
     `,
   }),
 };
+
+export const WithRemoteStorage: Story = {
+  args: {
+    version: '1.0.0',
+    links: mockLinks,
+    items: mockItems,
+    isLoading: false,
+    remoteStorageImportDisplayName: 'Shared Archive',
+    remoteStorageSaveDisplayName: 'Shared Archive',
+  },
+  render: (args) => ({
+    props: args,
+    template: `
+      <div style="height: 600px; border: 1px solid #ccc;">
+        <khi-startup-dialog-layout
+          [version]="version"
+          [links]="links"
+          [items]="items"
+          [isLoading]="isLoading"
+          [remoteStorageImportDisplayName]="remoteStorageImportDisplayName"
+          [remoteStorageSaveDisplayName]="remoteStorageSaveDisplayName"
+        ></khi-startup-dialog-layout>
+      </div>
+    `,
+  }),
+};

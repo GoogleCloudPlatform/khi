@@ -31,8 +31,10 @@ import { StartupDialogContentComponent } from './startup-dialog-content.componen
 class MockStartupSideMenuComponent {
   public readonly version = input.required<string>();
   public readonly links = input.required<SidebarLink[]>();
+  public readonly remoteStorageImportDisplayName = input<string | null>(null);
   public readonly newInvestigation = output<void>();
   public readonly openKhiFile = output<void>();
+  public readonly openFromRemoteStorage = output<void>();
   public readonly startFromJobCommand = output<void>();
 }
 
@@ -43,10 +45,12 @@ class MockStartupSideMenuComponent {
 class MockStartupDialogContentComponent {
   public readonly items = input.required<InspectionListItemViewModel[]>();
   public readonly isLoading = input<boolean>(false);
+  public readonly remoteStorageSaveDisplayName = input<string | null>(null);
   public readonly openInspectionResult = output<string>();
   public readonly openInspectionMetadata = output<string>();
   public readonly cancelInspection = output<string>();
   public readonly downloadInspectionResult = output<string>();
+  public readonly saveInspectionToRemoteStorage = output<string>();
   public readonly changeInspectionTitle = output<{
     id: string;
     changeTo: string;
@@ -254,5 +258,38 @@ describe('StartupDialogLayoutComponent', () => {
     content.changeInspectionTitle.emit(request);
 
     expect(spy).toHaveBeenCalledWith(request);
+  });
+
+  // Verifies remote storage inputs and events propagate between layout, side menu, and content children.
+  it('propagates remote storage display names and actions across child components', () => {
+    let openRemoteCount = 0;
+    const savedIds: string[] = [];
+    component.openFromRemoteStorage.subscribe(() => openRemoteCount++);
+    component.saveInspectionToRemoteStorage.subscribe((id) =>
+      savedIds.push(id),
+    );
+
+    fixture.componentRef.setInput(
+      'remoteStorageImportDisplayName',
+      'Shared Archive',
+    );
+    fixture.componentRef.setInput(
+      'remoteStorageSaveDisplayName',
+      'Shared Archive',
+    );
+    fixture.detectChanges();
+    const sideMenu = fixture.debugElement.query(
+      By.directive(MockStartupSideMenuComponent),
+    ).componentInstance as MockStartupSideMenuComponent;
+    const content = fixture.debugElement.query(
+      By.directive(MockStartupDialogContentComponent),
+    ).componentInstance as MockStartupDialogContentComponent;
+    sideMenu.openFromRemoteStorage.emit();
+    content.saveInspectionToRemoteStorage.emit('insp-9');
+
+    expect(sideMenu.remoteStorageImportDisplayName()).toBe('Shared Archive');
+    expect(content.remoteStorageSaveDisplayName()).toBe('Shared Archive');
+    expect(openRemoteCount).toBe(1);
+    expect(savedIds).toEqual(['insp-9']);
   });
 });

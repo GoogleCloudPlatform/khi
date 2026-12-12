@@ -54,6 +54,9 @@ export class InspectionListItemComponent {
   /** The view model for the inspection item. */
   public readonly item = input.required<InspectionListItemViewModel>();
 
+  /** Display name of the remote storage backend when remote save is enabled, or null when hidden. */
+  public readonly remoteStorageSaveDisplayName = input<string | null>(null);
+
   /** Input element for editing the title. */
   private readonly titleInput =
     viewChild<ElementRef<HTMLInputElement>>('titleInput');
@@ -84,6 +87,9 @@ export class InspectionListItemComponent {
 
   /** Emitted when the user wants to download the inspection result. */
   public readonly downloadInspectionResult = output<string>();
+
+  /** Emitted when the user wants to save the completed inspection to remote storage. */
+  public readonly saveInspectionToRemoteStorage = output<string>();
 
   /** Emitted when the user changes the inspection title. */
   public readonly changeInspectionTitle =

@@ -89,6 +89,23 @@ describe('ConnectClientService', () => {
     expect(typeof service.inspectionClient.createInspection).toBe('function');
   });
 
+  // Verifies remoteStorageClient is initialized with the RemoteStorageService RPC methods.
+  it('initializes remoteStorageClient with RemoteStorageService RPC methods', () => {
+    expect(service.remoteStorageClient).toBeTruthy();
+    expect(typeof service.remoteStorageClient.getRemoteStorageInfo).toBe(
+      'function',
+    );
+    expect(typeof service.remoteStorageClient.listRemoteEntries).toBe(
+      'function',
+    );
+    expect(typeof service.remoteStorageClient.importRemoteInspection).toBe(
+      'function',
+    );
+    expect(typeof service.remoteStorageClient.saveInspectionToRemote).toBe(
+      'function',
+    );
+  });
+
   it('should use proto content-type when useBinaryFormat is true', async () => {
     const originalEnv = environment.useBinaryFormat;
     try {
