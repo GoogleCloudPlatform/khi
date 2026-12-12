@@ -1108,19 +1108,24 @@ describe('LegacyPollingInterceptor', () => {
       expect(canceledJobIds).toEqual(['job-import-cancel']);
     });
 
-    // Verifies breaking early from an active ImportRemoteInspection stream cancels the server polling job even without AbortSignal.
-    it('cancels the server polling job when consumer breaks out of ImportRemoteInspection early', async () => {
+    // Verifies a non-retryable poll failure after a job starts cancels the server polling job even without AbortSignal.
+    it('cancels the server polling job when ImportRemoteInspection exits early on poll error', async () => {
+      let pollCalls = 0;
       const canceledJobIds: string[] = [];
       const mockTransport = createMockUnaryTransport((methodName, reqMsg) => {
         if (methodName === 'ImportRemoteInspectionSync') {
-          return create(ImportRemoteInspectionSyncResponseSchema, {
-            jobId: 'job-import-early-break',
-            isDone: false,
-            progress: create(RemoteTransferProgressSchema, {
-              progressPercentage: 10,
-              message: 'Downloading...',
-            }),
-          });
+          pollCalls++;
+          if (pollCalls === 1) {
+            return create(ImportRemoteInspectionSyncResponseSchema, {
+              jobId: 'job-import-early-error',
+              isDone: false,
+              progress: create(RemoteTransferProgressSchema, {
+                progressPercentage: 10,
+                message: 'Downloading...',
+              }),
+            });
+          }
+          throw new ConnectError('poll failed', Code.InvalidArgument);
         }
         if (methodName === 'CancelImportRemoteInspectionSync') {
           const req = reqMsg as CancelImportRemoteInspectionSyncRequest;
@@ -1134,15 +1139,21 @@ describe('LegacyPollingInterceptor', () => {
       const interceptor = createLegacyPollingInterceptor(mockTransport, true);
       const clientTransport = createMockStreamTransport(interceptor);
       const client = createClient(RemoteStorageService, clientTransport);
+      const received: string[] = [];
 
-      for await (const res of client.importRemoteInspection({
-        entryId: 'entry-early-break',
-      })) {
-        expect(res.payload.case).toBe('progress');
-        break;
-      }
+      await expectAsync(
+        (async () => {
+          for await (const res of client.importRemoteInspection({
+            entryId: 'entry-early-error',
+          })) {
+            received.push(res.payload.case ?? '');
+          }
+        })(),
+      ).toBeRejectedWithError(ConnectError);
 
-      expect(canceledJobIds).toEqual(['job-import-early-break']);
+      expect(pollCalls).toBe(2);
+      expect(received).toEqual(['progress']);
+      expect(canceledJobIds).toEqual(['job-import-early-error']);
     });
 
     // Verifies ImportRemoteInspection retries transient Unavailable poll failures and succeeds.
