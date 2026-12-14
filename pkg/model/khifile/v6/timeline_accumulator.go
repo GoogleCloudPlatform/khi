@@ -83,7 +83,7 @@ func (a *TimelineAccumulator) GetBuilder(path *TimelinePath) *TimelineBuilder {
 }
 
 // SetAlias configures aliasPath to be an alias of targetPath.
-// Returns an error if aliasPath already has a builder attached (i.e., GetBuilder was already called on it).
+// Returns an error wrapping ErrTimelineAliasConflict if aliasPath already has a different builder attached.
 func (a *TimelineAccumulator) SetAlias(aliasPath, targetPath *TimelinePath) error {
 	return a.registry.SetAlias(aliasPath, targetPath)
 }

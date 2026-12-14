@@ -162,3 +162,78 @@ func TestTimelinePathPool_Get(t *testing.T) {
 		})
 	}
 }
+
+// TestTimelinePath_String verifies that TimelinePath.String formats root, labeled, unlabeled, multi-segment, and nil paths from root to leaf.
+func TestTimelinePath_String(t *testing.T) {
+	idGen := id.NewGenerator()
+	internPool := NewTestInternPool(idGen)
+	pool := NewTimelinePathPool(idGen, internPool)
+
+	clusterID := uint32(1)
+	clusterLabel := "cluster"
+	clusterType := &pb.TimelineType{
+		Id:    &clusterID,
+		Label: &clusterLabel,
+	}
+
+	unlabeledID := uint32(2)
+	unlabeledType := &pb.TimelineType{
+		Id: &unlabeledID,
+	}
+
+	resourceID := uint32(3)
+	resourceLabel := "resource"
+	resourceType := &pb.TimelineType{
+		Id:    &resourceID,
+		Label: &resourceLabel,
+	}
+
+	clusterPath := pool.Get(nil, PathSegment{Name: "k8s", Type: clusterType})
+	unlabeledPath := pool.Get(nil, PathSegment{Name: "root", Type: unlabeledType})
+	multiPath := pool.Get(
+		clusterPath,
+		PathSegment{Name: "core/v1", Type: unlabeledType},
+		PathSegment{Name: "nginx", Type: resourceType},
+	)
+
+	testCases := []struct {
+		name string
+		path *TimelinePath
+		want string
+	}{
+		// Formats a nil TimelinePath as an empty string.
+		{
+			name: "nil path",
+			path: nil,
+			want: "",
+		},
+		// Formats a single root segment without a TimelineType label using only its name.
+		{
+			name: "unlabeled root segment",
+			path: unlabeledPath,
+			want: "root",
+		},
+		// Formats a single root segment with a TimelineType label as "[label] name".
+		{
+			name: "labeled root segment",
+			path: clusterPath,
+			want: "[cluster] k8s",
+		},
+		// Formats a multi-segment path from root to leaf joining mixed labeled and unlabeled segments with " > ".
+		{
+			name: "multi-segment path with mixed labels",
+			path: multiPath,
+			want: "[cluster] k8s > core/v1 > [resource] nginx",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.path.String()
+
+			if got != tc.want {
+				t.Errorf("TimelinePath.String() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

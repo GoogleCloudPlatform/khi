@@ -16,6 +16,7 @@ package k8saudit
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"runtime"
 	"sort"
@@ -82,6 +83,14 @@ type ManifestLogToTimelineMapper[T any] interface {
 // ManifestStatelessMapperBase provides a base implementation for mappers that are both stateless and require a single pass.
 type ManifestStatelessMapperBase struct{}
 
+type manifestMapperRunner[T any] struct {
+	builder   *khifilev6.Builder
+	setting   ManifestLogToTimelineMapper[T]
+	passCount int
+	errMu     sync.Mutex
+	sharedErr error
+}
+
 // DefineManifestLogToTimelineMapper defines a timeline mapper task utilizing the ManifestLogToTimelineMapper interface.
 //
 // It automatically registers K8sAuditLogIngesterTaskID (via coretask.After) and ResourceLifetimeTrackerTaskID (via coretask.Use) on the Binder before calling bind.
@@ -102,96 +111,41 @@ func DefineManifestLogToTimelineMapper[T any](taskID taskid.TaskImplementationID
 				slog.DebugContext(ctx, "Skipping task because this is dry run mode")
 				return struct{}{}, nil
 			}
-
-			builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
-			groupedLogs := groupedLogsInput.Get(ctx)
-
-			progress.ReportIndeterminate(ctx, "Resolving related group sets...")
-			relatedGroupSets, err := setting.ResolveRelatedGroupSets(ctx, groupedLogs)
-			if err != nil {
-				return struct{}{}, err
-			}
-
-			tracker := progress.NewTracker(ctx, len(relatedGroupSets), progress.WithUnit("groups"))
-			defer tracker.Done()
-
-			var sharedErr error
-			var errMu sync.Mutex
-
-			setErr := func(err error) {
-				errMu.Lock()
-				defer errMu.Unlock()
-				if sharedErr == nil {
-					sharedErr = err
-				}
-			}
-
-			hasErr := func() bool {
-				errMu.Lock()
-				defer errMu.Unlock()
-				return sharedErr != nil
-			}
-
-			pool := worker.NewPool(runtime.GOMAXPROCS(0))
-			passCount := setting.PassCount()
-
-			for _, groupSet := range relatedGroupSets {
-				pool.Run(func() {
-					defer tracker.Inc()
-					if hasErr() {
-						return
-					}
-
-					var state T
-
-					// 1. Pre-processing passes
-					for passIdx := 0; passIdx < passCount; passIdx++ {
-						for event := range iterateMultiGroupLog(groupSet) {
-							if hasErr() {
-								return
-							}
-							nextState, err := setting.PreProcessLog(ctx, passIdx, event, state)
-							if err != nil {
-								setErr(err)
-								return
-							}
-							state = nextState
-						}
-					}
-
-					// 2. Final processing pass
-					for event := range iterateMultiGroupLog(groupSet) {
-						if hasErr() {
-							return
-						}
-						cs, nextState, err := setting.ProcessLog(ctx, event, state)
-						if err != nil {
-							setErr(err)
-							return
-						}
-						state = nextState
-
-						if cs != nil {
-							err := cs.Flush(builder.TimelineAccumulator, builder.LogAccumulator)
-							cs.Release()
-							if err != nil {
-								setErr(err)
-								return
-							}
-						}
-					}
-				})
-			}
-
-			pool.Wait()
-
-			if sharedErr != nil {
-				return struct{}{}, sharedErr
-			}
-
-			return struct{}{}, nil
+			return struct{}{}, RunManifestLogToTimelineMapper(ctx, groupedLogsInput.Get(ctx), setting)
 		}
 	}, allLabels...)
+}
+
+// RunManifestLogToTimelineMapper runs setting over groupedLogs for a single inspection execution.
+// Conflicting timeline aliases are logged as warnings and skipped so auxiliary alias links cannot abort the inspection.
+func RunManifestLogToTimelineMapper[T any](ctx context.Context, groupedLogs ResourceManifestLogGroupMap, setting ManifestLogToTimelineMapper[T]) error {
+	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
+
+	progress.ReportIndeterminate(ctx, "Resolving related group sets...")
+	relatedGroupSets, err := setting.ResolveRelatedGroupSets(ctx, groupedLogs)
+	if err != nil {
+		return err
+	}
+
+	tracker := progress.NewTracker(ctx, len(relatedGroupSets), progress.WithUnit("groups"))
+	defer tracker.Done()
+
+	runner := &manifestMapperRunner[T]{
+		builder:   builder,
+		setting:   setting,
+		passCount: setting.PassCount(),
+	}
+
+	pool := worker.NewPool(runtime.GOMAXPROCS(0))
+	for _, groupSet := range relatedGroupSets {
+		pool.Run(func() {
+			defer tracker.Inc()
+			runner.processGroupSet(ctx, groupSet)
+		})
+	}
+	pool.Wait()
+
+	return runner.sharedErr
 }
 
 // GetLastBodyReader returns the latest resource body reader for the specified role at the time of this event.
@@ -231,6 +185,82 @@ func (ManifestStatelessMapperBase) PassCount() int {
 // PreProcessLog is a no-op pre-processor that returns an empty struct.
 func (ManifestStatelessMapperBase) PreProcessLog(ctx context.Context, passIndex int, event MultiGroupLogEvent, prevGroupData struct{}) (struct{}, error) {
 	return struct{}{}, nil
+}
+
+func (r *manifestMapperRunner[T]) setErr(err error) {
+	r.errMu.Lock()
+	defer r.errMu.Unlock()
+	if r.sharedErr == nil {
+		r.sharedErr = err
+	}
+}
+
+func (r *manifestMapperRunner[T]) hasErr() bool {
+	r.errMu.Lock()
+	defer r.errMu.Unlock()
+	return r.sharedErr != nil
+}
+
+func (r *manifestMapperRunner[T]) processGroupSet(ctx context.Context, groupSet RelatedGroupSet) {
+	if r.hasErr() {
+		return
+	}
+
+	state, ok := r.runPreProcessPasses(ctx, groupSet)
+	if !ok {
+		return
+	}
+
+	r.runFinalPass(ctx, groupSet, state)
+}
+
+func (r *manifestMapperRunner[T]) runPreProcessPasses(ctx context.Context, groupSet RelatedGroupSet) (T, bool) {
+	var state T
+	for passIdx := 0; passIdx < r.passCount; passIdx++ {
+		for event := range iterateMultiGroupLog(groupSet) {
+			if r.hasErr() {
+				return state, false
+			}
+			nextState, err := r.setting.PreProcessLog(ctx, passIdx, event, state)
+			if err != nil {
+				r.setErr(err)
+				return state, false
+			}
+			state = nextState
+		}
+	}
+	return state, true
+}
+
+func (r *manifestMapperRunner[T]) runFinalPass(ctx context.Context, groupSet RelatedGroupSet, state T) {
+	for event := range iterateMultiGroupLog(groupSet) {
+		if r.hasErr() {
+			return
+		}
+		cs, nextState, err := r.setting.ProcessLog(ctx, event, state)
+		if err != nil {
+			r.setErr(err)
+			return
+		}
+		state = nextState
+
+		if cs != nil {
+			if err := r.flushChangeSet(ctx, cs); err != nil {
+				r.setErr(err)
+				return
+			}
+		}
+	}
+}
+
+func (r *manifestMapperRunner[T]) flushChangeSet(ctx context.Context, cs *khifilev6.TimelineChangeSet) error {
+	err := cs.Flush(r.builder.TimelineAccumulator, r.builder.LogAccumulator)
+	cs.Release()
+	if errors.Is(err, khifilev6.ErrTimelineAliasConflict) {
+		slog.WarnContext(ctx, "skipping conflicting timeline alias", "error", err)
+		return nil
+	}
+	return err
 }
 
 // iterateMultiGroupLog merges and yields log events from all roles in chronological order.
