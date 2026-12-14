@@ -1,0 +1,20 @@
+# Remote Files
+{{- if .Meta }}
+{{ range .Meta }}
+- {{ .Label }}: {{ .Value }}
+{{- end }}
+{{- end }}
+
+{{ if eq (len .Entries) 0 -}}
+No folders or `.khi` files found.
+{{- else -}}
+| ID | Kind | Name | Size (bytes) | Modified | Web URL |
+| --- | --- | --- | --- | --- | --- |
+{{- range .Entries }}
+| {{ code .ID }} | {{ .Kind }} | {{ cell .Name }} | {{ .Size }} | {{ time .ModifiedTime }} | {{ if .WebURL }}{{ code .WebURL }}{{ end }} |
+{{- end }}
+{{- end }}
+{{- with pageFooter .NextPageToken }}
+
+{{ . }}
+{{- end }}

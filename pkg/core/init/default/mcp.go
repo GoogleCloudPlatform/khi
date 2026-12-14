@@ -54,6 +54,7 @@ var MCPServerInitializer = &coreinit.Initializer{
 		InitializerIDWorkbenchService,
 		InitializerIDFileParameterUpload,
 		InitializerIDCDPBrowser,
+		InitializerIDRemoteStorageService,
 	},
 	Before: []coreinit.InitializerID{
 		InitializerIDServerRunner,
@@ -97,9 +98,12 @@ var MCPServerInitializer = &coreinit.Initializer{
 			timelineRenderer = renderer
 		}
 
+		remoteStorageManager, _ := coreinit.Get(ctx, RemoteStorageManagerKey)
+
 		srv := mcp.NewServer(
 			mcp.NewInspectionHandler(inspectionServer, uploadURLIssuer, assetStore, basePath),
 			mcp.NewWorkbenchHandler(workbenchManager, timelineRenderer, assetStore, sceneStore, baseURL),
+			mcp.NewRemoteStorageHandler(remoteStorageManager),
 		)
 		coreinit.Set(ctx, MCPServerKey, srv)
 

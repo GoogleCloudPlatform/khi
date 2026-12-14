@@ -27,9 +27,9 @@ import (
 // serverInstructions is the guidance that the initialize response gives to agents.
 // It stays within 500 characters because some clients truncate longer instructions, and detailed usage belongs to skills.
 const serverInstructions = "KHI builds K8s timelines from logs. " +
-	"Read khi://inspections or khi://inspection-types, call create_inspection and update_inspection_features, " +
-	"repeat dry_run_inspection until Errors: 0, then run_inspection and wait_inspection. " +
-	"Investigate with search_timelines, search_logs, render_timelines, get_timeline_logs, get_log, and get_resource_revisions/manifest/diff; verify with validate_report; export with export_inspection. " +
+	"Read khi://inspections, khi://inspection-types, or khi://remote-storage. " +
+	"Run create_inspection, update_inspection_features, dry_run_inspection (Errors: 0), run_inspection, wait_inspection. " +
+	"Use search_timelines, search_logs, render_timelines, get_timeline_logs, get_log, get_resource_revisions/manifest/diff; validate_report; export_inspection or remote storage tools. " +
 	"Use Filter vocabulary CEL and show Applied filter values for Web UI."
 
 // DomainHandler registers tools, resources, and resource templates to an MCP server.

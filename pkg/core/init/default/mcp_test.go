@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/cdp"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/uploadurl"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
@@ -508,7 +510,7 @@ func TestMCPServerInitializer_OriginProtection(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ts := startMCPOriginTestServer(t, tc.basePath)
+			ts := startMCPTestServer(t, tc.basePath, false, nil)
 			origin := tc.origin
 			if tc.useServerOrigin {
 				origin = ts.URL
@@ -531,12 +533,14 @@ func TestMCPServerInitializer_OriginProtection(t *testing.T) {
 	}
 }
 
-// startMCPOriginTestServer initializes an MCP test server mounted at basePath and registers cleanup.
-func startMCPOriginTestServer(t *testing.T, basePath string) *httptest.Server {
+// startMCPTestServer initializes an MCP test server mounted at basePath with optional remote storage manager wiring and registers cleanup.
+func startMCPTestServer(t *testing.T, basePath string, setRemoteManager bool, provider remotestorage.Provider) *httptest.Server {
 	t.Helper()
 	engine := coreinit.NewEngine(context.Background())
 	t.Cleanup(func() {
-		_ = engine.Terminate()
+		if err := engine.Terminate(); err != nil {
+			t.Errorf("engine.Terminate() failed: %v", err)
+		}
 	})
 	ctx := engine.Context()
 
@@ -562,6 +566,11 @@ func startMCPOriginTestServer(t *testing.T, basePath string) *httptest.Server {
 	workbenchMgr := workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024)
 	coreinit.Set(ctx, WorkbenchManagerKey, workbenchMgr)
 	coreinit.Set(ctx, UploadURLIssuerKey, uploadurl.NewIssuer("http://127.0.0.1:8080/api/v1/file-upload/", 1024, uploadurl.DefaultTTL))
+	if setRemoteManager {
+		manager := remotestorage.NewManager(provider, taskServer, indexMgr)
+		t.Cleanup(manager.Close)
+		coreinit.Set(ctx, RemoteStorageManagerKey, manager)
+	}
 
 	ginEngine := gin.New()
 	var router gin.IRouter = ginEngine.Group(basePath)
@@ -619,4 +628,138 @@ func (a testStreamAsset) Size() (int64, error) {
 func (a testStreamAsset) OpenRange(offset, length int64) (io.ReadCloser, error) {
 	end := min(offset+length, int64(len(a.data)))
 	return io.NopCloser(bytes.NewReader(a.data[offset:end])), nil
+}
+
+// TestMCPServerInitializer_RemoteStorage verifies MCPServerInitializer declares its dependency on RemoteStorageServiceInitializer and wires RemoteStorageManagerKey into khi://remote-storage and remote storage tools.
+func TestMCPServerInitializer_RemoteStorage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	if !slices.Contains(MCPServerInitializer.Dependencies, InitializerIDRemoteStorageService) {
+		t.Errorf("MCPServerInitializer.Dependencies = %v, want %q included", MCPServerInitializer.Dependencies, InitializerIDRemoteStorageService)
+	}
+
+	type remoteWiringOutcome struct {
+		HasListTool      bool
+		ResourceContains bool
+		ListIsError      bool
+		ListContains     bool
+	}
+
+	testCases := []struct {
+		name             string
+		setManagerKey    bool
+		provider         remotestorage.Provider
+		wantResourcePart string
+		wantListPart     string
+		want             remoteWiringOutcome
+	}{
+		// Reports DISABLED on khi://remote-storage and returns REMOTE_STORAGE_DISABLED when RemoteStorageManagerKey is absent.
+		{
+			name:             "absent RemoteStorageManagerKey reports disabled",
+			setManagerKey:    false,
+			wantResourcePart: "- Status: DISABLED",
+			wantListPart:     "Error: REMOTE_STORAGE_DISABLED",
+			want: remoteWiringOutcome{
+				HasListTool:      true,
+				ResourceContains: true,
+				ListIsError:      true,
+				ListContains:     true,
+			},
+		},
+		// Reports DISABLED when RemoteStorageManagerKey holds a manager with no configured provider.
+		{
+			name:             "disabled manager reports disabled",
+			setManagerKey:    true,
+			provider:         nil,
+			wantResourcePart: "- Status: DISABLED",
+			wantListPart:     "Error: REMOTE_STORAGE_DISABLED",
+			want: remoteWiringOutcome{
+				HasListTool:      true,
+				ResourceContains: true,
+				ListIsError:      true,
+				ListContains:     true,
+			},
+		},
+		// Reports ENABLED with provider metadata and serves list_remote_files when RemoteStorageManagerKey holds an enabled manager.
+		{
+			name:          "enabled manager exposes remote storage status and tools",
+			setManagerKey: true,
+			provider: &stubRemoteStorageProvider{
+				info: remotestorage.ProviderInfo{
+					DisplayName: "Shared Archive Store",
+					Capabilities: remotestorage.Capabilities{
+						CanList: true,
+					},
+				},
+			},
+			wantResourcePart: "- Provider: Shared Archive Store",
+			wantListPart:     "No folders or `.khi` files found.",
+			want: remoteWiringOutcome{
+				HasListTool:      true,
+				ResourceContains: true,
+				ListIsError:      false,
+				ListContains:     true,
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := startMCPTestServer(t, "", tc.setManagerKey, tc.provider)
+			clientCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			client := mcpsdk.NewClient(&mcpsdk.Implementation{
+				Name:    "test-client",
+				Version: "1.0.0",
+			}, nil)
+			session, err := client.Connect(clientCtx, &mcpsdk.StreamableClientTransport{
+				Endpoint: ts.URL + "/mcp",
+			}, nil)
+			if err != nil {
+				t.Fatalf("client.Connect() failed: %v", err)
+			}
+			defer session.Close()
+
+			tools, err := session.ListTools(clientCtx, nil)
+			if err != nil {
+				t.Fatalf("session.ListTools() failed: %v", err)
+			}
+			resourceRes, err := session.ReadResource(clientCtx, &mcpsdk.ReadResourceParams{
+				URI: "khi://remote-storage",
+			})
+			if err != nil {
+				t.Fatalf("session.ReadResource(khi://remote-storage) failed: %v", err)
+			}
+			if len(resourceRes.Contents) != 1 {
+				t.Fatalf("len(resourceRes.Contents) = %d, want 1", len(resourceRes.Contents))
+			}
+			listRes, err := session.CallTool(clientCtx, &mcpsdk.CallToolParams{
+				Name:      "list_remote_files",
+				Arguments: map[string]any{},
+			})
+			if err != nil {
+				t.Fatalf("session.CallTool(list_remote_files) failed: %v", err)
+			}
+			if len(listRes.Content) != 1 {
+				t.Fatalf("len(listRes.Content) = %d, want 1", len(listRes.Content))
+			}
+			listTextContent, ok := listRes.Content[0].(*mcpsdk.TextContent)
+			if !ok {
+				t.Fatalf("list_remote_files content type = %T, want *mcpsdk.TextContent", listRes.Content[0])
+			}
+
+			got := remoteWiringOutcome{
+				HasListTool: slices.ContainsFunc(tools.Tools, func(tool *mcpsdk.Tool) bool {
+					return tool.Name == "list_remote_files"
+				}),
+				ResourceContains: strings.Contains(resourceRes.Contents[0].Text, tc.wantResourcePart),
+				ListIsError:      listRes.IsError,
+				ListContains:     strings.Contains(listTextContent.Text, tc.wantListPart),
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("remote storage MCP wiring mismatch (-want +got):\n%s\nresource:\n%s\nlist:\n%s",
+					diff, resourceRes.Contents[0].Text, listTextContent.Text)
+			}
+		})
+	}
 }
