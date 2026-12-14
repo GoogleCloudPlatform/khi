@@ -124,21 +124,55 @@
       </g>
     }
 
-    @for (pin of sceneVm.excerptPins; track pin.id) {
-      @if (pin.isDisplaced) {
+    @for (marker of sceneVm.markers; track marker.id) {
+      @if (marker.hasTargetDot && marker.reticleRadiusPx > 0) {
         <g
-          class="excerpt-anchor-vector"
-          [style.--palette-main]="pin.colors.main"
+          class="marker-reticle-vector"
+          [class.is-hovered]="hoveredBadge() === marker.badge"
+          [style.--palette-main]="marker.colors.main"
         >
-          <path class="excerpt-anchor-stem" [attr.d]="pin.anchorStemPath" />
           <circle
-            class="excerpt-anchor-dot"
-            [attr.cx]="pin.anchorX"
-            [attr.cy]="pin.anchorY"
-            r="3"
+            class="target-reticle-halo"
+            [attr.cx]="marker.stemX"
+            [attr.cy]="marker.dotY"
+            [attr.r]="marker.reticleRadiusPx"
+          />
+          <circle
+            class="marker-target-dot"
+            [attr.cx]="marker.stemX"
+            [attr.cy]="marker.dotY"
+            [attr.r]="marker.reticleRadiusPx"
           />
         </g>
       }
+    }
+
+    @for (pin of sceneVm.excerptPins; track pin.id) {
+      <g
+        class="excerpt-anchor-vector"
+        [class.is-hovered]="hoveredBadge() === pin.badge"
+        [style.--palette-main]="pin.colors.main"
+      >
+        @if (pin.isDisplaced && pin.anchorStemPath) {
+          <path
+            class="excerpt-anchor-stem-halo"
+            [attr.d]="pin.anchorStemPath"
+          />
+          <path class="excerpt-anchor-stem" [attr.d]="pin.anchorStemPath" />
+        }
+        <circle
+          class="target-reticle-halo"
+          [attr.cx]="pin.anchorX"
+          [attr.cy]="pin.anchorY"
+          [attr.r]="pin.reticleRadiusPx"
+        />
+        <circle
+          class="excerpt-anchor-reticle"
+          [attr.cx]="pin.anchorX"
+          [attr.cy]="pin.anchorY"
+          [attr.r]="pin.reticleRadiusPx"
+        />
+      </g>
     }
   </svg>
 
@@ -186,15 +220,6 @@
       [style.left.px]="marker.stemX"
       [style.top.px]="marker.stemTopPx"
     ></div>
-
-    @if (marker.hasTargetDot) {
-      <div
-        class="marker-target-dot"
-        [style.--palette-main]="marker.colors.main"
-        [style.left.px]="marker.stemX"
-        [style.top.px]="marker.dotY"
-      ></div>
-    }
 
     <div
       class="marker-pill"
@@ -254,7 +279,7 @@
       [class.is-hovered]="hoveredBadge() === pin.badge"
       [style.--palette-main]="pin.colors.main"
       [style.height.px]="pin.stemHeightPx"
-      [style.left.px]="pin.pinX"
+      [style.left.px]="pin.anchorX"
       [style.top.px]="pin.stemTopPx"
     ></div>
 
