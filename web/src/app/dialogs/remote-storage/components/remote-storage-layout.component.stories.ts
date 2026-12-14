@@ -94,7 +94,7 @@ export const OpenMode: Story = {
   args: {
     mode: RemoteStorageDialogMode.Open,
     displayName: 'Remote Archive',
-    description: 'Browse shared .khi inspection archives.',
+    providerIcon: 'assets/icons/google_drive.svg',
     supportsFolders: true,
     breadcrumbs: SAMPLE_BREADCRUMBS,
     currentFolderName: '2026-12',
@@ -109,7 +109,6 @@ export const SaveWithConflictAndParameters: Story = {
   args: {
     mode: RemoteStorageDialogMode.Save,
     displayName: 'Object Storage',
-    description: 'Save inspection archives to a configured remote bucket.',
     supportsFolders: true,
     parameterFields: [
       {

@@ -913,7 +913,6 @@ describe('RemoteStorageSmartComponent', () => {
         lateListResolve = resolve;
       }),
     );
-    layout.searchSubmit.emit();
     const abortSpy = spyOn(
       AbortController.prototype,
       'abort',
@@ -922,6 +921,7 @@ describe('RemoteStorageSmartComponent', () => {
     fixture.detectChanges();
     mockClient.saveInspection.and.returnValue(new Promise(() => undefined));
     layout.confirmPrimaryAction.emit();
+    layout.searchSubmit.emit();
     fixture.destroy();
     fixture.componentInstance.ngOnDestroy();
     lateListResolve({
