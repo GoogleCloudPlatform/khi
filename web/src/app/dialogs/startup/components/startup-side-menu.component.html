@@ -45,14 +45,18 @@
     </div>
 
     <div class="action-item">
-      <button mat-stroked-button (click)="openKhiFile.emit()">
-        Open .khi file
+      <button
+        mat-stroked-button
+        class="open-file-button"
+        (click)="openKhiFile.emit()"
+      >
         <mat-icon>folder</mat-icon>
+        Open from local file
       </button>
       @if (remoteStorageImportDisplayName(); as remoteName) {
         <button
           mat-stroked-button
-          class="open-remote-storage-button"
+          class="open-file-button open-remote-storage-button"
           (click)="openFromRemoteStorage.emit()"
         >
           <khi-provider-action-icon
@@ -65,7 +69,7 @@
           Open from {{ remoteName }}
         </button>
       }
-      <p class="description">Import a previously exported inspection file.</p>
+      <p class="description">Import a previously exported .khi file.</p>
     </div>
   </div>
 

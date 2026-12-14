@@ -81,15 +81,16 @@ describe('StartupSideMenuComponent', () => {
     expect(emitSpy).toHaveBeenCalled();
   });
 
+  // Verifies clicking the local file button emits openKhiFile.
   it('should emit openKhiFile when Open .khi file button is clicked', () => {
     const emitSpy = spyOn(component.openKhiFile, 'emit');
 
-    // Find the button with text "Open .khi file"
+    // Find the button with text "Open from local file"
     const buttons = fixture.debugElement.queryAll(
       By.css('button[mat-stroked-button]'),
     );
     const btn = buttons.find((b) =>
-      b.nativeElement.textContent.includes('Open .khi file'),
+      b.nativeElement.textContent.includes('Open from local file'),
     );
 
     expect(btn).toBeTruthy();

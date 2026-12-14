@@ -347,7 +347,7 @@ export function openStartupDialog(
 ) {
   return dialog.open(StartupDialogSmartComponent, {
     maxWidth: '100vw',
-    minWidth: '900px',
+    minWidth: '960px',
     maxHeight: '600px',
     panelClass: 'startup-modalbox',
     ...config,

@@ -54,7 +54,7 @@ export class StartupSideMenuComponent {
   /** Emitted when the user clicks the 'New Investigation' button. */
   public readonly newInvestigation = output<void>();
 
-  /** Emitted when the user clicks the 'Open .khi file' button. */
+  /** Emitted when the user clicks the 'Open from local file' button. */
   public readonly openKhiFile = output<void>();
 
   /** Emitted when the user clicks the 'Open from <displayName>' button. */

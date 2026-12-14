@@ -19,6 +19,7 @@ import { create } from '@bufbuild/protobuf';
 import {
   StartupDialogSmartComponent,
   STARTUP_TIME_REFRESH_OBSERVABLE,
+  openStartupDialog,
 } from './startup-smart.component';
 import { StartupDialogLayoutComponent } from 'src/app/dialogs/startup/components/startup-dialog-layout.component';
 import { computed, signal } from '@angular/core';
@@ -537,5 +538,18 @@ describe('StartupDialogComponent', () => {
         },
       }),
     );
+  });
+
+  // Verifies openStartupDialog configures default sizing wide enough for sidebar and inspection cards.
+  it('opens StartupDialogSmartComponent with 960px minimum width and forwards config overrides', () => {
+    openStartupDialog(dialogSpy, { disableClose: true });
+
+    expect(dialogSpy.open).toHaveBeenCalledWith(StartupDialogSmartComponent, {
+      maxWidth: '100vw',
+      minWidth: '960px',
+      maxHeight: '600px',
+      panelClass: 'startup-modalbox',
+      disableClose: true,
+    });
   });
 });
