@@ -1485,6 +1485,11 @@ describe('McpTimelineRenderSmartComponent', () => {
       [],
       [
         {
+          timestampNs: 1_050_000_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+        {
           timestampNs: 1_051_500_000_000n,
           logType: eventLogType,
           severity: errorSeverity,
@@ -1552,13 +1557,19 @@ describe('McpTimelineRenderSmartComponent', () => {
     });
     fixture.detectChanges();
 
-    const pin = component['sceneViewModel']().excerptPins[0];
+    const scene = component['sceneViewModel']();
+    const pin = scene.excerptPins[0];
     expect(pin.isDisplaced).toBeTrue();
-    // Upper-right (NE) overlaps the four upper-row diamonds; the flag must move out of that quadrant.
-    const stayedInCrowdedNE =
-      pin.pinX > pin.anchorX &&
+    // Verifies pixelsPerMs (= pixelsPerNs * 1e6) projects the 50s offset into the chart interior rather than collapsing onto chartLeftPx.
+    expect(pin.anchorX).toBeCloseTo(
+      scene.chartLeftPx + (50_000 / 128_000) * scene.chartViewportWidthPx,
+      0,
+    );
+    // Upper (N) and upper-right (NE) overlap the five upper-row diamonds; the flag must move out of those slots.
+    const stayedInCrowdedUpperOrNE =
+      pin.pinX >= pin.anchorX - 5 &&
       pin.pinX - pin.anchorX < 50 &&
       pin.pinY < pin.anchorY;
-    expect(stayedInCrowdedNE).toBeFalse();
+    expect(stayedInCrowdedUpperOrNE).toBeFalse();
   });
 });

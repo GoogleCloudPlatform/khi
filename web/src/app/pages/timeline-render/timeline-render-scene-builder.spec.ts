@@ -2850,25 +2850,341 @@ describe('Iteration 3 visual clarity layout', () => {
     }
   });
 
-  // Verifies extractVisibleRowEventTimesMs filters events to the viewport window and deduplicates densely packed timestamps.
+  // Verifies extractVisibleRowEventTimesMs enforces viewport bounds, pixel bucket deduplication, and empty/non-bigint guards.
   it('extracts pixel-deduplicated visible event timestamps per row', () => {
     const timeline = {
       id: 7,
       lookupEventsInRangeNs: () => [
         { timestamp: 1_000_000_000_000n },
-        { timestamp: 1_000_050_000_000n }, // 0.5px away at 0.01 px/ms -> deduplicated.
-        { timestamp: 1_001_000_000_000n }, // 10px away -> retained.
+        { timestamp: 1_000_299_000_000n }, // 2.99px away (< 3px bucket) -> deduplicated.
+        { timestamp: 1_000_300_000_000n }, // Exactly 3px away (== minStepMs) -> retained.
         { timestamp: undefined }, // Mock without timestamp -> skipped safely.
       ],
     } as unknown as ReadonlyDomainElement<Timeline>;
+    const invalidOnlyTimeline = {
+      id: 8,
+      lookupEventsInRangeNs: () => [{ timestamp: undefined }],
+    } as unknown as ReadonlyDomainElement<Timeline>;
 
     const map = extractVisibleRowEventTimesMs(
-      [timeline],
+      [timeline, invalidOnlyTimeline],
       1_000_000_000_000n,
       1_010_000_000_000n,
       0.01 / 1_000_000,
     );
-    expect(map.get(7)).toEqual([1_000_000, 1_001_000]);
+    expect(Array.from(map.entries())).toEqual([[7, [1_000_000, 1_000_300]]]);
+
+    // Empty timeline list or zero-length range returns an empty map immediately.
+    expect(
+      extractVisibleRowEventTimesMs(
+        [],
+        1_000_000_000_000n,
+        1_010_000_000_000n,
+        0.01 / 1_000_000,
+      ).size,
+    ).toBe(0);
+    expect(
+      extractVisibleRowEventTimesMs(
+        [timeline],
+        1_000_000_000_000n,
+        1_000_000_000_000n,
+        0.01 / 1_000_000,
+      ).size,
+    ).toBe(0);
+
+    // Zero or non-finite pixelsPerNs disables deduplication (minStepMs = 0) so every valid timestamp is kept.
+    expect(
+      extractVisibleRowEventTimesMs(
+        [timeline],
+        1_000_000_000_000n,
+        1_010_000_000_000n,
+        0,
+      ).get(7),
+    ).toEqual([1_000_000, 1_000_299, 1_000_300]);
+    expect(
+      extractVisibleRowEventTimesMs(
+        [timeline],
+        1_000_000_000_000n,
+        1_010_000_000_000n,
+        Number.NaN,
+      ).get(7),
+    ).toEqual([1_000_000, 1_000_299, 1_000_300]);
+  });
+
+  // Verifies excerpt flag placement avoids marker reticles, vertical stems, and span chips, clamps to chart bounds, and skips unknown/empty event rows.
+  it('routes excerpt flags clear of marker reticles, vertical stems, span chips, and chart edges while ignoring missing event rows', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [
+        { id: 10, heightPx: 25 },
+        { id: 20, heightPx: 25 },
+        { id: 30, heightPx: 25 },
+      ],
+      measureText: fixedMeasurer,
+      rowEventTimesMs: new Map<number, readonly number[]>([
+        [999, [1_040_000]],
+        [30, []],
+      ]),
+      overlay: {
+        markers: [
+          {
+            id: 'm-pin',
+            badge: '1',
+            label: 'Upper pin',
+            style: TimelineMarkerStyle.PIN,
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timeLabel: '00:17:20',
+            timelineId: 10,
+          },
+          {
+            id: 'm-ref',
+            badge: 'REF',
+            label: 'Reference stem',
+            style: TimelineMarkerStyle.REFERENCE,
+            paletteId: 'default-reference',
+            timeMs: 1_037_000,
+            timeLabel: '00:17:17',
+          },
+        ],
+        spans: [
+          {
+            id: 'sp-lower',
+            label: 'Lower span chip',
+            startTimeMs: 1_040_000,
+            endTimeMs: 1_070_000,
+            durationLabel: '30s',
+            timelineIds: [30],
+            pattern: TimelineSpanPattern.SOLID,
+            labelPlacement: TimelineSpanLabelPlacement.INSIDE,
+            paletteId: 'default',
+          },
+        ],
+        excerpts: [
+          {
+            id: 'ex-center',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timeLabel: '00:17:20',
+            timelineId: 20,
+            resourcePath: 'pod · api-0',
+            title: 'Center log',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'A' }],
+          },
+          {
+            id: 'ex-top-left',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_000_000,
+            timeLabel: '00:16:40',
+            timelineId: 10,
+            resourcePath: 'pod · api-0',
+            title: 'Top-left log',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'B' }],
+          },
+          {
+            id: 'ex-bottom-right',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E3',
+            paletteId: 'default',
+            timeMs: 1_120_000,
+            timeLabel: '00:18:40',
+            timelineId: 30,
+            resourcePath: 'pod · api-0',
+            title: 'Bottom-right log',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'C' }],
+          },
+        ],
+      },
+    });
+
+    const centerPin = vm.excerptPins.find((p) => p.id === 'ex-center')!;
+    const pinMarker = vm.markers.find((m) => m.id === 'm-pin')!;
+    const refMarker = vm.markers.find((m) => m.id === 'm-ref')!;
+    const lowerSpan = vm.spans[0];
+    const chartTopPx = vm.topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
+    const timelineStageBottomPx = chartTopPx + 75;
+
+    // Center excerpt flag must stay clear of the upper pin reticle and the reference marker drop stem.
+    const overlapsPinReticle =
+      Math.min(
+        centerPin.pinX + centerPin.badgeWidthPx / 2,
+        pinMarker.stemX + pinMarker.reticleRadiusPx,
+      ) >
+        Math.max(
+          centerPin.pinX - centerPin.badgeWidthPx / 2,
+          pinMarker.stemX - pinMarker.reticleRadiusPx,
+        ) &&
+      Math.min(
+        centerPin.pinY + centerPin.badgeHeightPx / 2,
+        pinMarker.dotY + pinMarker.reticleRadiusPx,
+      ) >
+        Math.max(
+          centerPin.pinY - centerPin.badgeHeightPx / 2,
+          pinMarker.dotY - pinMarker.reticleRadiusPx,
+        );
+    expect(overlapsPinReticle).toBeFalse();
+
+    const crossesRefStem =
+      refMarker.stemX >= centerPin.pinX - centerPin.badgeWidthPx / 2 &&
+      refMarker.stemX <= centerPin.pinX + centerPin.badgeWidthPx / 2 &&
+      refMarker.stemTopPx + refMarker.stemHeightPx >=
+        centerPin.pinY - centerPin.badgeHeightPx / 2 &&
+      refMarker.stemTopPx <= centerPin.pinY + centerPin.badgeHeightPx / 2;
+    expect(crossesRefStem).toBeFalse();
+
+    const overlapsSpanChip =
+      Math.min(
+        centerPin.pinX + centerPin.badgeWidthPx / 2,
+        lowerSpan.chipStageLeftPx + 80,
+      ) >
+        Math.max(
+          centerPin.pinX - centerPin.badgeWidthPx / 2,
+          lowerSpan.chipStageLeftPx,
+        ) &&
+      Math.min(
+        centerPin.pinY + centerPin.badgeHeightPx / 2,
+        lowerSpan.chipStageTopPx + 18,
+      ) >
+        Math.max(
+          centerPin.pinY - centerPin.badgeHeightPx / 2,
+          lowerSpan.chipStageTopPx,
+        );
+    expect(overlapsSpanChip).toBeFalse();
+
+    // Every flag badge must remain clamped inside the timeline chart viewport and point its leader away from the anchor.
+    for (const pin of vm.excerptPins) {
+      expect(pin.pinX - pin.badgeWidthPx / 2).toBeGreaterThanOrEqual(
+        vm.chartLeftPx + 4 - 0.1,
+      );
+      expect(pin.pinX + pin.badgeWidthPx / 2).toBeLessThanOrEqual(
+        vm.timelineStageWidthPx - 4 + 0.1,
+      );
+      expect(pin.pinY - pin.badgeHeightPx / 2).toBeGreaterThanOrEqual(
+        chartTopPx + 2 - 0.1,
+      );
+      expect(pin.pinY + pin.badgeHeightPx / 2).toBeLessThanOrEqual(
+        timelineStageBottomPx - 2 + 0.1,
+      );
+      const [, sxStr, syStr] = /^M ([\d.]+) ([\d.]+) L /.exec(
+        pin.anchorStemPath,
+      )!;
+      const startDot =
+        (Number(sxStr) - pin.anchorX) * (pin.pinX - pin.anchorX) +
+        (Number(syStr) - pin.anchorY) * (pin.pinY - pin.anchorY);
+      expect(startDot).toBeGreaterThan(0);
+    }
+  });
+
+  // Verifies excerpt drop stems deflect lower span chips, excerpt flags/reticles deflect callouts, and missing-row excerpts use fallback anchor geometry.
+  it('registers excerpt drop stems, flag badges, reticles, and missing-row fallbacks for span and callout avoidance', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [
+        { id: 10, heightPx: 30 },
+        { id: 20, heightPx: 40 },
+        { id: 30, heightPx: 40 },
+      ],
+      measureText: fixedMeasurer,
+      overlay: {
+        spans: [
+          {
+            id: 'sp-cross',
+            label: 'Crossed span',
+            startTimeMs: 1_039_000,
+            endTimeMs: 1_080_000,
+            durationLabel: '41s',
+            timelineIds: [20, 30],
+            pattern: TimelineSpanPattern.SOLID,
+            labelPlacement: TimelineSpanLabelPlacement.INSIDE,
+            paletteId: 'default',
+          },
+        ],
+        excerpts: [
+          {
+            id: 'ex-upper',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timeLabel: '00:17:20',
+            timelineId: 10,
+            resourcePath: 'pod · api-0',
+            title: 'Upper log',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'A' }],
+          },
+          {
+            id: 'ex-missing-row',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_070_000,
+            timeLabel: '00:17:50',
+            timelineId: 999,
+            resourcePath: 'pod · ghost',
+            title: 'Missing row log',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'B' }],
+          },
+        ],
+        callouts: [
+          {
+            id: 'co-near-flag',
+            label: 'Near excerpt flag',
+            placement: TimelineCalloutPlacement.AUTO,
+            paletteId: 'default',
+            timeMs: 1_040_000,
+            timelineId: 10,
+          },
+        ],
+      },
+    });
+
+    const upperPin = vm.excerptPins.find((p) => p.id === 'ex-upper')!;
+    const missingRowPin = vm.excerptPins.find(
+      (p) => p.id === 'ex-missing-row',
+    )!;
+    const crossedSpan = vm.spans[0];
+    const callout = vm.callouts[0];
+
+    // Upper excerpt's vertical drop stem at x=anchorX sits near the left edge of the lower span and pushes its header chip right.
+    expect(crossedSpan.chipStageLeftPx).toBeGreaterThan(upperPin.anchorX);
+
+    // Callout box anchored at the same point must avoid overlapping the excerpt flag badge.
+    const overlapsFlag =
+      Math.min(
+        callout.cardLeftPx + callout.cardWidthPx,
+        upperPin.pinX + upperPin.badgeWidthPx / 2,
+      ) >
+        Math.max(
+          callout.cardLeftPx,
+          upperPin.pinX - upperPin.badgeWidthPx / 2,
+        ) &&
+      Math.min(
+        callout.cardTopPx + callout.cardHeightPx,
+        upperPin.pinY + upperPin.badgeHeightPx / 2,
+      ) >
+        Math.max(callout.cardTopPx, upperPin.pinY - upperPin.badgeHeightPx / 2);
+    expect(overlapsFlag).toBeFalse();
+
+    // Missing-row excerpt falls back to chartTop + 20 and BASE_ROW_HEIGHT reticle sizing.
+    expect(missingRowPin.anchorY).toBe(
+      vm.topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX + 20,
+    );
+    expect(missingRowPin.reticleRadiusPx).toBe(
+      resolveTargetReticleRadiusPx(BASE_ROW_HEIGHT),
+    );
   });
 
   it('uses measureText in packMarkerLanes and allows wide marker pills without premature truncation when lane space exists', () => {

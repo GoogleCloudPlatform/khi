@@ -248,13 +248,9 @@ export function extractVisibleRowEventTimesMs(
   if (timelines.length === 0 || viewEndTimeNs <= viewStartTimeNs) {
     return result;
   }
-  const safePixelsPerMs =
-    Number.isFinite(pixelsPerNs) && pixelsPerNs > 0
-      ? pixelsPerNs * 1_000_000
-      : 0;
   const minStepMs =
-    safePixelsPerMs > 0
-      ? Math.max(0.001, EVENT_OBSTACLE_BUCKET_PX / safePixelsPerMs)
+    Number.isFinite(pixelsPerNs) && pixelsPerNs > 0
+      ? Math.max(0.001, EVENT_OBSTACLE_BUCKET_PX / (pixelsPerNs * 1_000_000))
       : 0;
 
   for (const timeline of timelines) {
@@ -508,17 +504,19 @@ export function buildMarkerViewModels(
       item.marker.timelineId !== undefined
         ? rowBoundsById.get(item.marker.timelineId)
         : undefined;
-    const hasTargetDot =
-      item.marker.style === TimelineMarkerStyle.PIN && targetRow !== undefined;
-    const reticleRadiusPx =
-      hasTargetDot && targetRow
-        ? resolveTargetReticleRadiusPx(targetRow.heightPx)
-        : 0;
+    const pinnedTargetRow =
+      item.marker.style === TimelineMarkerStyle.PIN ? targetRow : undefined;
+    const hasTargetDot = pinnedTargetRow !== undefined;
+    const reticleRadiusPx = pinnedTargetRow
+      ? resolveTargetReticleRadiusPx(pinnedTargetRow.heightPx)
+      : 0;
     // Terminate the drop stem at the reticle rim so the guide line never crosses over the anchored log diamond.
-    const stemEndPx =
-      hasTargetDot && targetRow
-        ? Math.max(stemTopPx, roundTenth(targetRow.centerPx - reticleRadiusPx))
-        : stageHeightPx;
+    const stemEndPx = pinnedTargetRow
+      ? Math.max(
+          stemTopPx,
+          roundTenth(pinnedTargetRow.centerPx - reticleRadiusPx),
+        )
+      : stageHeightPx;
     const fallbackColors =
       item.marker.style === TimelineMarkerStyle.REFERENCE ||
       item.marker.paletteId === DEFAULT_REFERENCE_PALETTE_COLORS.id
@@ -542,7 +540,7 @@ export function buildMarkerViewModels(
       stemTopPx,
       stemHeightPx: Math.max(0, roundTenth(stemEndPx - stemTopPx)),
       hasTargetDot,
-      dotY: hasTargetDot && targetRow ? targetRow.centerPx : stemEndPx,
+      dotY: pinnedTargetRow ? pinnedTargetRow.centerPx : stemEndPx,
       reticleRadiusPx,
       jumpTarget: buildJumpTarget(
         item.marker.timelineId,
@@ -1344,7 +1342,7 @@ function collectMarkerReticleObstacleRects(
 ): OverlayRect[] {
   const rects: OverlayRect[] = [];
   for (const marker of markers) {
-    if (!marker.hasTargetDot || marker.reticleRadiusPx <= 0) {
+    if (!marker.hasTargetDot) {
       continue;
     }
     rects.push(
@@ -2287,14 +2285,9 @@ function resolveExcerptPinPositions(
       EXCERPT_PIN_HEIGHT_PX,
     );
 
-    let bestX = clampNumber(entry.anchorX, minCenterX, maxCenterX);
-    let bestY = clampNumber(entry.anchorY, minCenterY, maxCenterY);
-    let bestRect: OverlayRect = {
-      left: bestX - halfW,
-      top: bestY - halfH,
-      right: bestX + halfW,
-      bottom: bestY + halfH,
-    };
+    let bestX = 0;
+    let bestY = 0;
+    let bestRect: OverlayRect = { left: 0, top: 0, right: 0, bottom: 0 };
     let bestScore = Number.POSITIVE_INFINITY;
 
     for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
@@ -2358,9 +2351,6 @@ function buildExcerptLeaderPath(
   const dx = pinX - anchorX;
   const dy = pinY - anchorY;
   const dist = Math.hypot(dx, dy);
-  if (dist <= 0.5) {
-    return '';
-  }
   const rimOffset = Math.min(reticleRadiusPx, dist);
   const startX = roundTenth(anchorX + (dx / dist) * rimOffset);
   const startY = roundTenth(anchorY + (dy / dist) * rimOffset);
