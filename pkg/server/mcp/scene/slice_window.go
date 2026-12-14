@@ -28,10 +28,6 @@ import (
 const (
 	// MaxExcerptContextLines caps before and after context lines per match window.
 	MaxExcerptContextLines = 5
-	// DefaultExcerptMaxMatches is the default number of occurrences sliced per window.
-	DefaultExcerptMaxMatches = 2
-	// MaxExcerptMaxMatches caps occurrences sliced per window.
-	MaxExcerptMaxMatches = 4
 )
 
 // sliceLineRole classifies why a YAML or diff line is retained in an excerpt.
@@ -84,12 +80,11 @@ type lineInterval struct {
 }
 
 type compiledWindow struct {
-	index      int
-	path       *compiledJSONPath
-	query      string
-	before     int
-	after      int
-	maxMatches int
+	index  int
+	path   *compiledJSONPath
+	query  string
+	before int
+	after  int
 }
 
 // Error formats the invalid slice window error message.
@@ -141,19 +136,13 @@ func compileSliceWindows(windows []SliceWindow) ([]compiledWindow, error) {
 		}
 		before := clampInt(w.BeforeLines, 0, MaxExcerptContextLines)
 		after := clampInt(w.AfterLines, 0, MaxExcerptContextLines)
-		maxMatches := w.MaxMatches
-		if maxMatches <= 0 {
-			maxMatches = DefaultExcerptMaxMatches
-		}
-		maxMatches = min(maxMatches, MaxExcerptMaxMatches)
 
 		out[i] = compiledWindow{
-			index:      i,
-			path:       compiledPath,
-			query:      w.Query,
-			before:     before,
-			after:      after,
-			maxMatches: maxMatches,
+			index:  i,
+			path:   compiledPath,
+			query:  w.Query,
+			before: before,
+			after:  after,
 		}
 	}
 	return out, nil

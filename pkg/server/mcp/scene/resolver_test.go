@@ -469,6 +469,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				TimeLabel:    "09:24:00Z",
 				TimelineID:   fx.nodeTimelineID,
 				ResourcePath: "node · gke-node-1",
+				Principal:    "kubelet",
 				Title:        "Patch · Resource exists",
 				Subtitle:     "+2 / -2 · 7 diff lines",
 				Lines: []ExcerptLine{
@@ -928,29 +929,14 @@ func TestValidateAnnotationCounts(t *testing.T) {
 			ann:     &Annotations{Spans: make([]SpanAnnotation, maxSceneSpans+1)},
 			wantErr: "`annotations.spans` exceeds maximum of 6 items (got 7).",
 		},
+		// Accepts arbitrary combined excerpt counts across diff, manifest, and log cards without an excerpt cap.
 		{
-			name: "rejects combined excerpts over cap",
+			name: "accepts arbitrary combined excerpt counts without a 6-card cap",
 			ann: &Annotations{
-				DiffExcerpts:     make([]DiffExcerpt, 2),
+				DiffExcerpts:     make([]DiffExcerpt, 4),
 				ManifestExcerpts: make([]ManifestExcerpt, 3),
-				LogExcerpts:      make([]LogExcerpt, 2),
+				LogExcerpts:      make([]LogExcerpt, 3),
 			},
-			wantErr: "Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of 6 cards (got 7).",
-		},
-		{
-			name:    "rejects diffExcerpts alone over cap",
-			ann:     &Annotations{DiffExcerpts: make([]DiffExcerpt, maxSceneExcerpts+1)},
-			wantErr: "Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of 6 cards (got 7).",
-		},
-		{
-			name:    "rejects manifestExcerpts alone over cap",
-			ann:     &Annotations{ManifestExcerpts: make([]ManifestExcerpt, maxSceneExcerpts+1)},
-			wantErr: "Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of 6 cards (got 7).",
-		},
-		{
-			name:    "rejects logExcerpts alone over cap",
-			ann:     &Annotations{LogExcerpts: make([]LogExcerpt, maxSceneExcerpts+1)},
-			wantErr: "Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of 6 cards (got 7).",
 		},
 		{
 			name:    "rejects connectors over cap",

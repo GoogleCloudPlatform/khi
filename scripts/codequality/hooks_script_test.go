@@ -68,8 +68,8 @@ func TestHookScripts(t *testing.T) {
 			name:         "pre-commit runs only markdown targets for markdown-only jj changes",
 			scriptName:   "pre-commit.sh",
 			vcs:          "jj",
-			diffLines:    []string{".agents/skills/pr_quality_ci/SKILL.md"},
-			presentFiles: []string{".agents/skills/pr_quality_ci/SKILL.md"},
+			diffLines:    []string{".agents/skills/github_workflow/SKILL.md"},
+			presentFiles: []string{".agents/skills/github_workflow/SKILL.md"},
 			wantCalls: []string{
 				"format-md",
 				"qa-fast-must",

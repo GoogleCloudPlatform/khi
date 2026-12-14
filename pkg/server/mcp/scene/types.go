@@ -172,11 +172,11 @@ type Annotations struct {
 	// DimUnlistedRows dims background rows outside RowHighlights when true.
 	DimUnlistedRows *bool `json:"dimUnlistedRows,omitempty" jsonschema:"Softly dims background rows outside rowHighlights when true."`
 	// DiffExcerpts defines resource YAML diff cards in the bottom evidence deck.
-	DiffExcerpts []DiffExcerpt `json:"diffExcerpts,omitempty" jsonschema:"Resource YAML diff cards anchored to a revision and rendered in the bottom evidence deck (max 6 total excerpts)."`
+	DiffExcerpts []DiffExcerpt `json:"diffExcerpts,omitempty" jsonschema:"Resource YAML diff cards anchored to a revision and rendered in the bottom evidence deck."`
 	// ManifestExcerpts defines static or point-in-time resource YAML manifest cards in the bottom evidence deck.
-	ManifestExcerpts []ManifestExcerpt `json:"manifestExcerpts,omitempty" jsonschema:"Resource YAML manifest cards anchored to a revisionIndex or point-in-time timestamp and rendered in the bottom evidence deck (max 6 total excerpts)."`
+	ManifestExcerpts []ManifestExcerpt `json:"manifestExcerpts,omitempty" jsonschema:"Resource YAML manifest cards anchored to a revisionIndex or point-in-time timestamp and rendered in the bottom evidence deck."`
 	// LogExcerpts defines structured log excerpt cards in the bottom evidence deck.
-	LogExcerpts []LogExcerpt `json:"logExcerpts,omitempty" jsonschema:"Structured log excerpt cards anchored to a logId and rendered in the bottom evidence deck (max 6 total excerpts)."`
+	LogExcerpts []LogExcerpt `json:"logExcerpts,omitempty" jsonschema:"Structured log excerpt cards anchored to a logId and rendered in the bottom evidence deck."`
 	// Connectors defines directed causal arrows or duration calipers between two anchors.
 	Connectors []ConnectorAnnotation `json:"connectors,omitempty" jsonschema:"Directed causal arrows across rows or horizontal delta-time calipers between two anchors (max 8)."`
 	// Callouts defines compact inline callout cards pinned to row events or revisions.
@@ -193,8 +193,6 @@ type SliceWindow struct {
 	BeforeLines int `json:"beforeLines,omitempty" jsonschema:"Number of context lines to retain before each query match (0..5). Applies when query is set."`
 	// AfterLines is the number of context lines retained after each query match.
 	AfterLines int `json:"afterLines,omitempty" jsonschema:"Number of context lines to retain after each query match (0..5). Applies when query is set."`
-	// MaxMatches caps the number of query occurrences sliced within the target log.
-	MaxMatches int `json:"maxMatches,omitempty" jsonschema:"Maximum occurrences of query to slice within the target log (default 2, max 4). Applies when query is set."`
 }
 
 // RevisionRef identifies a resource revision transition by timeline ID and 0-based revision index.
@@ -449,6 +447,8 @@ type ResolvedMarker struct {
 	TimelineID uint32 `json:"timelineId,omitempty"`
 	// ResourcePath is the compacted resource path of TimelineID, if any.
 	ResourcePath string `json:"resourcePath,omitempty"`
+	// Principal is the acting Kubernetes principal for revision-anchored markers, if any.
+	Principal string `json:"principal,omitempty"`
 	// LogID is the anchored log ID, if any.
 	LogID uint32 `json:"logId,omitempty"`
 	// InsertID is the Cloud Logging insertId of the anchored log, if any.
@@ -511,6 +511,8 @@ type ResolvedExcerptCard struct {
 	TimelineID uint32 `json:"timelineId"`
 	// ResourcePath is the compacted resource path displayed in the card header.
 	ResourcePath string `json:"resourcePath"`
+	// Principal is the acting Kubernetes principal for revision-backed diff and manifest cards, if any.
+	Principal string `json:"principal,omitempty"`
 	// Title is the primary header title of the excerpt card.
 	Title string `json:"title"`
 	// Subtitle summarizes line or diff change counts for the excerpt card.

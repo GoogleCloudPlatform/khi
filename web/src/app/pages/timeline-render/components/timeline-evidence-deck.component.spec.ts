@@ -473,4 +473,263 @@ describe('TimelineEvidenceDeckComponent', () => {
     expect(diffLineFlags).toEqual([true, true, false]);
     expect(logLineFlags).toEqual([true, false]);
   });
+
+  // Renders shortened principal badges on diff and manifest cards with the User modifier class and omits the row on log cards.
+  it('renders formatted principal rows on diff and manifest cards and omits them when absent', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 420,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-diff-node',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'node · gke-node-1',
+            principal: 'system:node:gke-node-1',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            lines: [
+              { kind: TimelineExcerptLineKind.ADDED, text: 'ready: true' },
+            ],
+          },
+          {
+            id: 'ex-manifest-user',
+            kind: TimelineExcerptKind.MANIFEST,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_015_000,
+            timeLabel: '00:16:55',
+            timelineId: 10,
+            resourcePath: 'deployment · prod/checkout',
+            principal: 'alice@example.com',
+            title: 'Manifest · Resource exists',
+            subtitle: '12 lines',
+            lines: [
+              { kind: TimelineExcerptLineKind.CONTEXT, text: 'replicas: 3' },
+            ],
+          },
+          {
+            id: 'ex-log-none',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E3',
+            paletteId: 'default',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 10,
+            resourcePath: 'pod · prod/checkout-0',
+            title: 'k8s-event · Warning',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'OOM' }],
+          },
+        ],
+      },
+    });
+
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', vm.stageWidthPx);
+    fixture.detectChanges();
+
+    const cards = fixture.debugElement.queryAll(By.css('.evidence-card'));
+    const nodeRow = cards[0].query(By.css('.header-principal-row'));
+    const userRow = cards[1].query(By.css('.header-principal-row'));
+    const logRow = cards[2].query(By.css('.header-principal-row'));
+
+    expect(nodeRow).not.toBeNull();
+    expect((nodeRow!.nativeElement as HTMLElement).title).toBe(
+      'system:node:gke-node-1',
+    );
+    expect(
+      (
+        nodeRow!.query(By.css('.principal-type')).nativeElement as HTMLElement
+      ).textContent?.trim(),
+    ).toBe('Node');
+    expect(
+      (
+        nodeRow!.query(By.css('.principal-type')).nativeElement as HTMLElement
+      ).classList.contains('is-user'),
+    ).toBeFalse();
+    expect(
+      (
+        nodeRow!.query(By.css('.principal-name')).nativeElement as HTMLElement
+      ).textContent?.trim(),
+    ).toBe('gke-node-1');
+
+    expect(userRow).not.toBeNull();
+    expect((userRow!.nativeElement as HTMLElement).title).toBe(
+      'alice@example.com',
+    );
+    expect(
+      (
+        userRow!.query(By.css('.principal-type')).nativeElement as HTMLElement
+      ).textContent?.trim(),
+    ).toBe('User');
+    expect(
+      (
+        userRow!.query(By.css('.principal-type')).nativeElement as HTMLElement
+      ).classList.contains('is-user'),
+    ).toBeTrue();
+    expect(
+      (
+        userRow!.query(By.css('.principal-name')).nativeElement as HTMLElement
+      ).textContent?.trim(),
+    ).toBe('alice@example.com');
+
+    expect(logRow).toBeNull();
+  });
+
+  // Lays out 7 cards across 3 rows under grid-3-cols and aligns measured tethers to row-1, row-2, and row-3 card tops.
+  it('renders 7 cards across 3 rows under grid-3-cols with measured tether anchors on row 3', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        excerpts: Array.from({ length: 7 }, (_, i) => ({
+          id: `ex-seven-${i + 1}`,
+          kind: TimelineExcerptKind.LOG,
+          badge: `E${i + 1}`,
+          paletteId: 'default',
+          timeMs: 1_010_000 + i * 5_000,
+          timeLabel: `00:16:${String(10 + i * 5).padStart(2, '0')}`,
+          timelineId: 10,
+          resourcePath: `pod · default/worker-${i + 1}`,
+          title: 'container · ERROR',
+          subtitle: '1 line',
+          lines: [
+            {
+              kind: TimelineExcerptLineKind.SUMMARY,
+              text: `Event ${i + 1}`,
+            },
+          ],
+        })),
+      },
+    });
+
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', vm.stageWidthPx);
+    fixture.detectChanges();
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+
+    const deckRoot = fixture.debugElement.query(By.css('.evidence-deck-root'))
+      .nativeElement as HTMLElement;
+    const tetherSvg = fixture.debugElement.query(By.css('svg.tether-strip'))
+      .nativeElement as SVGSVGElement;
+    const cardsGrid = fixture.debugElement.query(By.css('.cards-grid'))
+      .nativeElement as HTMLElement;
+    const cardElements = fixture.debugElement
+      .queryAll(By.css('.evidence-card'))
+      .map((de) => de.nativeElement as HTMLElement);
+    const joints = fixture.debugElement
+      .queryAll(By.css('circle.tether-joint'))
+      .map((de) => de.nativeElement as SVGCircleElement);
+    const curves = fixture.debugElement
+      .queryAll(By.css('path.tether-curve'))
+      .map((de) => de.nativeElement as SVGPathElement);
+
+    expect(cardsGrid.classList.contains('grid-3-cols')).toBeTrue();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(deckRoot.clientWidth);
+    expect(tetherSvg.getAttribute('viewBox')).toBe(
+      `0 0 ${deckRoot.clientWidth} ${deckRoot.clientHeight}`,
+    );
+    expect(cardElements.length).toBe(7);
+    expect(joints.length).toBe(7);
+
+    const row0TopY = cardsGrid.offsetTop + cardElements[0].offsetTop;
+    const row1TopY = cardsGrid.offsetTop + cardElements[3].offsetTop;
+    const row2TopY = cardsGrid.offsetTop + cardElements[6].offsetTop;
+    expect(row1TopY).toBeGreaterThan(row0TopY + cardElements[0].offsetHeight);
+    expect(row2TopY).toBeGreaterThan(row1TopY + cardElements[3].offsetHeight);
+    expect(Number(joints[6].getAttribute('cy'))).toBeCloseTo(row2TopY - 2, 1);
+    expect(curves[6].getAttribute('d') ?? '').toContain(` ${row2TopY}`);
+    expect(curves[6].getAttribute('d') ?? '').toContain(' Q ');
+  });
+
+  // Scales tether pinX proportionally to measured DOM width, skips zero-dimension measurements, and falls back to scale 1 when stageWidthPx is zero.
+  it('scales tether pinX to measured container width and guards zero-sized measurements', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-scale-1',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_012_340,
+            timeLabel: '00:16:52',
+            timelineId: 10,
+            resourcePath: 'node · gke-node-1',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            lines: [{ kind: TimelineExcerptLineKind.ADDED, text: 'a: 1' }],
+          },
+        ],
+      },
+    });
+
+    const hostEl = fixture.nativeElement as HTMLElement;
+    hostEl.style.width = '0px';
+    hostEl.style.height = '120px';
+    hostEl.style.overflow = 'hidden';
+
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', vm.stageWidthPx);
+    fixture.detectChanges();
+
+    // Zero width with positive height must skip DOM measurement and keep stageWidthPx fallback.
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    const tetherSvg = fixture.debugElement.query(By.css('svg.tether-strip'))
+      .nativeElement as SVGSVGElement;
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(vm.stageWidthPx);
+
+    // Positive width with zero height must also skip DOM measurement.
+    const deckRoot = fixture.debugElement.query(By.css('.evidence-deck-root'))
+      .nativeElement as HTMLElement;
+    hostEl.style.width = '500px';
+    deckRoot.style.height = '0px';
+    deckRoot.style.overflow = 'hidden';
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(vm.stageWidthPx);
+
+    // Positive measured width and height scales pinX precisely to tenths of a pixel and ignores repeated identical syncs.
+    deckRoot.style.height = '';
+    deckRoot.style.overflow = '';
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    const curveEl = fixture.debugElement.query(By.css('path.tether-curve'))
+      .nativeElement as SVGPathElement;
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(500);
+    expect(curveEl.getAttribute('d') ?? '').toMatch(/^M 135\.8 0 /);
+
+    // Re-running syncMeasuredAnchors without geometry changes preserves the measured layout, then resizing updates widthPx.
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(500);
+
+    hostEl.style.width = '640px';
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(Number(tetherSvg.getAttribute('width'))).toBe(640);
+
+    // Zero stageWidthPx falls back to scale 1 so pinX remains finite and unmodified.
+    fixture.componentRef.setInput('stageWidthPx', 0);
+    fixture.detectChanges();
+    component.syncMeasuredAnchors();
+    fixture.detectChanges();
+    expect(curveEl.getAttribute('d') ?? '').toMatch(/^M 431\.4 0 /);
+  });
 });

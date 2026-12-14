@@ -61,6 +61,7 @@ type resolvedEvidenceRow struct {
 	Kind       string
 	UTCTime    string
 	Resource   string
+	Principal  string
 	KHIPointer string
 	InsertID   string
 	Label      string
@@ -343,6 +344,7 @@ func buildResolvedEvidenceRows(overlay *scene.Overlay) []resolvedEvidenceRow {
 			Kind:       string(ex.Kind),
 			UTCTime:    formatExcerptUTCTime(ex),
 			Resource:   defaultDash(ex.ResourcePath),
+			Principal:  defaultDash(ex.Principal),
 			KHIPointer: formatKHIPointer(ex.TimelineID, ex.LogID, ex.RevisionIndex),
 			InsertID:   ex.InsertID,
 			Label:      formatExcerptManifestLabel(ex),
@@ -366,6 +368,7 @@ func buildResolvedEvidenceRows(overlay *scene.Overlay) []resolvedEvidenceRow {
 			Kind:       kind,
 			UTCTime:    mdtemplate.FormatTime(time.UnixMilli(m.TimeMs).UTC()),
 			Resource:   defaultDash(m.ResourcePath),
+			Principal:  defaultDash(m.Principal),
 			KHIPointer: formatKHIPointer(m.TimelineID, m.LogID, m.RevisionIndex),
 			InsertID:   m.InsertID,
 			Label:      defaultDash(m.Label),
@@ -437,6 +440,9 @@ func mergeMarkerIntoExcerptRow(m scene.ResolvedMarker, ex scene.ResolvedExcerptC
 	row.KHIPointer = formatKHIPointer(timelineID, logID, revIdx)
 	if row.Resource == "-" && strings.TrimSpace(m.ResourcePath) != "" {
 		row.Resource = strings.TrimSpace(m.ResourcePath)
+	}
+	if row.Principal == "-" && strings.TrimSpace(m.Principal) != "" {
+		row.Principal = strings.TrimSpace(m.Principal)
 	}
 	if row.InsertID == "" && m.InsertID != "" {
 		row.InsertID = m.InsertID

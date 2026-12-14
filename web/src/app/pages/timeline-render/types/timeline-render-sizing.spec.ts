@@ -40,6 +40,7 @@ import {
   calculateRoleBadgeRowRightInsetPx,
   calculateTimelineStageDimensions,
   createCanvasTextWidthMeasurer,
+  estimateExcerptCardHeightPx,
   getExcerptActionLabel,
   getExcerptKindLabel,
   planExcerptDeckLayout,
@@ -479,7 +480,7 @@ describe('timeline-render-sizing', () => {
       },
     },
     {
-      desc: 'use GRID_3X2 for 5 evidence cards',
+      desc: 'use GRID_3_COLS for 5 evidence cards',
       excerpts: [
         makeExcerptCard('e1', TimelineExcerptKind.LOG, 'short'),
         makeExcerptCard('e2', TimelineExcerptKind.LOG, 'short'),
@@ -488,9 +489,42 @@ describe('timeline-render-sizing', () => {
         makeExcerptCard('e5', TimelineExcerptKind.LOG, 'short'),
       ],
       want: {
-        preset: ExcerptDeckGridPreset.GRID_3X2,
+        preset: ExcerptDeckGridPreset.GRID_3_COLS,
         columns: 3,
         requiredDeckWidthPx: 24 + 3 * 380 + 24,
+      },
+    },
+    {
+      desc: 'include cards beyond 6 when measuring GRID_3_COLS deck width',
+      // 7th card carries a 90-char log line -> 90 * 7 + 44 + 4 = 678px -> 24 + 3 * 678 + 24 = 2082px.
+      excerpts: [
+        makeExcerptCard('e1', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e2', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e3', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e4', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e5', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e6', TimelineExcerptKind.LOG, 'short'),
+        makeExcerptCard('e7', TimelineExcerptKind.LOG, 'x'.repeat(90)),
+      ],
+      want: {
+        preset: ExcerptDeckGridPreset.GRID_3_COLS,
+        columns: 3,
+        requiredDeckWidthPx: 24 + 3 * 678 + 24,
+      },
+    },
+    {
+      desc: 'expand card width to fit long shortened principal names cleanly',
+      // 'by'(14) + 'SA'(14) + 70-char short SA name(490) + 18 + 26 + 4 = 566px -> 24 + 566 = 590px.
+      excerpts: [
+        {
+          ...makeExcerptCard('e1', TimelineExcerptKind.DIFF, 'a: 1'),
+          principal: `system:serviceaccount:${'s'.repeat(70)}`,
+        },
+      ],
+      want: {
+        preset: ExcerptDeckGridPreset.COLS_1,
+        columns: 1,
+        requiredDeckWidthPx: 590,
       },
     },
     {
@@ -568,5 +602,40 @@ describe('timeline-render-sizing', () => {
     );
     expect(shortWidth).toBeGreaterThan(0);
     expect(longWidth).toBeGreaterThan(shortWidth);
+  });
+
+  // Computes exact card heights across query metadata, multi-line bodies, notes, and single/wrapped principal rows.
+  it('should compute exact heights including single-line and boundary-wrapped principal rows in estimateExcerptCardHeightPx', () => {
+    const baseCard = makeExcerptCard('h1', TimelineExcerptKind.DIFF, 'a: 1');
+    const fullCard: TimelineResolvedExcerptCard = {
+      ...baseCard,
+      principal: 'system:node:gke-node-1',
+      lines: [
+        { kind: TimelineExcerptLineKind.DELETED, text: 'a: 1' },
+        { kind: TimelineExcerptLineKind.ADDED, text: 'a: 2' },
+      ],
+      note: 'short note',
+    };
+    const boundaryWrappedPrincipalCard: TimelineResolvedExcerptCard = {
+      ...baseCard,
+      // 'by'(14) + 'System'(42) + 18 + 26 = 100px prefix -> 200px available at colWidth=300px;
+      // 30-char short name (210px) wraps to 2 rows only when all prefix chrome terms are subtracted.
+      principal: `system:${'a'.repeat(30)}`,
+    };
+
+    expect(
+      estimateExcerptCardHeightPx(baseCard, 300, false, fixedCharWidthMeasurer),
+    ).toBe(88);
+    expect(
+      estimateExcerptCardHeightPx(fullCard, 300, true, fixedCharWidthMeasurer),
+    ).toBe(178);
+    expect(
+      estimateExcerptCardHeightPx(
+        boundaryWrappedPrincipalCard,
+        300,
+        false,
+        fixedCharWidthMeasurer,
+      ),
+    ).toBe(124);
   });
 });

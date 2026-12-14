@@ -77,6 +77,7 @@ import { StyleStore } from 'src/app/store/domain/style-store';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { BASE_ROW_HEIGHT } from 'src/app/timeline/components/style-model';
+import { PrincipalType } from 'src/app/utils/principal-util';
 
 describe('extractTimelineRowMetrics', () => {
   const zeroColor: HDRColor4 = { r: 0, g: 0, b: 0, a: 1 };
@@ -697,7 +698,8 @@ describe('buildTimelineSceneViewModel', () => {
     ]);
   });
 
-  it('caps deck cards at 6 under the 3x2 grid preset', () => {
+  // Renders all 7 excerpt cards across 3 rows under GRID_3_COLS and routes row-2 and row-3 tethers through vertical gutters.
+  it('renders all 7 deck cards across 3 rows under the 3-column grid preset without a 6-card cap', () => {
     const vm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
       viewportLeftTimeMs: 1_000_000,
@@ -720,9 +722,9 @@ describe('buildTimelineSceneViewModel', () => {
       },
     });
 
-    expect(vm.deck.gridPreset).toBe(ExcerptDeckGridPreset.GRID_3X2);
-    expect(vm.deck.cards.length).toBe(6);
-    expect(vm.excerptPins.length).toBe(6);
+    expect(vm.deck.gridPreset).toBe(ExcerptDeckGridPreset.GRID_3_COLS);
+    expect(vm.deck.cards.length).toBe(7);
+    expect(vm.excerptPins.length).toBe(7);
     expect(vm.deck.tethers.slice(0, 3).map((t) => t.cardAnchorY)).toEqual([
       32, 32, 32,
     ]);
@@ -737,6 +739,129 @@ describe('buildTimelineSceneViewModel', () => {
         ),
       ).toBe(true);
     }
+    const thirdRowTether = vm.deck.tethers[6];
+    expect(thirdRowTether.gridRowIndex).toBe(2);
+    expect(thirdRowTether.cardAnchorY).toBeGreaterThan(
+      vm.deck.tethers[3].cardAnchorY,
+    );
+    expect(thirdRowTether.jointCenterY).toBe(thirdRowTether.cardAnchorY - 2);
+    expect(
+      thirdRowTether.svgPath.endsWith(
+        `${thirdRowTether.cardAnchorX} ${thirdRowTether.cardAnchorY}`,
+      ),
+    ).toBe(true);
+  });
+
+  // Parses non-empty principal strings onto excerpt card ViewModels and returns null for empty or omitted principals.
+  it('parses principal metadata on diff and manifest cards while leaving empty principals null', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-diff',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'node · gke-node-1',
+            principal: 'system:node:gke-node-1',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            lines: [{ kind: TimelineExcerptLineKind.ADDED, text: 'a: 1' }],
+          },
+          {
+            id: 'ex-manifest',
+            kind: TimelineExcerptKind.MANIFEST,
+            badge: 'E2',
+            paletteId: 'default',
+            timeMs: 1_015_000,
+            timeLabel: '00:16:55',
+            timelineId: 10,
+            resourcePath: 'deployment · default/web',
+            principal: 'alice@example.com',
+            title: 'Manifest · Resource exists',
+            subtitle: '10 lines',
+            lines: [{ kind: TimelineExcerptLineKind.CONTEXT, text: 'a: 1' }],
+          },
+          {
+            id: 'ex-log',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E3',
+            paletteId: 'default',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 10,
+            resourcePath: 'pod · default/web-0',
+            principal: '   ',
+            title: 'k8s-event · Warning',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'OOM' }],
+          },
+        ],
+      },
+    });
+
+    expect(vm.deck.cards.map((c) => c.principal)).toEqual([
+      {
+        type: PrincipalType.Node,
+        full: 'system:node:gke-node-1',
+        short: 'gke-node-1',
+      },
+      {
+        type: PrincipalType.User,
+        full: 'alice@example.com',
+        short: 'alice@example.com',
+      },
+      null,
+    ]);
+  });
+
+  // Returns an empty deck and no pins when a precomputed deckPlan reports zero columns despite non-empty excerpts.
+  it('returns an empty deck when deckPlan has zero columns', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      deckPlan: {
+        preset: ExcerptDeckGridPreset.EMPTY,
+        columns: 0,
+        requiredDeckWidthPx: 0,
+      },
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-ignored',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'pod · default/web-0',
+            title: 'k8s-event · Warning',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'OOM' }],
+          },
+        ],
+      },
+    });
+
+    expect(vm.excerptPins).toEqual([]);
+    expect(vm.deck).toEqual({
+      gridPreset: ExcerptDeckGridPreset.EMPTY,
+      columns: 0,
+      tetherStripHeightPx: 0,
+      estimatedHeightPx: 0,
+      tethers: [],
+      cards: [],
+    });
   });
 
   it('expands stage width horizontally for wide evidence deck cards and falls back to 2x2 when 4 columns exceed 4096px', () => {
@@ -789,8 +914,8 @@ describe('buildTimelineSceneViewModel', () => {
       true,
     );
 
-    // 5 wide cards wrap to GRID_3X2 (3 columns x 2 rows) and route row-2 tethers through vertical inter-card gutters.
-    const threeByTwoVm = buildTimelineSceneViewModel({
+    // 5 wide cards wrap to GRID_3_COLS (3 columns x multi-row) and route wrapped-row tethers through vertical inter-card gutters.
+    const threeColWrappedVm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
       viewportLeftTimeMs: 1_000_000,
       pixelsPerMs: 0.01,
@@ -806,28 +931,30 @@ describe('buildTimelineSceneViewModel', () => {
         ],
       },
     });
-    const wantThreeByTwoWidth = 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24;
+    const wantThreeColWrappedWidth = 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24;
     expect({
-      gridPreset: threeByTwoVm.deck.gridPreset,
-      columns: threeByTwoVm.deck.columns,
-      stageWidthPx: threeByTwoVm.stageWidthPx,
-      chartViewportWidthPx: threeByTwoVm.chartViewportWidthPx,
+      gridPreset: threeColWrappedVm.deck.gridPreset,
+      columns: threeColWrappedVm.deck.columns,
+      stageWidthPx: threeColWrappedVm.stageWidthPx,
+      chartViewportWidthPx: threeColWrappedVm.chartViewportWidthPx,
     }).toEqual({
-      gridPreset: ExcerptDeckGridPreset.GRID_3X2,
+      gridPreset: ExcerptDeckGridPreset.GRID_3_COLS,
       columns: 3,
-      stageWidthPx: wantThreeByTwoWidth,
-      chartViewportWidthPx: wantThreeByTwoWidth - 308,
+      stageWidthPx: wantThreeColWrappedWidth,
+      chartViewportWidthPx: wantThreeColWrappedWidth - 308,
     });
-    expect(threeByTwoVm.stageWidthPx).toBeLessThanOrEqual(MAX_STAGE_WIDTH_PX);
-    expect(threeByTwoVm.deck.tethers[0].cardAnchorY).toBe(32);
-    expect(threeByTwoVm.deck.tethers[1].cardAnchorY).toBe(32);
-    expect(threeByTwoVm.deck.tethers[2].cardAnchorY).toBe(32);
-    expect(threeByTwoVm.deck.tethers[3].cardAnchorY).toBeGreaterThan(32);
-    expect(threeByTwoVm.deck.tethers[4].cardAnchorY).toBe(
-      threeByTwoVm.deck.tethers[3].cardAnchorY,
+    expect(threeColWrappedVm.stageWidthPx).toBeLessThanOrEqual(
+      MAX_STAGE_WIDTH_PX,
     );
-    expect(threeByTwoVm.deck.tethers[3].svgPath).toContain(' Q ');
-    expect(threeByTwoVm.deck.tethers[4].svgPath).toContain(' Q ');
+    expect(threeColWrappedVm.deck.tethers[0].cardAnchorY).toBe(32);
+    expect(threeColWrappedVm.deck.tethers[1].cardAnchorY).toBe(32);
+    expect(threeColWrappedVm.deck.tethers[2].cardAnchorY).toBe(32);
+    expect(threeColWrappedVm.deck.tethers[3].cardAnchorY).toBeGreaterThan(32);
+    expect(threeColWrappedVm.deck.tethers[4].cardAnchorY).toBe(
+      threeColWrappedVm.deck.tethers[3].cardAnchorY,
+    );
+    expect(threeColWrappedVm.deck.tethers[3].svgPath).toContain(' Q ');
+    expect(threeColWrappedVm.deck.tethers[4].svgPath).toContain(' Q ');
   });
 
   it('disambiguates coinciding span boundaries, slides labels into stem-free sub-intervals, and suppresses brackets on narrow spans', () => {

@@ -151,6 +151,7 @@ export interface TimelineResolvedMarker {
   readonly timeMs: number;
   readonly timeLabel: string;
   readonly timelineId?: number;
+  readonly principal?: string;
   readonly logId?: number;
   readonly revisionIndex?: number;
 }
@@ -195,6 +196,7 @@ export interface TimelineResolvedExcerptCard {
   readonly timeLabel: string;
   readonly timelineId: number;
   readonly resourcePath: string;
+  readonly principal?: string;
   readonly title: string;
   readonly subtitle: string;
   readonly lines: readonly TimelineExcerptLine[];
@@ -231,6 +233,7 @@ export interface TimelineResolvedCallout {
   readonly paletteId: string;
   readonly timeMs: number;
   readonly timelineId?: number;
+  readonly principal?: string;
   readonly logId?: number;
   readonly revisionIndex?: number;
 }

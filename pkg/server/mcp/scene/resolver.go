@@ -31,7 +31,6 @@ import (
 const (
 	maxSceneMarkers    = 12
 	maxSceneSpans      = 6
-	maxSceneExcerpts   = 6
 	maxSceneConnectors = 8
 	maxSceneCallouts   = 8
 	maxAnnotationRunes = 120
@@ -339,10 +338,6 @@ func validateAnnotationCounts(ctx context.Context, ann *Annotations) *mcpsdk.Cal
 	}
 	if len(ann.Spans) > maxSceneSpans {
 		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("`annotations.spans` exceeds maximum of %d items (got %d).", maxSceneSpans, len(ann.Spans)))
-		return res
-	}
-	if totalExcerpts := len(ann.DiffExcerpts) + len(ann.ManifestExcerpts) + len(ann.LogExcerpts); totalExcerpts > maxSceneExcerpts {
-		res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", fmt.Sprintf("Total `diffExcerpts` + `manifestExcerpts` + `logExcerpts` exceeds maximum of %d cards (got %d).", maxSceneExcerpts, totalExcerpts))
 		return res
 	}
 	if len(ann.Connectors) > maxSceneConnectors {

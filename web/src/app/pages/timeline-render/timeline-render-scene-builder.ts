@@ -76,7 +76,6 @@ import {
   DECK_GRID_ROW_GAP_PX,
   ExcerptDeckGridPreset,
   ExcerptDeckLayoutPlan,
-  MAX_EXCERPT_DECK_CARDS,
   ROLE_BADGE_RIGHT_INSET_PX,
   TIMELINE_HEADER_HEIGHT_PX,
   TextWidthMeasurer,
@@ -94,6 +93,7 @@ import { StyleStoreLike } from 'src/app/store/domain/style-store';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { clampNumber } from 'src/app/utils/math-util';
+import { parsePrincipal } from 'src/app/utils/principal-util';
 
 const MARKER_LANE_STEP_PX = 30;
 const MARKER_PILL_HEIGHT_PX = 24;
@@ -2154,8 +2154,7 @@ function buildExcerptPinsAndDeck(
   resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
   measureText: TextWidthMeasurer,
 ): ExcerptPinsAndDeckResult {
-  const visibleExcerpts = excerpts.slice(0, MAX_EXCERPT_DECK_CARDS);
-  if (visibleExcerpts.length === 0 || deckPlan.columns === 0) {
+  if (excerpts.length === 0 || deckPlan.columns === 0) {
     return {
       pins: [],
       deck: {
@@ -2181,7 +2180,7 @@ function buildExcerptPinsAndDeck(
 
   const fallbackPinY = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX + 20;
   const positionedPins = resolveExcerptPinPositions(
-    visibleExcerpts,
+    excerpts,
     chartLeftPx,
     timelineStageWidthPx,
     fallbackPinY,
@@ -2190,8 +2189,8 @@ function buildExcerptPinsAndDeck(
     measureText,
   );
 
-  for (let i = 0; i < visibleExcerpts.length; i++) {
-    const excerpt = visibleExcerpts[i];
+  for (let i = 0; i < excerpts.length; i++) {
+    const excerpt = excerpts[i];
     const placedPin = positionedPins[i];
     const colors = resolveColors(excerpt.paletteId);
     const pinX = placedPin.pinX;
@@ -2245,9 +2244,11 @@ function buildExcerptPinsAndDeck(
     const logTimestamp = excerpt.logTimestamp ?? '';
     const insertId = excerpt.insertId ?? '';
     const hasQueryMetadata = logTimestamp !== '' || insertId !== '';
+    const trimmedPrincipal = excerpt.principal?.trim() ?? '';
+    const principal =
+      trimmedPrincipal !== '' ? parsePrincipal(trimmedPrincipal) : null;
     cards.push({
       id: excerpt.id,
-      gridArea: `card-${i}`,
       badge: excerpt.badge,
       kind: excerpt.kind,
       kindLabel: getExcerptKindLabel(excerpt.kind),
@@ -2255,6 +2256,7 @@ function buildExcerptPinsAndDeck(
       colors,
       timeLabel: excerpt.timeLabel,
       resourcePath: excerpt.resourcePath,
+      principal,
       title: excerpt.title,
       subtitle: excerpt.subtitle,
       logTimestamp,
@@ -2291,7 +2293,7 @@ function buildExcerptPinsAndDeck(
   }
 
   const gutterXs = computeDeckGutterXs(columns, stageWidthPx);
-  let row2LaneCounter = 0;
+  let wrappedRowLaneCounter = 0;
   const tethers: ExcerptTetherViewModel[] = preliminaryTethers.map((item) => {
     const cardAnchorX =
       Math.round(
@@ -2310,7 +2312,7 @@ function buildExcerptPinsAndDeck(
         ? {
             gutterXs,
             rowGapCorridorY: roundTenth(cardAnchorY - DECK_GRID_ROW_GAP_PX / 2),
-            laneIndex: row2LaneCounter++,
+            laneIndex: wrappedRowLaneCounter++,
           }
         : undefined;
     return {

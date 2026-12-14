@@ -38,6 +38,10 @@ import { Log } from 'src/app/store/domain/log';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { RendererConvertUtil } from 'src/app/timeline/components/canvas/convertutil';
 import { BigIntTimeUtil } from 'src/app/utils/bigint-time-util';
+import {
+  parsePrincipal,
+  ResourceOperatorPrincipal,
+} from 'src/app/utils/principal-util';
 
 const DIFF_LIST_ROW_HEIGHT_PX = 13;
 
@@ -45,21 +49,6 @@ class DiffListScrollStrategy extends FixedSizeVirtualScrollStrategy {
   constructor() {
     super(DIFF_LIST_ROW_HEIGHT_PX, 100, 1000);
   }
-}
-
-export enum PrincipalType {
-  System = 'System',
-  Node = 'Node',
-  ServiceAccount = 'SA',
-  User = 'User',
-  Invalid = 'Invalid',
-  NotAvailable = 'N/A',
-}
-
-interface ResourceOperatorPrincipal {
-  type: PrincipalType;
-  full: string;
-  short: string;
 }
 
 interface DiffListRowViewModel {
@@ -94,35 +83,6 @@ export function formatTimeLabel(
   const m = d.getUTCMinutes().toString().padStart(2, '0');
   const s = d.getUTCSeconds().toString().padStart(2, '0');
   return `${h}:${m}:${s}`;
-}
-
-/**
- * Parses a Kubernetes principal string (e.g., 'system:serviceaccount:...') into a structured ResourceOperatorPrincipal.
- * @param value The raw principal string from the resource requestor field.
- * @returns A structured object containing the principal type, short name, and full original name.
- */
-export function parsePrincipal(value: string): ResourceOperatorPrincipal {
-  const result: ResourceOperatorPrincipal = {
-    type: PrincipalType.User,
-    full: value,
-    short: value,
-  };
-  if (value === '') {
-    result.type = PrincipalType.NotAvailable;
-    result.full = '';
-    result.short = '';
-  }
-  if (value.startsWith('system:serviceaccount:')) {
-    result.type = PrincipalType.ServiceAccount;
-    result.short = value.split('system:serviceaccount:')[1];
-  } else if (value.startsWith('system:node:')) {
-    result.type = PrincipalType.Node;
-    result.short = value.split('system:node:')[1];
-  } else if (value.startsWith('system:')) {
-    result.type = PrincipalType.System;
-    result.short = value.split('system:')[1];
-  }
-  return result;
 }
 
 /**
