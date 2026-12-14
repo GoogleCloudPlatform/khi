@@ -204,6 +204,16 @@ header {
   }
 }
 
+.menu-item-icon {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  box-sizing: border-box;
+  margin-right: 16px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .menu-shortcut {
   margin-left: auto;
   padding-left: 16px;

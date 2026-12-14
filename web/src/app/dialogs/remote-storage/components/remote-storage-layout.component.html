@@ -15,9 +15,30 @@
 -->
 
 <div class="dialog-header">
-  <h2 mat-dialog-title class="dialog-title">{{ dialogTitle() }}</h2>
-  @if (description()) {
-    <p class="dialog-subtitle">{{ description() }}</p>
+  <h2 mat-dialog-title class="dialog-title">
+    @if (providerIcon(); as iconUrl) {
+      <img
+        [src]="iconUrl"
+        alt=""
+        aria-hidden="true"
+        class="dialog-title-icon"
+      />
+    }
+    <span>{{ dialogTitle() }}</span>
+  </h2>
+  @if (currentFolderWebUrl(); as folderUrl) {
+    <a
+      mat-stroked-button
+      class="external-folder-link"
+      [href]="folderUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <mat-icon iconPositionEnd class="external-link-icon"
+        >open_in_new</mat-icon
+      >
+      Open in {{ displayName() || "Remote Storage" }}
+    </a>
   }
 </div>
 
@@ -58,7 +79,7 @@
           type="button"
           mat-stroked-button
           class="apply-parameters-button"
-          [disabled]="isTransferring()"
+          [disabled]="isNavigationDisabled()"
           (click)="applyParameters.emit()"
         >
           <mat-icon>refresh</mat-icon>
@@ -85,26 +106,12 @@
             <button
               type="button"
               class="breadcrumb-link"
-              [disabled]="isTransferring()"
+              [disabled]="isNavigationDisabled()"
               (click)="navigateToFolder.emit(crumb.folderId)"
             >
               {{ crumb.name }}
             </button>
           }
-        }
-        @if (currentFolderWebUrl(); as folderUrl) {
-          <a
-            mat-icon-button
-            class="external-folder-link"
-            [href]="folderUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            [matTooltip]="
-              'Open folder in ' + (displayName() || 'Remote Storage')
-            "
-          >
-            <mat-icon>open_in_new</mat-icon>
-          </a>
         }
       </nav>
     }
@@ -118,7 +125,7 @@
           placeholder="Search folders and .khi files..."
           aria-label="Search remote entries"
           [(ngModel)]="searchQuery"
-          [disabled]="isTransferring()"
+          [disabled]="isNavigationDisabled()"
           (keydown.enter)="searchSubmit.emit()"
         />
         @if (searchQuery()) {
@@ -127,7 +134,7 @@
             mat-icon-button
             class="clear-search-button"
             aria-label="Clear search"
-            [disabled]="isTransferring()"
+            [disabled]="isNavigationDisabled()"
             (click)="onClearSearch()"
           >
             <mat-icon>close</mat-icon>
@@ -138,7 +145,7 @@
         type="button"
         mat-stroked-button
         class="search-submit-button"
-        [disabled]="isTransferring()"
+        [disabled]="isNavigationDisabled()"
         (click)="searchSubmit.emit()"
       >
         Search
@@ -154,7 +161,7 @@
         type="button"
         mat-stroked-button
         class="return-root-button"
-        [disabled]="isTransferring()"
+        [disabled]="isNavigationDisabled()"
         (click)="returnToRoot.emit()"
       >
         <mat-icon>home</mat-icon>
@@ -170,7 +177,18 @@
     </div>
   }
 
-  <div class="entry-list-container" role="listbox" aria-label="Remote entries">
+  <div
+    class="entry-list-container"
+    role="listbox"
+    aria-label="Remote entries"
+    [attr.aria-busy]="isLoadingList()"
+  >
+    @if (isLoadingList()) {
+      <mat-progress-bar
+        mode="indeterminate"
+        class="list-loading-bar"
+      ></mat-progress-bar>
+    }
     @if (isLoadingList() && entries().length === 0) {
       <div class="list-placeholder loading-state">
         <mat-spinner diameter="32"></mat-spinner>
@@ -182,7 +200,7 @@
         <span>No folders or .khi files found.</span>
       </div>
     } @else {
-      <div class="entry-list">
+      <div class="entry-list" [class.loading]="showRefreshingOverlay()">
         @for (entry of entries(); track entry.id) {
           <div
             class="entry-row"
@@ -215,7 +233,7 @@
                   class="folder-open-button"
                   aria-label="Open folder"
                   matTooltip="Open folder"
-                  [disabled]="isTransferring()"
+                  [disabled]="isNavigationDisabled()"
                   (click)="onFolderOpenClick(entry, $event)"
                 >
                   <mat-icon>chevron_right</mat-icon>
@@ -232,6 +250,13 @@
           </div>
         }
       </div>
+
+      @if (showRefreshingOverlay()) {
+        <div class="list-loading-overlay" role="status" aria-live="polite">
+          <mat-spinner diameter="28"></mat-spinner>
+          <span>Loading...</span>
+        </div>
+      }
 
       @if (hasMoreEntries()) {
         <div class="pagination-bar">

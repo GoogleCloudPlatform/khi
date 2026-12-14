@@ -54,6 +54,9 @@ export class StartupDialogLayoutComponent {
   /** Display name of the remote storage backend when remote save is enabled, or null when hidden. */
   public readonly remoteStorageSaveDisplayName = input<string | null>(null);
 
+  /** Optional sanitized icon URL representing the configured remote storage backend. */
+  public readonly remoteStorageIcon = input<string>('');
+
   /** Emitted when the user clicks the 'New Investigation' button. */
   public readonly newInvestigation = output<void>();
 

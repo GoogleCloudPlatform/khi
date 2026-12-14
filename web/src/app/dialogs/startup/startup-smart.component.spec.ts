@@ -77,6 +77,7 @@ describe('StartupDialogComponent', () => {
     info: ReturnType<typeof signal<RemoteStorageInfoViewModel | null>>;
     enabled: ReturnType<typeof computed<boolean>>;
     displayName: ReturnType<typeof computed<string>>;
+    icon: ReturnType<typeof computed<string>>;
     capabilities: ReturnType<
       typeof computed<RemoteStorageInfoViewModel['capabilities']>
     >;
@@ -125,6 +126,7 @@ describe('StartupDialogComponent', () => {
       enabled: false,
       displayName: '',
       description: '',
+      icon: '',
       capabilities: {
         canList: false,
         canImport: false,
@@ -142,6 +144,7 @@ describe('StartupDialogComponent', () => {
       info: remoteStorageInfoSignal,
       enabled: computed(() => remoteStorageInfoSignal()?.enabled ?? false),
       displayName: computed(() => remoteStorageInfoSignal()?.displayName ?? ''),
+      icon: computed(() => remoteStorageInfoSignal()?.icon ?? ''),
       capabilities: computed(
         () =>
           remoteStorageInfoSignal()?.capabilities ?? disabledInfo.capabilities,
@@ -414,6 +417,7 @@ describe('StartupDialogComponent', () => {
       enabled: true,
       displayName: 'Shared Archive',
       description: 'Remote storage',
+      icon: 'assets/icons/google_drive.svg',
       capabilities: {
         canList: true,
         canImport: true,
@@ -433,6 +437,7 @@ describe('StartupDialogComponent', () => {
     expect(remoteStorageClientMock.loadInfo).toHaveBeenCalledTimes(1);
     expect(layout.remoteStorageImportDisplayName()).toBe('Shared Archive');
     expect(layout.remoteStorageSaveDisplayName()).toBe('Shared Archive');
+    expect(layout.remoteStorageIcon()).toBe('assets/icons/google_drive.svg');
   });
 
   // Verifies startup dialog falls back to Remote Storage label when backend displayName is empty.
@@ -441,6 +446,7 @@ describe('StartupDialogComponent', () => {
       enabled: true,
       displayName: '',
       description: '',
+      icon: '',
       capabilities: {
         canList: true,
         canImport: true,

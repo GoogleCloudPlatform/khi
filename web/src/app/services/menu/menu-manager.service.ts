@@ -36,8 +36,10 @@ export interface MenuItem {
   label?: string;
   /** Type of the menu item. Default is MenuItemType.Button. */
   type?: MenuItemType;
-  /** Icon for the menu item. */
+  /** Material icon name for the menu item. */
   icon?: string;
+  /** Optional sanitized image URL or asset path rendered instead of the Material icon. */
+  iconUrl?: string;
   /** Tooltip text. */
   tooltip?: string;
   /** Shortcut string. */
@@ -62,6 +64,7 @@ export interface MenuItemViewModel {
   label: string;
   type: MenuItemType;
   icon: string;
+  iconUrl: string;
   tooltip: string;
   shortcut: string;
   action: (state?: boolean) => void;
@@ -92,6 +95,7 @@ function createMenuItemViewModel(item: MenuItem): MenuItemViewModel {
     label: item.label || '',
     type: item.type || MenuItemType.Button,
     icon: item.icon || '',
+    iconUrl: item.iconUrl || '',
     tooltip: item.tooltip || '',
     shortcut: item.shortcut || '',
     action: item.action || (() => {}),

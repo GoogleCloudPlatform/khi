@@ -119,6 +119,12 @@ $icon-bg-alpha: rgba(255, 255, 255, 0.2);
   gap: 8px;
 }
 
+.remote-storage-provider-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
 .description {
   margin: 0;
 

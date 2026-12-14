@@ -57,6 +57,9 @@ export class InspectionListItemComponent {
   /** Display name of the remote storage backend when remote save is enabled, or null when hidden. */
   public readonly remoteStorageSaveDisplayName = input<string | null>(null);
 
+  /** Optional sanitized icon URL representing the configured remote storage backend. */
+  public readonly remoteStorageIcon = input<string>('');
+
   /** Input element for editing the title. */
   private readonly titleInput =
     viewChild<ElementRef<HTMLInputElement>>('titleInput');

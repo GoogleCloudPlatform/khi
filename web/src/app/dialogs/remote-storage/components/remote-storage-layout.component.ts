@@ -82,8 +82,8 @@ export class RemoteStorageLayoutComponent {
   /** Human-readable display name of the active remote storage backend. */
   public readonly displayName = input.required<string>();
 
-  /** Optional short description of the active remote storage backend. */
-  public readonly description = input<string>('');
+  /** Optional sanitized icon URL representing the active remote storage backend. */
+  public readonly providerIcon = input<string>('');
 
   /** Whether the backend organizes entries into hierarchical folders. */
   public readonly supportsFolders = input<boolean>(true);
@@ -112,6 +112,9 @@ export class RemoteStorageLayoutComponent {
 
   /** Whether the folder listing is currently being fetched. */
   public readonly isLoadingList = input<boolean>(false);
+
+  /** Whether the in-flight list request is appending another page rather than replacing the current folder view. */
+  public readonly isAppendingList = input<boolean>(false);
 
   /** Whether additional paginated entries can be fetched for the current folder. */
   public readonly hasMoreEntries = input<boolean>(false);
@@ -194,6 +197,19 @@ export class RemoteStorageLayoutComponent {
   /** Whether a transfer is currently running. */
   protected readonly isTransferring = computed(
     () => this.transferState().phase === RemoteStorageTransferPhase.Running,
+  );
+
+  /** Whether navigation and search controls should be disabled while loading or transferring. */
+  protected readonly isNavigationDisabled = computed(
+    () => this.isTransferring() || this.isLoadingList(),
+  );
+
+  /** Whether a dimmed loading overlay should cover existing rows during folder or search refresh. */
+  protected readonly showRefreshingOverlay = computed(
+    () =>
+      this.isLoadingList() &&
+      !this.isAppendingList() &&
+      this.entries().length > 0,
   );
 
   /** Progress bar mode switching to determinate once percentage or byte totals are reported. */

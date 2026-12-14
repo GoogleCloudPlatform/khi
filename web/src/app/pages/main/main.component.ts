@@ -257,12 +257,14 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
       return;
     }
     const labelName = info.displayName || 'Remote Storage';
+    const providerIconUrl = info.icon || undefined;
     if (info.capabilities.canImport) {
       this.menuManager.addItem('file', {
         id: 'open-from-remote-storage',
         label: `Open from ${labelName}...`,
         type: MenuItemType.Button,
         icon: 'cloud_download',
+        iconUrl: providerIconUrl,
         priority: 3,
         action: () => {
           void this.openFromRemoteStorage();
@@ -275,6 +277,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
         label: `Save to ${labelName}...`,
         type: MenuItemType.Button,
         icon: 'cloud_upload',
+        iconUrl: providerIconUrl,
         priority: 4,
         disabled: computed(() => !this.inspectionDataStore.inspectionId()),
         action: () => {

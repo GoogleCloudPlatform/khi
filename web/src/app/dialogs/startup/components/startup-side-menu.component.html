@@ -55,8 +55,18 @@
           class="open-remote-storage-button"
           (click)="openFromRemoteStorage.emit()"
         >
+          @if (remoteStorageIcon(); as iconUrl) {
+            <img
+              matButtonIcon
+              [src]="iconUrl"
+              alt=""
+              aria-hidden="true"
+              class="remote-storage-provider-icon"
+            />
+          } @else {
+            <mat-icon>cloud_download</mat-icon>
+          }
           Open from {{ remoteName }}
-          <mat-icon>cloud_download</mat-icon>
         </button>
       }
       <p class="description">Import a previously exported inspection file.</p>

@@ -88,6 +88,7 @@ describe('AppComponent', () => {
     info: ReturnType<typeof signal<RemoteStorageInfoViewModel | null>>;
     enabled: ReturnType<typeof computed<boolean>>;
     displayName: ReturnType<typeof computed<string>>;
+    icon: ReturnType<typeof computed<string>>;
     capabilities: ReturnType<
       typeof computed<RemoteStorageInfoViewModel['capabilities']>
     >;
@@ -124,6 +125,7 @@ describe('AppComponent', () => {
       enabled: false,
       displayName: '',
       description: '',
+      icon: '',
       capabilities: {
         canList: false,
         canImport: false,
@@ -141,6 +143,7 @@ describe('AppComponent', () => {
       info: remoteStorageInfoSignal,
       enabled: computed(() => remoteStorageInfoSignal()?.enabled ?? false),
       displayName: computed(() => remoteStorageInfoSignal()?.displayName ?? ''),
+      icon: computed(() => remoteStorageInfoSignal()?.icon ?? ''),
       capabilities: computed(
         () =>
           remoteStorageInfoSignal()?.capabilities ??
@@ -335,6 +338,7 @@ describe('AppComponent', () => {
       enabled: true,
       displayName: 'Cloud Archive',
       description: 'Shared archives',
+      icon: 'assets/icons/google_drive.svg',
       capabilities: {
         canList: true,
         canImport: true,
@@ -381,7 +385,9 @@ describe('AppComponent', () => {
     );
 
     expect(openItem?.label).toBe('Open from Cloud Archive...');
+    expect(openItem?.iconUrl).toBe('assets/icons/google_drive.svg');
     expect(saveItem?.label).toBe('Save to Cloud Archive...');
+    expect(saveItem?.iconUrl).toBe('assets/icons/google_drive.svg');
     expect(saveItem?.disabled()).toBeTrue();
 
     const dialogCallsBeforeSave = openSpy.calls.count();

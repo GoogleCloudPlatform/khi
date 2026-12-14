@@ -313,7 +313,20 @@ describe('InspectionListItemComponent', () => {
     const buttonWhenDone = fixture.debugElement.query(
       By.css('.save-remote-storage-button'),
     );
+    const fallbackIconPresent = buttonWhenDone.query(By.css('mat-icon'));
     buttonWhenDone.nativeElement.click();
+
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
+    fixture.detectChanges();
+    const providerIconEl = buttonWhenDone.query(
+      By.css('.remote-storage-provider-icon'),
+    );
+    const fallbackIconWhenCustomPresent = buttonWhenDone.query(
+      By.css('mat-icon'),
+    );
 
     fixture.componentRef.setInput('remoteStorageSaveDisplayName', null);
     fixture.detectChanges();
@@ -325,6 +338,12 @@ describe('InspectionListItemComponent', () => {
     expect(buttonWhenDone.nativeElement.textContent).toContain(
       'Save to Shared Archive',
     );
+    expect(fallbackIconPresent).toBeTruthy();
+    expect(providerIconEl).toBeTruthy();
+    expect(providerIconEl.nativeElement.getAttribute('src')).toBe(
+      'assets/icons/google_drive.svg',
+    );
+    expect(fallbackIconWhenCustomPresent).toBeNull();
     expect(emittedIds).toEqual(['test-task']);
     expect(buttonWhenDisabled).toBeNull();
   });

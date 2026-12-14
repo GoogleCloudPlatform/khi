@@ -60,6 +60,7 @@ describe('HeaderComponent', () => {
       label: 'Test Item',
       type: MenuItemType.Button,
       icon: '',
+      iconUrl: '',
       tooltip: '',
       shortcut: '',
       action: () => {},
@@ -94,6 +95,43 @@ describe('HeaderComponent', () => {
     await items[0].click();
 
     expect(emittedItem as MenuItemViewModel | null).toBe(mockItem);
+  });
+
+  // Verifies menu items with iconUrl render an img element instead of a fallback mat-icon.
+  it('renders img icon when menu item specifies iconUrl', async () => {
+    const customIconItem: MenuItemViewModel = {
+      id: 'open-remote',
+      label: 'Open from Google Drive...',
+      type: MenuItemType.Button,
+      icon: 'cloud_download',
+      iconUrl: 'assets/icons/google_drive.svg',
+      tooltip: '',
+      shortcut: '',
+      action: () => {},
+      checked: signal(false),
+      disabled: signal(false),
+      priority: 1,
+    };
+    fixture.componentRef.setInput('menuGroups', [
+      {
+        id: 'file',
+        label: 'File',
+        priority: 1,
+        icon: '',
+        items: [customIconItem],
+      },
+    ]);
+    fixture.detectChanges();
+
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const menu = await loader.getHarness(MatMenuHarness);
+    await menu.open();
+
+    const imgEl = document.querySelector(
+      '.menu-item-icon',
+    ) as HTMLImageElement | null;
+    expect(imgEl).toBeTruthy();
+    expect(imgEl?.getAttribute('src')).toBe('assets/icons/google_drive.svg');
   });
 
   it('should render server memory when provided', () => {

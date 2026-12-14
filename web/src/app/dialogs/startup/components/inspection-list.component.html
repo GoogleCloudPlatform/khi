@@ -30,6 +30,7 @@
       <khi-inspection-list-item
         [item]="item"
         [remoteStorageSaveDisplayName]="remoteStorageSaveDisplayName()"
+        [remoteStorageIcon]="remoteStorageIcon()"
         (openInspectionResult)="openInspectionResult.emit($event)"
         (openInspectionMetadata)="openInspectionMetadata.emit($event)"
         (openInspectionRunTaskGraph)="openInspectionRunTaskGraph.emit($event)"

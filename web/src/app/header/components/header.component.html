@@ -47,7 +47,14 @@
               (click)="menuItemClick.emit(item)"
               [disabled]="item.disabled()"
             >
-              @if (item.icon) {
+              @if (item.iconUrl) {
+                <img
+                  [src]="item.iconUrl"
+                  alt=""
+                  aria-hidden="true"
+                  class="menu-item-icon"
+                />
+              } @else if (item.icon) {
                 <mat-icon>{{ item.icon }}</mat-icon>
               }
               <span>{{ item.label }}</span>

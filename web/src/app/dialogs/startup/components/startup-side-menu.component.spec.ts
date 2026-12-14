@@ -166,6 +166,22 @@ describe('StartupSideMenuComponent', () => {
     expect(remoteBtn.nativeElement.textContent).toContain(
       'Open from Shared Archive',
     );
+    expect(remoteBtn.query(By.css('mat-icon'))).toBeTruthy();
+    expect(remoteBtn.query(By.css('.remote-storage-provider-icon'))).toBeNull();
     expect(emittedCount).toBe(1);
+
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
+    fixture.detectChanges();
+    const providerIconEl = remoteBtn.query(
+      By.css('.remote-storage-provider-icon'),
+    );
+    expect(providerIconEl).toBeTruthy();
+    expect(providerIconEl.nativeElement.getAttribute('src')).toBe(
+      'assets/icons/google_drive.svg',
+    );
+    expect(remoteBtn.query(By.css('mat-icon'))).toBeNull();
   });
 });

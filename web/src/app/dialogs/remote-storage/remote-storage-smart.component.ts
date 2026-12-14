@@ -94,8 +94,8 @@ export class RemoteStorageSmartComponent implements OnInit, OnDestroy {
   protected readonly displayName = computed(
     () => this.remoteStorageClient.displayName() || 'Remote Storage',
   );
-  protected readonly description = computed(
-    () => this.remoteStorageClient.info()?.description ?? '',
+  protected readonly providerIcon = computed(() =>
+    this.remoteStorageClient.icon(),
   );
   protected readonly supportsFolders = computed(
     () => this.remoteStorageClient.capabilities().supportsFolders,
@@ -127,6 +127,7 @@ export class RemoteStorageSmartComponent implements OnInit, OnDestroy {
     () => this.nextPageToken().length > 0,
   );
   protected readonly isLoadingList = signal<boolean>(false);
+  protected readonly isAppendingList = signal<boolean>(false);
   protected readonly searchQuery = signal<string>('');
   protected readonly fileName = signal<string>('');
   protected readonly transferState =
@@ -158,6 +159,7 @@ export class RemoteStorageSmartComponent implements OnInit, OnDestroy {
     if (
       !this.remoteStorageClient.enabled() ||
       this.isTransferring() ||
+      this.isLoadingList() ||
       hasMissingRequiredParameters(
         this.remoteStorageClient.parameterSpecs(),
         this.parameterValues(),
@@ -253,7 +255,7 @@ export class RemoteStorageSmartComponent implements OnInit, OnDestroy {
    * Opens folders on double-click or starts importing the selected file in Open mode.
    */
   protected onEntryDoubleClick(entry: RemoteStorageEntryViewModel): void {
-    if (this.isTransferring()) {
+    if (this.isTransferring() || this.isLoadingList()) {
       return;
     }
     if (entry.kind === RemoteStorageEntryKind.FOLDER) {
@@ -348,6 +350,7 @@ export class RemoteStorageSmartComponent implements OnInit, OnDestroy {
 
     const requestSeq = ++this.listRequestSeq;
     this.isLoadingList.set(true);
+    this.isAppendingList.set(append);
     this.errorMessage.set(null);
     this.outOfScopeMessage.set(null);
     if (!append) {
@@ -383,6 +386,7 @@ export class RemoteStorageSmartComponent implements OnInit, OnDestroy {
     } finally {
       if (requestSeq === this.listRequestSeq) {
         this.isLoadingList.set(false);
+        this.isAppendingList.set(false);
       }
     }
   }

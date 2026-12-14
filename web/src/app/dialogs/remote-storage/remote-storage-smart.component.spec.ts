@@ -56,6 +56,7 @@ describe('RemoteStorageSmartComponent', () => {
     info: ReturnType<typeof signal<RemoteStorageInfoViewModel | null>>;
     enabled: ReturnType<typeof computed<boolean>>;
     displayName: ReturnType<typeof computed<string>>;
+    icon: ReturnType<typeof computed<string>>;
     capabilities: ReturnType<
       typeof computed<RemoteStorageInfoViewModel['capabilities']>
     >;
@@ -75,6 +76,7 @@ describe('RemoteStorageSmartComponent', () => {
     enabled: true,
     displayName: 'Shared Archive',
     description: 'Team inspection archives',
+    icon: 'assets/icons/google_drive.svg',
     capabilities: {
       canList: true,
       canImport: true,
@@ -134,6 +136,7 @@ describe('RemoteStorageSmartComponent', () => {
       info: mockInfoSignal,
       enabled: computed(() => mockInfoSignal()?.enabled ?? false),
       displayName: computed(() => mockInfoSignal()?.displayName ?? ''),
+      icon: computed(() => mockInfoSignal()?.icon ?? ''),
       capabilities: computed(
         () => mockInfoSignal()?.capabilities ?? defaultInfo.capabilities,
       ),
@@ -771,6 +774,53 @@ describe('RemoteStorageSmartComponent', () => {
     expect(callsAfterNoTokenLoadMore).toBe(callsBeforeNoTokenLoadMore);
     expect(observedSignal?.aborted).toBeTrue();
     expect(mockDialogRef.close).toHaveBeenCalledWith(null);
+  });
+
+  // Verifies folder navigation sets isLoadingList without isAppendingList, forwards providerIcon, and ignores double-click while loading.
+  it('tracks folder refresh loading state separately from pagination append and guards double-click while loading', async () => {
+    const { fixture, layout } = await setupComponent({
+      mode: RemoteStorageDialogMode.Open,
+    });
+    expect(layout.providerIcon()).toBe('assets/icons/google_drive.svg');
+
+    let resolveSubfolder!: (res: RemoteStorageListResponse) => void;
+    mockClient.listEntries.and.returnValue(
+      new Promise<RemoteStorageListResponse>((resolve) => {
+        resolveSubfolder = resolve;
+      }),
+    );
+
+    layout.entryDoubleClick.emit(folderEntry);
+    fixture.detectChanges();
+
+    const loadingDuringNav = layout.isLoadingList();
+    const appendingDuringNav = layout.isAppendingList();
+    const primaryDisabledDuringNav = layout.isPrimaryActionDisabled();
+    const listCallsBeforeSecondDblClick = mockClient.listEntries.calls.count();
+    layout.entryDoubleClick.emit(folderEntry);
+    const listCallsAfterSecondDblClick = mockClient.listEntries.calls.count();
+
+    resolveSubfolder({
+      currentFolderId: 'folder-incidents',
+      currentFolderName: 'incidents',
+      rootFolderId: 'root',
+      breadcrumbs: [
+        { folderId: 'root', name: 'Root' },
+        { folderId: 'folder-incidents', name: 'incidents' },
+      ],
+      entries: [fileEntry],
+      nextPageToken: '',
+      currentFolderWebUrl: 'https://storage.example.com/folders/incidents',
+    });
+    await flushMicrotasks();
+    fixture.detectChanges();
+
+    expect(loadingDuringNav).toBeTrue();
+    expect(appendingDuringNav).toBeFalse();
+    expect(primaryDisabledDuringNav).toBeTrue();
+    expect(listCallsAfterSecondDblClick).toBe(listCallsBeforeSecondDblClick);
+    expect(layout.isLoadingList()).toBeFalse();
+    expect(layout.isAppendingList()).toBeFalse();
   });
 
   // Verifies Save progress callback, non-conflict save errors, blank filename resolveConflict guard, and required parameter apply/list guards.

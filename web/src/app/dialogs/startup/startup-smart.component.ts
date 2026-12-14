@@ -123,6 +123,11 @@ export class StartupDialogSmartComponent implements OnInit {
       : null,
   );
 
+  /** Sanitized icon URL of the configured remote storage backend, or empty string when unset. */
+  protected readonly remoteStorageIcon = computed(() =>
+    this.remoteStorageClient.enabled() ? this.remoteStorageClient.icon() : '',
+  );
+
   /**
    * Loads remote storage backend capabilities when the startup dialog initializes.
    */

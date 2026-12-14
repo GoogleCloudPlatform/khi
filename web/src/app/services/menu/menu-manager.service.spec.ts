@@ -68,6 +68,23 @@ describe('MenuManager', () => {
 
     expect(vm.label).toBe('');
     expect(vm.type).toBe(MenuItemType.Button);
+    expect(vm.iconUrl).toBe('');
     expect(vm.disabled()).toBe(false);
+  });
+
+  // Verifies custom iconUrl on a MenuItem is preserved in the normalized MenuItemViewModel.
+  it('preserves iconUrl in MenuItemViewModel when provided', () => {
+    service.addGroup('file', 'File', 1);
+    service.addItem('file', {
+      id: 'open-remote',
+      label: 'Open from Google Drive...',
+      icon: 'cloud_download',
+      iconUrl: 'assets/icons/google_drive.svg',
+      priority: 1,
+    });
+
+    const vm = service.groups()[0].items[0];
+    expect(vm.icon).toBe('cloud_download');
+    expect(vm.iconUrl).toBe('assets/icons/google_drive.svg');
   });
 });

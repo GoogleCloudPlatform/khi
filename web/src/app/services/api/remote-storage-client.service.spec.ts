@@ -52,6 +52,7 @@ import {
   RemoteStorageSaveRequest,
   RemoteStorageSaveResult,
   RemoteTransferProgressViewModel,
+  sanitizeRemoteStorageIconUrl,
 } from 'src/app/services/api/remote-storage-client.service';
 
 async function* streamFromArray<T>(items: readonly T[]): AsyncIterable<T> {
@@ -98,6 +99,7 @@ describe('RemoteStorageClientService', () => {
         enabled: true,
         displayName: 'Cloud Archive',
         description: 'Shared archive bucket',
+        icon: 'assets/icons/google_drive.svg',
         capabilities: create(RemoteStorageCapabilitiesSchema, {
           canList: true,
           canImport: true,
@@ -128,6 +130,7 @@ describe('RemoteStorageClientService', () => {
     expect(first).toEqual(second);
     expect(service.enabled()).toBeTrue();
     expect(service.displayName()).toBe('Cloud Archive');
+    expect(service.icon()).toBe('assets/icons/google_drive.svg');
     const expectedCapabilities: RemoteStorageCapabilitiesViewModel = {
       canList: true,
       canImport: true,
@@ -147,6 +150,30 @@ describe('RemoteStorageClientService', () => {
         defaultValue: 'default-bucket',
       },
     ]);
+  });
+
+  // Verifies sanitizeRemoteStorageIconUrl allows KHI icon assets and base64 image data URIs while rejecting unsafe values.
+  it('sanitizes remote storage icon URLs with a strict allowlist', () => {
+    const validSvgDataUri = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
+    const validPngDataUri = 'data:image/png;base64,iVBORw0KGgo=';
+
+    expect(
+      sanitizeRemoteStorageIconUrl('  assets/icons/google_drive.svg  '),
+    ).toBe('assets/icons/google_drive.svg');
+    expect(sanitizeRemoteStorageIconUrl('assets/icons/custom.webp')).toBe(
+      'assets/icons/custom.webp',
+    );
+    expect(sanitizeRemoteStorageIconUrl(validSvgDataUri)).toBe(validSvgDataUri);
+    expect(sanitizeRemoteStorageIconUrl(validPngDataUri)).toBe(validPngDataUri);
+    expect(sanitizeRemoteStorageIconUrl('   ')).toBe('');
+    expect(sanitizeRemoteStorageIconUrl('assets/icons/../secret.svg')).toBe('');
+    expect(sanitizeRemoteStorageIconUrl('https://evil.example/icon.svg')).toBe(
+      '',
+    );
+    expect(sanitizeRemoteStorageIconUrl('javascript:alert(1)')).toBe('');
+    expect(
+      sanitizeRemoteStorageIconUrl('data:text/html;base64,PHNjcmlwdD4='),
+    ).toBe('');
   });
 
   // Verifies concurrent loadInfo calls share a single in-flight RPC request.

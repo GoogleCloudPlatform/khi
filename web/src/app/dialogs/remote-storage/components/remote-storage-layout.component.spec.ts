@@ -88,6 +88,19 @@ describe('RemoteStorageLayoutComponent', () => {
     expect(openActionLabel).toBe('Open');
     expect(saveTitle).toBe('Save to Team Storage');
     expect(saveActionLabel).toBe('Save');
+    expect(fixture.debugElement.query(By.css('.dialog-subtitle'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('.dialog-title-icon'))).toBeNull();
+
+    fixture.componentRef.setInput(
+      'providerIcon',
+      'assets/icons/google_drive.svg',
+    );
+    fixture.detectChanges();
+    const titleIcon = fixture.debugElement.query(By.css('.dialog-title-icon'));
+    expect(titleIcon).toBeTruthy();
+    expect(titleIcon.nativeElement.getAttribute('src')).toBe(
+      'assets/icons/google_drive.svg',
+    );
   });
 
   // Verifies the dynamic parameter bar is hidden when no parameter fields are provided and emits updates when present.
@@ -154,6 +167,9 @@ describe('RemoteStorageLayoutComponent', () => {
       'https://storage.example.com/folders/child',
     );
     expect(externalLink.nativeElement.getAttribute('target')).toBe('_blank');
+    expect(externalLink.nativeElement.textContent).toContain(
+      'Open in Cloud Archive',
+    );
     expect(
       fixture.debugElement
         .query(By.css('.breadcrumb-current'))
@@ -363,5 +379,47 @@ describe('RemoteStorageLayoutComponent', () => {
 
     expect(preventDefaultSpy).toHaveBeenCalledTimes(1);
     expect(selected).toEqual([sampleFile]);
+  });
+
+  // Verifies folder navigation loading shows the top progress bar, dimmed overlay, and disables navigation controls, while Load More hides the full overlay.
+  it('displays loading progress bar and refreshing overlay during folder navigation and hides overlay during pagination append', () => {
+    fixture.componentRef.setInput('breadcrumbs', [
+      { folderId: 'root', name: 'Root' },
+      { folderId: 'child', name: 'Child' },
+    ]);
+    fixture.componentRef.setInput('entries', [sampleFolder, sampleFile]);
+    fixture.componentRef.setInput('isLoadingList', true);
+    fixture.componentRef.setInput('isAppendingList', false);
+    fixture.detectChanges();
+
+    const loadingBar = fixture.debugElement.query(By.css('.list-loading-bar'));
+    const overlayDuringNavigate = fixture.debugElement.query(
+      By.css('.list-loading-overlay'),
+    );
+    const breadcrumbBtn = fixture.debugElement.query(By.css('.breadcrumb-link'))
+      .nativeElement as HTMLButtonElement;
+    const searchSubmitBtn = fixture.debugElement.query(
+      By.css('.search-submit-button'),
+    ).nativeElement as HTMLButtonElement;
+    const folderOpenBtn = fixture.debugElement.query(
+      By.css('.folder-open-button'),
+    ).nativeElement as HTMLButtonElement;
+
+    fixture.componentRef.setInput('isAppendingList', true);
+    fixture.detectChanges();
+    const loadingBarDuringAppend = fixture.debugElement.query(
+      By.css('.list-loading-bar'),
+    );
+    const overlayDuringAppend = fixture.debugElement.query(
+      By.css('.list-loading-overlay'),
+    );
+
+    expect(loadingBar).toBeTruthy();
+    expect(overlayDuringNavigate).toBeTruthy();
+    expect(breadcrumbBtn.disabled).toBeTrue();
+    expect(searchSubmitBtn.disabled).toBeTrue();
+    expect(folderOpenBtn.disabled).toBeTrue();
+    expect(loadingBarDuringAppend).toBeTruthy();
+    expect(overlayDuringAppend).toBeNull();
   });
 });

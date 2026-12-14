@@ -77,6 +77,8 @@ export interface RemoteStorageInfoViewModel {
   readonly displayName: string;
   /** Short description of the remote storage backend. */
   readonly description: string;
+  /** Sanitized relative asset path or base64 image data URI for the backend icon, or empty string when unset. */
+  readonly icon: string;
   /** Feature flags supported by the backend. */
   readonly capabilities: RemoteStorageCapabilitiesViewModel;
   /** Backend-specific request parameter specifications. */
@@ -265,11 +267,38 @@ const DISABLED_REMOTE_STORAGE_INFO: RemoteStorageInfoViewModel = {
   enabled: false,
   displayName: '',
   description: '',
+  icon: '',
   capabilities: DISABLED_CAPABILITIES,
   parameterSpecs: [],
 };
 
 const OUT_OF_SCOPE_MESSAGE_PATTERN = /out of scope/i;
+const SAFE_RELATIVE_ICON_ASSET_PATTERN =
+  /^assets\/icons\/[a-zA-Z0-9._/-]+\.(?:svg|png|webp)$/i;
+const SAFE_DATA_IMAGE_ICON_PATTERN =
+  /^data:image\/(?:svg\+xml|png|webp);base64,[A-Za-z0-9+/]+=*$/i;
+
+/**
+ * Validates and normalizes a backend-supplied icon path or base64 image data URI.
+ * Accepts relative KHI icon assets under assets/icons/ (without parent-directory traversal)
+ * and base64-encoded SVG, PNG, or WebP data URIs rendered exclusively inside img elements.
+ */
+export function sanitizeRemoteStorageIconUrl(rawIcon: string): string {
+  const trimmed = rawIcon.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (
+    SAFE_RELATIVE_ICON_ASSET_PATTERN.test(trimmed) &&
+    !trimmed.includes('..')
+  ) {
+    return trimmed;
+  }
+  if (SAFE_DATA_IMAGE_ICON_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
 
 /**
  * Converts a protobuf Timestamp into epoch milliseconds, or null when unset.
@@ -325,6 +354,7 @@ function toInfoViewModel(
     enabled: true,
     displayName: res.displayName,
     description: res.description,
+    icon: sanitizeRemoteStorageIconUrl(res.icon),
     capabilities: {
       canList: res.capabilities?.canList ?? false,
       canImport: res.capabilities?.canImport ?? false,
@@ -476,6 +506,9 @@ export class RemoteStorageClientService {
 
   /** Human-readable display name of the configured remote storage backend. */
   public readonly displayName = computed(() => this.info()?.displayName ?? '');
+
+  /** Sanitized icon URL of the configured remote storage backend, or empty string when unset. */
+  public readonly icon = computed(() => this.info()?.icon ?? '');
 
   /** Capability flags supported by the configured remote storage backend. */
   public readonly capabilities = computed<RemoteStorageCapabilitiesViewModel>(
