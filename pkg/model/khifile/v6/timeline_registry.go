@@ -16,11 +16,15 @@ package khifilev6
 
 import (
 	"errors"
+	"fmt"
 	"iter"
 	"sync"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 )
+
+// ErrTimelineAliasConflict is returned by TimelineRegistry.SetAlias when aliasPath already has a different TimelineBuilder attached.
+var ErrTimelineAliasConflict = errors.New("timeline registry: cannot set alias on a path that already has a builder attached")
 
 // TimelineRegistry manages the registration and retrieval of TimelineBuilders mapped by their unique TimelinePath.
 // It is safe for concurrent use by multiple goroutines.
@@ -75,7 +79,7 @@ func (r *TimelineRegistry) GetBuilder(path *TimelinePath) *TimelineBuilder {
 
 // SetAlias configures aliasPath to be an alias of targetPath.
 // Any subsequent request for a builder for aliasPath will return the builder for targetPath.
-// Returns an error if aliasPath already has a builder attached (i.e., GetBuilder was already called on it).
+// Returns an error wrapping ErrTimelineAliasConflict if aliasPath already has a different builder attached.
 func (r *TimelineRegistry) SetAlias(aliasPath, targetPath *TimelinePath) error {
 	if aliasPath == targetPath {
 		return nil
@@ -87,7 +91,8 @@ func (r *TimelineRegistry) SetAlias(aliasPath, targetPath *TimelinePath) error {
 	// Fail-fast: if aliasPath already has a builder attached, it's too late to alias it.
 	actual, loaded := r.builders.LoadOrStore(aliasPath, targetBuilder)
 	if loaded && actual != targetBuilder {
-		return errors.New("timeline registry: cannot set alias on a path that already has a builder attached")
+		existingBuilder := actual.(*TimelineBuilder)
+		return fmt.Errorf("%w: alias=%q, existing=%q, target=%q", ErrTimelineAliasConflict, aliasPath, existingBuilder.Path, targetPath)
 	}
 	return nil
 }

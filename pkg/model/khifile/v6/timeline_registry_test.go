@@ -15,6 +15,7 @@
 package khifilev6
 
 import (
+	"errors"
 	"sync"
 	"testing"
 
@@ -126,6 +127,124 @@ func TestTimelineRegistry_GetBuilder(t *testing.T) {
 			serverPool := NewTestServerInternPool(internPool, idGen)
 			registry := NewTimelineRegistry(idGen, internPool, serverPool)
 			tc.test(t, registry)
+		})
+	}
+}
+
+// TestTimelineRegistry_SetAlias verifies self-aliasing, idempotent aliasing, and diagnostic errors wrapping ErrTimelineAliasConflict on collisions.
+func TestTimelineRegistry_SetAlias(t *testing.T) {
+	idGen := id.NewGenerator()
+	internPool := NewTestInternPool(idGen)
+	pool := NewTimelinePathPool(idGen, internPool)
+
+	ownsID := uint32(1)
+	ownsLabel := "owns"
+	ownsType := &pb.TimelineType{
+		Id:    &ownsID,
+		Label: &ownsLabel,
+	}
+
+	resourceID := uint32(2)
+	resourceLabel := "resource"
+	resourceType := &pb.TimelineType{
+		Id:    &resourceID,
+		Label: &resourceLabel,
+	}
+
+	subresourceID := uint32(3)
+	subresourceLabel := "subresource"
+	subresourceType := &pb.TimelineType{
+		Id:    &subresourceID,
+		Label: &subresourceLabel,
+	}
+
+	ownerPath := pool.Get(nil, PathSegment{Name: "my-deploy", Type: resourceType})
+	aliasPath := pool.Get(ownerPath, PathSegment{Name: "my-rs[kind:replicaset]", Type: ownsType})
+	targetPath := pool.Get(nil, PathSegment{Name: "my-rs", Type: resourceType})
+	subresourcePath := pool.Get(targetPath, PathSegment{Name: "scale", Type: subresourceType})
+
+	testCases := []struct {
+		name           string
+		setup          func(r *TimelineRegistry)
+		alias          *TimelinePath
+		target         *TimelinePath
+		wantConflict   bool
+		wantErrMessage string
+		wantResolved   *TimelinePath
+	}{
+		// Succeeds as a no-op when aliasPath and targetPath are identical.
+		{
+			name:         "self alias succeeds",
+			alias:        targetPath,
+			target:       targetPath,
+			wantResolved: targetPath,
+		},
+		// Succeeds idempotently when aliasPath is already aliased to the same targetPath.
+		{
+			name: "idempotent repeated alias succeeds",
+			setup: func(r *TimelineRegistry) {
+				if err := r.SetAlias(aliasPath, targetPath); err != nil {
+					t.Fatalf("setup SetAlias() failed: %v", err)
+				}
+			},
+			alias:        aliasPath,
+			target:       targetPath,
+			wantResolved: targetPath,
+		},
+		// Returns ErrTimelineAliasConflict with alias, existing, and target paths when aliasPath already has its own builder attached.
+		{
+			name: "conflict when alias already has own builder",
+			setup: func(r *TimelineRegistry) {
+				if got := r.GetBuilder(aliasPath); got.Path != aliasPath {
+					t.Fatalf("setup GetBuilder(aliasPath).Path = %q, want %q", got.Path, aliasPath)
+				}
+			},
+			alias:          aliasPath,
+			target:         targetPath,
+			wantConflict:   true,
+			wantErrMessage: `timeline registry: cannot set alias on a path that already has a builder attached: alias="[resource] my-deploy > [owns] my-rs[kind:replicaset]", existing="[resource] my-deploy > [owns] my-rs[kind:replicaset]", target="[resource] my-rs"`,
+			wantResolved:   aliasPath,
+		},
+		// Returns ErrTimelineAliasConflict with existing target and requested target paths when aliasPath is already aliased to a different target.
+		{
+			name: "conflict when alias already points to different target",
+			setup: func(r *TimelineRegistry) {
+				if err := r.SetAlias(aliasPath, targetPath); err != nil {
+					t.Fatalf("setup SetAlias() failed: %v", err)
+				}
+			},
+			alias:          aliasPath,
+			target:         subresourcePath,
+			wantConflict:   true,
+			wantErrMessage: `timeline registry: cannot set alias on a path that already has a builder attached: alias="[resource] my-deploy > [owns] my-rs[kind:replicaset]", existing="[resource] my-rs", target="[resource] my-rs > [subresource] scale"`,
+			wantResolved:   targetPath,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			serverPool := NewTestServerInternPool(internPool, idGen)
+			registry := NewTimelineRegistry(idGen, internPool, serverPool)
+			if tc.setup != nil {
+				tc.setup(registry)
+			}
+
+			err := registry.SetAlias(tc.alias, tc.target)
+
+			if tc.wantConflict {
+				if !errors.Is(err, ErrTimelineAliasConflict) {
+					t.Fatalf("SetAlias() error = %v, want errors.Is(_, ErrTimelineAliasConflict)", err)
+				}
+				if got := err.Error(); got != tc.wantErrMessage {
+					t.Errorf("SetAlias() error = %q, want %q", got, tc.wantErrMessage)
+				}
+			} else if err != nil {
+				t.Fatalf("SetAlias() returned unexpected error: %v", err)
+			}
+
+			if gotPath := registry.GetBuilder(tc.alias).Path; gotPath != tc.wantResolved {
+				t.Errorf("GetBuilder(alias).Path = %q, want %q", gotPath, tc.wantResolved)
+			}
 		})
 	}
 }

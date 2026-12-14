@@ -15,7 +15,10 @@
 package khifilev6
 
 import (
+	"fmt"
 	"iter"
+	"slices"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -75,6 +78,21 @@ func NewTimelinePathPool(idGen *id.Generator, sp *InternPool) *TimelinePathPool 
 		idGen:      idGen,
 		stringPool: sp,
 	}
+}
+
+// String formats the timeline path from root to leaf separated by " > ".
+func (p *TimelinePath) String() string {
+	var segments []string
+	for cur := p; cur != nil; cur = cur.Parent {
+		name := cur.Name.Resolve()
+		if label := cur.Type.GetLabel(); label != "" {
+			segments = append(segments, fmt.Sprintf("[%s] %s", label, name))
+		} else {
+			segments = append(segments, name)
+		}
+	}
+	slices.Reverse(segments)
+	return strings.Join(segments, " > ")
 }
 
 // Get retrieves or creates a multi-level TimelinePath starting from the given parent.
