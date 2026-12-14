@@ -124,6 +124,7 @@ describe('SessionUrlSyncService', () => {
       enabled: true,
       displayName: 'Cloud Archive',
       description: 'Shared remote archives',
+      icon: '',
       capabilities: {
         canList: true,
         canImport: true,
@@ -645,6 +646,7 @@ describe('SessionUrlSyncService', () => {
       enabled: false,
       displayName: '',
       description: '',
+      icon: '',
       capabilities: {
         canList: false,
         canImport: false,
