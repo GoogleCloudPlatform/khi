@@ -127,6 +127,7 @@ func TestRemoteStorageServiceServer_GetRemoteStorageInfo(t *testing.T) {
 				info: remotestorage.ProviderInfo{
 					DisplayName: "Object Storage",
 					Description: "Shared .khi archive repository",
+					Icon:        "assets/icons/object_storage.svg",
 					Capabilities: remotestorage.Capabilities{
 						CanList:           true,
 						CanImport:         true,
@@ -151,6 +152,7 @@ func TestRemoteStorageServiceServer_GetRemoteStorageInfo(t *testing.T) {
 				Enabled:     proto.Bool(true),
 				DisplayName: proto.String("Object Storage"),
 				Description: proto.String("Shared .khi archive repository"),
+				Icon:        proto.String("assets/icons/object_storage.svg"),
 				Capabilities: &apiv1.RemoteStorageCapabilities{
 					CanList:           proto.Bool(true),
 					CanImport:         proto.Bool(true),
