@@ -242,7 +242,7 @@ func TestProvider_Info(t *testing.T) {
 					CanSave:           true,
 					SupportsFolders:   true,
 					SupportsOverwrite: true,
-					SupportsURILookup: true,
+					SupportsURILookup: false,
 				},
 			},
 		},
@@ -274,7 +274,7 @@ func TestProvider_Info(t *testing.T) {
 					CanSave:           false,
 					SupportsFolders:   true,
 					SupportsOverwrite: false,
-					SupportsURILookup: true,
+					SupportsURILookup: false,
 				},
 				ParameterSpecs: []remotestorage.ParameterSpec{
 					{
@@ -658,7 +658,7 @@ func TestProvider_ListEntries_Errors(t *testing.T) {
 	}
 }
 
-// TestProvider_DownloadEntry verifies downloading by ID and URI, throttled progress reporting, and zero-size fallback.
+// TestProvider_DownloadEntry verifies downloading by EntryID, throttled progress reporting, and zero-size fallback.
 func TestProvider_DownloadEntry(t *testing.T) {
 	largePayload := bytes.Repeat([]byte("K"), 600*1024)
 	testCases := []struct {
@@ -691,11 +691,11 @@ func TestProvider_DownloadEntry(t *testing.T) {
 			wantMinCallbacks: 3,
 			wantMaxCallbacks: 5,
 		},
-		// Resolves a Drive share URL, tolerates nil onProgress, and fills SizeBytes from transferred byte count when metadata size is zero.
+		// Tolerates nil onProgress and fills SizeBytes from transferred byte count when metadata size is zero.
 		{
-			name: "downloads by URI with nil progress and unknown metadata size",
+			name: "downloads by EntryID with nil progress and unknown metadata size",
 			req: remotestorage.DownloadRequest{
-				URI: "https://drive.google.com/file/d/file-1/view?usp=sharing",
+				EntryID: "  file-1  ",
 			},
 			fileSizeMeta: 0,
 			payload:      []byte("small-khi"),
@@ -713,7 +713,7 @@ func TestProvider_DownloadEntry(t *testing.T) {
 		{
 			name: "downloads with unknown metadata size and progress callback",
 			req: remotestorage.DownloadRequest{
-				URI: "drive://file-1",
+				EntryID: "file-1",
 			},
 			fileSizeMeta: 0,
 			payload:      []byte("unknown-size-khi"),
@@ -849,26 +849,17 @@ func TestProvider_DownloadEntry_Errors(t *testing.T) {
 		onProgress  remotestorage.ProgressFunc
 		wantErr     error
 	}{
-		// Rejects download request when neither EntryID nor URI is specified.
+		// Rejects download request when EntryID is empty.
 		{
-			name:    "missing entry ID and URI",
+			name:    "missing entry ID",
 			req:     remotestorage.DownloadRequest{},
 			wantErr: remotestorage.ErrInvalidArgument,
 		},
-		// Rejects download request when both EntryID and URI are specified.
+		// Rejects download request specifying URI because Google Drive provider does not support URI lookup.
 		{
-			name: "mutually exclusive entry ID and URI",
+			name: "URI lookup unsupported",
 			req: remotestorage.DownloadRequest{
-				EntryID: "file-1",
-				URI:     "drive://file-1",
-			},
-			wantErr: remotestorage.ErrInvalidArgument,
-		},
-		// Rejects invalid Drive URI with ErrInvalidArgument.
-		{
-			name: "invalid Drive URI",
-			req: remotestorage.DownloadRequest{
-				URI: "https://example.com/file/d/file-1/view",
+				URI: "https://drive.google.com/file/d/file-1/view",
 			},
 			wantErr: remotestorage.ErrInvalidArgument,
 		},
@@ -1578,5 +1569,43 @@ func TestTransferProgressReporter_ProportionalStepAndDeduplication(t *testing.T)
 	}
 	if diff := cmp.Diff(want, reported); diff != "" {
 		t.Errorf("reported progress mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestEscapeDriveQueryLiteral verifies escaping of backslashes and single quotes for Google Drive v3 query strings.
+func TestEscapeDriveQueryLiteral(t *testing.T) {
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		// Leaves plain alphanumeric filenames unchanged.
+		{
+			name:  "plain string",
+			input: "cluster-prod_01.khi",
+			want:  "cluster-prod_01.khi",
+		},
+		// Escapes single quotes inside query literals.
+		{
+			name:  "single quotes",
+			input: "team's archive's.khi",
+			want:  `team\'s archive\'s.khi`,
+		},
+		// Escapes backslashes before single quotes so literal backslash-quote sequences stay escaped.
+		{
+			name:  "backslashes and single quotes combined",
+			input: `a\'b\c`,
+			want:  `a\\\'b\\c`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := escapeDriveQueryLiteral(tc.input)
+
+			if got != tc.want {
+				t.Errorf("escapeDriveQueryLiteral(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
 	}
 }

@@ -159,7 +159,7 @@ func (p *Provider) Info() remotestorage.ProviderInfo {
 			CanSave:           !p.readOnly,
 			SupportsFolders:   true,
 			SupportsOverwrite: !p.readOnly,
-			SupportsURILookup: true,
+			SupportsURILookup: false,
 		},
 		ParameterSpecs: slices.Clone(p.parameterSpecs),
 	}
@@ -300,16 +300,12 @@ func (p *Provider) UploadEntry(
 }
 
 func resolveDownloadTargetID(req remotestorage.DownloadRequest) (string, error) {
+	if strings.TrimSpace(req.URI) != "" {
+		return "", fmt.Errorf("%w: Google Drive provider does not support URI lookup; specify entry ID", remotestorage.ErrInvalidArgument)
+	}
 	entryID := strings.TrimSpace(req.EntryID)
-	rawURI := strings.TrimSpace(req.URI)
-	if entryID == "" && rawURI == "" {
-		return "", fmt.Errorf("%w: either entry ID or URI is required", remotestorage.ErrInvalidArgument)
-	}
-	if entryID != "" && rawURI != "" {
-		return "", fmt.Errorf("%w: entry ID and URI are mutually exclusive", remotestorage.ErrInvalidArgument)
-	}
-	if rawURI != "" {
-		return ParseDriveURI(rawURI)
+	if entryID == "" {
+		return "", fmt.Errorf("%w: entry ID is required", remotestorage.ErrInvalidArgument)
 	}
 	return entryID, nil
 }
@@ -339,6 +335,12 @@ func buildListChildrenQuery(folderID string, searchQuery string) string {
 		q += fmt.Sprintf(" and name contains '%s'", escapeDriveQueryLiteral(searchQuery))
 	}
 	return q
+}
+
+// escapeDriveQueryLiteral escapes backslashes and single quotes for safe interpolation inside Drive v3 single-quoted query literals.
+func escapeDriveQueryLiteral(value string) string {
+	escaped := strings.ReplaceAll(value, `\`, `\\`)
+	return strings.ReplaceAll(escaped, `'`, `\'`)
 }
 
 func clampListPageSize(requested int) int64 {
