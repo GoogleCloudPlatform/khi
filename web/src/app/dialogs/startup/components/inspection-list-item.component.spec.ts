@@ -289,4 +289,64 @@ describe('InspectionListItemComponent', () => {
   checkButtonVisibilityForPhase('DONE', '.run-task-graph-button', true);
   checkButtonVisibilityForPhase('ERROR', '.run-task-graph-button', true);
   checkButtonVisibilityForPhase('CANCELLED', '.run-task-graph-button', true);
+
+  // Verifies Save to <displayName> button renders only for DONE inspections when enabled and emits inspection ID.
+  it('shows Save to <displayName> button only on DONE items when enabled and emits inspection ID', () => {
+    const emittedIds: string[] = [];
+    component.saveInspectionToRemoteStorage.subscribe((id) =>
+      emittedIds.push(id),
+    );
+    fixture.componentRef.setInput(
+      'remoteStorageSaveDisplayName',
+      'Shared Archive',
+    );
+    fixture.detectChanges();
+    const buttonWhenRunning = fixture.debugElement.query(
+      By.css('.save-remote-storage-button'),
+    );
+
+    fixture.componentRef.setInput('item', {
+      ...mockItem,
+      phase: 'DONE' as const,
+    });
+    fixture.detectChanges();
+    const buttonWhenDone = fixture.debugElement.query(
+      By.css('.save-remote-storage-button'),
+    );
+    const fallbackIconPresent = buttonWhenDone.query(By.css('.fallback-icon'));
+    buttonWhenDone.nativeElement.click();
+
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
+    fixture.detectChanges();
+    const providerIconEl = buttonWhenDone.query(By.css('.provider-base-icon'));
+    const saveBadgeEl = buttonWhenDone.query(
+      By.css('.action-badge.action-save'),
+    );
+    const fallbackIconWhenCustomPresent = buttonWhenDone.query(
+      By.css('.fallback-icon'),
+    );
+
+    fixture.componentRef.setInput('remoteStorageSaveDisplayName', null);
+    fixture.detectChanges();
+    const buttonWhenDisabled = fixture.debugElement.query(
+      By.css('.save-remote-storage-button'),
+    );
+
+    expect(buttonWhenRunning).toBeNull();
+    expect(buttonWhenDone.nativeElement.textContent).toContain(
+      'Save to Shared Archive',
+    );
+    expect(fallbackIconPresent).toBeTruthy();
+    expect(providerIconEl).toBeTruthy();
+    expect(providerIconEl.nativeElement.getAttribute('src')).toBe(
+      'assets/icons/google_drive.svg',
+    );
+    expect(saveBadgeEl).toBeTruthy();
+    expect(fallbackIconWhenCustomPresent).toBeNull();
+    expect(emittedIds).toEqual(['test-task']);
+    expect(buttonWhenDisabled).toBeNull();
+  });
 });

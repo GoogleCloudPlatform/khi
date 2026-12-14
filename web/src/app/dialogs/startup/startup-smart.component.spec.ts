@@ -15,12 +15,14 @@
  */
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { create } from '@bufbuild/protobuf';
 import {
   StartupDialogSmartComponent,
   STARTUP_TIME_REFRESH_OBSERVABLE,
+  openStartupDialog,
 } from './startup-smart.component';
 import { StartupDialogLayoutComponent } from 'src/app/dialogs/startup/components/startup-dialog-layout.component';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import {
   BACKEND_API,
@@ -31,7 +33,20 @@ import { InspectionDataLoaderService } from 'src/app/services/data-loader.servic
 import { ProgressDialogService } from 'src/app/services/progress/progress-dialog.service';
 import { BACKEND_SYNC } from 'src/app/services/api/backend-sync.service';
 import { BackendConnectionStatus } from 'src/app/services/api/backend-sync-interface';
-import { InspectionListItem } from 'src/app/generated/api/v1/inspection_pb';
+import {
+  InspectionHeaderSchema,
+  InspectionListItem,
+  InspectionListItemSchema,
+} from 'src/app/generated/api/v1/inspection_pb';
+import { RemoteStorageSmartComponent } from 'src/app/dialogs/remote-storage/remote-storage-smart.component';
+import {
+  RemoteStorageDialogMode,
+  RemoteStorageDialogResult,
+} from 'src/app/dialogs/remote-storage/types/remote-storage-dialog.types';
+import {
+  RemoteStorageClientService,
+  RemoteStorageInfoViewModel,
+} from 'src/app/services/api/remote-storage-client.service';
 import {
   ParameterFormValidationTiming,
   ParameterHintType,
@@ -52,6 +67,26 @@ describe('StartupDialogComponent', () => {
 
   let backendAPISpy: jasmine.SpyObj<BackendAPI>;
   let dialogSpy: jasmine.SpyObj<MatDialog>;
+  let dialogRefSpy: jasmine.SpyObj<MatDialogRef<void>>;
+  let inspectionsSignal: ReturnType<
+    typeof signal<readonly InspectionListItem[]>
+  >;
+  let remoteStorageInfoSignal: ReturnType<
+    typeof signal<RemoteStorageInfoViewModel | null>
+  >;
+  let remoteStorageClientMock: {
+    info: ReturnType<typeof signal<RemoteStorageInfoViewModel | null>>;
+    enabled: ReturnType<typeof computed<boolean>>;
+    displayName: ReturnType<typeof computed<string>>;
+    icon: ReturnType<typeof computed<string>>;
+    capabilities: ReturnType<
+      typeof computed<RemoteStorageInfoViewModel['capabilities']>
+    >;
+    parameterSpecs: ReturnType<
+      typeof computed<RemoteStorageInfoViewModel['parameterSpecs']>
+    >;
+    loadInfo: jasmine.Spy;
+  };
   let mockInspectionClient: {
     inspectionID: string;
     dryrunDirect: jasmine.Spy;
@@ -84,13 +119,51 @@ describe('StartupDialogComponent', () => {
     backendAPISpy.setEnabledFeatures.and.returnValue(of(undefined));
 
     dialogSpy = jasmine.createSpyObj<MatDialog>('MatDialog', ['open']);
+    dialogRefSpy = jasmine.createSpyObj<MatDialogRef<void>>('MatDialogRef', [
+      'close',
+    ]);
+    inspectionsSignal = signal<readonly InspectionListItem[]>([]);
+    const disabledInfo: RemoteStorageInfoViewModel = {
+      enabled: false,
+      displayName: '',
+      description: '',
+      icon: '',
+      capabilities: {
+        canList: false,
+        canImport: false,
+        canSave: false,
+        supportsFolders: false,
+        supportsOverwrite: false,
+        supportsUriLookup: false,
+      },
+      parameterSpecs: [],
+    };
+    remoteStorageInfoSignal = signal<RemoteStorageInfoViewModel | null>(
+      disabledInfo,
+    );
+    remoteStorageClientMock = {
+      info: remoteStorageInfoSignal,
+      enabled: computed(() => remoteStorageInfoSignal()?.enabled ?? false),
+      displayName: computed(() => remoteStorageInfoSignal()?.displayName ?? ''),
+      icon: computed(() => remoteStorageInfoSignal()?.icon ?? ''),
+      capabilities: computed(
+        () =>
+          remoteStorageInfoSignal()?.capabilities ?? disabledInfo.capabilities,
+      ),
+      parameterSpecs: computed(
+        () => remoteStorageInfoSignal()?.parameterSpecs ?? [],
+      ),
+      loadInfo: jasmine
+        .createSpy('loadInfo')
+        .and.callFake(async () => remoteStorageInfoSignal() ?? disabledInfo),
+    };
 
     TestBed.configureTestingModule({
       providers: [
         ...ProgressDialogService.providers(),
         {
           provide: MatDialogRef,
-          useValue: {},
+          useValue: dialogRefSpy,
         },
         {
           provide: MatDialog,
@@ -103,7 +176,7 @@ describe('StartupDialogComponent', () => {
         {
           provide: BACKEND_SYNC,
           useValue: {
-            inspections: signal<readonly InspectionListItem[]>([]),
+            inspections: inspectionsSignal,
             connectionStatus: signal(BackendConnectionStatus.Connected),
           },
         },
@@ -118,6 +191,10 @@ describe('StartupDialogComponent', () => {
         {
           provide: STARTUP_TIME_REFRESH_OBSERVABLE,
           useValue: of(0),
+        },
+        {
+          provide: RemoteStorageClientService,
+          useValue: remoteStorageClientMock,
         },
       ],
     });
@@ -332,6 +409,147 @@ describe('StartupDialogComponent', () => {
     });
     expect(mockInspectionClient.run).toHaveBeenCalledWith({
       cluster: 'my-cluster',
+    });
+  });
+
+  // Verifies remote storage info loads on init and surfaces display names to the startup layout when enabled.
+  it('loads remote storage info on init and exposes import and save display names when enabled', () => {
+    remoteStorageInfoSignal.set({
+      enabled: true,
+      displayName: 'Shared Archive',
+      description: 'Remote storage',
+      icon: 'assets/icons/google_drive.svg',
+      capabilities: {
+        canList: true,
+        canImport: true,
+        canSave: true,
+        supportsFolders: true,
+        supportsOverwrite: true,
+        supportsUriLookup: false,
+      },
+      parameterSpecs: [],
+    });
+    component.detectChanges();
+
+    const layout = component.debugElement.query(
+      By.directive(StartupDialogLayoutComponent),
+    ).componentInstance as StartupDialogLayoutComponent;
+
+    expect(remoteStorageClientMock.loadInfo).toHaveBeenCalledTimes(1);
+    expect(layout.remoteStorageImportDisplayName()).toBe('Shared Archive');
+    expect(layout.remoteStorageSaveDisplayName()).toBe('Shared Archive');
+    expect(layout.remoteStorageIcon()).toBe('assets/icons/google_drive.svg');
+  });
+
+  // Verifies startup dialog falls back to Remote Storage label when backend displayName is empty.
+  it('falls back to Remote Storage display name when enabled backend omits displayName', () => {
+    remoteStorageInfoSignal.set({
+      enabled: true,
+      displayName: '',
+      description: '',
+      icon: '',
+      capabilities: {
+        canList: true,
+        canImport: true,
+        canSave: true,
+        supportsFolders: false,
+        supportsOverwrite: false,
+        supportsUriLookup: false,
+      },
+      parameterSpecs: [],
+    });
+    component.detectChanges();
+
+    const layout = component.debugElement.query(
+      By.directive(StartupDialogLayoutComponent),
+    ).componentInstance as StartupDialogLayoutComponent;
+
+    expect(layout.remoteStorageImportDisplayName()).toBe('Remote Storage');
+    expect(layout.remoteStorageSaveDisplayName()).toBe('Remote Storage');
+  });
+
+  // Verifies opening from remote storage loads the imported inspection and closes the startup dialog.
+  it('opens RemoteStorageDialog in Open mode, loads imported inspection, and closes startup dialog', async () => {
+    const loader = TestBed.inject(InspectionDataLoaderService);
+    const loadSpy = spyOn(
+      loader,
+      'loadInspectionDataFromBackend',
+    ).and.resolveTo();
+    const remoteDialogRef = jasmine.createSpyObj<
+      MatDialogRef<
+        RemoteStorageSmartComponent,
+        RemoteStorageDialogResult | null
+      >
+    >('MatDialogRef', ['afterClosed']);
+    remoteDialogRef.afterClosed.and.returnValue(
+      of({
+        mode: RemoteStorageDialogMode.Open,
+        inspectionId: 'insp-imported-99',
+        inspectionName: 'Imported Cluster',
+      }),
+    );
+    dialogSpy.open.and.returnValue(remoteDialogRef);
+    const layoutEl = component.debugElement.query(
+      By.directive(StartupDialogLayoutComponent),
+    );
+
+    layoutEl.triggerEventHandler('openFromRemoteStorage', null);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(dialogSpy.open).toHaveBeenCalledWith(
+      RemoteStorageSmartComponent,
+      jasmine.objectContaining({
+        data: { mode: RemoteStorageDialogMode.Open },
+      }),
+    );
+    expect(loadSpy).toHaveBeenCalledOnceWith('insp-imported-99');
+    expect(dialogRefSpy.close).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies saving a completed inspection opens RemoteStorageDialog in Save mode with inspectionId and defaultFileName.
+  it('opens RemoteStorageDialog in Save mode with defaultFileName for completed inspection', () => {
+    inspectionsSignal.set([
+      create(InspectionListItemSchema, {
+        id: 'insp-done-1',
+        header: create(InspectionHeaderSchema, {
+          inspectionName: 'Prod Outage',
+          suggestedFilename: 'prod-outage.khi',
+        }),
+      }),
+    ]);
+    component.detectChanges();
+    const layoutEl = component.debugElement.query(
+      By.directive(StartupDialogLayoutComponent),
+    );
+
+    layoutEl.triggerEventHandler(
+      'saveInspectionToRemoteStorage',
+      'insp-done-1',
+    );
+
+    expect(dialogSpy.open).toHaveBeenCalledWith(
+      RemoteStorageSmartComponent,
+      jasmine.objectContaining({
+        data: {
+          mode: RemoteStorageDialogMode.Save,
+          inspectionId: 'insp-done-1',
+          defaultFileName: 'prod-outage.khi',
+        },
+      }),
+    );
+  });
+
+  // Verifies openStartupDialog configures default sizing wide enough for sidebar and inspection cards.
+  it('opens StartupDialogSmartComponent with 960px minimum width and forwards config overrides', () => {
+    openStartupDialog(dialogSpy, { disableClose: true });
+
+    expect(dialogSpy.open).toHaveBeenCalledWith(StartupDialogSmartComponent, {
+      maxWidth: '100vw',
+      minWidth: '960px',
+      maxHeight: '600px',
+      panelClass: 'startup-modalbox',
+      disableClose: true,
     });
   });
 });

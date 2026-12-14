@@ -16,6 +16,8 @@
 
 import { create, Message } from '@bufbuild/protobuf';
 import {
+  Code,
+  ConnectError,
   createClient,
   Interceptor,
   StreamRequest,
@@ -67,6 +69,17 @@ import {
   WatchIndexProgressResponse_IndexState,
   WorkbenchService,
 } from 'src/app/generated/api/v1/workbench_pb';
+import {
+  ImportRemoteInspectionRequest,
+  ImportRemoteInspectionResponse,
+  ImportRemoteInspectionResponseSchema,
+  RemoteSaveConflictPolicy,
+  RemoteStorageErrorCode,
+  RemoteStorageService,
+  SaveInspectionToRemoteRequest,
+  SaveInspectionToRemoteResponse,
+  SaveInspectionToRemoteResponseSchema,
+} from 'src/app/generated/api/v1/remote_storage_pb';
 import { ApiPathUtil } from 'src/app/services/api/api-path-util';
 import { createRetryInterceptor } from 'src/app/services/api/retry.interceptor';
 import {
@@ -79,6 +92,17 @@ import { environment } from 'src/environments/environment';
  * Maximum number of consecutive transient errors tolerated during polling before aborting.
  */
 const MAX_CONSECUTIVE_POLL_ERRORS = 5;
+
+/**
+ * ConnectError metadata header carrying fine-grained remote storage error classification from polling responses.
+ */
+export const REMOTE_STORAGE_ERROR_METADATA_HEADER =
+  'x-khi-remote-storage-error';
+
+/**
+ * Metadata header value indicating a remote storage out-of-scope error.
+ */
+export const REMOTE_STORAGE_OUT_OF_SCOPE_METADATA_VALUE = 'out_of_scope';
 
 /**
  * Checks whether legacy polling mode is enabled via URL query parameter or environment configuration.
@@ -520,6 +544,224 @@ async function* adaptCreateMaskedInspection(
   }
 }
 
+/**
+ * Maps a RemoteStorageErrorCode returned by sync polling endpoints to the matching Connect status code.
+ */
+function mapRemoteStorageErrorCodeToConnectCode(
+  errorCode: RemoteStorageErrorCode,
+): Code {
+  switch (errorCode) {
+    case RemoteStorageErrorCode.INVALID_ARGUMENT:
+      return Code.InvalidArgument;
+    case RemoteStorageErrorCode.NOT_FOUND:
+      return Code.NotFound;
+    case RemoteStorageErrorCode.ALREADY_EXISTS:
+      return Code.AlreadyExists;
+    case RemoteStorageErrorCode.PERMISSION_DENIED:
+    case RemoteStorageErrorCode.OUT_OF_SCOPE:
+      return Code.PermissionDenied;
+    case RemoteStorageErrorCode.UNAUTHENTICATED:
+      return Code.Unauthenticated;
+    case RemoteStorageErrorCode.FAILED_PRECONDITION:
+      return Code.FailedPrecondition;
+    case RemoteStorageErrorCode.CANCELED:
+      return Code.Canceled;
+    case RemoteStorageErrorCode.INTERNAL:
+    case RemoteStorageErrorCode.UNSPECIFIED:
+    default:
+      return Code.Internal;
+  }
+}
+
+/**
+ * Builds a ConnectError from a terminal remote storage polling error payload.
+ */
+function createRemoteStoragePollError(
+  message: string,
+  errorCode: RemoteStorageErrorCode,
+): ConnectError {
+  const connectCode = mapRemoteStorageErrorCodeToConnectCode(errorCode);
+  if (errorCode === RemoteStorageErrorCode.OUT_OF_SCOPE) {
+    return new ConnectError(message, connectCode, {
+      [REMOTE_STORAGE_ERROR_METADATA_HEADER]:
+        REMOTE_STORAGE_OUT_OF_SCOPE_METADATA_VALUE,
+    });
+  }
+  return new ConnectError(message, connectCode);
+}
+
+/**
+ * Common shape of remote storage synchronous transfer polling responses.
+ */
+interface RemoteStorageSyncPollResponse<TProgress, TResult> {
+  readonly jobId: string;
+  readonly isDone: boolean;
+  readonly progress?: TProgress;
+  readonly result?: TResult;
+  readonly errorMessage: string;
+  readonly errorCode: RemoteStorageErrorCode;
+}
+
+/**
+ * Configuration for polling a remote storage transfer job through unary RPCs.
+ */
+interface RemoteStoragePollConfig<
+  TProgress,
+  TResult,
+  TResponse extends Message,
+> {
+  readonly req: StreamRequest;
+  readonly methodLabel: string;
+  readonly poll: (
+    jobId: string,
+  ) => Promise<RemoteStorageSyncPollResponse<TProgress, TResult>>;
+  readonly cancel: (jobId: string) => Promise<unknown>;
+  readonly toProgressResponse: (progress: TProgress) => TResponse;
+  readonly toResultResponse: (result: TResult) => TResponse;
+}
+
+/**
+ * Polls a remote storage transfer job with transient retry, structured error mapping, and abort cancellation.
+ */
+async function* pollRemoteStorageTransfer<
+  TProgress,
+  TResult,
+  TResponse extends Message,
+>(
+  config: RemoteStoragePollConfig<TProgress, TResult, TResponse>,
+): AsyncIterable<TResponse> {
+  let jobId = '';
+  let consecutiveErrors = 0;
+  let isDone = false;
+  try {
+    while (!config.req.signal.aborted) {
+      let pollRes: RemoteStorageSyncPollResponse<TProgress, TResult>;
+      try {
+        pollRes = await config.poll(jobId);
+        consecutiveErrors = 0;
+      } catch (err) {
+        if (config.req.signal.aborted) {
+          return;
+        }
+        consecutiveErrors++;
+        if (
+          consecutiveErrors > MAX_CONSECUTIVE_POLL_ERRORS ||
+          !isRetryableError(err)
+        ) {
+          throw err;
+        }
+        console.warn(
+          `[LegacyPolling] ${config.methodLabel} transient error (${consecutiveErrors}/${MAX_CONSECUTIVE_POLL_ERRORS}):`,
+          err,
+        );
+        await delayWithSignal(300, config.req.signal);
+        continue;
+      }
+
+      jobId = pollRes.jobId;
+      if (pollRes.progress) {
+        yield config.toProgressResponse(pollRes.progress);
+      }
+      if (pollRes.isDone) {
+        isDone = true;
+        if (pollRes.errorMessage) {
+          throw createRemoteStoragePollError(
+            pollRes.errorMessage,
+            pollRes.errorCode,
+          );
+        }
+        if (pollRes.result) {
+          yield config.toResultResponse(pollRes.result);
+        }
+        return;
+      }
+      await delayWithSignal(300, config.req.signal);
+    }
+  } finally {
+    if (jobId && !isDone) {
+      void config.cancel(jobId).catch(() => undefined);
+    }
+  }
+}
+
+/**
+ * Adapts ImportRemoteInspection streaming RPC to ImportRemoteInspectionSync polling calls with cancellation support.
+ */
+async function* adaptImportRemoteInspection(
+  req: StreamRequest,
+  transport: Transport,
+): AsyncIterable<ImportRemoteInspectionResponse> {
+  const remoteClient = createClient(RemoteStorageService, transport);
+  const input = (await getFirstMessage(
+    req.message,
+  )) as ImportRemoteInspectionRequest;
+
+  yield* pollRemoteStorageTransfer({
+    req,
+    methodLabel: 'ImportRemoteInspectionSync',
+    poll: (jobId) =>
+      remoteClient.importRemoteInspectionSync(
+        {
+          entryId: jobId ? '' : input.entryId,
+          uri: jobId ? '' : input.uri,
+          parameters: jobId ? {} : input.parameters,
+          jobId,
+        },
+        { signal: req.signal },
+      ),
+    cancel: (jobId) => remoteClient.cancelImportRemoteInspectionSync({ jobId }),
+    toProgressResponse: (progress) =>
+      create(ImportRemoteInspectionResponseSchema, {
+        payload: { case: 'progress', value: progress },
+      }),
+    toResultResponse: (result) =>
+      create(ImportRemoteInspectionResponseSchema, {
+        payload: { case: 'result', value: result },
+      }),
+  });
+}
+
+/**
+ * Adapts SaveInspectionToRemote streaming RPC to SaveInspectionToRemoteSync polling calls with cancellation support.
+ */
+async function* adaptSaveInspectionToRemote(
+  req: StreamRequest,
+  transport: Transport,
+): AsyncIterable<SaveInspectionToRemoteResponse> {
+  const remoteClient = createClient(RemoteStorageService, transport);
+  const input = (await getFirstMessage(
+    req.message,
+  )) as SaveInspectionToRemoteRequest;
+
+  yield* pollRemoteStorageTransfer({
+    req,
+    methodLabel: 'SaveInspectionToRemoteSync',
+    poll: (jobId) =>
+      remoteClient.saveInspectionToRemoteSync(
+        {
+          inspectionId: jobId ? '' : input.inspectionId,
+          folderId: jobId ? '' : input.folderId,
+          fileName: jobId ? '' : input.fileName,
+          conflictPolicy: jobId
+            ? RemoteSaveConflictPolicy.UNSPECIFIED
+            : input.conflictPolicy,
+          parameters: jobId ? {} : input.parameters,
+          jobId,
+        },
+        { signal: req.signal },
+      ),
+    cancel: (jobId) => remoteClient.cancelSaveInspectionToRemoteSync({ jobId }),
+    toProgressResponse: (progress) =>
+      create(SaveInspectionToRemoteResponseSchema, {
+        payload: { case: 'progress', value: progress },
+      }),
+    toResultResponse: (result) =>
+      create(SaveInspectionToRemoteResponseSchema, {
+        payload: { case: 'result', value: result },
+      }),
+  });
+}
+
 const STREAM_TO_POLL_ADAPTERS = new Map<string, StreamToPollAdapter>([
   ['WatchPopup', adaptWatchPopup],
   ['WatchServerStat', adaptWatchServerStat],
@@ -530,6 +772,8 @@ const STREAM_TO_POLL_ADAPTERS = new Map<string, StreamToPollAdapter>([
   ['OpenWorkbench', adaptOpenWorkbench],
   ['FilterTimeline', adaptFilterTimeline],
   ['CreateMaskedInspection', adaptCreateMaskedInspection],
+  ['ImportRemoteInspection', adaptImportRemoteInspection],
+  ['SaveInspectionToRemote', adaptSaveInspectionToRemote],
 ]);
 
 /**

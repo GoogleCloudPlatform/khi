@@ -32,10 +32,10 @@ $icon-bg-alpha: rgba(255, 255, 255, 0.2);
     'brand' auto
     'actions' 1fr
     'footer' auto
-    / 100%;
-  gap: 40px;
+    / minmax(0, 1fr);
+  gap: 24px;
 
-  width: 220px;
+  width: 272px;
   height: 100%;
   padding: 20px;
   box-sizing: border-box;
@@ -108,15 +108,32 @@ $icon-bg-alpha: rgba(255, 255, 255, 0.2);
 
 .actions {
   grid-area: actions;
-  display: grid;
-  gap: 12px;
-  align-content: space-around;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  min-width: 0;
 }
 
 .action-item {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+}
+
+.open-file-button {
+  width: 100%;
+  max-width: 100%;
+  justify-content: flex-start;
+  white-space: nowrap;
+  overflow: hidden;
+  --mat-button-outlined-horizontal-padding: 14px;
+}
+
+.remote-storage-provider-icon {
+  margin-right: var(--mat-button-outlined-icon-spacing, 8px);
+  margin-left: var(--mat-button-outlined-icon-offset, -4px);
 }
 
 .description {

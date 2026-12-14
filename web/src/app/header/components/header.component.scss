@@ -204,6 +204,12 @@ header {
   }
 }
 
+.menu-item-icon {
+  width: var(--mat-menu-item-icon-size, 24px);
+  height: var(--mat-menu-item-icon-size, 24px);
+  margin-right: var(--mat-menu-item-spacing, 12px);
+}
+
 .menu-shortcut {
   margin-left: auto;
   padding-left: 16px;

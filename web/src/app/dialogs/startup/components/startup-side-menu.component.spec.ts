@@ -81,15 +81,16 @@ describe('StartupSideMenuComponent', () => {
     expect(emitSpy).toHaveBeenCalled();
   });
 
+  // Verifies clicking the local file button emits openKhiFile.
   it('should emit openKhiFile when Open .khi file button is clicked', () => {
     const emitSpy = spyOn(component.openKhiFile, 'emit');
 
-    // Find the button with text "Open .khi file"
+    // Find the button with text "Open from local file"
     const buttons = fixture.debugElement.queryAll(
       By.css('button[mat-stroked-button]'),
     );
     const btn = buttons.find((b) =>
-      b.nativeElement.textContent.includes('Open .khi file'),
+      b.nativeElement.textContent.includes('Open from local file'),
     );
 
     expect(btn).toBeTruthy();
@@ -142,5 +143,48 @@ describe('StartupSideMenuComponent', () => {
     expect(githubLink!.nativeElement.getAttribute('href')).toBe(
       'https://github.com/GoogleCloudPlatform/kubernetes-history-inspector#github',
     );
+  });
+
+  // Verifies the remote storage import button is hidden when disabled and emits openFromRemoteStorage when enabled.
+  it('renders and triggers Open from <displayName> button only when remoteStorageImportDisplayName is provided', () => {
+    const initialBtn = fixture.debugElement.query(
+      By.css('.open-remote-storage-button'),
+    );
+    let emittedCount = 0;
+    component.openFromRemoteStorage.subscribe(() => emittedCount++);
+
+    fixture.componentRef.setInput(
+      'remoteStorageImportDisplayName',
+      'Shared Archive',
+    );
+    fixture.detectChanges();
+    const remoteBtn = fixture.debugElement.query(
+      By.css('.open-remote-storage-button'),
+    );
+    remoteBtn.nativeElement.click();
+
+    expect(initialBtn).toBeNull();
+    expect(remoteBtn.nativeElement.textContent).toContain(
+      'Open from Shared Archive',
+    );
+    expect(remoteBtn.query(By.css('.fallback-icon'))).toBeTruthy();
+    expect(remoteBtn.query(By.css('.provider-base-icon'))).toBeNull();
+    expect(emittedCount).toBe(1);
+
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
+    fixture.detectChanges();
+    const providerIconEl = remoteBtn.query(By.css('.provider-base-icon'));
+    const importBadgeEl = remoteBtn.query(
+      By.css('.action-badge.action-import'),
+    );
+    expect(providerIconEl).toBeTruthy();
+    expect(providerIconEl.nativeElement.getAttribute('src')).toBe(
+      'assets/icons/google_drive.svg',
+    );
+    expect(importBadgeEl).toBeTruthy();
+    expect(remoteBtn.query(By.css('.fallback-icon'))).toBeNull();
   });
 });

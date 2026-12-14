@@ -19,6 +19,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registration.module';
+import { ProviderActionIconComponent } from 'src/app/shared/components/provider-action-icon/provider-action-icon.component';
 import { SidebarLink } from '../types/startup-side-menu.types';
 
 /**
@@ -32,6 +33,7 @@ import { SidebarLink } from '../types/startup-side-menu.types';
     MatIconModule,
     MatButtonModule,
     KHIIconRegistrationModule,
+    ProviderActionIconComponent,
   ],
   templateUrl: './startup-side-menu.component.html',
   styleUrls: ['./startup-side-menu.component.scss'],
@@ -43,11 +45,20 @@ export class StartupSideMenuComponent {
   /** The list of links to be displayed in the footer. */
   public readonly links = input.required<SidebarLink[]>();
 
+  /** Display name of the remote storage backend when remote import is enabled, or null when hidden. */
+  public readonly remoteStorageImportDisplayName = input<string | null>(null);
+
+  /** Optional sanitized icon URL representing the configured remote storage backend. */
+  public readonly remoteStorageIcon = input<string>('');
+
   /** Emitted when the user clicks the 'New Investigation' button. */
   public readonly newInvestigation = output<void>();
 
-  /** Emitted when the user clicks the 'Open .khi file' button. */
+  /** Emitted when the user clicks the 'Open from local file' button. */
   public readonly openKhiFile = output<void>();
+
+  /** Emitted when the user clicks the 'Open from <displayName>' button. */
+  public readonly openFromRemoteStorage = output<void>();
 
   /** Emitted when the user clicks the 'Start from Job Command' button. */
   public readonly startFromJobCommand = output<void>();
