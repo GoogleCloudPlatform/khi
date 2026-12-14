@@ -124,6 +124,7 @@ func (s *RemoteStorageServiceServer) GetRemoteStorageInfo(
 		Enabled:        proto.Bool(true),
 		DisplayName:    proto.String(info.DisplayName),
 		Description:    proto.String(info.Description),
+		Icon:           proto.String(info.Icon),
 		Capabilities:   toProtoRemoteStorageCapabilities(info.Capabilities),
 		ParameterSpecs: toProtoRemoteStorageParameterSpecs(info.ParameterSpecs),
 	}), nil

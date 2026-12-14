@@ -82,6 +82,8 @@ type ProviderInfo struct {
 	DisplayName string
 	// Description summarizes the active remote storage backend.
 	Description string
+	// Icon is an optional URI or relative asset path to the icon image representing the backend.
+	Icon string
 	// Capabilities lists the feature flags supported by the provider.
 	Capabilities Capabilities
 	// ParameterSpecs declares optional or required backend-specific request parameters.
