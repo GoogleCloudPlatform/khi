@@ -269,17 +269,53 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   }
 }
 
-.callout-anchor-dot,
-.excerpt-anchor-dot {
+.callout-anchor-dot {
   fill: var(--palette-main);
   stroke: $surface-pill-bg;
   stroke-width: 1.5;
 }
 
+.target-reticle-halo {
+  fill: none;
+  opacity: 0.96;
+  stroke: $surface-pill-bg;
+  stroke-width: 4.5;
+}
+
+.marker-target-dot,
+.excerpt-anchor-reticle {
+  fill: none;
+  stroke: var(--palette-main);
+  stroke-width: 2.2;
+}
+
+.excerpt-anchor-stem-halo {
+  fill: none;
+  opacity: 0.94;
+  stroke: $surface-pill-bg;
+  stroke-linecap: round;
+  stroke-width: 3.8;
+}
+
 .excerpt-anchor-stem {
   fill: none;
   stroke: var(--palette-main);
-  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+
+.marker-reticle-vector,
+.excerpt-anchor-vector {
+  &.is-hovered {
+    .marker-target-dot,
+    .excerpt-anchor-reticle {
+      stroke-width: 3;
+    }
+
+    .excerpt-anchor-stem {
+      stroke-width: 2.5;
+    }
+  }
 }
 
 .connector-chip {
@@ -334,19 +370,6 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   &.is-hovered {
     border-left-width: 3px;
   }
-}
-
-.marker-target-dot {
-  background-color: var(--palette-main);
-  border: 2px solid $surface-pill-bg;
-  border-radius: 50%;
-  box-shadow: 0 1px 3px $pill-shadow;
-  box-sizing: border-box;
-  height: 10px;
-  position: absolute;
-  transform: translate(-50%, -50%);
-  width: 10px;
-  z-index: 10;
 }
 
 .marker-pill {
@@ -465,20 +488,21 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
 .excerpt-pin-badge {
   align-items: center;
   background-color: var(--palette-main);
-  border: 2px solid $surface-pill-bg;
-  border-radius: 11px;
-  box-shadow: 0 2px 5px $pill-shadow;
+  border: 1.5px solid $surface-pill-bg;
+  border-radius: 5px;
+  box-shadow: 0 1px 4px $pill-shadow;
+  box-sizing: border-box;
   color: var(--palette-on-main);
   display: grid;
   font-family: 'Google Sans Code', monospace;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   grid-template:
     'label' 1fr
     / 1fr;
-  height: 20px;
+  height: 21px;
   justify-items: center;
-  min-width: 26px;
+  min-width: 28px;
   padding: 0 5px;
   position: absolute;
   transform: translate(-50%, -50%);

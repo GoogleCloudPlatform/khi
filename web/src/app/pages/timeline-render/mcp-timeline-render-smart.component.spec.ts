@@ -166,6 +166,7 @@ function createFakeTimeline(
         .map(
           (e) =>
             ({
+              timestamp: e.timestampNs,
               log: { logType: e.logType, severity: e.severity },
             }) as unknown as Event,
         ),
@@ -1452,5 +1453,123 @@ describe('McpTimelineRenderSmartComponent', () => {
     });
     expect(clearedRes.height).toBe(146);
     expect(component['sceneViewModel']().stageHeightPx).toBe(146);
+  });
+
+  // Verifies visible timeline events are forwarded to sceneViewModel so offset excerpt flags dodge crowded neighboring-row log diamonds.
+  it('should forward visible timeline event timestamps to sceneViewModel for log-aware excerpt flag placement', async () => {
+    const compactType: TimelineType = {
+      ...mockTimelineType,
+      id: 301,
+      height: 1,
+    };
+    const eventLogType: LogType = {
+      id: 1,
+      label: 'k8s_event',
+      description: 'Kubernetes event',
+      backgroundColor: { r: 0.2, g: 0.6, b: 0.3, a: 1 },
+      foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
+    };
+    const errorSeverity: Severity = {
+      id: 2,
+      label: 'ERROR',
+      shortLabel: 'ERR',
+      order: 2,
+      backgroundColor: { r: 0.9, g: 0.2, b: 0.2, a: 1 },
+      foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
+    };
+    const upperRow = createFakeTimeline(
+      301,
+      [301],
+      'row-upper',
+      compactType,
+      [],
+      [
+        {
+          timestampNs: 1_050_000_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+        {
+          timestampNs: 1_051_500_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+        {
+          timestampNs: 1_052_500_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+        {
+          timestampNs: 1_053_500_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+        {
+          timestampNs: 1_054_500_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+      ],
+    );
+    const targetRow = createFakeTimeline(
+      302,
+      [301, 302],
+      'row-target',
+      compactType,
+      [],
+      [
+        {
+          timestampNs: 1_050_000_000_000n,
+          logType: eventLogType,
+          severity: errorSeverity,
+        },
+      ],
+    );
+    const lowerRow = createFakeTimeline(
+      303,
+      [301, 303],
+      'row-lower',
+      compactType,
+    );
+    filteredTimelinesSignal.set([upperRow, targetRow, lowerRow]);
+
+    await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_000_000,
+      viewEndTimeMs: 1_128_000,
+      overlay: {
+        excerpts: [
+          {
+            id: 'ex-smart',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'default',
+            timeMs: 1_050_000,
+            timeLabel: '00:17:30',
+            timelineId: 302,
+            resourcePath: 'pod/row-target',
+            title: 'Event',
+            subtitle: '1 line',
+            lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'Err' }],
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    const scene = component['sceneViewModel']();
+    const pin = scene.excerptPins[0];
+    expect(pin.isDisplaced).toBeTrue();
+    // Verifies pixelsPerMs (= pixelsPerNs * 1e6) projects the 50s offset into the chart interior rather than collapsing onto chartLeftPx.
+    expect(pin.anchorX).toBeCloseTo(
+      scene.chartLeftPx + (50_000 / 128_000) * scene.chartViewportWidthPx,
+      0,
+    );
+    // Upper (N) and upper-right (NE) overlap the five upper-row diamonds; the flag must move out of those slots.
+    const stayedInCrowdedUpperOrNE =
+      pin.pinX >= pin.anchorX - 5 &&
+      pin.pinX - pin.anchorX < 50 &&
+      pin.pinY < pin.anchorY;
+    expect(stayedInCrowdedUpperOrNE).toBeFalse();
   });
 });

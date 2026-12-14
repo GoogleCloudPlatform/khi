@@ -40,6 +40,7 @@ import { buildTimelineSceneLegendViewModel } from 'src/app/pages/timeline-render
 import {
   buildTimelineSceneViewModel,
   extractTimelineRowMetrics,
+  extractVisibleRowEventTimesMs,
 } from 'src/app/pages/timeline-render/timeline-render-scene-builder';
 import { TimelineSceneLegendViewModel } from 'src/app/pages/timeline-render/types/timeline-render-legend.viewmodel';
 import {
@@ -242,27 +243,34 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       return null;
     });
 
+  private readonly activeViewportRangeNs = computed<ViewportTimeRangeNs>(() => {
+    const activeSnapshot = this.activeViewportSnapshot();
+    const viewStartTimeNs = this.viewportLeftTimeNs();
+    if (activeSnapshot !== null) {
+      return {
+        viewStartTimeNs,
+        viewEndTimeNs: activeSnapshot.viewEndTimeNs,
+      };
+    }
+    const chartWidthPx =
+      this.appliedViewport()?.chartViewportWidthPx ??
+      MIN_CHART_VIEWPORT_WIDTH_PX;
+    const currentPixelsPerNs = this.pixelsPerNs();
+    const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
+    const durationNs = BigInt(
+      Math.max(1, Math.round(chartWidthPx / safeScale)),
+    );
+    return {
+      viewStartTimeNs,
+      viewEndTimeNs: viewStartTimeNs + durationNs,
+    };
+  });
+
   protected readonly legendViewModel = computed<TimelineSceneLegendViewModel>(
     () => {
       const timelines = this.renderedTimelines();
       const styleStore = this.styleStore();
-      const activeSnapshot = this.activeViewportSnapshot();
-      const viewStartTimeNs = this.viewportLeftTimeNs();
-
-      let viewEndTimeNs: bigint;
-      if (activeSnapshot !== null) {
-        viewEndTimeNs = activeSnapshot.viewEndTimeNs;
-      } else {
-        const chartWidthPx =
-          this.appliedViewport()?.chartViewportWidthPx ??
-          MIN_CHART_VIEWPORT_WIDTH_PX;
-        const currentPixelsPerNs = this.pixelsPerNs();
-        const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
-        const durationNs = BigInt(
-          Math.max(1, Math.round(chartWidthPx / safeScale)),
-        );
-        viewEndTimeNs = viewStartTimeNs + durationNs;
-      }
+      const { viewStartTimeNs, viewEndTimeNs } = this.activeViewportRangeNs();
 
       const timelineFrameHeightPx = calculateTimelineFrameHeightPx(
         timelines,
@@ -280,16 +288,20 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   );
 
   protected readonly sceneViewModel = computed<TimelineSceneViewModel>(() => {
-    const rows = extractTimelineRowMetrics(
-      this.renderedTimelines(),
-      this.styleStore(),
+    const timelines = this.renderedTimelines();
+    const rows = extractTimelineRowMetrics(timelines, this.styleStore());
+    const { viewStartTimeNs, viewEndTimeNs } = this.activeViewportRangeNs();
+    const currentPixelsPerNs = this.pixelsPerNs();
+    const rowEventTimesMs = extractVisibleRowEventTimesMs(
+      timelines,
+      viewStartTimeNs,
+      viewEndTimeNs,
+      currentPixelsPerNs,
     );
     return buildTimelineSceneViewModel({
       indexPaneWidthPx: this.indexPaneWidthPx(),
-      viewportLeftTimeMs: BigIntTimeUtil.NsToNumberMs(
-        this.viewportLeftTimeNs(),
-      ),
-      pixelsPerMs: this.pixelsPerNs() * 1_000_000,
+      viewportLeftTimeMs: BigIntTimeUtil.NsToNumberMs(viewStartTimeNs),
+      pixelsPerMs: currentPixelsPerNs * 1_000_000,
       rows,
       overlay: this.activeOverlay(),
       legend: this.legendViewModel(),
@@ -299,6 +311,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
           : undefined,
       measureText: this.measureText,
       deckPlan: this.activeDeckPlan(),
+      rowEventTimesMs,
     });
   });
 

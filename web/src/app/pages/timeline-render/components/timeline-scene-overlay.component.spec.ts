@@ -347,13 +347,24 @@ describe('TimelineSceneOverlayComponent', () => {
       parseFloat((chartStems[0].nativeElement as HTMLElement).style.top),
     ).toBeGreaterThanOrEqual(vm.topBandHeightPx + 60);
 
-    const anchorDots = fixture.debugElement.queryAll(
-      By.css('circle.excerpt-anchor-dot'),
+    const reticles = fixture.debugElement.queryAll(
+      By.css('circle.excerpt-anchor-reticle'),
+    );
+    const markerReticles = fixture.debugElement.queryAll(
+      By.css('circle.marker-target-dot'),
     );
     const anchorStems = fixture.debugElement.queryAll(
       By.css('path.excerpt-anchor-stem'),
     );
-    expect(anchorDots.length).toBe(2);
+    const dropStems = fixture.debugElement.queryAll(
+      By.css('.excerpt-drop-stem'),
+    );
+    expect(reticles.length).toBe(2);
+    expect(markerReticles.length).toBe(1);
     expect(anchorStems.length).toBe(2);
+    expect(dropStems.length).toBe(2);
+    expect((dropStems[0].nativeElement as HTMLElement).style.left).toBe(
+      `${vm.excerptPins[0].anchorX}px`,
+    );
   });
 });

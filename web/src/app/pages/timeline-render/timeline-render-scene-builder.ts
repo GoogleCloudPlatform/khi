@@ -92,6 +92,11 @@ import {
 import { StyleStoreLike } from 'src/app/store/domain/style-store';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
+import {
+  BASE_ROW_HEIGHT,
+  getEventStyleForHeight,
+} from 'src/app/timeline/components/style-model';
+import { BigIntTimeUtil } from 'src/app/utils/bigint-time-util';
 import { clampNumber } from 'src/app/utils/math-util';
 import { parsePrincipal } from 'src/app/utils/principal-util';
 
@@ -106,10 +111,23 @@ const SPAN_CHIP_FONT = '700 11px Roboto, sans-serif';
 const CALLOUT_LABEL_FONT = '600 11px Roboto, sans-serif';
 const CONNECTOR_BADGE_FONT = '700 10px Roboto, sans-serif';
 const CONNECTOR_LABEL_FONT = '600 11px Roboto, sans-serif';
-const EXCERPT_PIN_BADGE_FONT = '700 11px "Google Sans Code", monospace';
-const EXCERPT_PIN_HEIGHT_PX = 24;
+const EXCERPT_PIN_BADGE_FONT = '700 10px "Google Sans Code", monospace';
+const EXCERPT_PIN_HEIGHT_PX = 21;
 const EXCERPT_PIN_MIN_WIDTH_PX = 28;
-const EXCERPT_PIN_GAP_PX = 6;
+const EXCERPT_PIN_EDGE_MARGIN_PX = 4;
+const EXCERPT_PIN_PAD_PX = 3;
+const RETICLE_MIN_RADIUS_PX = 9.5;
+const RETICLE_MAX_RADIUS_PX = 20;
+const RETICLE_DIAMOND_GAP_PX = 2.5;
+const EVENT_OBSTACLE_BUCKET_PX = 3;
+const EVENT_OBSTACLE_PAD_PX = 2;
+const FLAG_WEIGHT_HARD_OVERLAP = 10_000;
+const FLAG_WEIGHT_LOG_OVERLAP = 400;
+const FLAG_WEIGHT_OVERLAY_OVERLAP = 250;
+const FLAG_WEIGHT_STEM_CROSSING = 25;
+const FLAG_WEIGHT_TARGET_ROW = 15;
+const FLAG_WEIGHT_DISTANCE = 0.35;
+const FLAG_WEIGHT_PREFERENCE = 0.05;
 const ROLE_BADGE_HEIGHT_PX = 18;
 const CONNECTOR_CHIP_HEIGHT_PX = 20;
 const OVERLAY_OBSTACLE_PAD_PX = 4;
@@ -181,6 +199,30 @@ export const DEFAULT_REFERENCE_PALETTE_COLORS: TimelineResolvedPaletteColors = {
 };
 
 /**
+ * Computes the half-size of a rendered KHI 45-degree log event diamond in CSS pixels for a timeline row height.
+ */
+function resolveEventDiamondHalfSizePx(rowHeightPx: number): number {
+  const eventStyle = getEventStyleForHeight(rowHeightPx);
+  const diamondSizePx = Math.max(
+    8,
+    rowHeightPx - 2 * eventStyle.verticalPaddingInPx,
+  );
+  return diamondSizePx / 2;
+}
+
+/**
+ * Computes the transparent-center hollow reticle radius in CSS pixels that cleanly frames a timeline event diamond without covering its vertices.
+ */
+export function resolveTargetReticleRadiusPx(rowHeightPx: number): number {
+  const halfDiamondPx = resolveEventDiamondHalfSizePx(rowHeightPx);
+  return clampNumber(
+    Math.round((halfDiamondPx + RETICLE_DIAMOND_GAP_PX) * 2) / 2,
+    RETICLE_MIN_RADIUS_PX,
+    RETICLE_MAX_RADIUS_PX,
+  );
+}
+
+/**
  * Extracts row height metrics in pixels from rendered timeline domain elements.
  */
 export function extractTimelineRowMetrics(
@@ -191,6 +233,55 @@ export function extractTimelineRowMetrics(
     id: timeline.id,
     heightPx: resolveTimelineRowHeightPx(timeline, styleStore),
   }));
+}
+
+/**
+ * Collects pixel-deduplicated visible event timestamps per rendered timeline row for log-aware excerpt flag placement.
+ */
+export function extractVisibleRowEventTimesMs(
+  timelines: readonly ReadonlyDomainElement<Timeline>[],
+  viewStartTimeNs: bigint,
+  viewEndTimeNs: bigint,
+  pixelsPerNs: number,
+): ReadonlyMap<number, readonly number[]> {
+  const result = new Map<number, number[]>();
+  if (timelines.length === 0 || viewEndTimeNs <= viewStartTimeNs) {
+    return result;
+  }
+  const minStepMs =
+    Number.isFinite(pixelsPerNs) && pixelsPerNs > 0
+      ? Math.max(0.001, EVENT_OBSTACLE_BUCKET_PX / (pixelsPerNs * 1_000_000))
+      : 0;
+
+  for (const timeline of timelines) {
+    const visibleEvents = timeline.lookupEventsInRangeNs(
+      viewStartTimeNs,
+      viewEndTimeNs,
+    );
+    if (visibleEvents.length === 0) {
+      continue;
+    }
+    const timesMs: number[] = [];
+    let lastAddedMs: number | undefined;
+    for (const event of visibleEvents) {
+      if (typeof event.timestamp !== 'bigint') {
+        continue;
+      }
+      const timeMs = BigIntTimeUtil.NsToNumberMs(event.timestamp);
+      if (
+        lastAddedMs === undefined ||
+        minStepMs === 0 ||
+        timeMs - lastAddedMs >= minStepMs
+      ) {
+        timesMs.push(timeMs);
+        lastAddedMs = timeMs;
+      }
+    }
+    if (timesMs.length > 0) {
+      result.set(timeline.id, timesMs);
+    }
+  }
+  return result;
 }
 
 /**
@@ -393,7 +484,7 @@ export function createPaletteColorResolver(
 }
 
 /**
- * Builds positioned marker ViewModels including pill coordinates, split top-band and chart drop stems, and target dots.
+ * Builds positioned marker ViewModels including pill coordinates, split top-band and chart drop stems, and hollow target reticles.
  */
 export function buildMarkerViewModels(
   placements: readonly PreliminaryMarkerPlacement[],
@@ -413,10 +504,19 @@ export function buildMarkerViewModels(
       item.marker.timelineId !== undefined
         ? rowBoundsById.get(item.marker.timelineId)
         : undefined;
-    const hasTargetDot =
-      item.marker.style === TimelineMarkerStyle.PIN && targetRow !== undefined;
-    const stemEndPx =
-      hasTargetDot && targetRow ? targetRow.centerPx : stageHeightPx;
+    const pinnedTargetRow =
+      item.marker.style === TimelineMarkerStyle.PIN ? targetRow : undefined;
+    const hasTargetDot = pinnedTargetRow !== undefined;
+    const reticleRadiusPx = pinnedTargetRow
+      ? resolveTargetReticleRadiusPx(pinnedTargetRow.heightPx)
+      : 0;
+    // Terminate the drop stem at the reticle rim so the guide line never crosses over the anchored log diamond.
+    const stemEndPx = pinnedTargetRow
+      ? Math.max(
+          stemTopPx,
+          roundTenth(pinnedTargetRow.centerPx - reticleRadiusPx),
+        )
+      : stageHeightPx;
     const fallbackColors =
       item.marker.style === TimelineMarkerStyle.REFERENCE ||
       item.marker.paletteId === DEFAULT_REFERENCE_PALETTE_COLORS.id
@@ -438,9 +538,10 @@ export function buildMarkerViewModels(
       topBandStemTopPx,
       topBandStemHeightPx,
       stemTopPx,
-      stemHeightPx: Math.max(0, stemEndPx - stemTopPx),
+      stemHeightPx: Math.max(0, roundTenth(stemEndPx - stemTopPx)),
       hasTargetDot,
-      dotY: hasTargetDot && targetRow ? targetRow.centerPx : stemEndPx,
+      dotY: pinnedTargetRow ? pinnedTargetRow.centerPx : stemEndPx,
+      reticleRadiusPx,
       jumpTarget: buildJumpTarget(
         item.marker.timelineId,
         item.marker.revisionIndex,
@@ -470,18 +571,18 @@ export function collectMarkerVerticalStems(
 }
 
 /**
- * Collects non-zero vertical drop stem segments from excerpt pin ViewModels for span chip obstacle avoidance.
+ * Collects non-zero vertical drop stem segments from resolved excerpt anchors for span chip obstacle avoidance.
  */
-function collectExcerptPinVerticalStems(
-  pins: readonly ExcerptPinViewModel[],
+function collectExcerptAnchorVerticalStems(
+  anchors: readonly PreliminaryExcerptAnchor[],
 ): VerticalStemSegment[] {
   const stems: VerticalStemSegment[] = [];
-  for (const pin of pins) {
-    if (pin.stemHeightPx > 0) {
+  for (const anchor of anchors) {
+    if (anchor.stemHeightPx > 0) {
       stems.push({
-        x: pin.pinX,
-        topPx: pin.stemTopPx,
-        bottomPx: pin.stemTopPx + pin.stemHeightPx,
+        x: anchor.anchorX,
+        topPx: anchor.stemTopPx,
+        bottomPx: anchor.stemTopPx + anchor.stemHeightPx,
       });
     }
   }
@@ -1070,23 +1171,20 @@ export function buildTimelineSceneViewModel(
     resolveColors,
   );
 
-  const excerptResult = buildExcerptPinsAndDeck(
-    input.overlay?.excerpts ?? [],
-    deckPlan,
-    chartLeftPx,
-    timelineStageWidthPx,
-    stageWidthPx,
-    topBandHeightPx,
+  const excerpts = input.overlay?.excerpts ?? [];
+  const fallbackPinY = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX + 20;
+  const excerptAnchors = buildPreliminaryExcerptAnchors(
+    excerpts,
+    fallbackPinY,
     stageHeightPx,
     rowBoundsById,
     toStageX,
-    resolveColors,
     measureText,
   );
 
   const verticalStems: VerticalStemSegment[] = [
     ...collectMarkerVerticalStems(markers),
-    ...collectExcerptPinVerticalStems(excerptResult.pins),
+    ...collectExcerptAnchorVerticalStems(excerptAnchors),
   ];
 
   const spans = buildSpanViewModels(
@@ -1102,6 +1200,34 @@ export function buildTimelineSceneViewModel(
     measureText,
   );
 
+  const spanChipObstacles = collectSpanChipObstacleRects(spans, measureText);
+  const logEventObstacles = collectRowEventObstacleRects(
+    input.rowEventTimesMs,
+    rowBoundsById,
+    toStageX,
+  );
+  const markerReticleObstacles = collectMarkerReticleObstacleRects(markers);
+
+  const excerptResult = buildExcerptPinsAndDeck(
+    excerpts,
+    excerptAnchors,
+    deckPlan,
+    chartLeftPx,
+    timelineStageWidthPx,
+    stageWidthPx,
+    topBandHeightPx,
+    timelineStageHeightPx,
+    stageHeightPx,
+    resolveColors,
+    measureText,
+    {
+      logEventObstacles,
+      spanChipObstacles,
+      markerReticleObstacles,
+      verticalStems,
+    },
+  );
+
   const rowHighlightResult = buildRowHighlightViewModels(
     input.overlay?.rowHighlights ?? [],
     Boolean(input.overlay?.dimUnlistedRows),
@@ -1113,8 +1239,9 @@ export function buildTimelineSceneViewModel(
   );
 
   const overlayObstacles: OverlayRect[] = [
-    ...collectExcerptPinObstacleRects(excerptResult.pins, measureText),
-    ...collectSpanChipObstacleRects(spans, measureText),
+    ...collectExcerptPinObstacleRects(excerptResult.pins),
+    ...markerReticleObstacles,
+    ...spanChipObstacles,
   ];
 
   const connectors = buildConnectorViewModels(
@@ -1181,20 +1308,85 @@ export function buildTimelineSceneViewModel(
 
 function collectExcerptPinObstacleRects(
   pins: readonly ExcerptPinViewModel[],
-  measureText: TextWidthMeasurer,
 ): OverlayRect[] {
-  return pins.map((pin) => {
-    const widthPx = measureExcerptPinWidthPx(pin.badge, measureText);
-    return padOverlayRect(
-      {
-        left: pin.pinX - widthPx / 2,
-        top: pin.pinY - EXCERPT_PIN_HEIGHT_PX / 2,
-        right: pin.pinX + widthPx / 2,
-        bottom: pin.pinY + EXCERPT_PIN_HEIGHT_PX / 2,
-      },
-      OVERLAY_OBSTACLE_PAD_PX,
+  const rects: OverlayRect[] = [];
+  for (const pin of pins) {
+    rects.push(
+      padOverlayRect(
+        {
+          left: pin.pinX - pin.badgeWidthPx / 2,
+          top: pin.pinY - pin.badgeHeightPx / 2,
+          right: pin.pinX + pin.badgeWidthPx / 2,
+          bottom: pin.pinY + pin.badgeHeightPx / 2,
+        },
+        OVERLAY_OBSTACLE_PAD_PX,
+      ),
     );
-  });
+    rects.push(
+      padOverlayRect(
+        {
+          left: pin.anchorX - pin.reticleRadiusPx,
+          top: pin.anchorY - pin.reticleRadiusPx,
+          right: pin.anchorX + pin.reticleRadiusPx,
+          bottom: pin.anchorY + pin.reticleRadiusPx,
+        },
+        OVERLAY_OBSTACLE_PAD_PX,
+      ),
+    );
+  }
+  return rects;
+}
+
+function collectMarkerReticleObstacleRects(
+  markers: readonly MarkerItemViewModel[],
+): OverlayRect[] {
+  const rects: OverlayRect[] = [];
+  for (const marker of markers) {
+    if (!marker.hasTargetDot) {
+      continue;
+    }
+    rects.push(
+      padOverlayRect(
+        {
+          left: marker.stemX - marker.reticleRadiusPx,
+          top: marker.dotY - marker.reticleRadiusPx,
+          right: marker.stemX + marker.reticleRadiusPx,
+          bottom: marker.dotY + marker.reticleRadiusPx,
+        },
+        EXCERPT_PIN_PAD_PX,
+      ),
+    );
+  }
+  return rects;
+}
+
+function collectRowEventObstacleRects(
+  rowEventTimesMs: ReadonlyMap<number, readonly number[]> | undefined,
+  rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
+  toStageX: StageTimeProjector,
+): OverlayRect[] {
+  if (!rowEventTimesMs || rowEventTimesMs.size === 0) {
+    return [];
+  }
+  const rects: OverlayRect[] = [];
+  for (const [timelineId, timesMs] of rowEventTimesMs) {
+    const row = rowBoundsById.get(timelineId);
+    if (!row || timesMs.length === 0) {
+      continue;
+    }
+    const halfPx =
+      resolveEventDiamondHalfSizePx(row.heightPx) + EVENT_OBSTACLE_PAD_PX;
+    for (const timeMs of timesMs) {
+      const eventX = toStageX(timeMs);
+      rects.push({
+        left: eventX - halfPx,
+        top: row.centerPx - halfPx,
+        right: eventX + halfPx,
+        bottom: row.centerPx + halfPx,
+      });
+    }
+  }
+  return rects;
 }
 
 function collectSpanChipObstacleRects(
@@ -1884,14 +2076,29 @@ interface PreliminaryExcerptTether {
   readonly gridRowIndex: number;
 }
 
-interface PreliminaryExcerptPin {
+interface PreliminaryExcerptAnchor {
   readonly index: number;
   readonly excerpt: TimelineResolvedExcerptCard;
   readonly anchorX: number;
   readonly anchorY: number;
+  readonly rowTopPx: number;
+  readonly rowBottomPx: number;
+  readonly reticleRadiusPx: number;
   readonly widthPx: number;
+  readonly stemTopPx: number;
+  readonly stemHeightPx: number;
+}
+
+interface PreliminaryExcerptPin extends PreliminaryExcerptAnchor {
   pinX: number;
   pinY: number;
+}
+
+interface ExcerptFlagPlacementContext {
+  readonly logEventObstacles: readonly OverlayRect[];
+  readonly spanChipObstacles: readonly OverlayRect[];
+  readonly markerReticleObstacles: readonly OverlayRect[];
+  readonly verticalStems: readonly VerticalStemSegment[];
 }
 
 function measureExcerptPinWidthPx(
@@ -1909,89 +2116,245 @@ function roundTenth(value: number): number {
 }
 
 /**
- * Staggers co-located excerpt pins horizontally within the chart bounds so colliding badges remain individually readable with short anchor stems.
+ * Computes true anchor coordinates, hollow reticle radii, and vertical drop stems for visible excerpt pins before flag offset placement.
  */
-function resolveExcerptPinPositions(
+function buildPreliminaryExcerptAnchors(
   excerpts: readonly TimelineResolvedExcerptCard[],
-  chartLeftPx: number,
-  stageWidthPx: number,
   fallbackPinY: number,
+  stageHeightPx: number,
   rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   toStageX: (timeMs: number) => number,
   measureText: TextWidthMeasurer,
-): PreliminaryExcerptPin[] {
-  const entries: PreliminaryExcerptPin[] = excerpts.map((excerpt, index) => {
+): PreliminaryExcerptAnchor[] {
+  return excerpts.map((excerpt, index) => {
+    const row = rowBoundsById.get(excerpt.timelineId);
     const anchorX = toStageX(excerpt.timeMs);
-    const anchorY =
-      rowBoundsById.get(excerpt.timelineId)?.centerPx ?? fallbackPinY;
+    const anchorY = row?.centerPx ?? fallbackPinY;
+    const rowHeightPx = row?.heightPx ?? BASE_ROW_HEIGHT;
+    const rowTopPx = row?.topPx ?? anchorY - rowHeightPx / 2;
+    const rowBottomPx = row?.bottomPx ?? anchorY + rowHeightPx / 2;
+    const reticleRadiusPx = resolveTargetReticleRadiusPx(rowHeightPx);
     const widthPx = measureExcerptPinWidthPx(excerpt.badge, measureText);
+    const stemTopPx = Math.min(
+      stageHeightPx,
+      roundTenth(anchorY + reticleRadiusPx),
+    );
+    const stemHeightPx = Math.max(0, roundTenth(stageHeightPx - stemTopPx));
     return {
       index,
       excerpt,
       anchorX,
       anchorY,
+      rowTopPx,
+      rowBottomPx,
+      reticleRadiusPx,
       widthPx,
-      pinX: anchorX,
-      pinY: anchorY,
+      stemTopPx,
+      stemHeightPx,
     };
   });
+}
 
-  // Group pins that occupy colliding vertical bands (same row or tightly adjacent rows) and fan colliding horizontal clusters symmetrically.
+function buildExcerptFlagCandidateOffsets(
+  reticleRadiusPx: number,
+  badgeWidthPx: number,
+  badgeHeightPx: number,
+): readonly (readonly [number, number])[] {
+  const halfW = badgeWidthPx / 2;
+  const halfH = badgeHeightPx / 2;
+  const dxNear = Math.round(reticleRadiusPx + halfW + 6);
+  const dyNear = Math.round(reticleRadiusPx + halfH + 4);
+  const dxMid = dxNear + 24;
+  const dxFar = dxNear + 48;
+  const dyFar = dyNear + 22;
+  const dyVertical = Math.round(reticleRadiusPx + halfH + 7);
+  const dxSameRow = Math.round(reticleRadiusPx + halfW + 10);
+
+  return [
+    // Ring 1: tight diagonal quadrants around the reticle (NE, NW, SE, SW).
+    [dxNear, -dyNear],
+    [-dxNear, -dyNear],
+    [dxNear, dyNear],
+    [-dxNear, dyNear],
+    // Ring 2: horizontally shifted upper/lower positions to dodge adjacent-row log diamonds.
+    [dxMid, -dyNear],
+    [-dxMid, -dyNear],
+    [dxMid, dyNear],
+    [-dxMid, dyNear],
+    // Ring 3: pure vertical above/below positions aligned to the timestamp column.
+    [0, -dyVertical],
+    [0, dyVertical],
+    // Ring 4: stepped one vertical band further when immediate neighboring rows are packed.
+    [dxNear, -dyFar],
+    [-dxNear, -dyFar],
+    [dxNear, dyFar],
+    [-dxNear, dyFar],
+    // Ring 5: extended horizontal fan for tightly co-located multi-pin clusters.
+    [dxFar, -dyNear],
+    [-dxFar, -dyNear],
+    [dxFar, dyNear],
+    [-dxFar, dyNear],
+    [dxMid, -dyFar],
+    [-dxMid, -dyFar],
+    [dxMid, dyFar],
+    [-dxMid, dyFar],
+    // Ring 6: same-row horizontal fallbacks for single-row charts with tight vertical clamping.
+    [dxSameRow, 0],
+    [-dxSameRow, 0],
+    [dxSameRow + 36, 0],
+    [-(dxSameRow + 36), 0],
+  ];
+}
+
+function countStemCrossings(
+  rect: OverlayRect,
+  verticalStems: readonly VerticalStemSegment[],
+): number {
+  let count = 0;
+  for (const stem of verticalStems) {
+    if (
+      stem.x >= rect.left &&
+      stem.x <= rect.right &&
+      stem.bottomPx >= rect.top &&
+      stem.topPx <= rect.bottom
+    ) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Places compact offset flag badges around each excerpt's hollow reticle while avoiding log diamonds, reticles, span chips, and sibling badges.
+ */
+function resolveExcerptPinPositions(
+  anchors: readonly PreliminaryExcerptAnchor[],
+  chartLeftPx: number,
+  timelineStageWidthPx: number,
+  chartTopPx: number,
+  timelineStageHeightPx: number,
+  context: ExcerptFlagPlacementContext,
+): PreliminaryExcerptPin[] {
+  const entries: PreliminaryExcerptPin[] = anchors.map((anchor) => ({
+    ...anchor,
+    pinX: anchor.anchorX,
+    pinY: anchor.anchorY,
+  }));
+
+  const reticleObstacles: OverlayRect[] = [
+    ...context.markerReticleObstacles,
+    ...entries.map((entry) =>
+      padOverlayRect(
+        {
+          left: entry.anchorX - entry.reticleRadiusPx,
+          top: entry.anchorY - entry.reticleRadiusPx,
+          right: entry.anchorX + entry.reticleRadiusPx,
+          bottom: entry.anchorY + entry.reticleRadiusPx,
+        },
+        EXCERPT_PIN_PAD_PX,
+      ),
+    ),
+  ];
+
+  const placedBadgeObstacles: OverlayRect[] = [];
   const ordered = [...entries].sort(
     (a, b) =>
-      a.anchorY - b.anchorY || a.anchorX - b.anchorX || a.index - b.index,
+      a.anchorX - b.anchorX || a.anchorY - b.anchorY || a.index - b.index,
   );
-  const visited = new Set<number>();
 
-  for (const seed of ordered) {
-    if (visited.has(seed.index)) {
-      continue;
-    }
-    const cluster: PreliminaryExcerptPin[] = [seed];
-    visited.add(seed.index);
+  const halfH = EXCERPT_PIN_HEIGHT_PX / 2;
+  const minCenterY = chartTopPx + halfH + 2;
+  const maxCenterY = Math.max(minCenterY, timelineStageHeightPx - halfH - 2);
 
-    let expanded = true;
-    while (expanded) {
-      expanded = false;
-      for (const candidate of ordered) {
-        if (visited.has(candidate.index)) {
-          continue;
-        }
-        const collidesWithCluster = cluster.some(
-          (member) =>
-            Math.abs(member.anchorY - candidate.anchorY) <
-              EXCERPT_PIN_HEIGHT_PX &&
-            Math.abs(member.anchorX - candidate.anchorX) <
-              (member.widthPx + candidate.widthPx) / 2 + EXCERPT_PIN_GAP_PX,
-        );
-        if (collidesWithCluster) {
-          cluster.push(candidate);
-          visited.add(candidate.index);
-          expanded = true;
-        }
+  for (const entry of ordered) {
+    const halfW = entry.widthPx / 2;
+    const minCenterX = chartLeftPx + halfW + EXCERPT_PIN_EDGE_MARGIN_PX;
+    const maxCenterX = Math.max(
+      minCenterX,
+      timelineStageWidthPx - halfW - EXCERPT_PIN_EDGE_MARGIN_PX,
+    );
+    const targetRowBand: OverlayRect = {
+      left: chartLeftPx,
+      top: entry.rowTopPx,
+      right: timelineStageWidthPx,
+      bottom: entry.rowBottomPx,
+    };
+    const candidates = buildExcerptFlagCandidateOffsets(
+      entry.reticleRadiusPx,
+      entry.widthPx,
+      EXCERPT_PIN_HEIGHT_PX,
+    );
+
+    let bestX = 0;
+    let bestY = 0;
+    let bestRect: OverlayRect = { left: 0, top: 0, right: 0, bottom: 0 };
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+      const [dx, dy] = candidates[cIdx];
+      const cx = roundTenth(
+        clampNumber(entry.anchorX + dx, minCenterX, maxCenterX),
+      );
+      const cy = roundTenth(
+        clampNumber(entry.anchorY + dy, minCenterY, maxCenterY),
+      );
+      const rect: OverlayRect = {
+        left: cx - halfW,
+        top: cy - halfH,
+        right: cx + halfW,
+        bottom: cy + halfH,
+      };
+      const hardOverlap =
+        totalOverlapArea(rect, reticleObstacles) +
+        totalOverlapArea(rect, placedBadgeObstacles);
+      const logOverlap = totalOverlapArea(rect, context.logEventObstacles);
+      const spanOverlap = totalOverlapArea(rect, context.spanChipObstacles);
+      const stemCrossings = countStemCrossings(rect, context.verticalStems);
+      const targetRowOverlap = rectOverlapArea(rect, targetRowBand);
+      const dist = Math.hypot(cx - entry.anchorX, cy - entry.anchorY);
+
+      const score =
+        hardOverlap * FLAG_WEIGHT_HARD_OVERLAP +
+        logOverlap * FLAG_WEIGHT_LOG_OVERLAP +
+        spanOverlap * FLAG_WEIGHT_OVERLAY_OVERLAP +
+        stemCrossings * FLAG_WEIGHT_STEM_CROSSING +
+        targetRowOverlap * FLAG_WEIGHT_TARGET_ROW +
+        dist * FLAG_WEIGHT_DISTANCE +
+        cIdx * FLAG_WEIGHT_PREFERENCE;
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = cx;
+        bestY = cy;
+        bestRect = rect;
       }
     }
 
-    cluster.sort((a, b) => a.anchorX - b.anchorX || a.index - b.index);
-    const totalWidthPx =
-      cluster.reduce((sum, item) => sum + item.widthPx, 0) +
-      Math.max(0, cluster.length - 1) * EXCERPT_PIN_GAP_PX;
-    const meanAnchorX =
-      cluster.reduce((sum, item) => sum + item.anchorX, 0) / cluster.length;
-    const minLeftPx = chartLeftPx + 4;
-    const maxLeftPx = Math.max(minLeftPx, stageWidthPx - totalWidthPx - 4);
-    let cursorX = clampNumber(
-      meanAnchorX - totalWidthPx / 2,
-      minLeftPx,
-      maxLeftPx,
-    );
-    for (const item of cluster) {
-      item.pinX = roundTenth(cursorX + item.widthPx / 2);
-      cursorX += item.widthPx + EXCERPT_PIN_GAP_PX;
-    }
+    entry.pinX = bestX;
+    entry.pinY = bestY;
+    placedBadgeObstacles.push(padOverlayRect(bestRect, EXCERPT_PIN_PAD_PX));
   }
 
   return entries;
+}
+
+/**
+ * Builds the SVG leader path from the hollow reticle outer perimeter to the offset flag badge center so the reticle interior remains clear.
+ */
+function buildExcerptLeaderPath(
+  anchorX: number,
+  anchorY: number,
+  reticleRadiusPx: number,
+  pinX: number,
+  pinY: number,
+): string {
+  const dx = pinX - anchorX;
+  const dy = pinY - anchorY;
+  const dist = Math.hypot(dx, dy);
+  const rimOffset = Math.min(reticleRadiusPx, dist);
+  const startX = roundTenth(anchorX + (dx / dist) * rimOffset);
+  const startY = roundTenth(anchorY + (dy / dist) * rimOffset);
+  return `M ${startX} ${startY} L ${pinX} ${pinY}`;
 }
 
 interface PathPoint2D {
@@ -2139,20 +2502,21 @@ export function buildExcerptTetherSvgPath(
 }
 
 /**
- * Builds synchronized bottom evidence deck cards, S-curve or gutter-routed tethers, and staggered timeline drop pins.
+ * Builds synchronized bottom evidence deck cards, S-curve or gutter-routed tethers, hollow target reticles, and log-aware offset flag pins.
  */
 function buildExcerptPinsAndDeck(
   excerpts: readonly TimelineResolvedExcerptCard[],
+  excerptAnchors: readonly PreliminaryExcerptAnchor[],
   deckPlan: ExcerptDeckLayoutPlan,
   chartLeftPx: number,
   timelineStageWidthPx: number,
   stageWidthPx: number,
   topBandHeightPx: number,
+  timelineStageHeightPx: number,
   stageHeightPx: number,
-  rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
-  toStageX: (timeMs: number) => number,
   resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
   measureText: TextWidthMeasurer,
+  placementContext: ExcerptFlagPlacementContext,
 ): ExcerptPinsAndDeckResult {
   if (excerpts.length === 0 || deckPlan.columns === 0) {
     return {
@@ -2178,15 +2542,14 @@ function buildExcerptPinsAndDeck(
   const cards: ExcerptCardViewModel[] = [];
   const cardRowHeights: number[] = [];
 
-  const fallbackPinY = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX + 20;
+  const chartTopPx = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
   const positionedPins = resolveExcerptPinPositions(
-    excerpts,
+    excerptAnchors,
     chartLeftPx,
     timelineStageWidthPx,
-    fallbackPinY,
-    rowBoundsById,
-    toStageX,
-    measureText,
+    chartTopPx,
+    timelineStageHeightPx,
+    placementContext,
   );
 
   for (let i = 0; i < excerpts.length; i++) {
@@ -2197,10 +2560,11 @@ function buildExcerptPinsAndDeck(
     const pinY = placedPin.pinY;
     const anchorX = placedPin.anchorX;
     const anchorY = placedPin.anchorY;
+    const reticleRadiusPx = placedPin.reticleRadiusPx;
     const isDisplaced =
       Math.abs(pinX - anchorX) > 0.5 || Math.abs(pinY - anchorY) > 0.5;
     const anchorStemPath = isDisplaced
-      ? `M ${anchorX} ${anchorY} L ${pinX} ${pinY}`
+      ? buildExcerptLeaderPath(anchorX, anchorY, reticleRadiusPx, pinX, pinY)
       : '';
     const jumpTarget: TimelineSessionJumpTarget = {
       timelineId: excerpt.timelineId,
@@ -2208,7 +2572,6 @@ function buildExcerptPinsAndDeck(
       logId: excerpt.logId,
     };
 
-    const stemTopPx = Math.min(stageHeightPx, pinY + 10);
     pins.push({
       id: excerpt.id,
       badge: excerpt.badge,
@@ -2217,12 +2580,18 @@ function buildExcerptPinsAndDeck(
       colors,
       pinX,
       pinY,
+      badgeWidthPx: placedPin.widthPx,
+      badgeHeightPx: EXCERPT_PIN_HEIGHT_PX,
       anchorX,
       anchorY,
+      reticleRadiusPx,
       isDisplaced,
       anchorStemPath,
-      stemTopPx,
-      stemHeightPx: Math.max(0, stageHeightPx - stemTopPx),
+      stemTopPx: placedPin.stemTopPx,
+      stemHeightPx: Math.max(
+        0,
+        roundTenth(stageHeightPx - placedPin.stemTopPx),
+      ),
       jumpTarget,
     });
 
@@ -2233,7 +2602,7 @@ function buildExcerptPinsAndDeck(
       badge: excerpt.badge,
       paletteId: excerpt.paletteId,
       colors,
-      pinX,
+      pinX: anchorX,
       colIndex,
       gridRowIndex,
     });

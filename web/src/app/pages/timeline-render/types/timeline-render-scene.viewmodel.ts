@@ -78,6 +78,8 @@ export interface TimelineSceneLayoutInput {
   readonly measureText?: TextWidthMeasurer;
   /** Optional precomputed bottom deck layout plan to avoid re-measuring card text. */
   readonly deckPlan?: ExcerptDeckLayoutPlan;
+  /** Optional visible event timestamps per timeline row ID used to avoid placing offset excerpt badges over log diamonds. */
+  readonly rowEventTimesMs?: ReadonlyMap<number, readonly number[]>;
 }
 
 /**
@@ -116,10 +118,12 @@ export interface MarkerItemViewModel {
   readonly stemTopPx: number;
   /** Vertical length of the chart-area marker drop-line extending down into the chart in CSS pixels. */
   readonly stemHeightPx: number;
-  /** True when a target dot should be rendered at the row intersection point. */
+  /** True when a hollow target reticle should be rendered around the row intersection point. */
   readonly hasTargetDot: boolean;
-  /** Vertical Y coordinate of the target dot in stage CSS pixels. */
+  /** Vertical Y coordinate of the target reticle center in stage CSS pixels. */
   readonly dotY: number;
+  /** Radius of the hollow target reticle in CSS pixels when hasTargetDot is true, or 0 otherwise. */
+  readonly reticleRadiusPx: number;
   /** Optional session jump target when clicking the marker in interactive mode. */
   readonly jumpTarget: TimelineSessionJumpTarget | null;
 }
@@ -277,7 +281,7 @@ export interface CalloutItemViewModel {
 }
 
 /**
- * Positioned badge pin and vertical drop stem on the timeline canvas for evidence excerpts.
+ * Positioned offset flag badge, hollow target reticle, and vertical drop stem on the timeline canvas for evidence excerpts.
  */
 export interface ExcerptPinViewModel {
   /** Unique scene identifier matching the paired bottom evidence deck card. */
@@ -290,19 +294,25 @@ export interface ExcerptPinViewModel {
   readonly paletteId: string;
   /** Resolved semantic pin and drop-stem colors. */
   readonly colors: TimelineResolvedPaletteColors;
-  /** Stage-relative center X coordinate of the displayed timeline pin badge in CSS pixels. */
+  /** Stage-relative center X coordinate of the displayed offset flag badge in CSS pixels. */
   readonly pinX: number;
-  /** Stage-relative center Y coordinate of the displayed timeline pin badge in CSS pixels. */
+  /** Stage-relative center Y coordinate of the displayed offset flag badge in CSS pixels. */
   readonly pinY: number;
+  /** Measured width of the offset flag badge in CSS pixels. */
+  readonly badgeWidthPx: number;
+  /** Visual height of the offset flag badge in CSS pixels. */
+  readonly badgeHeightPx: number;
   /** Stage-relative X coordinate of the true event timestamp anchor in CSS pixels. */
   readonly anchorX: number;
   /** Stage-relative Y coordinate of the true timeline row center anchor in CSS pixels. */
   readonly anchorY: number;
-  /** True when this pin was staggered away from its true anchor to avoid colliding with a co-located pin. */
+  /** Radius of the transparent-center hollow reticle framing the true event anchor in CSS pixels. */
+  readonly reticleRadiusPx: number;
+  /** True when the displayed flag badge is offset away from its true anchor center. */
   readonly isDisplaced: boolean;
-  /** SVG path data string connecting the true timestamp anchor dot to the staggered badge center, or empty when not displaced. */
+  /** SVG path data string connecting the hollow reticle perimeter to the offset flag badge center. */
   readonly anchorStemPath: string;
-  /** Stage-relative top Y coordinate where the vertical drop stem starts below the pin. */
+  /** Stage-relative top Y coordinate where the vertical drop stem starts below the hollow reticle. */
   readonly stemTopPx: number;
   /** Vertical length of the drop stem reaching the bottom tether channel in CSS pixels. */
   readonly stemHeightPx: number;
