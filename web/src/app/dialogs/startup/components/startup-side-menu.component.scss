@@ -35,7 +35,7 @@ $icon-bg-alpha: rgba(255, 255, 255, 0.2);
     / 100%;
   gap: 40px;
 
-  width: 220px;
+  width: 244px;
   height: 100%;
   padding: 20px;
   box-sizing: border-box;
@@ -119,10 +119,14 @@ $icon-bg-alpha: rgba(255, 255, 255, 0.2);
   gap: 8px;
 }
 
+.open-remote-storage-button {
+  white-space: nowrap;
+  --mat-button-outlined-horizontal-padding: 12px;
+}
+
 .remote-storage-provider-icon {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
+  margin-right: var(--mat-button-outlined-icon-spacing, 8px);
+  margin-left: var(--mat-button-outlined-icon-offset, -4px);
 }
 
 .description {

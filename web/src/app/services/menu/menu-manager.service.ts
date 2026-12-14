@@ -15,6 +15,7 @@
  */
 
 import { signal, computed, Signal, Injectable } from '@angular/core';
+import { ProviderIconAction } from 'src/app/shared/components/provider-action-icon/provider-action-icon.component';
 
 // Interfaces for users.
 /**
@@ -40,6 +41,8 @@ export interface MenuItem {
   icon?: string;
   /** Optional sanitized image URL or asset path rendered instead of the Material icon. */
   iconUrl?: string;
+  /** Optional directional arrow badge overlaid on iconUrl. */
+  iconBadge?: ProviderIconAction;
   /** Tooltip text. */
   tooltip?: string;
   /** Shortcut string. */
@@ -65,6 +68,7 @@ export interface MenuItemViewModel {
   type: MenuItemType;
   icon: string;
   iconUrl: string;
+  iconBadge?: ProviderIconAction;
   tooltip: string;
   shortcut: string;
   action: (state?: boolean) => void;
@@ -96,6 +100,7 @@ function createMenuItemViewModel(item: MenuItem): MenuItemViewModel {
     type: item.type || MenuItemType.Button,
     icon: item.icon || '',
     iconUrl: item.iconUrl || '',
+    iconBadge: item.iconBadge || 'none',
     tooltip: item.tooltip || '',
     shortcut: item.shortcut || '',
     action: item.action || (() => {}),

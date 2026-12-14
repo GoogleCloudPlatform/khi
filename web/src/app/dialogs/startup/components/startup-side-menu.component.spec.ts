@@ -166,8 +166,8 @@ describe('StartupSideMenuComponent', () => {
     expect(remoteBtn.nativeElement.textContent).toContain(
       'Open from Shared Archive',
     );
-    expect(remoteBtn.query(By.css('mat-icon'))).toBeTruthy();
-    expect(remoteBtn.query(By.css('.remote-storage-provider-icon'))).toBeNull();
+    expect(remoteBtn.query(By.css('.fallback-icon'))).toBeTruthy();
+    expect(remoteBtn.query(By.css('.provider-base-icon'))).toBeNull();
     expect(emittedCount).toBe(1);
 
     fixture.componentRef.setInput(
@@ -175,13 +175,15 @@ describe('StartupSideMenuComponent', () => {
       'assets/icons/google_drive.svg',
     );
     fixture.detectChanges();
-    const providerIconEl = remoteBtn.query(
-      By.css('.remote-storage-provider-icon'),
+    const providerIconEl = remoteBtn.query(By.css('.provider-base-icon'));
+    const importBadgeEl = remoteBtn.query(
+      By.css('.action-badge.action-import'),
     );
     expect(providerIconEl).toBeTruthy();
     expect(providerIconEl.nativeElement.getAttribute('src')).toBe(
       'assets/icons/google_drive.svg',
     );
-    expect(remoteBtn.query(By.css('mat-icon'))).toBeNull();
+    expect(importBadgeEl).toBeTruthy();
+    expect(remoteBtn.query(By.css('.fallback-icon'))).toBeNull();
   });
 });

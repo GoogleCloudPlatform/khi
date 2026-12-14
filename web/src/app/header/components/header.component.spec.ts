@@ -97,7 +97,7 @@ describe('HeaderComponent', () => {
     expect(emittedItem as MenuItemViewModel | null).toBe(mockItem);
   });
 
-  // Verifies menu items with iconUrl render an img element instead of a fallback mat-icon.
+  // Verifies menu items with iconUrl render a badged provider icon projected into the matMenuItemIcon slot.
   it('renders img icon when menu item specifies iconUrl', async () => {
     const customIconItem: MenuItemViewModel = {
       id: 'open-remote',
@@ -105,6 +105,7 @@ describe('HeaderComponent', () => {
       type: MenuItemType.Button,
       icon: 'cloud_download',
       iconUrl: 'assets/icons/google_drive.svg',
+      iconBadge: 'import',
       tooltip: '',
       shortcut: '',
       action: () => {},
@@ -127,11 +128,16 @@ describe('HeaderComponent', () => {
     const menu = await loader.getHarness(MatMenuHarness);
     await menu.open();
 
-    const imgEl = document.querySelector(
+    const iconHost = document.querySelector(
       '.menu-item-icon',
+    ) as HTMLElement | null;
+    const imgEl = iconHost?.querySelector(
+      '.provider-base-icon',
     ) as HTMLImageElement | null;
-    expect(imgEl).toBeTruthy();
+    const badgeEl = iconHost?.querySelector('.action-badge.action-import');
+    expect(iconHost).toBeTruthy();
     expect(imgEl?.getAttribute('src')).toBe('assets/icons/google_drive.svg');
+    expect(badgeEl).toBeTruthy();
   });
 
   it('should render server memory when provided', () => {

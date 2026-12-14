@@ -29,6 +29,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registration.module';
+import { ProviderActionIconComponent } from 'src/app/shared/components/provider-action-icon/provider-action-icon.component';
 import {
   InspectionListItemViewModel,
   InspectionTitleChangeRequest,
@@ -46,6 +47,7 @@ import {
     MatButtonModule,
     MatTooltipModule,
     KHIIconRegistrationModule,
+    ProviderActionIconComponent,
   ],
   templateUrl: './inspection-list-item.component.html',
   styleUrls: ['./inspection-list-item.component.scss'],

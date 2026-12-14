@@ -1,0 +1,64 @@
+<!--
+ Copyright 2026 Google LLC
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+
+@if (iconUrl(); as url) {
+  <span
+    class="provider-icon-wrapper"
+    [style.width.px]="size()"
+    [style.height.px]="size()"
+    aria-hidden="true"
+  >
+    <img [src]="url" alt="" class="provider-base-icon" />
+    @if (action() !== "none") {
+      <span
+        class="action-badge"
+        [class.action-import]="action() === 'import'"
+        [class.action-save]="action() === 'save'"
+      >
+        <svg viewBox="0 0 12 12" class="action-arrow-svg" aria-hidden="true">
+          @if (action() === "import") {
+            <path
+              d="M6 1.75v7.5m0 0-3-3m3 3 3-3"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          } @else {
+            <path
+              d="M6 10.25v-7.5m0 0-3 3m3-3 3 3"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          }
+        </svg>
+      </span>
+    }
+  </span>
+} @else {
+  <mat-icon
+    class="fallback-icon"
+    [style.width.px]="size()"
+    [style.height.px]="size()"
+    [style.font-size.px]="size()"
+    aria-hidden="true"
+    >{{ fallbackMaterialIcon() }}</mat-icon
+  >
+}

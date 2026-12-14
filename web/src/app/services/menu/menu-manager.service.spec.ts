@@ -72,7 +72,7 @@ describe('MenuManager', () => {
     expect(vm.disabled()).toBe(false);
   });
 
-  // Verifies custom iconUrl on a MenuItem is preserved in the normalized MenuItemViewModel.
+  // Verifies custom iconUrl and iconBadge on a MenuItem are preserved in the normalized MenuItemViewModel.
   it('preserves iconUrl in MenuItemViewModel when provided', () => {
     service.addGroup('file', 'File', 1);
     service.addItem('file', {
@@ -80,11 +80,13 @@ describe('MenuManager', () => {
       label: 'Open from Google Drive...',
       icon: 'cloud_download',
       iconUrl: 'assets/icons/google_drive.svg',
+      iconBadge: 'import',
       priority: 1,
     });
 
     const vm = service.groups()[0].items[0];
     expect(vm.icon).toBe('cloud_download');
     expect(vm.iconUrl).toBe('assets/icons/google_drive.svg');
+    expect(vm.iconBadge).toBe('import');
   });
 });

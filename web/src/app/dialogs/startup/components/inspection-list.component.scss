@@ -61,8 +61,7 @@ $icon-color: mat.m2-get-color-from-palette(mat.$m2-blue-palette, 500);
   flex-direction: column;
   gap: 8px;
 
-  margin: 0 auto;
-  width: 90%;
+  width: 100%;
   overflow: hidden;
   overflow-y: auto;
 }

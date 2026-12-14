@@ -265,6 +265,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
         type: MenuItemType.Button,
         icon: 'cloud_download',
         iconUrl: providerIconUrl,
+        iconBadge: 'import',
         priority: 3,
         action: () => {
           void this.openFromRemoteStorage();
@@ -278,6 +279,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
         type: MenuItemType.Button,
         icon: 'cloud_upload',
         iconUrl: providerIconUrl,
+        iconBadge: 'save',
         priority: 4,
         disabled: computed(() => !this.inspectionDataStore.inspectionId()),
         action: () => {

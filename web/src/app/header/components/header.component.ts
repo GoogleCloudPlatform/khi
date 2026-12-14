@@ -26,6 +26,7 @@ import {
   MenuItemType,
 } from '../../services/menu/menu-manager.service';
 import { KHIIconRegistrationModule } from '../../shared/module/icon-registration.module';
+import { ProviderActionIconComponent } from '../../shared/components/provider-action-icon/provider-action-icon.component';
 import { BackendConnectionStatus } from '../../services/api/backend-sync-interface';
 
 /**
@@ -43,6 +44,7 @@ import { BackendConnectionStatus } from '../../services/api/backend-sync-interfa
     MatDividerModule,
     MatTooltipModule,
     KHIIconRegistrationModule,
+    ProviderActionIconComponent,
   ],
 })
 export class HeaderComponent {

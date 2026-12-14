@@ -313,7 +313,7 @@ describe('InspectionListItemComponent', () => {
     const buttonWhenDone = fixture.debugElement.query(
       By.css('.save-remote-storage-button'),
     );
-    const fallbackIconPresent = buttonWhenDone.query(By.css('mat-icon'));
+    const fallbackIconPresent = buttonWhenDone.query(By.css('.fallback-icon'));
     buttonWhenDone.nativeElement.click();
 
     fixture.componentRef.setInput(
@@ -321,11 +321,12 @@ describe('InspectionListItemComponent', () => {
       'assets/icons/google_drive.svg',
     );
     fixture.detectChanges();
-    const providerIconEl = buttonWhenDone.query(
-      By.css('.remote-storage-provider-icon'),
+    const providerIconEl = buttonWhenDone.query(By.css('.provider-base-icon'));
+    const saveBadgeEl = buttonWhenDone.query(
+      By.css('.action-badge.action-save'),
     );
     const fallbackIconWhenCustomPresent = buttonWhenDone.query(
-      By.css('mat-icon'),
+      By.css('.fallback-icon'),
     );
 
     fixture.componentRef.setInput('remoteStorageSaveDisplayName', null);
@@ -343,6 +344,7 @@ describe('InspectionListItemComponent', () => {
     expect(providerIconEl.nativeElement.getAttribute('src')).toBe(
       'assets/icons/google_drive.svg',
     );
+    expect(saveBadgeEl).toBeTruthy();
     expect(fallbackIconWhenCustomPresent).toBeNull();
     expect(emittedIds).toEqual(['test-task']);
     expect(buttonWhenDisabled).toBeNull();

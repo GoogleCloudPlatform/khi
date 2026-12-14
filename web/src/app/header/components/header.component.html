@@ -48,12 +48,13 @@
               [disabled]="item.disabled()"
             >
               @if (item.iconUrl) {
-                <img
-                  [src]="item.iconUrl"
-                  alt=""
-                  aria-hidden="true"
+                <khi-provider-action-icon
+                  matMenuItemIcon
                   class="menu-item-icon"
-                />
+                  [iconUrl]="item.iconUrl"
+                  [action]="item.iconBadge ?? 'none'"
+                  [size]="20"
+                ></khi-provider-action-icon>
               } @else if (item.icon) {
                 <mat-icon>{{ item.icon }}</mat-icon>
               }

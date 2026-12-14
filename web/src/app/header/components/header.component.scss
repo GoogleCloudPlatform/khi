@@ -205,13 +205,9 @@ header {
 }
 
 .menu-item-icon {
-  width: 24px;
-  height: 24px;
-  padding: 2px;
-  box-sizing: border-box;
-  margin-right: 16px;
-  object-fit: contain;
-  flex-shrink: 0;
+  width: var(--mat-menu-item-icon-size, 24px);
+  height: var(--mat-menu-item-icon-size, 24px);
+  margin-right: var(--mat-menu-item-spacing, 12px);
 }
 
 .menu-shortcut {

@@ -43,6 +43,7 @@ import {
   RemoteStorageEntryViewModel,
 } from 'src/app/services/api/remote-storage-client.service';
 import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registration.module';
+import { ProviderActionIconComponent } from 'src/app/shared/components/provider-action-icon/provider-action-icon.component';
 
 const IDLE_TRANSFER_STATE: RemoteStorageTransferStateViewModel = {
   phase: RemoteStorageTransferPhase.Idle,
@@ -68,6 +69,7 @@ const IDLE_TRANSFER_STATE: RemoteStorageTransferStateViewModel = {
     MatProgressSpinnerModule,
     MatTooltipModule,
     KHIIconRegistrationModule,
+    ProviderActionIconComponent,
   ],
 })
 export class RemoteStorageLayoutComponent {

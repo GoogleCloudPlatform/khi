@@ -372,27 +372,34 @@ $chip-cancelled-dot: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 500);
     'left middle right' auto
     / auto 1fr auto;
   align-items: center;
+  gap: 8px;
 
   padding: 8px 0;
 
   .primary-buttons {
     grid-area: left;
     display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+
+    button {
+      white-space: nowrap;
+      --mat-button-filled-horizontal-padding: 14px;
+      --mat-button-outlined-horizontal-padding: 12px;
+    }
   }
 
   .remote-storage-provider-icon {
-    width: 18px;
-    height: 18px;
-    object-fit: contain;
+    margin-right: var(--mat-button-outlined-icon-spacing, 8px);
+    margin-left: var(--mat-button-outlined-icon-offset, -4px);
   }
 
   .misc-buttons {
     grid-area: right;
     display: grid;
     grid-auto-flow: column;
-    gap: 8px;
+    gap: 4px;
 
     color: $text-default;
   }

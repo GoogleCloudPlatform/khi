@@ -55,17 +55,13 @@
           class="open-remote-storage-button"
           (click)="openFromRemoteStorage.emit()"
         >
-          @if (remoteStorageIcon(); as iconUrl) {
-            <img
-              matButtonIcon
-              [src]="iconUrl"
-              alt=""
-              aria-hidden="true"
-              class="remote-storage-provider-icon"
-            />
-          } @else {
-            <mat-icon>cloud_download</mat-icon>
-          }
+          <khi-provider-action-icon
+            matButtonIcon
+            class="remote-storage-provider-icon"
+            [iconUrl]="remoteStorageIcon()"
+            action="import"
+            [size]="18"
+          ></khi-provider-action-icon>
           Open from {{ remoteName }}
         </button>
       }

@@ -19,6 +19,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registration.module';
+import { ProviderActionIconComponent } from 'src/app/shared/components/provider-action-icon/provider-action-icon.component';
 import { SidebarLink } from '../types/startup-side-menu.types';
 
 /**
@@ -32,6 +33,7 @@ import { SidebarLink } from '../types/startup-side-menu.types';
     MatIconModule,
     MatButtonModule,
     KHIIconRegistrationModule,
+    ProviderActionIconComponent,
   ],
   templateUrl: './startup-side-menu.component.html',
   styleUrls: ['./startup-side-menu.component.scss'],

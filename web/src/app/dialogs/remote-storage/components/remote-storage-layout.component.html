@@ -17,12 +17,12 @@
 <div class="dialog-header">
   <h2 mat-dialog-title class="dialog-title">
     @if (providerIcon(); as iconUrl) {
-      <img
-        [src]="iconUrl"
-        alt=""
-        aria-hidden="true"
+      <khi-provider-action-icon
         class="dialog-title-icon"
-      />
+        [iconUrl]="iconUrl"
+        [action]="mode() === RemoteStorageDialogMode.Open ? 'import' : 'save'"
+        [size]="22"
+      ></khi-provider-action-icon>
     }
     <span>{{ dialogTitle() }}</span>
   </h2>

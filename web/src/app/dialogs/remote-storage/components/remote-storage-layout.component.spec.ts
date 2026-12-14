@@ -97,10 +97,13 @@ describe('RemoteStorageLayoutComponent', () => {
     );
     fixture.detectChanges();
     const titleIcon = fixture.debugElement.query(By.css('.dialog-title-icon'));
+    const baseImg = titleIcon.query(By.css('.provider-base-icon'));
+    const saveBadge = titleIcon.query(By.css('.action-badge.action-save'));
     expect(titleIcon).toBeTruthy();
-    expect(titleIcon.nativeElement.getAttribute('src')).toBe(
+    expect(baseImg.nativeElement.getAttribute('src')).toBe(
       'assets/icons/google_drive.svg',
     );
+    expect(saveBadge).toBeTruthy();
   });
 
   // Verifies the dynamic parameter bar is hidden when no parameter fields are provided and emits updates when present.

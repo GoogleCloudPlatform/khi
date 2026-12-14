@@ -143,17 +143,13 @@
               [matTooltip]="'Save the .khi file to ' + remoteName"
               (click)="saveInspectionToRemoteStorage.emit(i.id)"
             >
-              @if (remoteStorageIcon(); as iconUrl) {
-                <img
-                  matButtonIcon
-                  [src]="iconUrl"
-                  alt=""
-                  aria-hidden="true"
-                  class="remote-storage-provider-icon"
-                />
-              } @else {
-                <mat-icon>cloud_upload</mat-icon>
-              }
+              <khi-provider-action-icon
+                matButtonIcon
+                class="remote-storage-provider-icon"
+                [iconUrl]="remoteStorageIcon()"
+                action="save"
+                [size]="18"
+              ></khi-provider-action-icon>
               Save to {{ remoteName }}
             </button>
           }

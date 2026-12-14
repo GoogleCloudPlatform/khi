@@ -386,8 +386,10 @@ describe('AppComponent', () => {
 
     expect(openItem?.label).toBe('Open from Cloud Archive...');
     expect(openItem?.iconUrl).toBe('assets/icons/google_drive.svg');
+    expect(openItem?.iconBadge).toBe('import');
     expect(saveItem?.label).toBe('Save to Cloud Archive...');
     expect(saveItem?.iconUrl).toBe('assets/icons/google_drive.svg');
+    expect(saveItem?.iconBadge).toBe('save');
     expect(saveItem?.disabled()).toBeTrue();
 
     const dialogCallsBeforeSave = openSpy.calls.count();
