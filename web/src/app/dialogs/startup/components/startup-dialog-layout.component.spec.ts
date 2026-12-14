@@ -32,6 +32,7 @@ class MockStartupSideMenuComponent {
   public readonly version = input.required<string>();
   public readonly links = input.required<SidebarLink[]>();
   public readonly remoteStorageImportDisplayName = input<string | null>(null);
+  public readonly remoteStorageIcon = input<string>('');
   public readonly newInvestigation = output<void>();
   public readonly openKhiFile = output<void>();
   public readonly openFromRemoteStorage = output<void>();
@@ -46,6 +47,7 @@ class MockStartupDialogContentComponent {
   public readonly items = input.required<InspectionListItemViewModel[]>();
   public readonly isLoading = input<boolean>(false);
   public readonly remoteStorageSaveDisplayName = input<string | null>(null);
+  public readonly remoteStorageIcon = input<string>('');
   public readonly openInspectionResult = output<string>();
   public readonly openInspectionMetadata = output<string>();
   public readonly cancelInspection = output<string>();
@@ -277,6 +279,10 @@ describe('StartupDialogLayoutComponent', () => {
       'remoteStorageSaveDisplayName',
       'Shared Archive',
     );
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
     fixture.detectChanges();
     const sideMenu = fixture.debugElement.query(
       By.directive(MockStartupSideMenuComponent),
@@ -288,7 +294,9 @@ describe('StartupDialogLayoutComponent', () => {
     content.saveInspectionToRemoteStorage.emit('insp-9');
 
     expect(sideMenu.remoteStorageImportDisplayName()).toBe('Shared Archive');
+    expect(sideMenu.remoteStorageIcon()).toBe('assets/icons/google_drive.svg');
     expect(content.remoteStorageSaveDisplayName()).toBe('Shared Archive');
+    expect(content.remoteStorageIcon()).toBe('assets/icons/google_drive.svg');
     expect(openRemoteCount).toBe(1);
     expect(savedIds).toEqual(['insp-9']);
   });

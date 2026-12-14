@@ -29,6 +29,7 @@ import { InspectionListItemComponent } from './inspection-list-item.component';
 class MockInspectionListItemComponent {
   item = input.required<InspectionListItemViewModel>();
   remoteStorageSaveDisplayName = input<string | null>(null);
+  remoteStorageIcon = input<string>('');
   openInspectionResult = output<string>();
   openInspectionMetadata = output<string>();
   cancelInspection = output<string>();
@@ -204,6 +205,10 @@ describe('InspectionListComponent', () => {
       'remoteStorageSaveDisplayName',
       'Shared Archive',
     );
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
     fixture.detectChanges();
     const mockItemComponent = fixture.debugElement.query(
       By.css('khi-inspection-list-item'),
@@ -212,6 +217,9 @@ describe('InspectionListComponent', () => {
 
     expect(mockItemComponent.remoteStorageSaveDisplayName()).toBe(
       'Shared Archive',
+    );
+    expect(mockItemComponent.remoteStorageIcon()).toBe(
+      'assets/icons/google_drive.svg',
     );
     expect(emittedIds).toEqual(['task-1']);
   });

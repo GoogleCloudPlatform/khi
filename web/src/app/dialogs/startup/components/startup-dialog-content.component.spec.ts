@@ -29,6 +29,7 @@ class MockInspectionListComponent {
   public readonly items = input.required<InspectionListItemViewModel[]>();
   public readonly isLoading = input<boolean>(false);
   public readonly remoteStorageSaveDisplayName = input<string | null>(null);
+  public readonly remoteStorageIcon = input<string>('');
   public readonly createNewInspection = output<void>();
   public readonly openInspectionResult = output<string>();
   public readonly openInspectionMetadata = output<string>();
@@ -194,6 +195,10 @@ describe('StartupDialogContentComponent', () => {
       'remoteStorageSaveDisplayName',
       'Shared Archive',
     );
+    fixture.componentRef.setInput(
+      'remoteStorageIcon',
+      'assets/icons/google_drive.svg',
+    );
     fixture.detectChanges();
     const list = fixture.debugElement.query(
       By.directive(MockInspectionListComponent),
@@ -201,6 +206,7 @@ describe('StartupDialogContentComponent', () => {
     list.saveInspectionToRemoteStorage.emit('test-id');
 
     expect(list.remoteStorageSaveDisplayName()).toBe('Shared Archive');
+    expect(list.remoteStorageIcon()).toBe('assets/icons/google_drive.svg');
     expect(emittedIds).toEqual(['test-id']);
   });
 });
