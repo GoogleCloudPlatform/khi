@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -811,5 +812,56 @@ func TestWorkbenchManager_PostLoadKeepsEntriesAtExactBudget(t *testing.T) {
 	}
 	if seededWB.IsClosed() {
 		t.Errorf("seeded workbench was evicted at exact memory budget (%d == %d), want retained", seededBytes+actualBytes, budget)
+	}
+}
+
+// TestWorkbenchManager_OpenJobManager_TimeoutsAndSupersede verifies OpenJobManager retains 15s abandonTimeout, 1m retentionTTL, and supersede mode.
+func TestWorkbenchManager_OpenJobManager_TimeoutsAndSupersede(t *testing.T) {
+	inspectionServer, _ := createTestInspectionServer(t)
+	var start, activeExp, doneExp time.Time
+	var firstCanceled bool
+
+	synctest.Test(t, func(t *testing.T) {
+		indexMgr := NewInspectionIndexManager(inspectionServer, t.TempDir())
+		mgr := NewWorkbenchManager(inspectionServer, indexMgr, 64*1024*1024)
+		defer mgr.OpenJobManager().Close()
+		start = time.Now()
+
+		first, err := mgr.OpenJobManager().Poll(context.Background(), "", 0, func(ctx context.Context, _ func(*apiv1.OpenWorkbenchSyncResponse) error) (string, error) {
+			<-ctx.Done()
+			firstCanceled = true
+			return "", ctx.Err()
+		})
+		if err != nil {
+			t.Fatalf("OpenJobManager().Poll(1) failed: %v", err)
+		}
+		activeExp = mgr.OpenJobManager().Expirations()[first.JobID]
+		second, err := mgr.OpenJobManager().Poll(context.Background(), "", time.Second, func(ctx context.Context, _ func(*apiv1.OpenWorkbenchSyncResponse) error) (string, error) {
+			return "wb-1", nil
+		})
+		if err != nil {
+			t.Fatalf("OpenJobManager().Poll(2) failed: %v", err)
+		}
+		doneExp = mgr.OpenJobManager().Expirations()[second.JobID]
+		synctest.Wait()
+	})
+
+	type jobManagerCheck struct {
+		Active   time.Time
+		Done     time.Time
+		Canceled bool
+	}
+	want := jobManagerCheck{
+		Active:   start.Add(15 * time.Second).Add(time.Minute),
+		Done:     start.Add(time.Minute),
+		Canceled: true,
+	}
+	got := jobManagerCheck{
+		Active:   activeExp,
+		Done:     doneExp,
+		Canceled: firstCanceled,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("openJobs mismatch (-want +got):\n%s", diff)
 	}
 }

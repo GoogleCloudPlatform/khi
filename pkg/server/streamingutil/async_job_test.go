@@ -167,7 +167,7 @@ func TestAsyncJobManager_Poll_FastPath(t *testing.T) {
 			var err error
 
 			synctest.Test(t, func(t *testing.T) {
-				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 				defer manager.Close()
 
 				status, err = manager.Poll(context.Background(), "", 100*time.Millisecond, tc.runner)
@@ -212,7 +212,7 @@ func TestAsyncJobManager_Poll_MultiTurn(t *testing.T) {
 			var err1, err2, progressErr error
 
 			synctest.Test(t, func(t *testing.T) {
-				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 				defer manager.Close()
 
 				releaseCh := make(chan struct{})
@@ -278,7 +278,7 @@ func TestAsyncJobManager_Cancel(t *testing.T) {
 			var ok, canceled, canceledBeforeClose bool
 
 			synctest.Test(t, func(t *testing.T) {
-				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 				defer manager.Close()
 
 				status, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
@@ -307,7 +307,7 @@ func TestAsyncJobManager_Cancel_UnknownJob(t *testing.T) {
 	var ok bool
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		defer manager.Close()
 
 		ok = manager.Cancel("missing-job")
@@ -325,7 +325,7 @@ func TestAsyncJobManager_ProgressAfterCancel(t *testing.T) {
 	var finalStatus *PollStatus[string, int]
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		defer manager.Close()
 
 		status, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
@@ -373,7 +373,7 @@ func TestAsyncJobManager_Poll_SupersedesActiveJob(t *testing.T) {
 	var prevCanceled, prevCanceledBeforeClose bool
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		defer manager.Close()
 		releaseSecond := make(chan struct{})
 
@@ -411,7 +411,7 @@ func TestAsyncJobManager_Poll_UnknownJob(t *testing.T) {
 	var err error
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		defer manager.Close()
 
 		_, err = manager.Poll(context.Background(), "job-does-not-exist", 5*time.Millisecond, nil)
@@ -427,7 +427,7 @@ func TestAsyncJobManager_Poll_CallerContextCanceled(t *testing.T) {
 	var err error
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		defer manager.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 		defer cancel()
@@ -451,7 +451,7 @@ func TestAsyncJobManager_Close(t *testing.T) {
 	var pollErr, newErr error
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		status, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
 			<-ctx.Done()
 			return 0, ctx.Err()
@@ -484,7 +484,7 @@ func TestAsyncJobManager_Expirations_AbandonmentTimeout(t *testing.T) {
 	var canceledBeforeTimeout, canceled, canceledAfterAbandon bool
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second)
+		manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second, JobConcurrencySupersede)
 		defer manager.Close()
 		start = time.Now()
 
@@ -535,7 +535,7 @@ func TestAsyncJobManager_Expirations_CompletionRetention(t *testing.T) {
 	var completedAt, expAtDone, expAfterPoll time.Time
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second)
+		manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second, JobConcurrencySupersede)
 		defer manager.Close()
 
 		status, err := manager.Poll(context.Background(), "", 100*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
@@ -567,7 +567,7 @@ func TestAsyncJobManager_Evict(t *testing.T) {
 	var missErr, evictErr, pollErr error
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second)
+		manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second, JobConcurrencySupersede)
 		defer manager.Close()
 		status, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
 			<-ctx.Done()
@@ -603,7 +603,7 @@ func TestAsyncJobManager_Evict_PreservesCurrentJob(t *testing.T) {
 	var j1, j2 *PollStatus[string, int]
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute)
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencySupersede)
 		defer manager.Close()
 		releaseSecond := make(chan struct{})
 
@@ -641,7 +641,7 @@ func TestAsyncJobManager_TTLCleanerEviction(t *testing.T) {
 	var pollErr error
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](2*time.Second, 2*time.Second)
+		manager := NewAsyncJobManager[string, int](2*time.Second, 2*time.Second, JobConcurrencySupersede)
 		defer manager.Close()
 		status, err := manager.Poll(context.Background(), "", 100*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
 			return 11, nil
@@ -667,7 +667,7 @@ func TestAsyncJobManager_Expirations_NoDurationOverflow(t *testing.T) {
 	var initialEvicted, extendedEvicted []string
 
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewAsyncJobManager[string, int](largeDuration, largeDuration)
+		manager := NewAsyncJobManager[string, int](largeDuration, largeDuration, JobConcurrencySupersede)
 		defer manager.Close()
 
 		status, err := manager.Poll(context.Background(), "", 0, func(ctx context.Context, onProgress func(string) error) (int, error) {
@@ -710,7 +710,7 @@ func TestAsyncJobManager_ConcurrentAccess(t *testing.T) {
 	if testing.Short() {
 		workers, iterations = 4, 5
 	}
-	manager := NewAsyncJobManager[string, int](50*time.Millisecond, 50*time.Millisecond)
+	manager := NewAsyncJobManager[string, int](50*time.Millisecond, 50*time.Millisecond, JobConcurrencySupersede)
 	defer manager.Close()
 
 	startCh := make(chan struct{})
@@ -754,5 +754,445 @@ func runConcurrentJobWorker(manager *AsyncJobManager[string, int], ready *sync.W
 		if err := manager.Evict(status.JobID); err != nil {
 			errs <- err
 		}
+	}
+}
+
+type testContextValueKey struct{}
+
+// TestAsyncJobManager_Poll_ConcurrentMode verifies JobConcurrencyConcurrent runs multiple jobs simultaneously without canceling prior jobs.
+func TestAsyncJobManager_Poll_ConcurrentMode(t *testing.T) {
+	var first, second, firstFinal, secondFinal *PollStatus[string, int]
+	var firstErr, secondErr, firstFinalErr, secondFinalErr error
+	var firstCanceled bool
+
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencyConcurrent)
+		defer manager.Close()
+		releaseFirst := make(chan struct{})
+		releaseSecond := make(chan struct{})
+
+		first, firstErr = manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+			select {
+			case <-releaseFirst:
+				return 10, nil
+			case <-ctx.Done():
+				firstCanceled = true
+				return 0, ctx.Err()
+			}
+		})
+		second, secondErr = manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+			<-releaseSecond
+			return 20, nil
+		})
+		close(releaseFirst)
+		close(releaseSecond)
+		synctest.Wait()
+		firstFinal, firstFinalErr = manager.Poll(context.Background(), first.JobID, 0, nil)
+		secondFinal, secondFinalErr = manager.Poll(context.Background(), second.JobID, 0, nil)
+	})
+
+	if err := errors.Join(firstErr, secondErr, firstFinalErr, secondFinalErr); err != nil {
+		t.Fatalf("Poll() unexpected error: %v", err)
+	}
+	if firstCanceled {
+		t.Errorf("expected first job to stay active under JobConcurrencyConcurrent")
+	}
+	if first.JobID == second.JobID {
+		t.Errorf("expected distinct JobIDs, both got %q", first.JobID)
+	}
+	wantFirst := &PollStatus[string, int]{JobID: first.JobID, IsDone: true, Result: 10}
+	if diff := cmp.Diff(wantFirst, firstFinal); diff != "" {
+		t.Errorf("first final status mismatch (-want +got):\n%s", diff)
+	}
+	wantSecond := &PollStatus[string, int]{JobID: second.JobID, IsDone: true, Result: 20}
+	if diff := cmp.Diff(wantSecond, secondFinal); diff != "" {
+		t.Errorf("second final status mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestAsyncJobManager_Poll_ContextValuePropagation verifies request-scoped context values propagate into detached background jobs after caller cancellation.
+func TestAsyncJobManager_Poll_ContextValuePropagation(t *testing.T) {
+	var gotValue string
+	var gotJobCtxErr error
+	var finalStatus *PollStatus[string, int]
+	var pollErr error
+
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencyConcurrent)
+		defer manager.Close()
+		callerCtx, cancelCaller := context.WithCancel(context.WithValue(context.Background(), testContextValueKey{}, "trace-abc"))
+		releaseCh := make(chan struct{})
+
+		started, err := manager.Poll(callerCtx, "", 5*time.Millisecond, func(jobCtx context.Context, onProgress func(string) error) (int, error) {
+			<-releaseCh
+			gotValue, _ = jobCtx.Value(testContextValueKey{}).(string)
+			gotJobCtxErr = jobCtx.Err()
+			return 99, nil
+		})
+		if err != nil {
+			t.Fatalf("initial Poll() unexpected error: %v", err)
+		}
+		cancelCaller()
+		close(releaseCh)
+		synctest.Wait()
+		finalStatus, pollErr = manager.Poll(context.Background(), started.JobID, 0, nil)
+	})
+
+	if pollErr != nil {
+		t.Fatalf("final Poll() unexpected error: %v", pollErr)
+	}
+	if gotValue != "trace-abc" {
+		t.Errorf("jobCtx value = %q, want %q", gotValue, "trace-abc")
+	}
+	if gotJobCtxErr != nil {
+		t.Errorf("jobCtx.Err() after caller cancel = %v, want nil", gotJobCtxErr)
+	}
+	if !finalStatus.IsDone || finalStatus.Result != 99 {
+		t.Errorf("finalStatus = (IsDone=%v, Result=%d), want (true, 99)", finalStatus.IsDone, finalStatus.Result)
+	}
+}
+
+// TestAsyncJobManager_Wait verifies waiting for completion, timeout snapshots, non-positive immediate snapshots, and expiration refresh.
+func TestAsyncJobManager_Wait(t *testing.T) {
+	testCases := []struct {
+		name         string
+		waitTimeout  time.Duration
+		releaseAfter time.Duration
+		alreadyDone  bool
+		canceledCtx  bool
+		wantStatus   *PollStatus[string, int]
+		wantExtend   bool
+	}{
+		// Waits until an in-flight job completes before waitTimeout and returns the final result.
+		{
+			name:         "completes before waitTimeout",
+			waitTimeout:  2 * time.Second,
+			releaseAfter: 500 * time.Millisecond,
+			wantStatus: &PollStatus[string, int]{
+				IsDone:      true,
+				Progress:    "running",
+				HasProgress: true,
+				Result:      77,
+			},
+			wantExtend: false,
+		},
+		// Returns an in-progress snapshot after waitTimeout elapses and extends active job expiration.
+		{
+			name:        "times out while job is still running",
+			waitTimeout: 500 * time.Millisecond,
+			wantStatus:  &PollStatus[string, int]{IsDone: false, Progress: "running", HasProgress: true},
+			wantExtend:  true,
+		},
+		// Returns an immediate snapshot without blocking or checking caller cancellation when waitTimeout is zero.
+		{
+			name:        "zero waitTimeout returns immediate snapshot",
+			waitTimeout: 0,
+			canceledCtx: true,
+			wantStatus:  &PollStatus[string, int]{IsDone: false, Progress: "running", HasProgress: true},
+			wantExtend:  true,
+		},
+		// Returns an immediate snapshot without blocking when waitTimeout is negative.
+		{
+			name:        "negative waitTimeout returns immediate snapshot",
+			waitTimeout: -time.Second,
+			wantStatus:  &PollStatus[string, int]{IsDone: false, Progress: "running", HasProgress: true},
+			wantExtend:  true,
+		},
+		// Returns immediately without altering expiration when the job is already finished.
+		{
+			name:        "already done job returns immediately without extending expiry",
+			waitTimeout: 2 * time.Second,
+			alreadyDone: true,
+			wantStatus:  &PollStatus[string, int]{IsDone: true, Progress: "running", HasProgress: true, Result: 77},
+			wantExtend:  false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got *PollStatus[string, int]
+			var err error
+			var expBefore, expAfter time.Time
+
+			synctest.Test(t, func(t *testing.T) {
+				got, expBefore, expAfter, err = runSynctestWaitScenario(t, tc.waitTimeout, tc.releaseAfter, tc.alreadyDone, tc.canceledCtx)
+			})
+
+			if err != nil {
+				t.Fatalf("Wait() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.wantStatus, got, cmpopts.IgnoreFields(PollStatus[string, int]{}, "JobID")); diff != "" {
+				t.Errorf("Wait() status mismatch (-want +got):\n%s", diff)
+			}
+			if tc.wantExtend && !expAfter.After(expBefore) {
+				t.Errorf("Wait() did not extend expiresAt: before=%v, after=%v", expBefore, expAfter)
+			}
+			if tc.alreadyDone && !expAfter.Equal(expBefore) {
+				t.Errorf("Wait() changed completed expiresAt: before=%v, after=%v", expBefore, expAfter)
+			}
+		})
+	}
+}
+
+func runSynctestWaitScenario(
+	t *testing.T,
+	waitTimeout time.Duration,
+	releaseAfter time.Duration,
+	alreadyDone bool,
+	canceledCtx bool,
+) (*PollStatus[string, int], time.Time, time.Time, error) {
+	t.Helper()
+	manager := NewAsyncJobManager[string, int](2*time.Second, 5*time.Second, JobConcurrencyConcurrent)
+	defer manager.Close()
+
+	releaseCh := make(chan struct{})
+	if alreadyDone {
+		close(releaseCh)
+	}
+	started, startErr := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+		if err := onProgress("running"); err != nil {
+			return 0, err
+		}
+		<-releaseCh
+		return 77, nil
+	})
+	if startErr != nil {
+		t.Fatalf("Poll() unexpected error: %v", startErr)
+	}
+	expBefore := manager.Expirations()[started.JobID]
+	<-time.After(time.Second)
+
+	if releaseAfter > 0 {
+		go func() {
+			<-time.After(releaseAfter)
+			close(releaseCh)
+		}()
+	}
+	waitCtx := context.Background()
+	if canceledCtx {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithCancel(waitCtx)
+		cancel()
+		var got *PollStatus[string, int]
+		var err error
+		for range 32 {
+			got, err = manager.Wait(waitCtx, started.JobID, waitTimeout)
+			if err != nil {
+				close(releaseCh)
+				synctest.Wait()
+				return nil, expBefore, manager.Expirations()[started.JobID], err
+			}
+		}
+		expAfter := manager.Expirations()[started.JobID]
+		close(releaseCh)
+		synctest.Wait()
+		return got, expBefore, expAfter, nil
+	}
+	got, err := manager.Wait(waitCtx, started.JobID, waitTimeout)
+	expAfter := manager.Expirations()[started.JobID]
+	if !alreadyDone && releaseAfter == 0 {
+		close(releaseCh)
+	}
+	synctest.Wait()
+	return got, expBefore, expAfter, err
+}
+
+// TestAsyncJobManager_Wait_Errors verifies Wait returns CodeNotFound for unknown jobs and ctx.Err on caller cancellation.
+func TestAsyncJobManager_Wait_Errors(t *testing.T) {
+	var missingErr, timeoutErr error
+
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencyConcurrent)
+		defer manager.Close()
+
+		_, missingErr = manager.Wait(context.Background(), "missing-job", time.Second)
+
+		releaseCh := make(chan struct{})
+		started, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+			<-releaseCh
+			return 1, nil
+		})
+		if err != nil {
+			t.Fatalf("Poll() unexpected error: %v", err)
+		}
+		waitCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		_, timeoutErr = manager.Wait(waitCtx, started.JobID, 2*time.Second)
+		close(releaseCh)
+		synctest.Wait()
+	})
+
+	if connect.CodeOf(missingErr) != connect.CodeNotFound {
+		t.Errorf("Wait(missing) code = %v, want CodeNotFound (err=%v)", connect.CodeOf(missingErr), missingErr)
+	}
+	if !errors.Is(timeoutErr, context.DeadlineExceeded) {
+		t.Errorf("Wait(caller timeout) error = %v, want context.DeadlineExceeded", timeoutErr)
+	}
+}
+
+// TestAsyncJobManager_CancelAndWait verifies synchronous cancellation of running jobs and immediate return for completed jobs.
+func TestAsyncJobManager_CancelAndWait(t *testing.T) {
+	testCases := []struct {
+		name              string
+		run               func(ctx context.Context, runnerErr *error) (int, error)
+		wantStatus        *PollStatus[string, int]
+		wantRunnerExitErr error
+	}{
+		// Cancels an in-flight job, waits for runner exit, and returns the terminal canceled status.
+		{
+			name: "cancels running job and waits for termination",
+			run: func(ctx context.Context, runnerErr *error) (int, error) {
+				<-ctx.Done()
+				*runnerErr = ctx.Err()
+				return 0, ctx.Err()
+			},
+			wantStatus: &PollStatus[string, int]{
+				IsDone: true,
+				Err:    context.Canceled,
+			},
+			wantRunnerExitErr: context.Canceled,
+		},
+		// Returns the retained completed status immediately when the job already finished.
+		{
+			name: "returns completed status for already-done job",
+			run: func(ctx context.Context, runnerErr *error) (int, error) {
+				return 55, nil
+			},
+			wantStatus: &PollStatus[string, int]{
+				IsDone: true,
+				Result: 55,
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got *PollStatus[string, int]
+			var err, runnerErr error
+
+			synctest.Test(t, func(t *testing.T) {
+				manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencyConcurrent)
+				defer manager.Close()
+				started, startErr := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+					return tc.run(ctx, &runnerErr)
+				})
+				if startErr != nil {
+					t.Fatalf("Poll() unexpected error: %v", startErr)
+				}
+				got, err = manager.CancelAndWait(context.Background(), started.JobID)
+				synctest.Wait()
+			})
+
+			if err != nil {
+				t.Fatalf("CancelAndWait() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.wantStatus, got, cmpopts.IgnoreFields(PollStatus[string, int]{}, "JobID"), cmpopts.EquateErrors()); diff != "" {
+				t.Errorf("CancelAndWait() status mismatch (-want +got):\n%s", diff)
+			}
+			if !errors.Is(runnerErr, tc.wantRunnerExitErr) {
+				t.Errorf("runner exit error = %v, want %v", runnerErr, tc.wantRunnerExitErr)
+			}
+		})
+	}
+}
+
+// TestAsyncJobManager_CancelAndWait_Errors verifies CancelAndWait returns CodeNotFound for unknown jobs and ctx.Err when caller times out.
+func TestAsyncJobManager_CancelAndWait_Errors(t *testing.T) {
+	var missingErr, timeoutErr error
+
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencyConcurrent)
+		defer manager.Close()
+
+		_, missingErr = manager.CancelAndWait(context.Background(), "missing-job")
+
+		releaseBlocked := make(chan struct{})
+		started, err := manager.Poll(context.Background(), "", 5*time.Millisecond, func(ctx context.Context, onProgress func(string) error) (int, error) {
+			<-ctx.Done()
+			<-releaseBlocked
+			return 0, ctx.Err()
+		})
+		if err != nil {
+			t.Fatalf("Poll() unexpected error: %v", err)
+		}
+		cancelCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		_, timeoutErr = manager.CancelAndWait(cancelCtx, started.JobID)
+		close(releaseBlocked)
+		synctest.Wait()
+	})
+
+	if connect.CodeOf(missingErr) != connect.CodeNotFound {
+		t.Errorf("CancelAndWait(missing) code = %v, want CodeNotFound (err=%v)", connect.CodeOf(missingErr), missingErr)
+	}
+	if !errors.Is(timeoutErr, context.DeadlineExceeded) {
+		t.Errorf("CancelAndWait(caller timeout) error = %v, want context.DeadlineExceeded", timeoutErr)
+	}
+}
+
+// TestAsyncJobManager_ConcurrentMode_WaitAndCancelRace exercises concurrent Poll, Wait, and CancelAndWait calls under the race detector.
+func TestAsyncJobManager_ConcurrentMode_WaitAndCancelRace(t *testing.T) {
+	workers, iterations := 6, 15
+	if testing.Short() {
+		workers, iterations = 3, 4
+	}
+	manager := NewAsyncJobManager[string, int](time.Minute, time.Minute, JobConcurrencyConcurrent)
+	defer manager.Close()
+
+	startCh := make(chan struct{})
+	var ready sync.WaitGroup
+	ready.Add(workers)
+	var wg sync.WaitGroup
+	errs := make(chan error, workers*iterations*2)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runConcurrentWaitCancelWorker(manager, &ready, startCh, iterations, errs)
+		}()
+	}
+
+	ready.Wait()
+	close(startCh)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Errorf("unexpected concurrent operation error: %v", err)
+	}
+}
+
+func runConcurrentWaitCancelWorker(manager *AsyncJobManager[string, int], ready *sync.WaitGroup, startCh <-chan struct{}, iterations int, errs chan<- error) {
+	ready.Done()
+	<-startCh
+	for i := range iterations {
+		releaseCh := make(chan struct{})
+		status, err := manager.Poll(context.Background(), "", 0, func(ctx context.Context, onProgress func(string) error) (int, error) {
+			if progressErr := onProgress("step"); progressErr != nil {
+				return 0, progressErr
+			}
+			select {
+			case <-releaseCh:
+				return i, nil
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		})
+		if err != nil {
+			errs <- err
+			close(releaseCh)
+			continue
+		}
+		if i%2 == 0 {
+			close(releaseCh)
+			if _, err := manager.Wait(context.Background(), status.JobID, time.Second); err != nil {
+				errs <- err
+			}
+			continue
+		}
+		if _, err := manager.CancelAndWait(context.Background(), status.JobID); err != nil {
+			errs <- err
+		}
+		close(releaseCh)
 	}
 }

@@ -26,11 +26,21 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/ttlcleaner"
 )
 
+const (
+	// JobConcurrencySupersede cancels the previously active job when starting a new job.
+	JobConcurrencySupersede JobConcurrencyMode = iota
+	// JobConcurrencyConcurrent allows multiple jobs to execute concurrently without canceling previously started jobs.
+	JobConcurrencyConcurrent
+)
+
 const defaultCleanerInterval = 10 * time.Second
 
 var jobIDGenerator = idgenerator.NewPrefixIDGenerator("job-")
 
 var _ ttlcleaner.ExpirableTarget[string] = (*AsyncJobManager[any, any])(nil)
+
+// JobConcurrencyMode controls whether starting a new job cancels a previously active job.
+type JobConcurrencyMode int
 
 // JobRunner defines the signature of a long-running operation that reports progress and returns a result.
 type JobRunner[P any, R any] func(ctx context.Context, onProgress func(P) error) (R, error)
@@ -53,13 +63,14 @@ type Job[P any, R any] struct {
 
 // AsyncJobManager manages execution, tracking, and polling for background jobs.
 type AsyncJobManager[P any, R any] struct {
-	mu             sync.Mutex
-	jobs           map[string]*Job[P, R]
-	currentJobID   string
-	closed         bool
-	abandonTimeout time.Duration
-	retentionTTL   time.Duration
-	cleaner        *ttlcleaner.TTLCleaner[string]
+	mu              sync.Mutex
+	jobs            map[string]*Job[P, R]
+	currentJobID    string
+	closed          bool
+	abandonTimeout  time.Duration
+	retentionTTL    time.Duration
+	concurrencyMode JobConcurrencyMode
+	cleaner         *ttlcleaner.TTLCleaner[string]
 }
 
 // PollStatus represents the output returned to a polling RPC caller.
@@ -95,12 +106,13 @@ func StreamJob[P any, R any, Resp any](
 	return stream.Send(mapResult(result))
 }
 
-// NewAsyncJobManager creates a new initialized AsyncJobManager.
-func NewAsyncJobManager[P any, R any](abandonTimeout time.Duration, retentionTTL time.Duration) *AsyncJobManager[P, R] {
+// NewAsyncJobManager creates a new initialized AsyncJobManager configured with the given concurrency mode.
+func NewAsyncJobManager[P any, R any](abandonTimeout time.Duration, retentionTTL time.Duration, mode JobConcurrencyMode) *AsyncJobManager[P, R] {
 	manager := &AsyncJobManager[P, R]{
-		jobs:           make(map[string]*Job[P, R]),
-		abandonTimeout: abandonTimeout,
-		retentionTTL:   retentionTTL,
+		jobs:            make(map[string]*Job[P, R]),
+		abandonTimeout:  abandonTimeout,
+		retentionTTL:    retentionTTL,
+		concurrencyMode: mode,
 	}
 	manager.cleaner = ttlcleaner.NewTTLCleaner[string](manager, defaultCleanerInterval)
 	manager.cleaner.Start()
@@ -177,6 +189,49 @@ func (m *AsyncJobManager[P, R]) Poll(
 	return m.pollExistingJob(jobID)
 }
 
+// Wait touches lastPollAt, refreshes expiresAt while the job is active, and waits until the job finishes, waitTimeout expires, or ctx is canceled.
+// A non-positive waitTimeout returns an immediate status snapshot without blocking.
+func (m *AsyncJobManager[P, R]) Wait(ctx context.Context, jobID string, waitTimeout time.Duration) (*PollStatus[P, R], error) {
+	job, exists := m.lookupJob(jobID)
+	if !exists {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("job not found or expired"))
+	}
+
+	status := m.touchJob(job)
+	if waitTimeout <= 0 {
+		return status, nil
+	}
+
+	timer := time.NewTimer(waitTimeout)
+	defer timer.Stop()
+
+	select {
+	case <-job.done:
+		return m.touchJob(job), nil
+	case <-timer.C:
+		return m.touchJob(job), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// CancelAndWait cancels a tracked job, waits for its runner to terminate or ctx to cancel, and returns the terminal status snapshot.
+func (m *AsyncJobManager[P, R]) CancelAndWait(ctx context.Context, jobID string) (*PollStatus[P, R], error) {
+	job, exists := m.lookupJob(jobID)
+	if !exists {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("job not found or expired"))
+	}
+
+	job.cancel()
+
+	select {
+	case <-job.done:
+		return m.touchJob(job), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (m *AsyncJobManager[P, R]) startJob(
 	ctx context.Context,
 	fastWait time.Duration,
@@ -188,12 +243,14 @@ func (m *AsyncJobManager[P, R]) startJob(
 		m.mu.Unlock()
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("async job manager is closed"))
 	}
-	if prev, ok := m.jobs[m.currentJobID]; ok {
-		prev.cancel()
+	if m.concurrencyMode == JobConcurrencySupersede {
+		if prev, ok := m.jobs[m.currentJobID]; ok {
+			prev.cancel()
+		}
 	}
 
 	newID := jobIDGenerator.Generate()
-	jobCtx, cancel := context.WithCancel(context.Background())
+	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	job := &Job[P, R]{
 		ID:         newID,
 		cancel:     cancel,
@@ -202,7 +259,9 @@ func (m *AsyncJobManager[P, R]) startJob(
 		expiresAt:  now.Add(m.abandonTimeout).Add(m.retentionTTL),
 	}
 	m.jobs[newID] = job
-	m.currentJobID = newID
+	if m.concurrencyMode == JobConcurrencySupersede {
+		m.currentJobID = newID
+	}
 	m.mu.Unlock()
 
 	go m.runJob(jobCtx, cancel, job, runner)
@@ -249,14 +308,21 @@ func (m *AsyncJobManager[P, R]) runJob(
 }
 
 func (m *AsyncJobManager[P, R]) pollExistingJob(jobID string) (*PollStatus[P, R], error) {
-	m.mu.Lock()
-	job, exists := m.jobs[jobID]
+	job, exists := m.lookupJob(jobID)
 	if !exists {
-		m.mu.Unlock()
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("job not found or expired"))
 	}
-	m.mu.Unlock()
+	return m.touchJob(job), nil
+}
 
+func (m *AsyncJobManager[P, R]) lookupJob(jobID string) (*Job[P, R], bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job, exists := m.jobs[jobID]
+	return job, exists
+}
+
+func (m *AsyncJobManager[P, R]) touchJob(job *Job[P, R]) *PollStatus[P, R] {
 	job.mu.Lock()
 	defer job.mu.Unlock()
 	now := time.Now()
@@ -264,7 +330,7 @@ func (m *AsyncJobManager[P, R]) pollExistingJob(jobID string) (*PollStatus[P, R]
 	if !job.isDone {
 		job.expiresAt = now.Add(m.abandonTimeout).Add(m.retentionTTL)
 	}
-	return job.snapshotStatusLocked(jobID), nil
+	return job.snapshotStatusLocked(job.ID)
 }
 
 func (j *Job[P, R]) snapshotStatus(jobID string) *PollStatus[P, R] {
