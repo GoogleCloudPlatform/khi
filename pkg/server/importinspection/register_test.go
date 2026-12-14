@@ -61,9 +61,15 @@ func TestRegisterKHIFile_Success(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("RegisterKHIFile() mismatch (-want +got):\n%s", diff)
 	}
-	assertFileAbsent(t, tempPath)
-	assertFileAbsent(t, staleTrigram)
-	assertFileAbsent(t, staleTrigramTmp)
+	if _, statErr := os.Stat(tempPath); !os.IsNotExist(statErr) {
+		t.Errorf("expected temp file %q to be absent, statErr=%v", tempPath, statErr)
+	}
+	if _, statErr := os.Stat(staleTrigram); !os.IsNotExist(statErr) {
+		t.Errorf("expected stale trigram %q to be absent, statErr=%v", staleTrigram, statErr)
+	}
+	if _, statErr := os.Stat(staleTrigramTmp); !os.IsNotExist(statErr) {
+		t.Errorf("expected stale trigram temp %q to be absent, statErr=%v", staleTrigramTmp, statErr)
+	}
 	if _, statErr := os.Stat(filepath.Join(destDir, got.InspectionID+".khi")); statErr != nil {
 		t.Errorf("expected persisted .khi file to exist: %v", statErr)
 	}
@@ -121,14 +127,9 @@ func TestRegisterKHIFile_Errors(t *testing.T) {
 			if errors.Is(err, ErrInvalidKHIFile) != tc.wantInvalidFile {
 				t.Errorf("errors.Is(err, ErrInvalidKHIFile) = %v, want %v (err=%v)", errors.Is(err, ErrInvalidKHIFile), tc.wantInvalidFile, err)
 			}
-			assertFileAbsent(t, tempPath)
+			if _, statErr := os.Stat(tempPath); !os.IsNotExist(statErr) {
+				t.Errorf("expected file %q to be absent, statErr=%v", tempPath, statErr)
+			}
 		})
-	}
-}
-
-func assertFileAbsent(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Errorf("expected file %q to be absent, statErr=%v", path, err)
 	}
 }
