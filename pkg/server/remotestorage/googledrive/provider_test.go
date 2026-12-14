@@ -235,6 +235,7 @@ func TestProvider_Info(t *testing.T) {
 			want: remotestorage.ProviderInfo{
 				DisplayName: defaultDisplayName,
 				Description: defaultDescription,
+				Icon:        defaultIcon,
 				Capabilities: remotestorage.Capabilities{
 					CanList:           true,
 					CanImport:         true,
@@ -245,12 +246,13 @@ func TestProvider_Info(t *testing.T) {
 				},
 			},
 		},
-		// Disables CanSave and SupportsOverwrite in read-only mode while preserving custom metadata and ParameterSpecs.
+		// Disables CanSave and SupportsOverwrite in read-only mode while preserving custom metadata, icon, and ParameterSpecs.
 		{
 			name: "read-only custom metadata and parameter specs",
 			cfg: Config{
 				DisplayName:   "  Team Archives  ",
 				Description:   "  Read-only Google Drive mirror  ",
+				Icon:          "  assets/icons/custom_drive.svg  ",
 				ReadOnly:      true,
 				RootResolver:  NewStaticRootFolderResolver("root-1"),
 				ClientFactory: &fakeClientFactory{},
@@ -265,6 +267,7 @@ func TestProvider_Info(t *testing.T) {
 			want: remotestorage.ProviderInfo{
 				DisplayName: "Team Archives",
 				Description: "Read-only Google Drive mirror",
+				Icon:        "assets/icons/custom_drive.svg",
 				Capabilities: remotestorage.Capabilities{
 					CanList:           true,
 					CanImport:         true,

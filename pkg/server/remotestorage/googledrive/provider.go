@@ -30,6 +30,7 @@ import (
 const (
 	defaultDisplayName       = "Google Drive"
 	defaultDescription       = "Google Drive remote inspection storage"
+	defaultIcon              = "assets/icons/google_drive.svg"
 	defaultListPageSize      = 100
 	maxListPageSize          = 1000
 	maxRenameAttempts        = 100
@@ -47,6 +48,8 @@ type Config struct {
 	DisplayName string
 	// Description summarizes the Google Drive backend returned by Info; uses a default OSS description when empty.
 	Description string
+	// Icon is an optional URI or relative asset path to the provider icon; defaults to "assets/icons/google_drive.svg" when empty.
+	Icon string
 	// ReadOnly disables saving .khi archives and sets Capabilities.CanSave and SupportsOverwrite to false when true.
 	ReadOnly bool
 	// RootResolver resolves the confining Google Drive root folder for each request.
@@ -61,6 +64,7 @@ type Config struct {
 type Provider struct {
 	displayName    string
 	description    string
+	icon           string
 	readOnly       bool
 	rootResolver   RootFolderResolver
 	clientFactory  DriveClientFactory
@@ -128,9 +132,14 @@ func NewProvider(cfg Config) *Provider {
 	if description == "" {
 		description = defaultDescription
 	}
+	icon := strings.TrimSpace(cfg.Icon)
+	if icon == "" {
+		icon = defaultIcon
+	}
 	return &Provider{
 		displayName:    displayName,
 		description:    description,
+		icon:           icon,
 		readOnly:       cfg.ReadOnly,
 		rootResolver:   cfg.RootResolver,
 		clientFactory:  cfg.ClientFactory,
@@ -143,6 +152,7 @@ func (p *Provider) Info() remotestorage.ProviderInfo {
 	return remotestorage.ProviderInfo{
 		DisplayName: p.displayName,
 		Description: p.description,
+		Icon:        p.icon,
 		Capabilities: remotestorage.Capabilities{
 			CanList:           true,
 			CanImport:         true,

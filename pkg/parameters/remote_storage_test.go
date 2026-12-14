@@ -37,37 +37,37 @@ func TestRemoteStorageParameters_Parse(t *testing.T) {
 		{
 			name: "default values",
 			want: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P(""),
-				GoogleDriveReadOnly:     testutil.P(false),
-				GoogleDriveDisplayName:  testutil.P(DefaultGoogleDriveDisplayName),
+				GoogleDriveFolderID:    testutil.P(""),
+				GoogleDriveReadOnly:    testutil.P(false),
+				GoogleDriveDisplayName: testutil.P(DefaultGoogleDriveDisplayName),
 			},
 		},
 		// Parses flags from command-line arguments and normalizes Drive folder URLs.
 		{
 			name: "cli flags with folder URL",
 			args: []string{
-				"--google-drive-root-folder-id=https://drive.google.com/drive/u/0/folders/1AbC_dEf-90?usp=sharing",
+				"--google-drive-folder-id=https://drive.google.com/drive/u/0/folders/1AbC_dEf-90?usp=sharing",
 				"--google-drive-read-only=true",
 				"--google-drive-display-name=  Shared Archives  ",
 			},
 			want: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("1AbC_dEf-90"),
-				GoogleDriveReadOnly:     testutil.P(true),
-				GoogleDriveDisplayName:  testutil.P("Shared Archives"),
+				GoogleDriveFolderID:    testutil.P("1AbC_dEf-90"),
+				GoogleDriveReadOnly:    testutil.P(true),
+				GoogleDriveDisplayName: testutil.P("Shared Archives"),
 			},
 		},
 		// Falls back to KHI_GOOGLE_DRIVE_* environment variables when CLI flags are omitted.
 		{
 			name: "environment variable fallback",
 			env: map[string]string{
-				"KHI_GOOGLE_DRIVE_ROOT_FOLDER_ID": "drive://folder_123-XYZ",
-				"KHI_GOOGLE_DRIVE_READ_ONLY":      "true",
-				"KHI_GOOGLE_DRIVE_DISPLAY_NAME":   "Team Drive",
+				"KHI_GOOGLE_DRIVE_FOLDER_ID":    "drive://folder_123-XYZ",
+				"KHI_GOOGLE_DRIVE_READ_ONLY":    "true",
+				"KHI_GOOGLE_DRIVE_DISPLAY_NAME": "Team Drive",
 			},
 			want: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("folder_123-XYZ"),
-				GoogleDriveReadOnly:     testutil.P(true),
-				GoogleDriveDisplayName:  testutil.P("Team Drive"),
+				GoogleDriveFolderID:    testutil.P("folder_123-XYZ"),
+				GoogleDriveReadOnly:    testutil.P(true),
+				GoogleDriveDisplayName: testutil.P("Team Drive"),
 			},
 		},
 	}
@@ -82,7 +82,7 @@ func TestRemoteStorageParameters_Parse(t *testing.T) {
 				flag.CommandLine = origCommandLine
 				ResetStore()
 			})
-			unsetEnvForTest(t, "KHI_GOOGLE_DRIVE_ROOT_FOLDER_ID")
+			unsetEnvForTest(t, "KHI_GOOGLE_DRIVE_FOLDER_ID")
 			unsetEnvForTest(t, "KHI_GOOGLE_DRIVE_READ_ONLY")
 			unsetEnvForTest(t, "KHI_GOOGLE_DRIVE_DISPLAY_NAME")
 			for key, value := range tc.env {
@@ -283,14 +283,35 @@ func TestRemoteStorageParameters_PostProcess(t *testing.T) {
 			displayName:  "Drive",
 			wantErr:      true,
 		},
+		// Rejects reserved Drive root alias to prevent exposing the entire My Drive root.
+		{
+			name:         "rejects reserved root alias",
+			rootFolderID: "ROOT",
+			displayName:  "Drive",
+			wantErr:      true,
+		},
+		// Rejects reserved appDataFolder alias passed via Drive folders URL.
+		{
+			name:         "rejects reserved appDataFolder alias via URL",
+			rootFolderID: "https://drive.google.com/drive/folders/appDataFolder",
+			displayName:  "Drive",
+			wantErr:      true,
+		},
+		// Rejects reserved appData alias passed via drive:// URI.
+		{
+			name:         "rejects reserved appData alias via drive scheme",
+			rootFolderID: "drive://appData",
+			displayName:  "Drive",
+			wantErr:      true,
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P(tc.rootFolderID),
-				GoogleDriveReadOnly:     testutil.P(false),
-				GoogleDriveDisplayName:  testutil.P(tc.displayName),
+				GoogleDriveFolderID:    testutil.P(tc.rootFolderID),
+				GoogleDriveReadOnly:    testutil.P(false),
+				GoogleDriveDisplayName: testutil.P(tc.displayName),
 			}
 
 			err := store.PostProcess()
@@ -301,8 +322,8 @@ func TestRemoteStorageParameters_PostProcess(t *testing.T) {
 			if tc.wantErr {
 				return
 			}
-			if *store.GoogleDriveRootFolderID != tc.wantFolderID {
-				t.Errorf("GoogleDriveRootFolderID = %q, want %q", *store.GoogleDriveRootFolderID, tc.wantFolderID)
+			if *store.GoogleDriveFolderID != tc.wantFolderID {
+				t.Errorf("GoogleDriveFolderID = %q, want %q", *store.GoogleDriveFolderID, tc.wantFolderID)
 			}
 			if *store.GoogleDriveDisplayName != tc.wantDisplayName {
 				t.Errorf("GoogleDriveDisplayName = %q, want %q", *store.GoogleDriveDisplayName, tc.wantDisplayName)
@@ -326,12 +347,12 @@ func TestRemoteStorageParameters_EnabledAndScope(t *testing.T) {
 			wantEnabled: false,
 			wantScope:   "",
 		},
-		// Reports disabled and empty scope when root folder ID is blank whitespace.
+		// Reports disabled and empty scope when folder ID is blank whitespace.
 		{
 			name: "whitespace root folder ID",
 			params: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("   "),
-				GoogleDriveReadOnly:     testutil.P(false),
+				GoogleDriveFolderID: testutil.P("   "),
+				GoogleDriveReadOnly: testutil.P(false),
 			},
 			wantEnabled: false,
 			wantScope:   "",
@@ -340,8 +361,8 @@ func TestRemoteStorageParameters_EnabledAndScope(t *testing.T) {
 		{
 			name: "enabled read-write",
 			params: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("folder-1"),
-				GoogleDriveReadOnly:     testutil.P(false),
+				GoogleDriveFolderID: testutil.P("folder-1"),
+				GoogleDriveReadOnly: testutil.P(false),
 			},
 			wantEnabled: true,
 			wantScope:   drive.DriveScope,
@@ -350,7 +371,7 @@ func TestRemoteStorageParameters_EnabledAndScope(t *testing.T) {
 		{
 			name: "enabled with nil read-only flag",
 			params: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("folder-1"),
+				GoogleDriveFolderID: testutil.P("folder-1"),
 			},
 			wantEnabled: true,
 			wantScope:   drive.DriveScope,
@@ -359,8 +380,8 @@ func TestRemoteStorageParameters_EnabledAndScope(t *testing.T) {
 		{
 			name: "enabled read-only",
 			params: &RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("folder-1"),
-				GoogleDriveReadOnly:     testutil.P(true),
+				GoogleDriveFolderID: testutil.P("folder-1"),
+				GoogleDriveReadOnly: testutil.P(true),
 			},
 			wantEnabled: true,
 			wantScope:   drive.DriveReadonlyScope,

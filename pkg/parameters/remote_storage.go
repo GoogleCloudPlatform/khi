@@ -38,8 +38,8 @@ var _ ParameterStore = (*RemoteStorageParameters)(nil)
 
 // RemoteStorageParameters stores parameters for pluggable remote inspection storage backends.
 type RemoteStorageParameters struct {
-	// GoogleDriveRootFolderID configures the root Google Drive folder ID or folder URL confining remote storage access.
-	GoogleDriveRootFolderID *string
+	// GoogleDriveFolderID configures the Google Drive folder ID or folder URL confining remote storage read/write access.
+	GoogleDriveFolderID *string
 	// GoogleDriveReadOnly disables saving .khi archives and requests read-only Drive OAuth scope when true.
 	GoogleDriveReadOnly *bool
 	// GoogleDriveDisplayName configures the optional display name surfaced in ProviderInfo.DisplayName.
@@ -48,11 +48,11 @@ type RemoteStorageParameters struct {
 
 // Prepare registers remote storage command-line flags and environment variable fallbacks.
 func (p *RemoteStorageParameters) Prepare() error {
-	p.GoogleDriveRootFolderID = flag.String(
-		"google-drive-root-folder-id",
+	p.GoogleDriveFolderID = flag.String(
+		"google-drive-folder-id",
 		"",
-		"Root Google Drive folder ID or folder URL for remote inspection storage. When non-empty, enables the built-in Google Drive provider.",
-		"KHI_GOOGLE_DRIVE_ROOT_FOLDER_ID",
+		"Google Drive folder ID or folder URL confining remote inspection storage read/write access to that folder and its descendants. When non-empty, enables the built-in Google Drive provider.",
+		"KHI_GOOGLE_DRIVE_FOLDER_ID",
 	)
 	p.GoogleDriveReadOnly = flag.Bool(
 		"google-drive-read-only",
@@ -77,17 +77,17 @@ func (p *RemoteStorageParameters) PostProcess() error {
 	}
 	*p.GoogleDriveDisplayName = displayName
 
-	normalizedFolderID, err := normalizeGoogleDriveRootFolderID(*p.GoogleDriveRootFolderID)
+	normalizedFolderID, err := normalizeGoogleDriveFolderID(*p.GoogleDriveFolderID)
 	if err != nil {
-		return fmt.Errorf("invalid --google-drive-root-folder-id: %w", err)
+		return fmt.Errorf("invalid --google-drive-folder-id: %w", err)
 	}
-	*p.GoogleDriveRootFolderID = normalizedFolderID
+	*p.GoogleDriveFolderID = normalizedFolderID
 	return nil
 }
 
 // GoogleDriveEnabled reports whether the built-in Google Drive remote storage provider is enabled.
 func (p *RemoteStorageParameters) GoogleDriveEnabled() bool {
-	return p.GoogleDriveRootFolderID != nil && strings.TrimSpace(*p.GoogleDriveRootFolderID) != ""
+	return p.GoogleDriveFolderID != nil && strings.TrimSpace(*p.GoogleDriveFolderID) != ""
 }
 
 // GoogleDriveOAuthScope returns the Google Drive OAuth 2.0 scope required for the active configuration,
@@ -102,6 +102,17 @@ func (p *RemoteStorageParameters) GoogleDriveOAuthScope() string {
 	return drive.DriveScope
 }
 
+// IsReservedGoogleDriveFolderAlias reports whether id matches a reserved Google Drive virtual folder alias
+// such as "root", "appDataFolder", or "appData" that must not be used as a confinement root.
+func IsReservedGoogleDriveFolderAlias(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "root", "appdatafolder", "appdata":
+		return true
+	default:
+		return false
+	}
+}
+
 // ParseGoogleDriveURI parses a Google Drive file or folder URI and returns its validated Drive identifier.
 // Supported forms are drive://<id>, https://drive.google.com/file/d/<id>[/<action>],
 // https://drive.google.com/open?id=<id>, https://drive.google.com/uc?id=<id>,
@@ -114,18 +125,28 @@ func ParseGoogleDriveURI(rawURI string) (string, error) {
 	return parseGoogleDriveURL(trimmed, true)
 }
 
-func normalizeGoogleDriveRootFolderID(raw string) (string, error) {
+func normalizeGoogleDriveFolderID(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
 	}
+	var id string
 	if strings.Contains(trimmed, "://") {
-		return parseGoogleDriveURL(trimmed, false)
+		parsedID, err := parseGoogleDriveURL(trimmed, false)
+		if err != nil {
+			return "", err
+		}
+		id = parsedID
+	} else {
+		if !isValidGoogleDriveID(trimmed) {
+			return "", fmt.Errorf("malformed Google Drive folder ID %q", trimmed)
+		}
+		id = trimmed
 	}
-	if !isValidGoogleDriveID(trimmed) {
-		return "", fmt.Errorf("malformed Google Drive folder ID %q", trimmed)
+	if IsReservedGoogleDriveFolderAlias(id) {
+		return "", fmt.Errorf("Google Drive folder ID %q is a reserved Drive alias; specify a concrete folder ID", id)
 	}
-	return trimmed, nil
+	return id, nil
 }
 
 func parseGoogleDriveURL(rawURL string, allowFilePaths bool) (string, error) {

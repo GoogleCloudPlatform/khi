@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -29,6 +30,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 )
 
@@ -124,10 +126,14 @@ type DriveClientFactory interface {
 
 // DefaultClientFactoryConfig configures credential resolution and API options for DefaultDriveClientFactory.
 type DefaultClientFactoryConfig struct {
-	// TokenSource supplies OAuth 2.0 access tokens when configured; when nil, Application Default Credentials with Scope are used.
+	// TokenSource supplies OAuth 2.0 access tokens when configured; when nil, AccessTokenStore or Application Default Credentials with Scope are used.
 	TokenSource oauth2.TokenSource
-	// Scope is the Google Drive OAuth 2.0 scope requested for Application Default Credentials when TokenSource is nil.
+	// AccessTokenStore optionally supplies a runtime override access token when TokenSource is nil.
+	AccessTokenStore *accesstoken.Store
+	// Scope is the Google Drive OAuth 2.0 scope requested for Application Default Credentials when neither TokenSource nor an active AccessTokenStore override is present.
 	Scope string
+	// QuotaProjectID optionally configures the quota project header on outgoing Google Drive API requests.
+	QuotaProjectID string
 	// CallOptionInjector optionally injects HTTP headers onto outgoing Google Drive API requests.
 	CallOptionInjector *googlecloud.CallOptionInjector
 	// ClientOptions appends extra google.golang.org/api/option.ClientOption values to drive.NewService.
@@ -137,7 +143,9 @@ type DefaultClientFactoryConfig struct {
 // DefaultDriveClientFactory builds DriveClient instances backed by google.golang.org/api/drive/v3.
 type DefaultDriveClientFactory struct {
 	tokenSource        oauth2.TokenSource
+	accessTokenStore   *accesstoken.Store
 	scope              string
+	quotaProjectID     string
 	callOptionInjector *googlecloud.CallOptionInjector
 	clientOptions      []option.ClientOption
 	chunkSize          int
@@ -157,14 +165,16 @@ func NewDefaultDriveClientFactory(cfg DefaultClientFactoryConfig) *DefaultDriveC
 	}
 	return &DefaultDriveClientFactory{
 		tokenSource:        cfg.TokenSource,
+		accessTokenStore:   cfg.AccessTokenStore,
 		scope:              scope,
+		quotaProjectID:     strings.TrimSpace(cfg.QuotaProjectID),
 		callOptionInjector: cfg.CallOptionInjector,
 		clientOptions:      slices.Clone(cfg.ClientOptions),
 		chunkSize:          defaultUploadChunkSize,
 	}
 }
 
-// NewClient constructs a Drive v3 API client using the configured OAuth token source or ADC fallback.
+// NewClient constructs a Drive v3 API client using the configured OAuth token source, runtime override token, or ADC fallback.
 func (f *DefaultDriveClientFactory) NewClient(ctx context.Context) (DriveClient, error) {
 	opts := f.buildClientOptions()
 	service, err := drive.NewService(ctx, opts...)
@@ -179,13 +189,26 @@ func (f *DefaultDriveClientFactory) NewClient(ctx context.Context) (DriveClient,
 }
 
 func (f *DefaultDriveClientFactory) buildClientOptions() []option.ClientOption {
-	opts := make([]option.ClientOption, 0, len(f.clientOptions)+1)
+	opts := make([]option.ClientOption, 0, len(f.clientOptions)+2)
 	if f.tokenSource != nil {
 		opts = append(opts, option.WithTokenSource(f.tokenSource))
+	} else if tok, overridden := f.snapshotOverrideToken(); overridden {
+		opts = append(opts, option.WithTokenSource(oauth2.StaticTokenSource(tok)))
 	} else {
 		opts = append(opts, option.WithScopes(f.scope))
 	}
+	if f.quotaProjectID != "" {
+		opts = append(opts, option.WithQuotaProject(f.quotaProjectID))
+	}
 	return append(opts, f.clientOptions...)
+}
+
+func (f *DefaultDriveClientFactory) snapshotOverrideToken() (*oauth2.Token, bool) {
+	if f.accessTokenStore == nil {
+		return nil, false
+	}
+	tok, overridden, _ := f.accessTokenStore.Snapshot()
+	return tok, overridden
 }
 
 func (c *driveServiceClient) GetFile(ctx context.Context, fileID string) (*DriveFile, error) {
@@ -330,13 +353,19 @@ func mapDriveError(err error) error {
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
 		case http.StatusUnauthorized:
-			return fmt.Errorf("%w: %w", remotestorage.ErrUnauthenticated, err)
+			return fmt.Errorf("%w: %s", remotestorage.ErrUnauthenticated, formatGoogleAPIErrorMessage(apiErr))
 		case http.StatusForbidden:
-			return fmt.Errorf("%w: %w", remotestorage.ErrPermissionDenied, err)
+			if isInsufficientDriveScopeError(apiErr) {
+				return fmt.Errorf(
+					"%w: active credentials lack Google Drive OAuth scope; re-authenticate with Drive access (for ADC, run: gcloud auth application-default login --scopes=https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/drive)",
+					remotestorage.ErrPermissionDenied,
+				)
+			}
+			return fmt.Errorf("%w: %s", remotestorage.ErrPermissionDenied, formatGoogleAPIErrorMessage(apiErr))
 		case http.StatusNotFound:
-			return fmt.Errorf("%w: %w", remotestorage.ErrNotFound, err)
+			return fmt.Errorf("%w: %s", remotestorage.ErrNotFound, formatGoogleAPIErrorMessage(apiErr))
 		case http.StatusBadRequest:
-			return fmt.Errorf("%w: %w", remotestorage.ErrInvalidArgument, err)
+			return fmt.Errorf("%w: %s", remotestorage.ErrInvalidArgument, formatGoogleAPIErrorMessage(apiErr))
 		default:
 			return fmt.Errorf("google drive API error (status %d): %w", apiErr.Code, err)
 		}
@@ -348,4 +377,20 @@ func mapDriveError(err error) error {
 	}
 
 	return fmt.Errorf("google drive request failed: %w", err)
+}
+
+func isInsufficientDriveScopeError(apiErr *googleapi.Error) bool {
+	for _, item := range apiErr.Errors {
+		if strings.EqualFold(item.Reason, "insufficientPermissions") {
+			return true
+		}
+	}
+	return strings.Contains(strings.ToLower(apiErr.Message), "insufficient authentication scopes")
+}
+
+func formatGoogleAPIErrorMessage(apiErr *googleapi.Error) string {
+	if msg := strings.TrimSpace(apiErr.Message); msg != "" {
+		return msg
+	}
+	return http.StatusText(apiErr.Code)
 }

@@ -181,6 +181,12 @@ func TestResolveConfinedRoot(t *testing.T) {
 			},
 			wantErr: remotestorage.ErrPermissionDenied,
 		},
+		// Rejects reserved Drive root aliases such as "root" before contacting Drive API.
+		{
+			name:     "reserved root alias rejected",
+			resolver: NewStaticRootFolderResolver("root"),
+			wantErr:  remotestorage.ErrInvalidArgument,
+		},
 		// Rejects trashed root folder with ErrNotFound.
 		{
 			name:     "trashed root rejected",

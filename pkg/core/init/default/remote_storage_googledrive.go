@@ -15,8 +15,11 @@
 package defaultinit
 
 import (
+	"strings"
+
 	"golang.org/x/oauth2"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	coreinit "github.com/GoogleCloudPlatform/khi/pkg/core/init"
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
@@ -60,6 +63,7 @@ var (
 		ID: InitializerIDRemoteStorageProvider,
 		Dependencies: []coreinit.InitializerID{
 			InitializerIDParameterParse,
+			InitializerIDAccessToken,
 			InitializerIDOAuth,
 		},
 		Before: []coreinit.InitializerID{
@@ -93,12 +97,21 @@ func registerRemoteStorageGoogleDriveInitializers() {
 
 func buildGoogleDriveClientFactoryConfig(ctx *coreinit.InitContext, params *parameters.RemoteStorageParameters) googledrive.DefaultClientFactoryConfig {
 	var tokenSource oauth2.TokenSource
+	var accessTokenStore *accesstoken.Store
 	if oauthServer, _ := coreinit.Get(ctx, OAuthServerKey); oauthServer != nil {
 		tokenSource = oauthServer.TokenSource()
+	} else {
+		accessTokenStore, _ = coreinit.Get(ctx, AccessTokenStoreKey)
+	}
+	var quotaProjectID string
+	if authParams, _ := coreinit.Get(ctx, AuthParametersKey); authParams != nil && authParams.QuotaProjectID != nil {
+		quotaProjectID = strings.TrimSpace(*authParams.QuotaProjectID)
 	}
 	return googledrive.DefaultClientFactoryConfig{
-		TokenSource: tokenSource,
-		Scope:       params.GoogleDriveOAuthScope(),
+		TokenSource:      tokenSource,
+		AccessTokenStore: accessTokenStore,
+		Scope:            params.GoogleDriveOAuthScope(),
+		QuotaProjectID:   quotaProjectID,
 	}
 }
 
@@ -111,7 +124,7 @@ func buildGoogleDriveProviderConfig(ctx *coreinit.InitContext, params *parameter
 	return googledrive.Config{
 		DisplayName:   displayName,
 		ReadOnly:      readOnly,
-		RootResolver:  googledrive.NewStaticRootFolderResolver(*params.GoogleDriveRootFolderID),
+		RootResolver:  googledrive.NewStaticRootFolderResolver(*params.GoogleDriveFolderID),
 		ClientFactory: googledrive.NewDefaultDriveClientFactory(buildGoogleDriveClientFactoryConfig(ctx, params)),
 	}
 }

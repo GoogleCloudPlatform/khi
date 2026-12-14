@@ -45,18 +45,18 @@ func TestRemoteStorageOAuthScopesInitializer(t *testing.T) {
 			name:    "disabled skips scope contribution",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P(""),
-				GoogleDriveReadOnly:     testutil.P(false),
+				GoogleDriveFolderID: testutil.P(""),
+				GoogleDriveReadOnly: testutil.P(false),
 			},
 			wantScopes: nil,
 		},
-		// Skips scope contribution in job mode even when Google Drive root folder ID is configured.
+		// Skips scope contribution in job mode even when Google Drive folder ID is configured.
 		{
 			name:    "job mode skips scope contribution",
 			jobMode: true,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(false),
+				GoogleDriveFolderID: testutil.P("root-folder-1"),
+				GoogleDriveReadOnly: testutil.P(false),
 			},
 			wantScopes: nil,
 		},
@@ -65,8 +65,8 @@ func TestRemoteStorageOAuthScopesInitializer(t *testing.T) {
 			name:    "enabled read-write contributes DriveScope",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(false),
+				GoogleDriveFolderID: testutil.P("root-folder-1"),
+				GoogleDriveReadOnly: testutil.P(false),
 			},
 			wantScopes: []string{drive.DriveScope},
 		},
@@ -75,8 +75,8 @@ func TestRemoteStorageOAuthScopesInitializer(t *testing.T) {
 			name:    "enabled read-only contributes DriveReadonlyScope",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(true),
+				GoogleDriveFolderID: testutil.P("root-folder-1"),
+				GoogleDriveReadOnly: testutil.P(true),
 			},
 			wantScopes: []string{drive.DriveReadonlyScope},
 		},
@@ -118,14 +118,14 @@ func TestRemoteStorageProviderInitializer(t *testing.T) {
 		wantCustomPreserved bool
 		wantInfo            remotestorage.ProviderInfo
 	}{
-		// Skips provider registration when Google Drive root folder ID is empty.
+		// Skips provider registration when Google Drive folder ID is empty.
 		{
 			name:    "disabled does not register provider",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P(""),
-				GoogleDriveReadOnly:     testutil.P(false),
-				GoogleDriveDisplayName:  testutil.P(parameters.DefaultGoogleDriveDisplayName),
+				GoogleDriveFolderID:    testutil.P(""),
+				GoogleDriveReadOnly:    testutil.P(false),
+				GoogleDriveDisplayName: testutil.P(parameters.DefaultGoogleDriveDisplayName),
 			},
 			wantProviderSet: false,
 		},
@@ -134,9 +134,9 @@ func TestRemoteStorageProviderInitializer(t *testing.T) {
 			name:    "job mode skips provider registration",
 			jobMode: true,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(false),
-				GoogleDriveDisplayName:  testutil.P("Google Drive"),
+				GoogleDriveFolderID:    testutil.P("root-folder-1"),
+				GoogleDriveReadOnly:    testutil.P(false),
+				GoogleDriveDisplayName: testutil.P("Google Drive"),
 			},
 			wantProviderSet: false,
 		},
@@ -145,9 +145,9 @@ func TestRemoteStorageProviderInitializer(t *testing.T) {
 			name:    "preserves pre-registered custom provider",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(false),
-				GoogleDriveDisplayName:  testutil.P("Google Drive"),
+				GoogleDriveFolderID:    testutil.P("root-folder-1"),
+				GoogleDriveReadOnly:    testutil.P(false),
+				GoogleDriveDisplayName: testutil.P("Google Drive"),
 			},
 			preRegistered:       customProvider,
 			wantProviderSet:     true,
@@ -158,15 +158,16 @@ func TestRemoteStorageProviderInitializer(t *testing.T) {
 			name:    "registers read-write Google Drive provider with OAuthServer",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(false),
-				GoogleDriveDisplayName:  testutil.P("Team Archives"),
+				GoogleDriveFolderID:    testutil.P("root-folder-1"),
+				GoogleDriveReadOnly:    testutil.P(false),
+				GoogleDriveDisplayName: testutil.P("Team Archives"),
 			},
 			withOAuthServer: true,
 			wantProviderSet: true,
 			wantInfo: remotestorage.ProviderInfo{
 				DisplayName: "Team Archives",
 				Description: "Google Drive remote inspection storage",
+				Icon:        "assets/icons/google_drive.svg",
 				Capabilities: remotestorage.Capabilities{
 					CanList:           true,
 					CanImport:         true,
@@ -182,14 +183,15 @@ func TestRemoteStorageProviderInitializer(t *testing.T) {
 			name:    "registers read-only Google Drive provider with ADC fallback",
 			jobMode: false,
 			params: &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(true),
+				GoogleDriveFolderID: testutil.P("root-folder-1"),
+				GoogleDriveReadOnly: testutil.P(true),
 			},
 			withOAuthServer: false,
 			wantProviderSet: true,
 			wantInfo: remotestorage.ProviderInfo{
 				DisplayName: parameters.DefaultGoogleDriveDisplayName,
 				Description: "Google Drive remote inspection storage",
+				Icon:        "assets/icons/google_drive.svg",
 				Capabilities: remotestorage.Capabilities{
 					CanList:           true,
 					CanImport:         true,
@@ -239,49 +241,80 @@ func TestRemoteStorageProviderInitializer(t *testing.T) {
 	}
 }
 
-// TestBuildGoogleDriveClientFactoryConfig_OAuthAndADCFallback verifies OAuthServerKey token source wiring vs ADC scope fallback.
+// TestBuildGoogleDriveClientFactoryConfig_OAuthAndADCFallback verifies OAuthServerKey token source wiring, ADC AccessTokenStore fallback, and QuotaProjectID propagation.
 func TestBuildGoogleDriveClientFactoryConfig_OAuthAndADCFallback(t *testing.T) {
+	overrideStore := accesstoken.NewStore()
+	if err := overrideStore.Update("override-adc-token"); err != nil {
+		t.Fatalf("overrideStore.Update() failed: %v", err)
+	}
+
 	testCases := []struct {
-		name            string
-		readOnly        bool
-		withOAuthServer bool
-		wantToken       string
-		wantScope       string
+		name               string
+		readOnly           bool
+		withOAuthServer    bool
+		withAccessStore    bool
+		quotaProjectID     string
+		wantToken          string
+		wantScope          string
+		wantOverrideStore  bool
+		wantQuotaProjectID string
 	}{
-		// Wires OAuthServer.TokenSource() when OAuthServerKey is present in InitContext.
+		// Wires OAuthServer.TokenSource() when OAuthServerKey is present and skips separate AccessTokenStore wiring.
 		{
-			name:            "reuses OAuthServer TokenSource when OAuthServerKey is present",
-			readOnly:        false,
-			withOAuthServer: true,
-			wantToken:       "wired-oauth-token",
-			wantScope:       drive.DriveScope,
+			name:               "reuses OAuthServer TokenSource when OAuthServerKey is present",
+			readOnly:           false,
+			withOAuthServer:    true,
+			withAccessStore:    true,
+			quotaProjectID:     "  quota-proj-1  ",
+			wantToken:          "wired-oauth-token",
+			wantScope:          drive.DriveScope,
+			wantOverrideStore:  false,
+			wantQuotaProjectID: "quota-proj-1",
 		},
-		// Leaves TokenSource nil for ADC fallback with DriveReadonlyScope when OAuthServerKey is absent.
+		// Wires AccessTokenStore and QuotaProjectID for ADC fallback when OAuthServerKey is absent.
 		{
-			name:            "falls back to ADC with DriveReadonlyScope when OAuthServerKey is absent",
-			readOnly:        true,
-			withOAuthServer: false,
-			wantToken:       "",
-			wantScope:       drive.DriveReadonlyScope,
+			name:               "falls back to ADC with AccessTokenStore and QuotaProjectID when OAuthServerKey is absent",
+			readOnly:           true,
+			withOAuthServer:    false,
+			withAccessStore:    true,
+			quotaProjectID:     "quota-proj-adc",
+			wantToken:          "",
+			wantScope:          drive.DriveReadonlyScope,
+			wantOverrideStore:  true,
+			wantQuotaProjectID: "quota-proj-adc",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			params := &parameters.RemoteStorageParameters{
-				GoogleDriveRootFolderID: testutil.P("root-folder-1"),
-				GoogleDriveReadOnly:     testutil.P(tc.readOnly),
+				GoogleDriveFolderID: testutil.P("root-folder-1"),
+				GoogleDriveReadOnly: testutil.P(tc.readOnly),
 			}
 			var oauthServer *oauth.OAuthServer
 			if tc.withOAuthServer {
 				oauthServer = newTestOAuthServer(t, tc.wantToken)
 			}
 			ctx := setupGoogleDriveProviderInitContext(t, false, nil, oauthServer)
+			if tc.withAccessStore {
+				coreinit.Set(ctx, AccessTokenStoreKey, overrideStore)
+			}
+			if tc.quotaProjectID != "" {
+				coreinit.Set(ctx, AuthParametersKey, &parameters.AuthParameters{
+					QuotaProjectID: testutil.P(tc.quotaProjectID),
+				})
+			}
 
 			gotCfg := buildGoogleDriveClientFactoryConfig(ctx, params)
 
 			if gotCfg.Scope != tc.wantScope {
 				t.Errorf("Scope = %q, want %q", gotCfg.Scope, tc.wantScope)
+			}
+			if gotCfg.QuotaProjectID != tc.wantQuotaProjectID {
+				t.Errorf("QuotaProjectID = %q, want %q", gotCfg.QuotaProjectID, tc.wantQuotaProjectID)
+			}
+			if (gotCfg.AccessTokenStore == overrideStore) != tc.wantOverrideStore {
+				t.Errorf("AccessTokenStore wired = %v, want %v", gotCfg.AccessTokenStore == overrideStore, tc.wantOverrideStore)
 			}
 			if tc.withOAuthServer {
 				if gotCfg.TokenSource == nil {
@@ -303,7 +336,7 @@ func TestBuildGoogleDriveClientFactoryConfig_OAuthAndADCFallback(t *testing.T) {
 	}
 }
 
-// TestRemoteStorageGoogleDriveInitializers_DAGOrdering verifies initializer dependency ordering relative to parameter parse, OAuth, and RemoteStorageService.
+// TestRemoteStorageGoogleDriveInitializers_DAGOrdering verifies initializer dependency ordering relative to parameter parse, AccessToken, OAuth, and RemoteStorageService.
 func TestRemoteStorageGoogleDriveInitializers_DAGOrdering(t *testing.T) {
 	coreinit.ResetInitializersForTest()
 	parameters.ResetStore()
@@ -312,8 +345,8 @@ func TestRemoteStorageGoogleDriveInitializers_DAGOrdering(t *testing.T) {
 		parameters.ResetStore()
 	})
 	overrideRemoteStorageParamsForTest(t, &parameters.RemoteStorageParameters{
-		GoogleDriveRootFolderID: testutil.P(""),
-		GoogleDriveReadOnly:     testutil.P(false),
+		GoogleDriveFolderID: testutil.P(""),
+		GoogleDriveReadOnly: testutil.P(false),
 	})
 
 	registerRemoteStorageGoogleDriveInitializers()
@@ -323,6 +356,12 @@ func TestRemoteStorageGoogleDriveInitializers_DAGOrdering(t *testing.T) {
 			coreinit.Set(ctx, JobParametersKey, &parameters.JobParameters{
 				JobMode: testutil.P(false),
 			})
+			return nil
+		},
+	})
+	coreinit.RegisterInitializer(&coreinit.Initializer{
+		ID: InitializerIDAccessToken,
+		Init: func(_ *coreinit.InitContext) error {
 			return nil
 		},
 	})
@@ -360,6 +399,7 @@ func TestRemoteStorageGoogleDriveInitializers_DAGOrdering(t *testing.T) {
 	assertInitializerOrder(t, positions, InitializerIDRemoteStorageParameterStore, InitializerIDParameterParse)
 	assertInitializerOrder(t, positions, InitializerIDParameterParse, InitializerIDRemoteStorageOAuthScopes)
 	assertInitializerOrder(t, positions, InitializerIDRemoteStorageOAuthScopes, InitializerIDOAuth)
+	assertInitializerOrder(t, positions, InitializerIDAccessToken, InitializerIDRemoteStorageProvider)
 	assertInitializerOrder(t, positions, InitializerIDOAuth, InitializerIDRemoteStorageProvider)
 	assertInitializerOrder(t, positions, InitializerIDRemoteStorageProvider, InitializerIDRemoteStorageService)
 }

@@ -35,6 +35,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
+	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud/accesstoken"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 )
 
@@ -486,17 +487,54 @@ func TestDriveServiceClient_HTTPErrors(t *testing.T) {
 	}
 }
 
-// TestDefaultDriveClientFactory_DefaultsAndError verifies default ADC scope selection, option assembly, and NewService error propagation.
+// TestDefaultDriveClientFactory_DefaultsAndError verifies default ADC scope selection, runtime override tokens, quota project headers, and NewService error propagation.
 func TestDefaultDriveClientFactory_DefaultsAndError(t *testing.T) {
 	defaultOnlyFactory := NewDefaultDriveClientFactory(DefaultClientFactoryConfig{})
 	defaultOpts := defaultOnlyFactory.buildClientOptions()
+
+	overrideStore := accesstoken.NewStore()
+	if err := overrideStore.Update("runtime-override-token"); err != nil {
+		t.Fatalf("overrideStore.Update() failed: %v", err)
+	}
+	var gotAuthHeader, gotQuotaHeader string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuthHeader = r.Header.Get("Authorization")
+		gotQuotaHeader = r.Header.Get("X-Goog-User-Project")
+		w.Header().Set("Content-Type", "application/json")
+		writeTestJSON(t, w, map[string]any{
+			"id":       "folder-1",
+			"name":     "Shared",
+			"mimeType": driveFolderMimeType,
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	overrideFactory := NewDefaultDriveClientFactory(DefaultClientFactoryConfig{
+		AccessTokenStore: overrideStore,
+		QuotaProjectID:   "  quota-proj-123  ",
+		ClientOptions: []option.ClientOption{
+			option.WithEndpoint(srv.URL),
+		},
+	})
+	overrideClient, err := overrideFactory.NewClient(context.Background())
+	if err != nil {
+		t.Fatalf("NewClient(override) unexpected error: %v", err)
+	}
+	if _, err := overrideClient.GetFile(context.Background(), "folder-1"); err != nil {
+		t.Fatalf("GetFile(override) unexpected error: %v", err)
+	}
+
+	emptyStoreFactory := NewDefaultDriveClientFactory(DefaultClientFactoryConfig{
+		AccessTokenStore: accesstoken.NewStore(),
+	})
+	emptyStoreOpts := emptyStoreFactory.buildClientOptions()
 
 	failingFactory := NewDefaultDriveClientFactory(DefaultClientFactoryConfig{
 		ClientOptions: []option.ClientOption{
 			option.WithCredentialsFile("/nonexistent/google-drive-credentials.json"),
 		},
 	})
-	_, err := failingFactory.NewClient(context.Background())
+	_, failErr := failingFactory.NewClient(context.Background())
 
 	if defaultOnlyFactory.scope != drive.DriveReadonlyScope {
 		t.Errorf("default scope = %q, want %q", defaultOnlyFactory.scope, drive.DriveReadonlyScope)
@@ -504,7 +542,16 @@ func TestDefaultDriveClientFactory_DefaultsAndError(t *testing.T) {
 	if len(defaultOpts) != 1 {
 		t.Errorf("len(defaultOpts) = %d, want 1 scope option for ADC fallback", len(defaultOpts))
 	}
-	if err == nil {
+	if len(emptyStoreOpts) != 1 {
+		t.Errorf("len(emptyStoreOpts) = %d, want 1 scope option when AccessTokenStore has no active override", len(emptyStoreOpts))
+	}
+	if gotAuthHeader != "Bearer runtime-override-token" {
+		t.Errorf("Authorization header = %q, want %q", gotAuthHeader, "Bearer runtime-override-token")
+	}
+	if gotQuotaHeader != "quota-proj-123" {
+		t.Errorf("X-Goog-User-Project header = %q, want %q", gotQuotaHeader, "quota-proj-123")
+	}
+	if failErr == nil {
 		t.Fatal("NewClient() error = nil, want error for missing credentials file")
 	}
 }
@@ -512,11 +559,13 @@ func TestDefaultDriveClientFactory_DefaultsAndError(t *testing.T) {
 // TestMapDriveError verifies mapping of googleapi HTTP errors, OAuth retrieval errors, context errors, and generic errors.
 func TestMapDriveError(t *testing.T) {
 	testCases := []struct {
-		name        string
-		input       error
-		wantExact   bool
-		wantTarget  error
-		wantWrapped bool
+		name           string
+		input          error
+		wantExact      bool
+		wantTarget     error
+		wantWrapped    bool
+		wantSubstrings []string
+		wantAbsent     []string
 	}{
 		// Preserves context.Canceled unwrapped directly.
 		{
@@ -534,27 +583,70 @@ func TestMapDriveError(t *testing.T) {
 		},
 		// Maps googleapi HTTP 401 to ErrUnauthenticated.
 		{
-			name:       "googleapi 401",
-			input:      &googleapi.Error{Code: http.StatusUnauthorized, Message: "unauthorized"},
-			wantTarget: remotestorage.ErrUnauthenticated,
+			name:           "googleapi 401",
+			input:          &googleapi.Error{Code: http.StatusUnauthorized, Message: "unauthorized"},
+			wantTarget:     remotestorage.ErrUnauthenticated,
+			wantSubstrings: []string{"unauthorized"},
 		},
-		// Maps googleapi HTTP 403 to ErrPermissionDenied.
+		// Maps googleapi HTTP 403 with non-scope reason to ErrPermissionDenied with concise message.
 		{
-			name:       "googleapi 403",
-			input:      &googleapi.Error{Code: http.StatusForbidden, Message: "forbidden"},
-			wantTarget: remotestorage.ErrPermissionDenied,
+			name: "googleapi 403",
+			input: &googleapi.Error{
+				Code:    http.StatusForbidden,
+				Message: "forbidden",
+				Errors: []googleapi.ErrorItem{
+					{Reason: "domainPolicy", Message: "forbidden"},
+				},
+			},
+			wantTarget:     remotestorage.ErrPermissionDenied,
+			wantSubstrings: []string{"forbidden"},
+			wantAbsent:     []string{"Google Drive OAuth scope"},
+		},
+		// Falls back to HTTP status text when googleapi error message is blank.
+		{
+			name:           "googleapi 403 empty message falls back to status text",
+			input:          &googleapi.Error{Code: http.StatusForbidden, Message: "   "},
+			wantTarget:     remotestorage.ErrPermissionDenied,
+			wantSubstrings: []string{"Forbidden"},
+		},
+		// Formats 403 insufficientPermissions reason into a concise Drive OAuth scope hint without raw DebugInfo.
+		{
+			name: "googleapi 403 insufficientPermissions reason",
+			input: &googleapi.Error{
+				Code:    http.StatusForbidden,
+				Message: "Insufficient Permission",
+				Errors: []googleapi.ErrorItem{
+					{Reason: "insufficientPermissions", Message: "Insufficient Permission"},
+				},
+				Body: "gaia_mint_exchange::SCOPE_NOT_PERMITTED",
+			},
+			wantTarget:     remotestorage.ErrPermissionDenied,
+			wantSubstrings: []string{"Google Drive OAuth scope", "gcloud auth application-default login"},
+			wantAbsent:     []string{"gaia_mint_exchange"},
+		},
+		// Detects insufficient authentication scopes from the message text even when Errors slice is empty.
+		{
+			name: "googleapi 403 insufficient authentication scopes message",
+			input: &googleapi.Error{
+				Code:    http.StatusForbidden,
+				Message: "Request had insufficient authentication scopes.",
+			},
+			wantTarget:     remotestorage.ErrPermissionDenied,
+			wantSubstrings: []string{"Google Drive OAuth scope"},
 		},
 		// Maps googleapi HTTP 404 to ErrNotFound.
 		{
-			name:       "googleapi 404",
-			input:      &googleapi.Error{Code: http.StatusNotFound, Message: "not found"},
-			wantTarget: remotestorage.ErrNotFound,
+			name:           "googleapi 404",
+			input:          &googleapi.Error{Code: http.StatusNotFound, Message: "not found"},
+			wantTarget:     remotestorage.ErrNotFound,
+			wantSubstrings: []string{"not found"},
 		},
 		// Maps googleapi HTTP 400 to ErrInvalidArgument.
 		{
-			name:       "googleapi 400",
-			input:      &googleapi.Error{Code: http.StatusBadRequest, Message: "bad request"},
-			wantTarget: remotestorage.ErrInvalidArgument,
+			name:           "googleapi 400",
+			input:          &googleapi.Error{Code: http.StatusBadRequest, Message: "bad request"},
+			wantTarget:     remotestorage.ErrInvalidArgument,
+			wantSubstrings: []string{"bad request"},
 		},
 		// Preserves unexpected googleapi status codes without mapping to a client sentinel error.
 		{
@@ -592,6 +684,16 @@ func TestMapDriveError(t *testing.T) {
 				}
 				if errors.Is(got, remotestorage.ErrUnauthenticated) {
 					t.Errorf("mapDriveError() = %v, unexpectedly wrapped ErrUnauthenticated", got)
+				}
+			}
+			for _, substr := range tc.wantSubstrings {
+				if !strings.Contains(got.Error(), substr) {
+					t.Errorf("mapDriveError().Error() = %q, want substring %q", got.Error(), substr)
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(got.Error(), absent) {
+					t.Errorf("mapDriveError().Error() = %q, must not contain %q", got.Error(), absent)
 				}
 			}
 		})

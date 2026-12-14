@@ -445,8 +445,10 @@ type GetRemoteStorageInfoResponse struct {
 	Capabilities *RemoteStorageCapabilities `protobuf:"bytes,4,opt,name=capabilities" json:"capabilities,omitempty"`
 	// Backend-specific parameter specifications accepted by list, import, and save requests.
 	ParameterSpecs []*RemoteStorageParameterSpec `protobuf:"bytes,5,rep,name=parameter_specs,json=parameterSpecs" json:"parameter_specs,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Optional URI or relative asset path to the icon image representing the active remote storage backend.
+	Icon          *string `protobuf:"bytes,6,opt,name=icon" json:"icon,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetRemoteStorageInfoResponse) Reset() {
@@ -512,6 +514,13 @@ func (x *GetRemoteStorageInfoResponse) GetParameterSpecs() []*RemoteStorageParam
 		return x.ParameterSpecs
 	}
 	return nil
+}
+
+func (x *GetRemoteStorageInfoResponse) GetIcon() string {
+	if x != nil && x.Icon != nil {
+		return *x.Icon
+	}
+	return ""
 }
 
 // RemoteStorageEntry represents a folder or .khi inspection archive stored in remote storage.
@@ -1922,13 +1931,14 @@ const file_api_v1_remote_storage_proto_rawDesc = "" +
 	"\vplaceholder\x18\x04 \x01(\tR\vplaceholder\x12\x1a\n" +
 	"\brequired\x18\x05 \x01(\bR\brequired\x12#\n" +
 	"\rdefault_value\x18\x06 \x01(\tR\fdefaultValue\"\x1d\n" +
-	"\x1bGetRemoteStorageInfoRequest\"\x91\x02\n" +
+	"\x1bGetRemoteStorageInfoRequest\"\xa5\x02\n" +
 	"\x1cGetRemoteStorageInfoResponse\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12E\n" +
 	"\fcapabilities\x18\x04 \x01(\v2!.api.v1.RemoteStorageCapabilitiesR\fcapabilities\x12K\n" +
-	"\x0fparameter_specs\x18\x05 \x03(\v2\".api.v1.RemoteStorageParameterSpecR\x0eparameterSpecs\"\x8f\x02\n" +
+	"\x0fparameter_specs\x18\x05 \x03(\v2\".api.v1.RemoteStorageParameterSpecR\x0eparameterSpecs\x12\x12\n" +
+	"\x04icon\x18\x06 \x01(\tR\x04icon\"\x8f\x02\n" +
 	"\x12RemoteStorageEntry\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x122\n" +

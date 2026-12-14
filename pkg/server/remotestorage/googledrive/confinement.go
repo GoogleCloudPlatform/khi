@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 )
 
@@ -91,6 +92,9 @@ func resolveConfinedRoot(
 	}
 
 	rootID := strings.TrimSpace(resolved.FolderID)
+	if parameters.IsReservedGoogleDriveFolderAlias(rootID) {
+		return nil, fmt.Errorf("%w: Google Drive root folder ID %q is a reserved Drive alias; specify a concrete folder ID", remotestorage.ErrInvalidArgument, rootID)
+	}
 	meta, err := client.GetFile(ctx, rootID)
 	if err != nil {
 		return nil, err

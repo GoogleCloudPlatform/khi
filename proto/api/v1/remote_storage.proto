@@ -140,6 +140,8 @@ message GetRemoteStorageInfoResponse {
   RemoteStorageCapabilities capabilities = 4;
   // Backend-specific parameter specifications accepted by list, import, and save requests.
   repeated RemoteStorageParameterSpec parameter_specs = 5;
+  // Optional URI or relative asset path to the icon image representing the active remote storage backend.
+  string icon = 6;
 }
 
 // RemoteStorageEntry represents a folder or .khi inspection archive stored in remote storage.
