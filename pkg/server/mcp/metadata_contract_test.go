@@ -16,6 +16,8 @@ package mcp
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -216,7 +218,7 @@ func TestMetadataMiddleware_ResourceTemplates(t *testing.T) {
 func TestMetadataMiddleware_HasMorePagination(t *testing.T) {
 	mgr := newDetailWorkbenchManager(t, "")
 	obs := &metadataObserver{}
-	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, NewWorkbenchHandler(mgr, nil, nil, nil, ""))
+	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: mgr}))
 
 	testCases := []struct {
 		name string
@@ -280,7 +282,7 @@ func TestMetadataMiddleware_HasMoreByteChunks(t *testing.T) {
 	padding := strings.Repeat("abc", 24000)
 	mgr := newDetailWorkbenchManager(t, padding)
 	obs := &metadataObserver{}
-	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, NewWorkbenchHandler(mgr, nil, nil, nil, ""))
+	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: mgr}))
 
 	testCases := []struct {
 		name string
@@ -369,7 +371,12 @@ func TestMetadataMiddleware_RenderTimelinesDoesNotSetHasMore(t *testing.T) {
 	}
 	assetStore := NewAssetStore(testAssetBaseURL, time.Minute)
 	obs := &metadataObserver{}
-	wbHandler := NewWorkbenchHandler(mgr, renderer, assetStore, nil, testServerBaseURL)
+	wbHandler := NewWorkbenchHandler(WorkbenchHandlerConfig{
+		Manager:    mgr,
+		Renderer:   renderer,
+		AssetStore: assetStore,
+		BaseURL:    testServerBaseURL,
+	})
 	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, wbHandler)
 
 	res, err := session.CallTool(t.Context(), &mcpsdk.CallToolParams{
@@ -437,7 +444,12 @@ func TestMetadataMiddleware_ErrorCodes(t *testing.T) {
 		t,
 		[]mcpsdk.Middleware{obs.middleware()},
 		NewInspectionHandler(inspServer, nil, assetStore, ""),
-		NewWorkbenchHandler(mgr, renderer, assetStore, nil, testServerBaseURL),
+		NewWorkbenchHandler(WorkbenchHandlerConfig{
+			Manager:    mgr,
+			Renderer:   renderer,
+			AssetStore: assetStore,
+			BaseURL:    testServerBaseURL,
+		}),
 	)
 
 	testCases := []struct {
@@ -590,7 +602,7 @@ func TestMetadataMiddleware_ErrorCodes(t *testing.T) {
 // TestMetadataMiddleware_WorkbenchLoadingErrorCode verifies WORKBENCH_LOADING is recorded when workbench loading exceeds waitTimeout.
 func TestMetadataMiddleware_WorkbenchLoadingErrorCode(t *testing.T) {
 	mgr, blockedInspectionID, _ := newBlockingTestWorkbenchManager(t)
-	wbHandler := NewWorkbenchHandler(mgr, nil, nil, nil, "")
+	wbHandler := NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: mgr})
 	wbHandler.waitTimeout = 0
 	obs := &metadataObserver{}
 	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, wbHandler)
@@ -629,7 +641,19 @@ func TestMetadataMiddleware_ValidationSummary(t *testing.T) {
 	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
 	obs := &metadataObserver{}
-	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, NewWorkbenchHandler(mgr, nil, nil, nil, ""))
+	reportUploadStore := NewReportUploadStore(testReportUploadBaseURL, DefaultMaxReportUploadBytes, DefaultReportUploadTTL)
+	uploadedGrant := reportUploadStore.Issue()
+	uploadRec := httptest.NewRecorder()
+	uploadToken := strings.TrimPrefix(uploadedGrant.URL, testReportUploadBaseURL)
+	reportUploadStore.ServeUpload(uploadRec, httptest.NewRequest(http.MethodPut, uploadedGrant.URL, strings.NewReader("Uploaded `pod-alpha` and `hallucinated-upload-pod`.")), uploadToken)
+	if uploadRec.Code != http.StatusOK {
+		t.Fatalf("ServeUpload() status = %d, want 200", uploadRec.Code)
+	}
+	pendingGrant := reportUploadStore.Issue()
+	session := newObservedInMemorySession(t, []mcpsdk.Middleware{obs.middleware()}, NewWorkbenchHandler(WorkbenchHandlerConfig{
+		Manager:           mgr,
+		ReportUploadStore: reportUploadStore,
+	}))
 
 	testCases := []struct {
 		name        string
@@ -717,6 +741,35 @@ func TestMetadataMiddleware_ValidationSummary(t *testing.T) {
 				ErrorCode: "INVALID_ARGUMENT",
 			},
 		},
+		// Records ValidationSummary counts computed from an uploaded Markdown report referenced by reportUploadId.
+		{
+			name: "uploaded report records ValidationSummary from uploaded spans",
+			args: map[string]any{
+				"inspectionIds":  []string{"insp-1"},
+				"reportUploadId": uploadedGrant.ReportUploadID,
+			},
+			wantIsError: false,
+			want: metadata.Snapshot{
+				ValidationSummary: &metadata.ValidationSummary{
+					InspectionCount:      1,
+					CheckedSpanCount:     2,
+					TotalFindings:        1,
+					LogExistenceFindings: 1,
+				},
+			},
+		},
+		// Records REPORT_UPLOAD_PENDING and leaves ValidationSummary nil when the report has not been uploaded yet.
+		{
+			name: "pending reportUploadId records ErrorCode without ValidationSummary",
+			args: map[string]any{
+				"inspectionIds":  []string{"insp-1"},
+				"reportUploadId": pendingGrant.ReportUploadID,
+			},
+			wantIsError: true,
+			want: metadata.Snapshot{
+				ErrorCode: "REPORT_UPLOAD_PENDING",
+			},
+		},
 		// Records INSPECTION_NOT_FOUND and leaves ValidationSummary nil when an inspection ID is unknown.
 		{
 			name: "unknown inspectionId records ErrorCode without ValidationSummary",
@@ -761,7 +814,7 @@ func TestMetadataMiddleware_NestedMiddlewaresShareRecorder(t *testing.T) {
 	session := newObservedInMemorySession(
 		t,
 		[]mcpsdk.Middleware{outerObs.middleware(), innerObs.middleware()},
-		NewWorkbenchHandler(mgr, nil, nil, nil, ""),
+		NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: mgr}),
 	)
 
 	res, err := session.CallTool(t.Context(), &mcpsdk.CallToolParams{

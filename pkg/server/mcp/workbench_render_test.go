@@ -398,7 +398,13 @@ func TestWorkbenchHandler_HandleRenderTimelines(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			assetStore := NewAssetStore(testAssetBaseURL, DefaultAssetTTL)
 			sceneStore := scene.NewStore(scene.DefaultTTL)
-			handler := NewWorkbenchHandler(mgr, tc.renderer, assetStore, sceneStore, testServerBaseURL)
+			handler := NewWorkbenchHandler(WorkbenchHandlerConfig{
+				Manager:    mgr,
+				Renderer:   tc.renderer,
+				AssetStore: assetStore,
+				SceneStore: sceneStore,
+				BaseURL:    testServerBaseURL,
+			})
 			before := time.Now().UTC().Truncate(time.Second)
 
 			res, _, err := handler.handleRenderTimelines(context.Background(), nil, tc.input)
@@ -514,7 +520,13 @@ func TestWorkbenchHandler_HandleRenderTimelines_StatefulPatchAndBranch(t *testin
 	}
 	assetStore := NewAssetStore(testAssetBaseURL, DefaultAssetTTL)
 	sceneStore := scene.NewStore(scene.DefaultTTL)
-	handler := NewWorkbenchHandler(mgr, renderer, assetStore, sceneStore, testServerBaseURL)
+	handler := NewWorkbenchHandler(WorkbenchHandlerConfig{
+		Manager:    mgr,
+		Renderer:   renderer,
+		AssetStore: assetStore,
+		SceneStore: sceneStore,
+		BaseURL:    testServerBaseURL,
+	})
 
 	wb, toolRes, err := handler.acquireWorkbench(ctx, inspectionID)
 	if err != nil || toolRes != nil {

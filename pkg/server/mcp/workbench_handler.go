@@ -32,15 +32,33 @@ const defaultWorkbenchWaitTimeout = 30 * time.Second
 
 var _ DomainHandler = (*WorkbenchHandler)(nil)
 
+// WorkbenchHandlerConfig configures dependencies for WorkbenchHandler.
+type WorkbenchHandlerConfig struct {
+	// Manager loads workbenches, executes queries, and validates reports across inspections.
+	Manager *workbench.WorkbenchManager
+	// Renderer renders timeline scenes as PNG images; leave nil to omit the render_timelines tool.
+	// When Renderer is non-nil, AssetStore must also be non-nil.
+	Renderer TimelineImageRenderer
+	// AssetStore serves rendered PNG assets over HTTP.
+	AssetStore *AssetStore
+	// SceneStore stores timeline scene documents for interactive viewing; defaults to an in-memory store when nil.
+	SceneStore *scene.Store
+	// ReportUploadStore issues report upload URLs and serves uploaded Markdown reports; leave nil to omit the request_report_upload tool.
+	ReportUploadStore *ReportUploadStore
+	// BaseURL is the root HTTP URL of the KHI server used to construct interactive scene links.
+	BaseURL string
+}
+
 // WorkbenchHandler exposes workbench operations and tools over MCP.
 type WorkbenchHandler struct {
-	manager     *workbench.WorkbenchManager
-	templates   *mdtemplate.Set
-	waitTimeout time.Duration
-	renderer    TimelineImageRenderer
-	assetStore  *AssetStore
-	sceneStore  *scene.Store
-	baseURL     string
+	manager           *workbench.WorkbenchManager
+	templates         *mdtemplate.Set
+	waitTimeout       time.Duration
+	renderer          TimelineImageRenderer
+	assetStore        *AssetStore
+	sceneStore        *scene.Store
+	reportUploadStore *ReportUploadStore
+	baseURL           string
 }
 
 type workbenchLoadingData struct {
@@ -49,27 +67,21 @@ type workbenchLoadingData struct {
 	ProgressRatio float64
 }
 
-// NewWorkbenchHandler creates a new WorkbenchHandler.
-//
-// renderer may be nil to omit the render_timelines tool; when renderer is non-nil, assetStore must also be non-nil.
-func NewWorkbenchHandler(
-	manager *workbench.WorkbenchManager,
-	renderer TimelineImageRenderer,
-	assetStore *AssetStore,
-	sceneStore *scene.Store,
-	baseURL string,
-) *WorkbenchHandler {
+// NewWorkbenchHandler creates a new WorkbenchHandler from cfg.
+func NewWorkbenchHandler(cfg WorkbenchHandlerConfig) *WorkbenchHandler {
+	sceneStore := cfg.SceneStore
 	if sceneStore == nil {
 		sceneStore = scene.NewStore(scene.DefaultTTL)
 	}
 	return &WorkbenchHandler{
-		manager:     manager,
-		templates:   mdtemplate.MustParse(templateFS, "templates/*.md.tmpl"),
-		waitTimeout: defaultWorkbenchWaitTimeout,
-		renderer:    renderer,
-		assetStore:  assetStore,
-		sceneStore:  sceneStore,
-		baseURL:     strings.TrimSuffix(baseURL, "/"),
+		manager:           cfg.Manager,
+		templates:         mdtemplate.MustParse(templateFS, "templates/*.md.tmpl"),
+		waitTimeout:       defaultWorkbenchWaitTimeout,
+		renderer:          cfg.Renderer,
+		assetStore:        cfg.AssetStore,
+		sceneStore:        sceneStore,
+		reportUploadStore: cfg.ReportUploadStore,
+		baseURL:           strings.TrimSuffix(cfg.BaseURL, "/"),
 	}
 }
 
@@ -117,9 +129,16 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 		}, h.handleRenderTimelines)
 	}
 
+	if h.reportUploadStore != nil {
+		mcpsdk.AddTool(srv, &mcpsdk.Tool{
+			Name:        "request_report_upload",
+			Description: "Get a short-lived one-time HTTP PUT URL and reportUploadId to upload a Markdown report file for validate_report without inlining the full report text in JSON tool arguments. Upload the report file with curl, then pass reportUploadId and all consulted inspectionIds to validate_report. Each URL accepts only one upload; call this tool again to upload a revised report.",
+		}, h.handleRequestReportUpload)
+	}
+
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{
 		Name:        "validate_report",
-		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections to detect potential hallucinations, such as inline code spans (`...`) containing IDs, resource names, or values that do not exist in any of the specified inspection logs. Pass all inspectionIds consulted while writing the report.",
+		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections to detect potential hallucinations, such as inline code spans (`...`) containing IDs, resource names, or values that do not exist in any of the specified inspection logs. Pass all inspectionIds consulted while writing the report. Supply either reportUploadId (preferred for full report files: call request_report_upload, PUT the Markdown file to the returned URL, then pass reportUploadId) or report (inline text for short writeups), not both.",
 	}, h.handleValidateReport)
 }
 

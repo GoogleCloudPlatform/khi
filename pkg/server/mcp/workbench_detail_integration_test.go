@@ -176,7 +176,7 @@ func newDetailToolSession(t *testing.T, padding string) *mcpsdk.ClientSession {
 	})
 
 	server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
-	NewWorkbenchHandler(manager, nil, nil, nil, "").Register(server)
+	NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: manager}).Register(server)
 	clientTransport, serverTransport := mcpsdk.NewInMemoryTransports()
 	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
 	if err != nil {

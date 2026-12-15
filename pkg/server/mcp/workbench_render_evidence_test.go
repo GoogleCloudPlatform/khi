@@ -674,7 +674,13 @@ func setupEvidenceManifestFixture(t *testing.T, baseTime time.Time) evidenceMani
 			ViewEndTimeMs:   baseTime.Add(1 * time.Hour).UnixMilli(),
 		},
 	}
-	handler := NewWorkbenchHandler(mgr, renderer, NewAssetStore(testAssetBaseURL, DefaultAssetTTL), scene.NewStore(5*time.Minute), testServerBaseURL)
+	handler := NewWorkbenchHandler(WorkbenchHandlerConfig{
+		Manager:    mgr,
+		Renderer:   renderer,
+		AssetStore: NewAssetStore(testAssetBaseURL, DefaultAssetTTL),
+		SceneStore: scene.NewStore(5 * time.Minute),
+		BaseURL:    testServerBaseURL,
+	})
 
 	wb, toolRes, err := handler.acquireWorkbench(context.Background(), inspectionID)
 	if err != nil || toolRes != nil {
