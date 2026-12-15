@@ -36,6 +36,9 @@ const mcpAssetsPath = "/api/v1/mcp-assets/"
 // mcpScenesPath is the route prefix of MCP-issued scene document URLs under the base path.
 const mcpScenesPath = "/api/v1/mcp-scenes/"
 
+// mcpReportUploadsPath is the route prefix of MCP-issued report upload URLs under the base path.
+const mcpReportUploadsPath = "/api/v1/mcp-report-uploads/"
+
 var (
 	// MCPServerKey stores the mcp.Server instance.
 	MCPServerKey = typedmap.NewTypedKey[*mcp.Server]("khi.google.com/init/mcp-server")
@@ -43,6 +46,8 @@ var (
 	MCPAssetStoreKey = typedmap.NewTypedKey[*mcp.AssetStore]("khi.google.com/init/mcp-asset-store")
 	// MCPSceneStoreKey stores the scene.Store instance used to serve and resolve timeline scene documents over HTTP.
 	MCPSceneStoreKey = typedmap.NewTypedKey[*scene.Store]("khi.google.com/init/mcp-scene-store")
+	// MCPReportUploadStoreKey stores the mcp.ReportUploadStore instance used to accept and serve uploaded Markdown reports for validate_report.
+	MCPReportUploadStoreKey = typedmap.NewTypedKey[*mcp.ReportUploadStore]("khi.google.com/init/mcp-report-upload-store")
 )
 
 // MCPServerInitializer mounts MCP endpoints onto the Gin router when not in job mode.
@@ -89,6 +94,16 @@ var MCPServerInitializer = &coreinit.Initializer{
 		router.GET(mcpScenesPath+":sceneId", serveScene)
 		router.HEAD(mcpScenesPath+":sceneId", serveScene)
 
+		reportUploadStore := mcp.NewReportUploadStore(
+			baseURL+mcpReportUploadsPath,
+			mcp.DefaultMaxReportUploadBytes,
+			mcp.DefaultReportUploadTTL,
+		)
+		coreinit.Set(ctx, MCPReportUploadStoreKey, reportUploadStore)
+		router.PUT(mcpReportUploadsPath+":uploadToken", func(c *gin.Context) {
+			reportUploadStore.ServeUpload(c.Writer, c.Request, c.Param("uploadToken"))
+		})
+
 		var timelineRenderer mcp.TimelineImageRenderer
 		if browser, found := coreinit.Get(ctx, CDPBrowserKey); found && browser != nil {
 			renderer := mcp.NewChromeTimelineImageRenderer(browser, baseURL)
@@ -102,7 +117,14 @@ var MCPServerInitializer = &coreinit.Initializer{
 
 		srv := mcp.NewServer(
 			mcp.NewInspectionHandler(inspectionServer, uploadURLIssuer, assetStore, basePath),
-			mcp.NewWorkbenchHandler(workbenchManager, timelineRenderer, assetStore, sceneStore, baseURL),
+			mcp.NewWorkbenchHandler(mcp.WorkbenchHandlerConfig{
+				Manager:           workbenchManager,
+				Renderer:          timelineRenderer,
+				AssetStore:        assetStore,
+				SceneStore:        sceneStore,
+				ReportUploadStore: reportUploadStore,
+				BaseURL:           baseURL,
+			}),
 			mcp.NewRemoteStorageHandler(remoteStorageManager),
 		)
 		coreinit.Set(ctx, MCPServerKey, srv)

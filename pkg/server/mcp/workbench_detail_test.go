@@ -53,7 +53,7 @@ func TestParseIDArgument(t *testing.T) {
 
 func TestWorkbenchHandler_DetailToolErrors(t *testing.T) {
 	mgr, inspectionID := newTestWorkbenchManager(t)
-	handler := NewWorkbenchHandler(mgr, nil, nil, nil, "")
+	handler := NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: mgr})
 
 	revisionIndex := 0
 	at := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)

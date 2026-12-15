@@ -26,7 +26,7 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
    - Visually inspect each returned PNG to confirm every pin and badge sits on a visible log dot or revision boundary and that labels do not overlap or clip. Refine a scene with `parentSceneId` when needed.
 5. **Write a crisp 2-layer report and validate it**:
    - Follow [2-Layer Report Structure](#2-layer-report-structure) and copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from each figure's `## Resolved evidence` table.
-   - Call `validate_report` on the complete draft Markdown report, passing all `inspectionIds` consulted during the investigation, and resolve every finding until it reports 0 findings before delivering the final answer.
+   - For full report files, call `request_report_upload` for a one-time `PUT` URL, upload the draft Markdown file with `curl --fail-with-body -X PUT --data-binary @<file> '<URL>'`, and call `validate_report` with `reportUploadId` and all `inspectionIds` consulted during the investigation (or pass inline `report` for short writeups). Resolve every finding until `validate_report` reports 0 findings before delivering the final answer.
 
 ## Query & Render Efficiency
 
@@ -100,7 +100,7 @@ Include the tool's `Applied filter` YAML in a fenced `yaml` block when paired wi
   - `get_timeline_logs` accepts `inspectionId`, `timelineId`, `filter: { logQuery, startTime, endTime }`, `pageSize`, and `pageToken`. Do not pass `startTime`, `endTime`, or `logQuery` at the top level or invent aliases such as `limit` or `offset`, because strict schema validation rejects unknown keys; nest query and time bounds inside `filter` and paginate with `pageSize` and `pageToken`.
   - `search_timelines` accepts `inspectionId`, `filter`, `maxDepth`, and `maxNodes`; `search_logs` accepts `inspectionId`, `filter`, `maxTimelines`, and `maxSampleLogs`; `render_timelines` also nests query and time fields under `filter`.
   - `get_resource_revisions` takes top-level `startTime`, `endTime`, `pageSize`, and `pageToken`.
-  - `validate_report` accepts `inspectionIds` (a non-empty array of every inspection ID consulted for the report) and `report`.
+  - `validate_report` accepts `inspectionIds` (a non-empty array of every inspection ID consulted for the report) and either `reportUploadId` (from `request_report_upload` after uploading the Markdown file via HTTP `PUT`) or inline `report`, not both.
 - **Keep `path[...]` in timeline queries**: Do not reference `path[...]` inside `logQuery`, because log CEL evaluates individual log entries rather than timeline hierarchy paths and returns `INVALID_CEL`; filter resource paths in `timelineQuery` instead.
 - **Use integer severity constants**: Write unquoted constants such as `severity >= ERROR` or `minSeverity(WARNING)`. Do not quote severity constants as strings such as `"ERROR"`, because `severity` is an integer enum and string comparison fails with `INVALID_CEL`; use `body("severity", "ERROR")` when matching the raw Cloud Logging severity string.
 - **Use `Filter vocabulary` values**: Use only the `path` keys, `timelineType` values, and `logType` values listed in `Filter vocabulary`.
@@ -108,6 +108,8 @@ Include the tool's `Applied filter` YAML in a fenced `yaml` block when paired wi
 ## Report Validation (`validate_report`)
 
 `validate_report` checks every non-fenced inline code span (`` `...` ``) against the union of logs across all specified `inspectionIds`, supporting verbatim matches, log-grounded wildcard globs (`prefix-*`), composite `ns/name` or `key=value` notations, and dotted YAML field paths (`$.spec.containers[0].image`, `status.exitCode`) whose keys exist in the logs. Pass every inspection ID you read during the investigation so cross-inspection reports do not trigger false-positive findings.
+
+- **Upload full reports instead of inlining JSON**: For full Markdown report files, call `request_report_upload`, upload the file with `curl --fail-with-body -X PUT --data-binary @./path/to/report.md '<URL>'`, and call `validate_report` with `reportUploadId` and all consulted `inspectionIds`. Reserve inline `report` for short writeups. An uploaded report remains readable until it expires, so you can retry `validate_report` or validate against updated `inspectionIds` without re-uploading; call `request_report_upload` again after editing the report file.
 
 - **Backtick verbatim log and manifest values**: Wrap exact resource, pod, node, namespace, and container names, exact Cloud Logging `insertId` values, exact Kubernetes reasons and error strings, verified dotted YAML field paths, and image tags in inline backticks.
 - **Copy `insertId` values from tool output**: Copy exact `insertId` strings from `render_timelines`'s `## Resolved evidence` table or `get_log` output. Do not transcribe `insertId` values by visually reading PNG screenshots, because OCR introduces single-character typos that fail `validate_report`; always copy verbatim from tool text.

@@ -239,7 +239,9 @@ func TestMCPServerInitializer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := coreinit.NewEngine(context.Background())
 			t.Cleanup(func() {
-				_ = engine.Terminate()
+				if err := engine.Terminate(); err != nil {
+					t.Errorf("engine.Terminate() failed: %v", err)
+				}
 			})
 			ctx := engine.Context()
 
@@ -762,4 +764,187 @@ func TestMCPServerInitializer_RemoteStorage(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMCPServerInitializer_ReportUploads verifies MCPReportUploadStoreKey, PUT /api/v1/mcp-report-uploads/:uploadToken route wiring, custom base path scoping, and request_report_upload tool registration.
+func TestMCPServerInitializer_ReportUploads(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	type reportUploadInitOutcome struct {
+		HasReportUploadStore   bool
+		PutStatus              int
+		PutContentType         string
+		PutContentTypeOptions  string
+		PutResponseStatus      string
+		PutResponseSizeBytes   int64
+		PutResponseIDMatches   bool
+		StoredContent          string
+		UnprefixedProbeStatus  int
+		HasRequestToolByStream bool
+		HasRequestToolBySSE    bool
+	}
+
+	testCases := []struct {
+		name     string
+		jobMode  bool
+		basePath string
+		want     reportUploadInitOutcome
+	}{
+		// Omits MCPReportUploadStoreKey when running in job mode.
+		{
+			name:    "skips report upload store in job mode",
+			jobMode: true,
+			want: reportUploadInitOutcome{
+				HasReportUploadStore: false,
+			},
+		},
+		// Mounts PUT /api/v1/mcp-report-uploads/:uploadToken and registers request_report_upload at the root base path.
+		{
+			name:     "mounts report upload route and MCP tool at root base path",
+			basePath: "",
+			want: reportUploadInitOutcome{
+				HasReportUploadStore:   true,
+				PutStatus:              http.StatusOK,
+				PutContentType:         "application/json",
+				PutContentTypeOptions:  "nosniff",
+				PutResponseStatus:      "UPLOADED",
+				PutResponseSizeBytes:   21,
+				PutResponseIDMatches:   true,
+				StoredContent:          "# Report\n`pod-alpha`\n",
+				HasRequestToolByStream: true,
+				HasRequestToolBySSE:    true,
+			},
+		},
+		// Scopes report upload URLs and route mounting under a custom base path while leaving unprefixed path unmounted.
+		{
+			name:     "mounts report upload route under custom base path",
+			basePath: "/khi-base",
+			want: reportUploadInitOutcome{
+				HasReportUploadStore:   true,
+				PutStatus:              http.StatusOK,
+				PutContentType:         "application/json",
+				PutContentTypeOptions:  "nosniff",
+				PutResponseStatus:      "UPLOADED",
+				PutResponseSizeBytes:   21,
+				PutResponseIDMatches:   true,
+				StoredContent:          "# Report\n`pod-alpha`\n",
+				UnprefixedProbeStatus:  http.StatusNotFound,
+				HasRequestToolByStream: true,
+				HasRequestToolBySSE:    true,
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := coreinit.NewEngine(context.Background())
+			t.Cleanup(func() {
+				if err := engine.Terminate(); err != nil {
+					t.Errorf("engine.Terminate() failed: %v", err)
+				}
+			})
+			ctx := engine.Context()
+
+			host := "127.0.0.1"
+			port := 8080
+			coreinit.Set(ctx, JobParametersKey, &parameters.JobParameters{JobMode: &tc.jobMode})
+			coreinit.Set(ctx, ServerParametersKey, &parameters.ServerParameters{
+				Host: &host,
+				Port: &port,
+			})
+			coreinit.Set(ctx, BasePathKey, tc.basePath)
+
+			taskServer, err := coreinspection.NewServer(nil)
+			if err != nil {
+				t.Fatalf("coreinspection.NewServer() failed: %v", err)
+			}
+			coreinit.Set(ctx, InspectionTaskServerKey, taskServer)
+			indexMgr := workbench.NewInspectionIndexManager(taskServer, t.TempDir())
+			coreinit.Set(ctx, WorkbenchManagerKey, workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024))
+			coreinit.Set(ctx, UploadURLIssuerKey, uploadurl.NewIssuer("http://127.0.0.1:8080/api/v1/file-upload/", 1024, uploadurl.DefaultTTL))
+
+			ginEngine := gin.New()
+			var router gin.IRouter = ginEngine.Group(tc.basePath)
+			coreinit.Set(ctx, GinRouterKey, router)
+
+			if err := MCPServerInitializer.Init(ctx); err != nil {
+				t.Fatalf("MCPServerInitializer.Init() failed: %v", err)
+			}
+
+			reportUploadStore, hasStore := coreinit.Get(ctx, MCPReportUploadStoreKey)
+			got := reportUploadInitOutcome{
+				HasReportUploadStore: hasStore,
+			}
+			if !hasStore {
+				if diff := cmp.Diff(tc.want, got); diff != "" {
+					t.Errorf("MCPServerInitializer report upload outcome mismatch (-want +got):\n%s", diff)
+				}
+				return
+			}
+
+			grant := reportUploadStore.Issue()
+			putRec := httptest.NewRecorder()
+			ginEngine.ServeHTTP(putRec, httptest.NewRequest(http.MethodPut, grant.URL, strings.NewReader("# Report\n`pod-alpha`\n")))
+			var decoded struct {
+				ReportUploadID string `json:"reportUploadId"`
+				Status         string `json:"status"`
+				SizeBytes      int64  `json:"sizeBytes"`
+			}
+			if err := json.Unmarshal(putRec.Body.Bytes(), &decoded); err != nil {
+				t.Fatalf("json.Unmarshal(PUT response) failed: %v", err)
+			}
+			stored, err := reportUploadStore.Lookup(grant.ReportUploadID)
+			if err != nil {
+				t.Fatalf("reportUploadStore.Lookup() failed: %v", err)
+			}
+			got.PutStatus = putRec.Code
+			got.PutContentType = putRec.Header().Get("Content-Type")
+			got.PutContentTypeOptions = putRec.Header().Get("X-Content-Type-Options")
+			got.PutResponseStatus = decoded.Status
+			got.PutResponseSizeBytes = decoded.SizeBytes
+			got.PutResponseIDMatches = decoded.ReportUploadID == grant.ReportUploadID
+			got.StoredContent = stored
+
+			if tc.basePath != "" {
+				probeRec := httptest.NewRecorder()
+				ginEngine.ServeHTTP(probeRec, httptest.NewRequest(http.MethodPut, mcpReportUploadsPath+"missing", strings.NewReader("# Report")))
+				got.UnprefixedProbeStatus = probeRec.Code
+			}
+
+			ts := httptest.NewServer(ginEngine)
+			defer ts.Close()
+			got.HasRequestToolByStream = mcpTransportHasTool(t, &mcpsdk.StreamableClientTransport{
+				Endpoint: ts.URL + tc.basePath + "/mcp",
+			}, "request_report_upload")
+			got.HasRequestToolBySSE = mcpTransportHasTool(t, &mcpsdk.SSEClientTransport{
+				Endpoint: ts.URL + tc.basePath + "/mcp/sse",
+			}, "request_report_upload")
+
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("MCPServerInitializer report upload outcome mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func mcpTransportHasTool(t *testing.T, transport mcpsdk.Transport, toolName string) bool {
+	t.Helper()
+	clientCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{
+		Name:    "test-client",
+		Version: "1.0.0",
+	}, nil)
+	session, err := client.Connect(clientCtx, transport, nil)
+	if err != nil {
+		t.Fatalf("client.Connect() failed: %v", err)
+	}
+	defer session.Close()
+	tools, err := session.ListTools(clientCtx, nil)
+	if err != nil {
+		t.Fatalf("session.ListTools() failed: %v", err)
+	}
+	return slices.ContainsFunc(tools.Tools, func(tool *mcpsdk.Tool) bool {
+		return tool.Name == toolName
+	})
 }
