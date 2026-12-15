@@ -1084,27 +1084,35 @@ func TestWorkbenchManager_ValidateReport_ColdSizeOrder(t *testing.T) {
 		}
 	})
 
-	// Orders archives with unavailable, unready, or missing sizes after archives with known sizes while preserving stable tie order.
+	// Orders archives whose size lookup fails after archives with known sizes while preserving stable tie order.
 	t.Run("sorts unavailable sizes after known sizes", func(t *testing.T) {
 		server := inspectionserver.NewServer(t)
-		if err := server.AddInspectionType(coreinspection.InspectionType{
-			Id:   inspectionserver.TypeID,
-			Name: "Test Type",
-		}); err != nil {
-			t.Fatalf("AddInspectionType() unexpected error: %v", err)
-		}
-		unstartedID, err := server.CreateInspection(inspectionserver.TypeID)
-		if err != nil {
-			t.Fatalf("CreateInspection() unexpected error: %v", err)
-		}
-		smallStore := registerValidationArchive(t, server, "insp-known", "Pod known-pod", map[string]string{"pod": "known-pod"})
-		server.RegisterImportedInspection("insp-err-size", &errorSizeResultStore{Store: smallStore.underlying}, typedmap.NewTypedMap().AsReadonly())
+		knownStore := registerValidationArchive(t, server, "insp-known", "Pod known-pod", map[string]string{"pod": "known-pod"})
+		errCountingStore := &countingResultStore{underlying: knownStore.underlying}
+		server.RegisterImportedInspection("insp-err-size", &errorSizeResultStore{Store: errCountingStore}, typedmap.NewTypedMap().AsReadonly())
 
 		mgr := newTestManager(t, server, 64*1024*1024)
-		ids := []string{"insp-missing", unstartedID, "insp-err-size", "insp-known"}
-		mgr.sortColdInspectionsBySize(ids)
+		requestedIDs := []string{"insp-err-size", "insp-known"}
+		res, err := mgr.ValidateReport(context.Background(), requestedIDs, "Observed `known-pod`.")
+		if err != nil {
+			t.Fatalf("ValidateReport() unexpected error: %v", err)
+		}
+		if diff := cmp.Diff(requestedIDs, res.InspectionIDs); diff != "" {
+			t.Errorf("InspectionIDs mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
+			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+		}
+		if gotKnownReads := knownStore.reads.Load(); gotKnownReads != 1 {
+			t.Errorf("knownStore reads = %d, want 1", gotKnownReads)
+		}
+		if gotErrReads := errCountingStore.reads.Load(); gotErrReads != 0 {
+			t.Errorf("errCountingStore reads = %d, want 0", gotErrReads)
+		}
 
-		want := []string{"insp-known", "insp-missing", unstartedID, "insp-err-size"}
+		ids := []string{"insp-missing-a", "insp-missing-b", "insp-known"}
+		sortColdInspectionsBySize(ids, map[string]int{"insp-known": 100})
+		want := []string{"insp-known", "insp-missing-a", "insp-missing-b"}
 		if diff := cmp.Diff(want, ids); diff != "" {
 			t.Errorf("sortColdInspectionsBySize() mismatch (-want +got):\n%s", diff)
 		}

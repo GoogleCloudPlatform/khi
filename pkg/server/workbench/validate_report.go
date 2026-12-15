@@ -299,7 +299,8 @@ func (m *WorkbenchManager) ValidateReport(
 	if len(inspectionIDs) == 0 {
 		return nil, errors.New("at least one inspection ID is required")
 	}
-	if err := m.verifyInspectionsReady(inspectionIDs); err != nil {
+	archiveSizes, err := m.verifyInspectionsReady(inspectionIDs)
+	if err != nil {
 		return nil, err
 	}
 
@@ -309,7 +310,7 @@ func (m *WorkbenchManager) ValidateReport(
 		return nil, err
 	}
 
-	m.sortColdInspectionsBySize(coldIDs)
+	sortColdInspectionsBySize(coldIDs, archiveSizes)
 
 	for _, id := range coldIDs {
 		if !validator.HasUnresolved() {
@@ -326,23 +327,28 @@ func (m *WorkbenchManager) ValidateReport(
 	return validator.Finalize(inspectionIDs), nil
 }
 
-func (m *WorkbenchManager) verifyInspectionsReady(inspectionIDs []string) error {
+func (m *WorkbenchManager) verifyInspectionsReady(inspectionIDs []string) (map[string]int, error) {
 	if m.inspectionServer == nil {
-		return errors.New("inspection server is not available")
+		return nil, errors.New("inspection server is not available")
 	}
+	archiveSizes := make(map[string]int, len(inspectionIDs))
 	for _, id := range inspectionIDs {
 		task := m.inspectionServer.GetInspection(id)
 		if task == nil {
-			return &InspectionValidationError{InspectionID: id, Err: ErrInspectionNotFound}
+			return nil, &InspectionValidationError{InspectionID: id, Err: ErrInspectionNotFound}
 		}
-		if _, err := task.Result(); err != nil {
-			return &InspectionValidationError{
+		result, err := task.Result()
+		if err != nil {
+			return nil, &InspectionValidationError{
 				InspectionID: id,
 				Err:          fmt.Errorf("%w: %w", ErrInspectionNotReady, err),
 			}
 		}
+		if size, err := result.ResultStore.GetInspectionResultSizeInBytes(); err == nil {
+			archiveSizes[id] = size
+		}
 	}
-	return nil
+	return archiveSizes, nil
 }
 
 func (m *WorkbenchManager) inspectLoadedInspections(ctx context.Context, inspectionIDs []string, validator *ReportValidator) ([]string, error) {
@@ -366,45 +372,6 @@ func (m *WorkbenchManager) inspectLoadedInspections(ctx context.Context, inspect
 		}
 	}
 	return coldIDs, nil
-}
-
-func (m *WorkbenchManager) sortColdInspectionsBySize(coldIDs []string) {
-	if len(coldIDs) <= 1 {
-		return
-	}
-	type sizedInspection struct {
-		id   string
-		size int
-	}
-	sized := make([]sizedInspection, len(coldIDs))
-	for i, id := range coldIDs {
-		sized[i] = sizedInspection{
-			id:   id,
-			size: m.inspectionArchiveSize(id),
-		}
-	}
-	slices.SortStableFunc(sized, func(a, b sizedInspection) int {
-		return cmp.Compare(a.size, b.size)
-	})
-	for i, item := range sized {
-		coldIDs[i] = item.id
-	}
-}
-
-func (m *WorkbenchManager) inspectionArchiveSize(inspectionID string) int {
-	task := m.inspectionServer.GetInspection(inspectionID)
-	if task == nil {
-		return math.MaxInt
-	}
-	result, err := task.Result()
-	if err != nil {
-		return math.MaxInt
-	}
-	size, err := result.ResultStore.GetInspectionResultSizeInBytes()
-	if err != nil {
-		return math.MaxInt
-	}
-	return size
 }
 
 func (m *WorkbenchManager) inspectColdInspection(ctx context.Context, inspectionID string, validator *ReportValidator) error {
@@ -482,6 +449,21 @@ func (f validationLogFilter) includes(logID uint32) bool {
 	return !f.restricted || f.allowed.Contains(logID)
 }
 
+func sortColdInspectionsBySize(coldIDs []string, archiveSizes map[string]int) {
+	if len(coldIDs) <= 1 {
+		return
+	}
+	slices.SortStableFunc(coldIDs, func(a, b string) int {
+		return cmp.Compare(archiveSizeOrMax(archiveSizes, a), archiveSizeOrMax(archiveSizes, b))
+	})
+}
+
+func archiveSizeOrMax(archiveSizes map[string]int, id string) int {
+	if size, ok := archiveSizes[id]; ok {
+		return size
+	}
+	return math.MaxInt
+}
 func newColdLogAccumulator(opts coldLoadOptions) *coldLogAccumulator {
 	pool := opts.existingPool
 	reusePool := pool != nil
