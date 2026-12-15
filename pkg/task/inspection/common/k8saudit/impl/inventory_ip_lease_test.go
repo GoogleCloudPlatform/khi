@@ -15,11 +15,11 @@
 package k8saudit_impl
 
 import (
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
@@ -275,15 +275,12 @@ func assertIPLeaseDiscoveryCase(t *testing.T, testTime time.Time, tc ipLeaseDisc
 		t.Fatalf("inspectiontest.Run() failed: %v", err)
 	}
 
-	gotIDs := got.GetAllIdentifiers()
-	slices.Sort(gotIDs)
-	wantIDs := slices.Clone(tc.wantLeasedIPs)
-	slices.Sort(wantIDs)
-	if len(wantIDs) == 0 && len(gotIDs) == 0 {
-		wantIDs = nil
-		gotIDs = nil
-	}
-	if diff := cmp.Diff(wantIDs, gotIDs); diff != "" {
+	if diff := cmp.Diff(
+		tc.wantLeasedIPs,
+		got.GetAllIdentifiers(),
+		cmpopts.SortSlices(func(a, b string) bool { return a < b }),
+		cmpopts.EquateEmpty(),
+	); diff != "" {
 		t.Errorf("GetAllIdentifiers() diff (-want +got):\n%s", diff)
 	}
 
@@ -344,10 +341,16 @@ status:
 `,
 			wantLeasedIPs: []string{"10.0.0.1", "fd00::1"},
 		},
-		// Hostname, ExternalIP, and empty InternalIP entries are ignored while valid InternalIP is leased.
+		// Node skips an earlier manifest without status.addresses and ignores Hostname, ExternalIP, and empty InternalIP entries while leasing valid InternalIP.
 		{
 			desc:          "ignores Hostname, ExternalIP, and empty InternalIP entries",
 			inputResource: nodeResource,
+			extraManifests: []string{`apiVersion: v1
+kind: Node
+metadata:
+  name: test-node-1
+status: {}
+`},
 			inputManifest: `apiVersion: v1
 kind: Node
 metadata:
@@ -365,18 +368,6 @@ status:
 `,
 			wantLeasedIPs:    []string{"10.10.0.5"},
 			wantNotLeasedIPs: []string{"test-node-1", "203.0.113.10", ""},
-		},
-		// Node manifest without status.addresses completes without error and records no leases.
-		{
-			desc:          "missing status.addresses",
-			inputResource: nodeResource,
-			inputManifest: `apiVersion: v1
-kind: Node
-metadata:
-  name: test-node-1
-status: {}
-`,
-			wantNotLeasedIPs: []string{"10.0.0.1"},
 		},
 		// Node manifest log with a nil ResourceBodyReader is skipped gracefully without error.
 		{
