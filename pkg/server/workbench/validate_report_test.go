@@ -625,7 +625,7 @@ func TestWorkbenchManager_ValidateReport_MetadataAndTimeRange(t *testing.T) {
 
 	vocab := inspectionmetadata.NewFilterVocabularyMetadata()
 	vocab.Set(inspectionmetadata.FilterVocabulary{
-		LogTypes: []string{"k8s_audit", "gke_audit"},
+		LogTypes: []string{"k8s audit", "gke audit"},
 		TimelineTypes: []inspectionmetadata.TimelineTypeVocabulary{
 			{
 				Label: "Control Plane",
@@ -653,7 +653,7 @@ func TestWorkbenchManager_ValidateReport_MetadataAndTimeRange(t *testing.T) {
 			name: "grounds metadata vocabulary and in-window timestamps with zero cold reads",
 			report: strings.Join([]string{
 				"Inspection `insp-meta` (`prod-east-incident`, `Google Kubernetes Engine`, `prod-east-incident.khi`).",
-				"Cluster `prod-cluster-east` in `my-gcp-project` duration `2h`, logType `k8s_audit`, timeline `Control Plane` (`control plane`).",
+				"Cluster `prod-cluster-east` in `my-gcp-project` duration `2h`, logType `k8s audit`, timeline `Control Plane` (`control plane`).",
 				"Window `2026-10-01T10:00:00Z` to `2026-10-01T12:00:00Z`, range `10:15Z–11:45Z`, URL `/session/0?inspectionId=insp-meta` and `khi://inspections/insp-meta`.",
 			}, "\n"),
 			wantReads:    0,

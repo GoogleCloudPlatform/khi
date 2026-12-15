@@ -786,7 +786,7 @@ timestamp: "2026-10-01T10:20:00Z"
 func TestLogExistenceRule_ValidationContextAndVocabulary(t *testing.T) {
 	vctx := ValidationContext{
 		InspectionIDs: []string{" inspection-1 ", "", "inspection-2"},
-		MetadataTerms: []string{" prod-gke-cluster ", "Google Kubernetes Engine", "prod-gke.khi", "k8s_audit", ""},
+		MetadataTerms: []string{" prod-gke-cluster ", "Google Kubernetes Engine", "prod-gke.khi", "k8s audit", ""},
 	}
 
 	testCases := []struct {
@@ -800,7 +800,7 @@ func TestLogExistenceRule_ValidationContextAndVocabulary(t *testing.T) {
 			name: "grounds checked inspection metadata and KHI vocabulary",
 			vctx: vctx,
 			report: strings.Join([]string{
-				"Inspections `inspection-1`, `inspection-2`, name `prod-gke-cluster`, type `Google Kubernetes Engine`, file `prod-gke.khi`, logType `k8s_audit`.",
+				"Inspections `inspection-1`, `inspection-2`, name `prod-gke-cluster`, type `Google Kubernetes Engine`, file `prod-gke.khi`, logType `k8s audit`.",
 				"Params `inspectionId`, `inspectionIds`, `timelineId`, `timelineIds`, `logId`, `revisionIndex`, `sceneId`, `parentSceneId`, `timelineQuery`, `timelineExclusionQuery`, `logQuery`, `startTime`, `endTime`, `maxNodes`, `excludeTimelinesWithoutLogs`, `includeManagedFields`, `logType`, `timelineType`, `severity`, `pageToken`, `byteOffset`, `filter`, `annotations`, `paletteId`, `report`, `reportUploadId`.",
 				"Tools `search_timelines`, `validate_report` and CEL names `revision_body`, `minSeverity`, `hasSeverity`.",
 			}, "\n"),
