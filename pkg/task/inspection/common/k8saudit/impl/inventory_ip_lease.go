@@ -28,16 +28,19 @@ import (
 )
 
 var (
-	pathIPLeaseStatusPhase  = structured.CompileFieldPath("status.phase")
-	pathIPLeaseStatusPodIPs = structured.CompileFieldPath("status.podIPs")
-	pathIPLeaseIP           = structured.CompileFieldPath("ip")
-	pathIPLeaseStatusPodIP  = structured.CompileFieldPath("status.podIP")
-	pathIPLeaseEndpoints    = structured.CompileFieldPath("endpoints")
-	pathIPLeaseAddresses    = structured.CompileFieldPath("addresses")
-	pathIPLeaseTargetRef    = structured.CompileFieldPath("targetRef")
-	pathIPLeaseKind         = structured.CompileFieldPath("kind")
-	pathIPLeaseName         = structured.CompileFieldPath("name")
-	pathIPLeaseNamespace    = structured.CompileFieldPath("namespace")
+	pathIPLeaseStatusPhase     = structured.CompileFieldPath("status.phase")
+	pathIPLeaseStatusPodIPs    = structured.CompileFieldPath("status.podIPs")
+	pathIPLeaseIP              = structured.CompileFieldPath("ip")
+	pathIPLeaseStatusPodIP     = structured.CompileFieldPath("status.podIP")
+	pathIPLeaseEndpoints       = structured.CompileFieldPath("endpoints")
+	pathIPLeaseAddresses       = structured.CompileFieldPath("addresses")
+	pathIPLeaseTargetRef       = structured.CompileFieldPath("targetRef")
+	pathIPLeaseKind            = structured.CompileFieldPath("kind")
+	pathIPLeaseName            = structured.CompileFieldPath("name")
+	pathIPLeaseNamespace       = structured.CompileFieldPath("namespace")
+	pathIPLeaseStatusAddresses = structured.CompileFieldPath("status.addresses")
+	pathIPLeaseAddressType     = structured.CompileFieldPath("type")
+	pathIPLeaseAddress         = structured.CompileFieldPath("address")
 )
 
 // ipLeaseHistoryInventoryTask merges IP lease histories discovered across tasks.
@@ -49,7 +52,7 @@ var ipLeaseHistoryInventoryTask = inspectiontaskbase.DefineInventoryTask(
 	},
 )
 
-// ipLeaseHistoryDiscoveryTask extracts IP lease history from pod and endpointslice manifests in audit logs.
+// ipLeaseHistoryDiscoveryTask extracts IP lease history from pod, endpointslice, and node manifests in audit logs.
 var ipLeaseHistoryDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 	k8saudit.IPLeaseHistoryDiscoveryTaskID,
 	func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[k8saudit.IPLeaseHistory] {
@@ -69,6 +72,8 @@ var ipLeaseHistoryDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 					processPodResource(group, leaseHistory)
 				case group.Resource.APIVersion == "discovery.k8s.io/v1" && group.Resource.Kind == "endpointslice":
 					processEndpointSliceResource(ctx, group, leaseHistory)
+				case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "node":
+					processNodeResource(group, leaseHistory)
 				}
 			}
 			return leaseHistory, nil
@@ -163,6 +168,28 @@ func processEndpointSliceResource(ctx context.Context, group *k8saudit.ResourceM
 					slog.WarnContext(ctx, "unsupported kind for IP lease history discovery task", "kind", kind)
 				}
 			}
+		}
+	}
+}
+
+func processNodeResource(group *k8saudit.ResourceManifestLogGroup, leaseHistory k8saudit.IPLeaseHistory) {
+	for _, l := range group.Logs {
+		if l.ResourceBodyReader == nil {
+			continue
+		}
+		addressesReader, err := l.ResourceBodyReader.GetReader(pathIPLeaseStatusAddresses)
+		if err != nil {
+			continue
+		}
+		for _, addrReader := range addressesReader.Children() {
+			if addrReader.ReadStringOrDefault(pathIPLeaseAddressType, "") != "InternalIP" {
+				continue
+			}
+			address := addrReader.ReadStringOrDefault(pathIPLeaseAddress, "")
+			if address == "" {
+				continue
+			}
+			leaseHistory.TouchResourceLease(address, l.Log.Timestamp, group.Resource)
 		}
 	}
 }
