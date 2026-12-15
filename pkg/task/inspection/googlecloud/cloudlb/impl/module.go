@@ -22,7 +22,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// Module declares the tasks that discover Cloud Load Balancing topology for GKE clusters.
+// Module declares the tasks that discover Cloud Load Balancing inventories for GKE clusters.
 var Module = coreinspection.Module{
 	Name: "googlecloud/cloudlb",
 	Scope: coreinspection.Scope{
@@ -32,8 +32,24 @@ var Module = coreinspection.Module{
 	},
 	Tasks: []coretask.UntypedTask{
 		clusterIdentityAliasTask,
-		k8sAuditLBTopologyDiscoveryTask,
-		caiLBTopologyDiscoveryTask,
-		lbTopologyInventoryTask,
+		k8sAuditForwardingRuleDiscoveryTask,
+		k8sAuditURLMapDiscoveryTask,
+		k8sAuditTargetProxyDiscoveryTask,
+		k8sAuditNEGToServiceDiscoveryTask,
+		k8sAuditNEGToBackendServiceDiscoveryTask,
+		caiLBGraphTask,
+		caiForwardingRuleDiscoveryTask,
+		caiURLMapDiscoveryTask,
+		caiTargetProxyDiscoveryTask,
+		caiNEGToServiceDiscoveryTask,
+		caiNEGToBackendServiceDiscoveryTask,
+		caiBackendServiceToServiceDiscoveryTask,
+		caiLBVIPDiscoveryTask,
+		negJoinedBackendServiceToServiceDiscoveryTask,
+		forwardingRuleToEntryInventoryTask,
+		urlMapToEntryInventoryTask,
+		targetProxyToEntryInventoryTask,
+		negToServiceInventoryTask,
+		backendServiceToServiceInventoryTask,
 	},
 }

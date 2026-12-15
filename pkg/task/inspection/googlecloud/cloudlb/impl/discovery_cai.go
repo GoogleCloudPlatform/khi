@@ -28,6 +28,8 @@ import (
 
 	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
+	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/history/resourceinfo/resourcelease"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/cloudlb"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
@@ -49,39 +51,116 @@ const (
 	clusterMatchOther
 )
 
-var caiLBAssetTypes = []string{
-	caiAssetTypeURLMap,
-	caiAssetTypeBackendService,
-	caiAssetTypeNetworkEndpointGroup,
-	caiAssetTypeForwardingRule,
-	caiAssetTypeTargetPool,
-}
+var (
+	caiLBAssetTypes = []string{
+		caiAssetTypeURLMap,
+		caiAssetTypeBackendService,
+		caiAssetTypeNetworkEndpointGroup,
+		caiAssetTypeForwardingRule,
+		caiAssetTypeTargetPool,
+	}
 
-// caiLBTopologyDiscoveryTask discovers Cloud Load Balancing topology from Cloud Asset Inventory temporal history.
-var caiLBTopologyDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
-	cloudlb.CAILBTopologyDiscoveryTaskID,
-	func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[*cloudlb.LBTopology] {
-		clusterInput := coretask.Use(b, cloudlb.ClusterIdentityTaskID.Ref())
-		clientFactoryInput := coretask.Use(b, gcpcommon.APIClientFactoryTaskID.Ref())
-		callOptionInjectorInput := coretask.Use(b, gcpcommon.APIClientCallOptionsInjectorTaskID.Ref())
-		startTimeInput := coretask.Use(b, gcpcommon.InputStartTimeTaskID.Ref())
-		endTimeInput := coretask.Use(b, gcpcommon.InputEndTimeTaskID.Ref())
-		return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (*cloudlb.LBTopology, error) {
-			if taskMode == inspectioncore.TaskModeDryRun {
-				return cloudlb.NewLBTopology(), nil
+	// caiLBGraphTaskID is the internal task ID for the shared CAI fetch and graph resolution task.
+	caiLBGraphTaskID = taskid.NewDefaultImplementationID[*caiResolvedLBGraph](cloudlb.TaskIDPrefix + "discovery/cai-lb-graph")
+
+	// caiLBGraphTask fetches Cloud Load Balancing asset history from CAI once and resolves the cluster-scoped LB graph.
+	caiLBGraphTask = inspectiontaskbase.DefineInspectionTask(
+		caiLBGraphTaskID,
+		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[*caiResolvedLBGraph] {
+			clusterInput := coretask.Use(b, cloudlb.ClusterIdentityTaskID.Ref())
+			clientFactoryInput := coretask.Use(b, gcpcommon.APIClientFactoryTaskID.Ref())
+			callOptionInjectorInput := coretask.Use(b, gcpcommon.APIClientCallOptionsInjectorTaskID.Ref())
+			startTimeInput := coretask.Use(b, gcpcommon.InputStartTimeTaskID.Ref())
+			endTimeInput := coretask.Use(b, gcpcommon.InputEndTimeTaskID.Ref())
+			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (*caiResolvedLBGraph, error) {
+				if taskMode == inspectioncore.TaskModeDryRun {
+					return newCAIResolvedLBGraph(), nil
+				}
+				cluster := clusterInput.Get(ctx)
+				if !cluster.IsComplete() {
+					return newCAIResolvedLBGraph(), nil
+				}
+				fetcher := gcpcommon.NewCAIFetcher(clientFactoryInput.Get(ctx), callOptionInjectorInput.Get(ctx), cluster.ProjectID)
+				return discoverCAILBGraph(ctx, fetcher, cluster, startTimeInput.Get(ctx), endTimeInput.Get(ctx)), nil
 			}
-			cluster := clusterInput.Get(ctx)
-			if !cluster.IsComplete() {
-				return cloudlb.NewLBTopology(), nil
-			}
-			fetcher := gcpcommon.NewCAIFetcher(clientFactoryInput.Get(ctx), callOptionInjectorInput.Get(ctx), cluster.ProjectID)
-			return discoverCAILBTopology(ctx, fetcher, cluster, startTimeInput.Get(ctx), endTimeInput.Get(ctx)), nil
-		}
-	},
-	coretask.ProvidesTag(cloudlb.TagLBTopologyDiscovery),
+		},
+	)
+
+	// caiForwardingRuleDiscoveryTask projects forwarding rule to Kubernetes entry mappings from the resolved CAI LB graph.
+	caiForwardingRuleDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAIForwardingRuleDiscoveryTaskID,
+		cloudlb.TagForwardingRuleToEntryDiscovery,
+		func(g *caiResolvedLBGraph) cloudlb.ResourceIdentityMap {
+			return g.forwardingRuleToEntry
+		},
+	)
+
+	// caiURLMapDiscoveryTask projects URL map to Kubernetes entry mappings from the resolved CAI LB graph.
+	caiURLMapDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAIURLMapDiscoveryTaskID,
+		cloudlb.TagURLMapToEntryDiscovery,
+		func(g *caiResolvedLBGraph) cloudlb.ResourceIdentityMap {
+			return g.urlMapToEntry
+		},
+	)
+
+	// caiTargetProxyDiscoveryTask projects target proxy to Kubernetes entry mappings from the resolved CAI LB graph.
+	caiTargetProxyDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAITargetProxyDiscoveryTaskID,
+		cloudlb.TagTargetProxyToEntryDiscovery,
+		func(g *caiResolvedLBGraph) cloudlb.ResourceIdentityMap {
+			return g.targetProxyToEntry
+		},
+	)
+
+	// caiNEGToServiceDiscoveryTask projects NEG to core/v1 Kubernetes Service mappings from the resolved CAI LB graph.
+	caiNEGToServiceDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAINEGToServiceDiscoveryTaskID,
+		cloudlb.TagNEGToServiceDiscovery,
+		func(g *caiResolvedLBGraph) cloudlb.ResourceIdentityMap {
+			return g.negToService
+		},
+	)
+
+	// caiNEGToBackendServiceDiscoveryTask projects NEG to BackendService mappings from the resolved CAI LB graph into the shared k8scommon inventory.
+	caiNEGToBackendServiceDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAINEGToBackendServiceDiscoveryTaskID,
+		k8scommon.TagNEGToBackendServiceDiscovery,
+		func(g *caiResolvedLBGraph) k8scommon.NEGToBackendServiceMap {
+			return g.negToBackendService
+		},
+	)
+
+	// caiBackendServiceToServiceDiscoveryTask projects BackendService to Kubernetes Service mappings from the resolved CAI LB graph.
+	caiBackendServiceToServiceDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAIBackendServiceToServiceDiscoveryTaskID,
+		cloudlb.TagBackendServiceToServiceDiscovery,
+		func(g *caiResolvedLBGraph) cloudlb.ResourceIdentityMap {
+			return g.backendServiceToService
+		},
+	)
+
+	// caiLBVIPDiscoveryTask projects forwarding rule VIP lease histories from the resolved CAI LB graph into the shared k8saudit IP lease inventory.
+	caiLBVIPDiscoveryTask = defineCAIProjectionTask(
+		cloudlb.CAILBVIPDiscoveryTaskID,
+		k8saudit.TagIPLeaseHistoryDiscovery,
+		func(g *caiResolvedLBGraph) k8saudit.IPLeaseHistory {
+			return g.vipLeases
+		},
+	)
 )
 
 type clusterMatchStatus int
+
+type caiResolvedLBGraph struct {
+	forwardingRuleToEntry   cloudlb.ResourceIdentityMap
+	urlMapToEntry           cloudlb.ResourceIdentityMap
+	targetProxyToEntry      cloudlb.ResourceIdentityMap
+	negToService            cloudlb.ResourceIdentityMap
+	negToBackendService     k8scommon.NEGToBackendServiceMap
+	backendServiceToService cloudlb.ResourceIdentityMap
+	vipLeases               k8saudit.IPLeaseHistory
+}
 
 type caiLBDescription struct {
 	K8sResource        string `json:"k8sResource"`
@@ -129,13 +208,15 @@ type caiForwardingRuleRecord struct {
 	name           string
 	desc           caiLBDescription
 	ipAddress      string
+	observedAt     time.Time
 	backendService string
 	targetRef      computeResourceRef
 }
 
 type caiTopologyGraph struct {
 	cluster                 k8scommon.GoogleCloudClusterIdentity
-	topo                    *cloudlb.LBTopology
+	defaultLeaseTime        time.Time
+	resolved                *caiResolvedLBGraph
 	urlMaps                 []caiURLMapRecord
 	negs                    []caiNEGRecord
 	backendServices         []caiBackendServiceRecord
@@ -148,22 +229,55 @@ type caiTopologyGraph struct {
 	targetPoolToService     map[string]*k8saudit.ResourceIdentity
 }
 
-func discoverCAILBTopology(
+func newCAIResolvedLBGraph() *caiResolvedLBGraph {
+	return &caiResolvedLBGraph{
+		forwardingRuleToEntry:   make(cloudlb.ResourceIdentityMap),
+		urlMapToEntry:           make(cloudlb.ResourceIdentityMap),
+		targetProxyToEntry:      make(cloudlb.ResourceIdentityMap),
+		negToService:            make(cloudlb.ResourceIdentityMap),
+		negToBackendService:     make(k8scommon.NEGToBackendServiceMap),
+		backendServiceToService: make(cloudlb.ResourceIdentityMap),
+		vipLeases:               resourcelease.NewResourceLeaseHistory[*k8saudit.ResourceIdentity](),
+	}
+}
+
+func defineCAIProjectionTask[T any](
+	id taskid.TaskImplementationID[T],
+	tag coretask.Tag[T],
+	project func(*caiResolvedLBGraph) T,
+) coretask.Task[T] {
+	return inspectiontaskbase.DefineInspectionTask(
+		id,
+		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[T] {
+			graphInput := coretask.Use(b, caiLBGraphTaskID.Ref())
+			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (T, error) {
+				if taskMode == inspectioncore.TaskModeDryRun {
+					var zero T
+					return zero, nil
+				}
+				return project(graphInput.Get(ctx)), nil
+			}
+		},
+		coretask.ProvidesTag(tag),
+	)
+}
+
+func discoverCAILBGraph(
 	ctx context.Context,
 	fetcher gcpcommon.CAIFetcher,
 	cluster k8scommon.GoogleCloudClusterIdentity,
 	startTime, endTime time.Time,
-) *cloudlb.LBTopology {
+) *caiResolvedLBGraph {
 	scope := fmt.Sprintf("projects/%s", cluster.ProjectID)
 	searchResults, err := fetcher.SearchResources(ctx, scope, "", caiLBAssetTypes, nil)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to search Cloud Load Balancing assets from CAI; skipping CAI LB topology discovery", "scope", scope, "error", err)
-		return cloudlb.NewLBTopology()
+		return newCAIResolvedLBGraph()
 	}
 
 	assetNames := uniqueAssetNames(searchResults)
 	if len(assetNames) == 0 {
-		return cloudlb.NewLBTopology()
+		return newCAIResolvedLBGraph()
 	}
 
 	timeWindow := &assetpb.TimeWindow{
@@ -173,10 +287,10 @@ func discoverCAILBTopology(
 	temporalAssets, err := fetcher.BatchGetAssetsHistory(ctx, scope, assetNames, assetpb.ContentType_RESOURCE, timeWindow)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to fetch Cloud Load Balancing asset history from CAI; skipping CAI LB topology discovery", "scope", scope, "error", err)
-		return cloudlb.NewLBTopology()
+		return newCAIResolvedLBGraph()
 	}
 
-	return buildLBTopologyFromCAIAssets(temporalAssets, cluster)
+	return buildLBGraphFromCAIAssets(temporalAssets, cluster, startTime)
 }
 
 func uniqueAssetNames(results []*assetpb.ResourceSearchResult) []string {
@@ -195,10 +309,15 @@ func uniqueAssetNames(results []*assetpb.ResourceSearchResult) []string {
 	return names
 }
 
-func buildLBTopologyFromCAIAssets(temporalAssets []*assetpb.TemporalAsset, cluster k8scommon.GoogleCloudClusterIdentity) *cloudlb.LBTopology {
+func buildLBGraphFromCAIAssets(
+	temporalAssets []*assetpb.TemporalAsset,
+	cluster k8scommon.GoogleCloudClusterIdentity,
+	defaultLeaseTime time.Time,
+) *caiResolvedLBGraph {
 	g := &caiTopologyGraph{
 		cluster:                 cluster,
-		topo:                    cloudlb.NewLBTopology(),
+		defaultLeaseTime:        defaultLeaseTime,
+		resolved:                newCAIResolvedLBGraph(),
 		backendServiceToEntry:   make(map[string]*k8saudit.ResourceIdentity),
 		excludedBackendServices: make(map[string]bool),
 		excludedNEGs:            make(map[string]bool),
@@ -211,7 +330,7 @@ func buildLBTopologyFromCAIAssets(temporalAssets []*assetpb.TemporalAsset, clust
 		if asset == nil {
 			continue
 		}
-		g.collectAsset(asset)
+		g.collectAsset(asset, extractTemporalLeaseTime(ta, defaultLeaseTime))
 	}
 
 	g.resolveURLMaps()
@@ -220,7 +339,7 @@ func buildLBTopologyFromCAIAssets(temporalAssets []*assetpb.TemporalAsset, clust
 	g.resolveBackendServices()
 	g.resolveTargetPools()
 	g.resolveForwardingRules()
-	return g.topo
+	return g.resolved
 }
 
 func extractEffectiveAsset(ta *assetpb.TemporalAsset) *assetpb.Asset {
@@ -233,7 +352,14 @@ func extractEffectiveAsset(ta *assetpb.TemporalAsset) *assetpb.Asset {
 	return nil
 }
 
-func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset) {
+func extractTemporalLeaseTime(ta *assetpb.TemporalAsset, fallback time.Time) time.Time {
+	if ts := ta.GetWindow().GetStartTime(); ts != nil {
+		return ts.AsTime()
+	}
+	return fallback
+}
+
+func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, observedAt time.Time) {
 	data := asset.GetResource().GetData()
 	name := structStringField(data, "name")
 	if name == "" {
@@ -274,7 +400,8 @@ func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset) {
 		g.forwardingRules = append(g.forwardingRules, caiForwardingRuleRecord{
 			name:           name,
 			desc:           desc,
-			ipAddress:      structStringField(data, "IPAddress"),
+			ipAddress:      strings.TrimSpace(structStringField(data, "IPAddress")),
+			observedAt:     observedAt,
 			backendService: bsName,
 			targetRef:      computeResourceRef{resourceType: targetType, name: targetName},
 		})
@@ -294,7 +421,7 @@ func (g *caiTopologyGraph) resolveURLMaps() {
 		if entryID == nil {
 			continue
 		}
-		g.topo.URLMapToEntry[um.name] = entryID
+		g.resolved.urlMapToEntry[um.name] = entryID
 		for _, bsName := range um.backendServices {
 			g.backendServiceToEntry[bsName] = entryID
 		}
@@ -302,20 +429,35 @@ func (g *caiTopologyGraph) resolveURLMaps() {
 }
 
 func (g *caiTopologyGraph) resolveExclusions() {
+	g.excludeOtherClusterBackendServices()
+	g.excludeOtherClusterNEGs()
+}
+
+func (g *caiTopologyGraph) excludeOtherClusterBackendServices() {
 	for _, bs := range g.backendServices {
-		if g.excludedBackendServices[bs.name] || matchCAICluster(bs.desc, g.cluster) == clusterMatchOther {
-			g.excludedBackendServices[bs.name] = true
-			for _, negName := range bs.negNames {
-				g.excludedNEGs[negName] = true
-			}
+		if !g.excludedBackendServices[bs.name] && matchCAICluster(bs.desc, g.cluster) != clusterMatchOther {
+			continue
+		}
+		g.excludedBackendServices[bs.name] = true
+		for _, negName := range bs.negNames {
+			g.excludedNEGs[negName] = true
+		}
+	}
+}
+
+func (g *caiTopologyGraph) excludeOtherClusterNEGs() {
+	for _, neg := range g.negs {
+		if !g.excludedNEGs[neg.name] && matchCAICluster(neg.desc, g.cluster) != clusterMatchOther {
+			continue
+		}
+		g.excludedNEGs[neg.name] = true
+		if neg.desc.ClusterUID != "" {
+			g.excludedClusterUIDs[neg.desc.ClusterUID] = true
 		}
 	}
 	for _, neg := range g.negs {
-		if g.excludedNEGs[neg.name] || matchCAICluster(neg.desc, g.cluster) == clusterMatchOther {
+		if neg.desc.ClusterUID != "" && g.excludedClusterUIDs[neg.desc.ClusterUID] {
 			g.excludedNEGs[neg.name] = true
-			if neg.desc.ClusterUID != "" {
-				g.excludedClusterUIDs[neg.desc.ClusterUID] = true
-			}
 		}
 	}
 }
@@ -325,13 +467,10 @@ func (g *caiTopologyGraph) resolveNEGs() {
 		if g.excludedNEGs[neg.name] {
 			continue
 		}
-		if neg.desc.ClusterUID != "" && g.excludedClusterUIDs[neg.desc.ClusterUID] {
-			continue
-		}
 		if neg.desc.Namespace == "" || neg.desc.NEGServiceName == "" {
 			continue
 		}
-		g.topo.NEGToService[neg.name] = newServiceIdentity(neg.desc.Namespace, neg.desc.NEGServiceName)
+		g.resolved.negToService[neg.name] = newServiceIdentity(neg.desc.Namespace, neg.desc.NEGServiceName)
 	}
 }
 
@@ -340,9 +479,15 @@ func (g *caiTopologyGraph) resolveBackendServices() {
 		if g.excludedBackendServices[bs.name] {
 			continue
 		}
+		for _, negName := range bs.negNames {
+			if g.excludedNEGs[negName] {
+				continue
+			}
+			g.resolved.negToBackendService[negName] = bs.name
+		}
 		svcID := g.resolveBackendServiceTarget(bs)
 		if svcID != nil {
-			g.topo.BackendServiceToService[bs.name] = svcID
+			g.resolved.backendServiceToService[bs.name] = svcID
 		}
 		g.linkBackendServiceUsedBy(bs, svcID)
 	}
@@ -350,7 +495,7 @@ func (g *caiTopologyGraph) resolveBackendServices() {
 
 func (g *caiTopologyGraph) resolveBackendServiceTarget(bs caiBackendServiceRecord) *k8saudit.ResourceIdentity {
 	for _, negName := range bs.negNames {
-		if svcID, ok := g.topo.NEGToService[negName]; ok {
+		if svcID, ok := g.resolved.negToService[negName]; ok {
 			return svcID
 		}
 	}
@@ -370,7 +515,7 @@ func (g *caiTopologyGraph) linkBackendServiceUsedBy(bs caiBackendServiceRecord, 
 	}
 	for _, ref := range bs.usedByRefs {
 		if isTargetProxyType(ref.resourceType) {
-			g.topo.TargetProxyToEntry[ref.name] = proxyOwner
+			g.resolved.targetProxyToEntry[ref.name] = proxyOwner
 		}
 	}
 }
@@ -380,7 +525,7 @@ func (g *caiTopologyGraph) findURLMapEntryInUsedBy(refs []computeResourceRef) *k
 		if ref.resourceType != "urlMaps" {
 			continue
 		}
-		if umEntry, ok := g.topo.URLMapToEntry[ref.name]; ok {
+		if umEntry, ok := g.resolved.urlMapToEntry[ref.name]; ok {
 			return umEntry
 		}
 	}
@@ -407,9 +552,9 @@ func (g *caiTopologyGraph) resolveForwardingRules() {
 		if entryID == nil {
 			continue
 		}
-		g.topo.ForwardingRuleToEntry[fr.name] = entryID
+		g.resolved.forwardingRuleToEntry[fr.name] = entryID
 		if fr.ipAddress != "" {
-			g.topo.VIPToResource[fr.ipAddress] = entryID
+			g.resolved.vipLeases.TouchResourceLease(fr.ipAddress, fr.observedAt, entryID)
 		}
 	}
 }
@@ -419,7 +564,7 @@ func (g *caiTopologyGraph) resolveForwardingRuleTarget(fr caiForwardingRuleRecor
 		return entryID
 	}
 	if fr.backendService != "" {
-		if svcID := g.topo.BackendServiceToService[fr.backendService]; svcID != nil {
+		if svcID := g.resolved.backendServiceToService[fr.backendService]; svcID != nil {
 			return svcID
 		}
 		return g.backendServiceToEntry[fr.backendService]
@@ -428,7 +573,7 @@ func (g *caiTopologyGraph) resolveForwardingRuleTarget(fr caiForwardingRuleRecor
 		return g.targetPoolToService[fr.targetRef.name]
 	}
 	if isTargetProxyType(fr.targetRef.resourceType) {
-		return g.topo.TargetProxyToEntry[fr.targetRef.name]
+		return g.resolved.targetProxyToEntry[fr.targetRef.name]
 	}
 	return nil
 }

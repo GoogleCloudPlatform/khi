@@ -27,6 +27,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
+	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	tasktest "github.com/GoogleCloudPlatform/khi/pkg/core/task/test"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/cloudlb"
@@ -70,7 +71,28 @@ func (f *fakeCAIFetcher) BatchGetAssetsHistory(_ context.Context, _ string, asse
 
 var _ gcpcommon.CAIFetcher = (*fakeCAIFetcher)(nil)
 
+type wantVIPLease struct {
+	ip        string
+	at        time.Time
+	wantStart time.Time
+	holder    *k8saudit.ResourceIdentity
+}
+
+type wantCAIResolvedMaps struct {
+	forwardingRuleToEntry   cloudlb.ResourceIdentityMap
+	urlMapToEntry           cloudlb.ResourceIdentityMap
+	targetProxyToEntry      cloudlb.ResourceIdentityMap
+	negToService            cloudlb.ResourceIdentityMap
+	negToBackendService     k8scommon.NEGToBackendServiceMap
+	backendServiceToService cloudlb.ResourceIdentityMap
+}
+
 func newTestTemporalAsset(t *testing.T, assetType, assetName string, data map[string]any, deleted bool) *assetpb.TemporalAsset {
+	t.Helper()
+	return newTestTemporalAssetWithWindow(t, assetType, assetName, data, deleted, nil)
+}
+
+func newTestTemporalAssetWithWindow(t *testing.T, assetType, assetName string, data map[string]any, deleted bool, windowStart *time.Time) *assetpb.TemporalAsset {
 	t.Helper()
 	st, err := structpb.NewStruct(data)
 	if err != nil {
@@ -81,8 +103,15 @@ func newTestTemporalAsset(t *testing.T, assetType, assetName string, data map[st
 		AssetType: assetType,
 		Resource:  &assetpb.Resource{Data: st},
 	}
+	var window *assetpb.TimeWindow
+	if windowStart != nil {
+		window = &assetpb.TimeWindow{
+			StartTime: timestamppb.New(*windowStart),
+		}
+	}
 	if deleted {
 		return &assetpb.TemporalAsset{
+			Window:  window,
 			Deleted: true,
 			Asset: &assetpb.Asset{
 				Name:      assetName,
@@ -92,12 +121,39 @@ func newTestTemporalAsset(t *testing.T, assetType, assetName string, data map[st
 		}
 	}
 	return &assetpb.TemporalAsset{
+		Window:  window,
 		Deleted: false,
 		Asset:   asset,
 	}
 }
 
-func TestCAILBTopologyDiscoveryTask_SkipsCAI(t *testing.T) {
+func assertEmptyCAIResolvedGraph(t *testing.T, got *caiResolvedLBGraph) {
+	t.Helper()
+	gotMaps := wantCAIResolvedMaps{
+		forwardingRuleToEntry:   got.forwardingRuleToEntry,
+		urlMapToEntry:           got.urlMapToEntry,
+		targetProxyToEntry:      got.targetProxyToEntry,
+		negToService:            got.negToService,
+		negToBackendService:     got.negToBackendService,
+		backendServiceToService: got.backendServiceToService,
+	}
+	wantMaps := wantCAIResolvedMaps{
+		forwardingRuleToEntry:   cloudlb.ResourceIdentityMap{},
+		urlMapToEntry:           cloudlb.ResourceIdentityMap{},
+		targetProxyToEntry:      cloudlb.ResourceIdentityMap{},
+		negToService:            cloudlb.ResourceIdentityMap{},
+		negToBackendService:     k8scommon.NEGToBackendServiceMap{},
+		backendServiceToService: cloudlb.ResourceIdentityMap{},
+	}
+	if diff := cmp.Diff(wantMaps, gotMaps, cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
+		t.Errorf("resolved CAI maps diff (-want +got):\n%s", diff)
+	}
+	if ids := got.vipLeases.GetAllIdentifiers(); len(ids) != 0 {
+		t.Errorf("vipLeases.GetAllIdentifiers() = %v, want empty", ids)
+	}
+}
+
+func TestCAILBGraphTask_SkipsCAI(t *testing.T) {
 	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	endTime := startTime.Add(time.Hour)
 
@@ -106,7 +162,7 @@ func TestCAILBTopologyDiscoveryTask_SkipsCAI(t *testing.T) {
 		taskMode inspectioncore.InspectionTaskModeType
 		cluster  k8scommon.GoogleCloudClusterIdentity
 	}{
-		// DryRun mode returns an empty LBTopology without constructing a CAI client or issuing RPCs.
+		// DryRun mode returns an empty resolved graph without constructing a CAI client or issuing RPCs.
 		{
 			desc:     "dry run skips CAI",
 			taskMode: inspectioncore.TaskModeDryRun,
@@ -116,7 +172,7 @@ func TestCAILBTopologyDiscoveryTask_SkipsCAI(t *testing.T) {
 				Location:    "us-central1",
 			},
 		},
-		// Incomplete cluster identity skips CAI in Run mode and returns an empty LBTopology.
+		// Incomplete cluster identity skips CAI in Run mode and returns an empty resolved graph.
 		{
 			desc:     "incomplete cluster identity skips CAI",
 			taskMode: inspectioncore.TaskModeRun,
@@ -129,7 +185,7 @@ func TestCAILBTopologyDiscoveryTask_SkipsCAI(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
-			got, _, err := inspectiontest.Run(t, ctx, caiLBTopologyDiscoveryTask, tc.taskMode, map[string]any{},
+			got, _, err := inspectiontest.Run(t, ctx, caiLBGraphTask, tc.taskMode, map[string]any{},
 				tasktest.Given(cloudlb.ClusterIdentityTaskID.Ref(), tc.cluster),
 				tasktest.Given(gcpcommon.APIClientFactoryTaskID.Ref(), (*googlecloud.ClientFactory)(nil)),
 				tasktest.Given(gcpcommon.APIClientCallOptionsInjectorTaskID.Ref(), (*googlecloud.CallOptionInjector)(nil)),
@@ -139,14 +195,125 @@ func TestCAILBTopologyDiscoveryTask_SkipsCAI(t *testing.T) {
 			if err != nil {
 				t.Fatalf("inspectiontest.Run() failed: %v", err)
 			}
-			if diff := cmp.Diff(cloudlb.NewLBTopology(), got); diff != "" {
-				t.Errorf("caiLBTopologyDiscoveryTask diff (-want +got):\n%s", diff)
-			}
+			assertEmptyCAIResolvedGraph(t, got)
 		})
 	}
 }
 
-func TestDiscoverCAILBTopology_GracefulDegradation(t *testing.T) {
+func TestCAIProjectionTasks(t *testing.T) {
+	gwID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "my-gateway"}
+	svcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "default", Name: "my-service"}
+	leaseTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	graph := newCAIResolvedLBGraph()
+	graph.forwardingRuleToEntry["fr-1"] = gwID
+	graph.urlMapToEntry["um-1"] = gwID
+	graph.targetProxyToEntry["tp-1"] = gwID
+	graph.negToService["neg-1"] = svcID
+	graph.negToBackendService["neg-1"] = "bs-1"
+	graph.backendServiceToService["bs-1"] = svcID
+	graph.vipLeases.TouchResourceLease("203.0.113.10", leaseTime, gwID)
+
+	mapCases := []struct {
+		desc     string
+		task     coretask.Task[cloudlb.ResourceIdentityMap]
+		taskMode inspectioncore.InspectionTaskModeType
+		want     cloudlb.ResourceIdentityMap
+	}{
+		// DryRun mode on a CAI map projection task returns nil without returning graph contents.
+		{
+			desc:     "dry run forwarding rule projection",
+			task:     caiForwardingRuleDiscoveryTask,
+			taskMode: inspectioncore.TaskModeDryRun,
+			want:     nil,
+		},
+		// Run mode projects forwardingRuleToEntry from the shared CAI graph.
+		{
+			desc:     "forwarding rule projection",
+			task:     caiForwardingRuleDiscoveryTask,
+			taskMode: inspectioncore.TaskModeRun,
+			want:     cloudlb.ResourceIdentityMap{"fr-1": gwID},
+		},
+		// Run mode projects urlMapToEntry from the shared CAI graph.
+		{
+			desc:     "url map projection",
+			task:     caiURLMapDiscoveryTask,
+			taskMode: inspectioncore.TaskModeRun,
+			want:     cloudlb.ResourceIdentityMap{"um-1": gwID},
+		},
+		// Run mode projects targetProxyToEntry from the shared CAI graph.
+		{
+			desc:     "target proxy projection",
+			task:     caiTargetProxyDiscoveryTask,
+			taskMode: inspectioncore.TaskModeRun,
+			want:     cloudlb.ResourceIdentityMap{"tp-1": gwID},
+		},
+		// Run mode projects negToService from the shared CAI graph.
+		{
+			desc:     "neg to service projection",
+			task:     caiNEGToServiceDiscoveryTask,
+			taskMode: inspectioncore.TaskModeRun,
+			want:     cloudlb.ResourceIdentityMap{"neg-1": svcID},
+		},
+		// Run mode projects backendServiceToService from the shared CAI graph.
+		{
+			desc:     "backend service to service projection",
+			task:     caiBackendServiceToServiceDiscoveryTask,
+			taskMode: inspectioncore.TaskModeRun,
+			want:     cloudlb.ResourceIdentityMap{"bs-1": svcID},
+		},
+	}
+
+	for _, tc := range mapCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+			got, _, err := inspectiontest.Run(t, ctx, tc.task, tc.taskMode, map[string]any{},
+				tasktest.Given(caiLBGraphTaskID.Ref(), graph),
+			)
+			if err != nil {
+				t.Fatalf("inspectiontest.Run() failed: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("%s diff (-want +got):\n%s", tc.desc, diff)
+			}
+		})
+	}
+
+	// NEGToBackendService projection returns negToBackendService in Run mode and nil in DryRun mode.
+	t.Run("neg to backend service projection", func(t *testing.T) {
+		ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+		got, _, err := inspectiontest.Run(t, ctx, caiNEGToBackendServiceDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
+			tasktest.Given(caiLBGraphTaskID.Ref(), graph),
+		)
+		if err != nil {
+			t.Fatalf("inspectiontest.Run() failed: %v", err)
+		}
+		want := k8scommon.NEGToBackendServiceMap{"neg-1": "bs-1"}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("caiNEGToBackendServiceDiscoveryTask diff (-want +got):\n%s", diff)
+		}
+	})
+
+	// VIP lease projection returns the graph's IPLeaseHistory in Run mode.
+	t.Run("vip lease projection", func(t *testing.T) {
+		ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+		got, _, err := inspectiontest.Run(t, ctx, caiLBVIPDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
+			tasktest.Given(caiLBGraphTaskID.Ref(), graph),
+		)
+		if err != nil {
+			t.Fatalf("inspectiontest.Run() failed: %v", err)
+		}
+		lease, err := got.GetResourceLeaseHolderAt("203.0.113.10", leaseTime)
+		if err != nil {
+			t.Fatalf("GetResourceLeaseHolderAt() failed: %v", err)
+		}
+		if diff := cmp.Diff(gwID, lease.Holder); diff != "" {
+			t.Errorf("vip lease holder diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestDiscoverCAILBGraph_GracefulDegradation(t *testing.T) {
 	cluster := k8scommon.GoogleCloudClusterIdentity{
 		ProjectID:   "test-project",
 		ClusterName: "test-cluster",
@@ -161,16 +328,16 @@ func TestDiscoverCAILBTopology_GracefulDegradation(t *testing.T) {
 		wantSearchCalls  int
 		wantHistoryCalls int
 	}{
-		// SearchResources permission error degrades gracefully to an empty topology without calling history.
+		// SearchResources permission error degrades gracefully to an empty graph without calling history.
 		{
-			desc: "SearchResources error returns empty topology",
+			desc: "SearchResources error returns empty graph",
 			fetcher: &fakeCAIFetcher{
 				searchErr: errors.New("permission denied"),
 			},
 			wantSearchCalls:  1,
 			wantHistoryCalls: 0,
 		},
-		// Empty SearchResources result returns an empty topology without calling BatchGetAssetsHistory.
+		// Empty SearchResources result returns an empty graph without calling BatchGetAssetsHistory.
 		{
 			desc: "no matching assets skips BatchGetAssetsHistory",
 			fetcher: &fakeCAIFetcher{
@@ -179,9 +346,9 @@ func TestDiscoverCAILBTopology_GracefulDegradation(t *testing.T) {
 			wantSearchCalls:  1,
 			wantHistoryCalls: 0,
 		},
-		// BatchGetAssetsHistory error degrades gracefully to an empty topology.
+		// BatchGetAssetsHistory error degrades gracefully to an empty graph.
 		{
-			desc: "BatchGetAssetsHistory error returns empty topology",
+			desc: "BatchGetAssetsHistory error returns empty graph",
 			fetcher: &fakeCAIFetcher{
 				searchResults: []*assetpb.ResourceSearchResult{
 					{Name: "//compute.googleapis.com/projects/test-project/global/urlMaps/um-1"},
@@ -195,10 +362,8 @@ func TestDiscoverCAILBTopology_GracefulDegradation(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			got := discoverCAILBTopology(t.Context(), tc.fetcher, cluster, startTime, endTime)
-			if diff := cmp.Diff(cloudlb.NewLBTopology(), got); diff != "" {
-				t.Errorf("discoverCAILBTopology() diff (-want +got):\n%s", diff)
-			}
+			got := discoverCAILBGraph(t.Context(), tc.fetcher, cluster, startTime, endTime)
+			assertEmptyCAIResolvedGraph(t, got)
 			if tc.fetcher.searchCalls != tc.wantSearchCalls {
 				t.Errorf("searchCalls = %d, want %d", tc.fetcher.searchCalls, tc.wantSearchCalls)
 			}
@@ -209,7 +374,7 @@ func TestDiscoverCAILBTopology_GracefulDegradation(t *testing.T) {
 	}
 }
 
-func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
+func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 	cluster := k8scommon.GoogleCloudClusterIdentity{
 		ProjectID:   "test-project",
 		ClusterName: "test-cluster",
@@ -217,6 +382,8 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 	}
 	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	endTime := startTime.Add(time.Hour)
+	earlierWindow := startTime.Add(-15 * time.Minute)
+	laterWindow := startTime.Add(20 * time.Minute)
 
 	gwID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "my-gateway"}
 	ingID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "app-ns", Name: "my-ingress"}
@@ -233,7 +400,9 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 		searchResults    []*assetpb.ResourceSearchResult
 		wantHistoryNames []string
 		buildAssets      func(t *testing.T) []*assetpb.TemporalAsset
-		want             *cloudlb.LBTopology
+		wantMaps         wantCAIResolvedMaps
+		wantVIPLeases    []wantVIPLease
+		wantNoVIPs       []string
 	}{
 		// Gateway UrlMap, BackendService, Zonal NEG, TargetProxy, and ForwardingRule resolve while another cluster's resources and malformed entries are excluded.
 		{
@@ -322,19 +491,22 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 						"name":        "neg-missing-ns",
 						"description": `{"service-name":"orphan-svc"}`,
 					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-neg", map[string]any{
-						"name":        "k8s1-other-neg",
-						"description": `{"cluster-uid":"uid-cluster-b","namespace":"default","service-name":"other-svc","port":"80"}`,
-					}, false),
 					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-sibling-neg", map[string]any{
 						"name":        "k8s1-other-sibling-neg",
 						"description": `{"cluster-uid":"uid-cluster-b","namespace":"default","service-name":"other-sibling","port":"80"}`,
+					}, false),
+					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-neg", map[string]any{
+						"name":        "k8s1-other-neg",
+						"description": `{"cluster-uid":"uid-cluster-b","namespace":"default","service-name":"other-svc","port":"80"}`,
 					}, false),
 					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-gw-app", map[string]any{
 						"name": "bs-gw-app",
 						"backends": []any{
 							map[string]any{
 								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/instanceGroups/ig-ignored",
+							},
+							map[string]any{
+								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-sibling-neg",
 							},
 							map[string]any{
 								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-abcd1234-default-my-service-80-12345678",
@@ -381,11 +553,11 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 						"name":        "bs-direct-other-cluster",
 						"description": `{"kubernetes.io/service-name":"default/other-svc","k8s.io/cluster-name":"other-cluster"}`,
 					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/gkegw1-fr-https", map[string]any{
+					newTestTemporalAssetWithWindow(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/gkegw1-fr-https", map[string]any{
 						"name":      "gkegw1-fr-https",
 						"IPAddress": "203.0.113.10",
 						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpsProxies/gkegw1-tp-https",
-					}, false),
+					}, false, &earlierWindow),
 					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/gkegw1-fr-default-bs", map[string]any{
 						"name":           "gkegw1-fr-default-bs",
 						"IPAddress":      "203.0.113.11",
@@ -408,32 +580,36 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 					}, false),
 				}
 			},
-			want: &cloudlb.LBTopology{
-				ForwardingRuleToEntry: map[string]*k8saudit.ResourceIdentity{
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
 					"gkegw1-fr-https":      gwID,
 					"gkegw1-fr-default-bs": gwID,
 				},
-				URLMapToEntry: map[string]*k8saudit.ResourceIdentity{
+				urlMapToEntry: cloudlb.ResourceIdentityMap{
 					"gkegw1-xxxx-default-my-gateway-abcd1234": gwID,
 					"ing-noloc-um": ingNoLocID,
 				},
-				TargetProxyToEntry: map[string]*k8saudit.ResourceIdentity{
+				targetProxyToEntry: cloudlb.ResourceIdentityMap{
 					"gkegw1-tp-https": gwID,
 					"gkegw1-tp-http":  gwID,
 				},
-				BackendServiceToService: map[string]*k8saudit.ResourceIdentity{
-					"bs-gw-app": gwSvcID,
-				},
-				NEGToService: map[string]*k8saudit.ResourceIdentity{
+				negToService: cloudlb.ResourceIdentityMap{
 					"k8s1-abcd1234-default-my-service-80-12345678": gwSvcID,
 				},
-				VIPToResource: map[string]*k8saudit.ResourceIdentity{
-					"203.0.113.10": gwID,
-					"203.0.113.11": gwID,
+				negToBackendService: k8scommon.NEGToBackendServiceMap{
+					"k8s1-abcd1234-default-my-service-80-12345678": "bs-gw-app",
+				},
+				backendServiceToService: cloudlb.ResourceIdentityMap{
+					"bs-gw-app": gwSvcID,
 				},
 			},
+			wantVIPLeases: []wantVIPLease{
+				{ip: "203.0.113.10", at: earlierWindow, wantStart: earlierWindow, holder: gwID},
+				{ip: "203.0.113.11", at: startTime, wantStart: startTime, holder: gwID},
+			},
+			wantNoVIPs: []string{"203.0.113.12", "203.0.113.13", "203.0.113.14"},
 		},
-		// L4 RBS ForwardingRule -> BackendService -> NEG and description-based BackendServices resolve Service and VIP.
+		// L4 RBS ForwardingRule -> BackendService -> NEG and description-based BackendServices resolve Service, NEG->BackendService, and VIP leases.
 		{
 			desc: "L4 RBS ForwardingRule to BackendService to NEG and VIP",
 			searchResults: []*assetpb.ResourceSearchResult{
@@ -467,33 +643,37 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 						"name":        "bs-l4-k8spath",
 						"description": `{"k8sResource":"/namespaces/app-ns/services/rbs-path-svc"}`,
 					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-l4-rbs", map[string]any{
+					newTestTemporalAssetWithWindow(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-l4-rbs", map[string]any{
 						"name":           "fr-l4-rbs",
 						"IPAddress":      "198.51.100.1",
 						"backendService": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-l4-rbs",
-					}, false),
+					}, false, &laterWindow),
 				}
 			},
-			want: &cloudlb.LBTopology{
-				ForwardingRuleToEntry: map[string]*k8saudit.ResourceIdentity{
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
 					"fr-l4-rbs": l4SvcID,
 				},
-				URLMapToEntry:      map[string]*k8saudit.ResourceIdentity{},
-				TargetProxyToEntry: map[string]*k8saudit.ResourceIdentity{},
-				BackendServiceToService: map[string]*k8saudit.ResourceIdentity{
+				urlMapToEntry:      cloudlb.ResourceIdentityMap{},
+				targetProxyToEntry: cloudlb.ResourceIdentityMap{},
+				negToService: cloudlb.ResourceIdentityMap{
+					"neg-l4-rbs": l4SvcID,
+				},
+				negToBackendService: k8scommon.NEGToBackendServiceMap{
+					"neg-unknown": "bs-l4-rbs",
+					"neg-l4-rbs":  "bs-l4-rbs",
+				},
+				backendServiceToService: cloudlb.ResourceIdentityMap{
 					"bs-l4-rbs":     l4SvcID,
 					"bs-l4-desc":    rbsDescSvcID,
 					"bs-l4-k8spath": rbsPathSvcID,
 				},
-				NEGToService: map[string]*k8saudit.ResourceIdentity{
-					"neg-l4-rbs": l4SvcID,
-				},
-				VIPToResource: map[string]*k8saudit.ResourceIdentity{
-					"198.51.100.1": l4SvcID,
-				},
+			},
+			wantVIPLeases: []wantVIPLease{
+				{ip: "198.51.100.1", at: laterWindow, wantStart: laterWindow, holder: l4SvcID},
 			},
 		},
-		// Standalone NEG attached to a BackendService resolves NEGToService and BackendServiceToService without a UrlMap.
+		// Standalone NEG attached to a BackendService resolves NEGToService, NEGToBackendService, and BackendServiceToService without a UrlMap.
 		{
 			desc: "standalone NEG BackendService resolution",
 			searchResults: []*assetpb.ResourceSearchResult{
@@ -527,22 +707,24 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 					}, false),
 				}
 			},
-			want: &cloudlb.LBTopology{
-				ForwardingRuleToEntry: map[string]*k8saudit.ResourceIdentity{},
-				URLMapToEntry:         map[string]*k8saudit.ResourceIdentity{},
-				TargetProxyToEntry: map[string]*k8saudit.ResourceIdentity{
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{},
+				urlMapToEntry:         cloudlb.ResourceIdentityMap{},
+				targetProxyToEntry: cloudlb.ResourceIdentityMap{
 					"tp-tcp-standalone": standaloneSvcID,
 				},
-				BackendServiceToService: map[string]*k8saudit.ResourceIdentity{
-					"bs-standalone": standaloneSvcID,
-				},
-				NEGToService: map[string]*k8saudit.ResourceIdentity{
+				negToService: cloudlb.ResourceIdentityMap{
 					"neg-standalone": standaloneSvcID,
 				},
-				VIPToResource: map[string]*k8saudit.ResourceIdentity{},
+				negToBackendService: k8scommon.NEGToBackendServiceMap{
+					"neg-standalone": "bs-standalone",
+				},
+				backendServiceToService: cloudlb.ResourceIdentityMap{
+					"bs-standalone": standaloneSvcID,
+				},
 			},
 		},
-		// Legacy TargetPool with kubernetes.io/service-name links its ForwardingRule and VIP to the Service.
+		// Legacy TargetPool with kubernetes.io/service-name links its ForwardingRule and VIP lease to the Service.
 		{
 			desc: "legacy TargetPool and ForwardingRule resolution",
 			searchResults: []*assetpb.ResourceSearchResult{
@@ -573,20 +755,22 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 					}, false),
 				}
 			},
-			want: &cloudlb.LBTopology{
-				ForwardingRuleToEntry: map[string]*k8saudit.ResourceIdentity{
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
 					"fr-legacy": legacySvcID,
 				},
-				URLMapToEntry:           map[string]*k8saudit.ResourceIdentity{},
-				TargetProxyToEntry:      map[string]*k8saudit.ResourceIdentity{},
-				BackendServiceToService: map[string]*k8saudit.ResourceIdentity{},
-				NEGToService:            map[string]*k8saudit.ResourceIdentity{},
-				VIPToResource: map[string]*k8saudit.ResourceIdentity{
-					"203.0.113.30": legacySvcID,
-				},
+				urlMapToEntry:           cloudlb.ResourceIdentityMap{},
+				targetProxyToEntry:      cloudlb.ResourceIdentityMap{},
+				negToService:            cloudlb.ResourceIdentityMap{},
+				negToBackendService:     k8scommon.NEGToBackendServiceMap{},
+				backendServiceToService: cloudlb.ResourceIdentityMap{},
 			},
+			wantVIPLeases: []wantVIPLease{
+				{ip: "203.0.113.30", at: startTime, wantStart: startTime, holder: legacySvcID},
+			},
+			wantNoVIPs: []string{"203.0.113.31"},
 		},
-		// Deleted historical snapshots carrying PriorAsset within [startTime, endTime] resolve Ingress UrlMap and ForwardingRule cleanly.
+		// Deleted historical snapshots carrying PriorAsset within [startTime, endTime] resolve Ingress UrlMap, ForwardingRule, and VIP lease cleanly.
 		{
 			desc: "deleted historical snapshots still resolve via PriorAsset",
 			searchResults: []*assetpb.ResourceSearchResult{
@@ -606,19 +790,20 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 					}, true),
 				}
 			},
-			want: &cloudlb.LBTopology{
-				ForwardingRuleToEntry: map[string]*k8saudit.ResourceIdentity{
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
 					"k8s-fr-deleted": ingID,
 				},
-				URLMapToEntry: map[string]*k8saudit.ResourceIdentity{
+				urlMapToEntry: cloudlb.ResourceIdentityMap{
 					"k8s-um-deleted": ingID,
 				},
-				TargetProxyToEntry:      map[string]*k8saudit.ResourceIdentity{},
-				BackendServiceToService: map[string]*k8saudit.ResourceIdentity{},
-				NEGToService:            map[string]*k8saudit.ResourceIdentity{},
-				VIPToResource: map[string]*k8saudit.ResourceIdentity{
-					"198.51.100.99": ingID,
-				},
+				targetProxyToEntry:      cloudlb.ResourceIdentityMap{},
+				negToService:            cloudlb.ResourceIdentityMap{},
+				negToBackendService:     k8scommon.NEGToBackendServiceMap{},
+				backendServiceToService: cloudlb.ResourceIdentityMap{},
+			},
+			wantVIPLeases: []wantVIPLease{
+				{ip: "198.51.100.99", at: startTime, wantStart: startTime, holder: ingID},
 			},
 		},
 	}
@@ -629,29 +814,64 @@ func TestDiscoverCAILBTopology_GraphResolution(t *testing.T) {
 				searchResults: tc.searchResults,
 				historyAssets: tc.buildAssets(t),
 			}
-			got := discoverCAILBTopology(t.Context(), fetcher, cluster, startTime, endTime)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("discoverCAILBTopology() diff (-want +got):\n%s", diff)
+			got := discoverCAILBGraph(t.Context(), fetcher, cluster, startTime, endTime)
+			gotMaps := wantCAIResolvedMaps{
+				forwardingRuleToEntry:   got.forwardingRuleToEntry,
+				urlMapToEntry:           got.urlMapToEntry,
+				targetProxyToEntry:      got.targetProxyToEntry,
+				negToService:            got.negToService,
+				negToBackendService:     got.negToBackendService,
+				backendServiceToService: got.backendServiceToService,
 			}
-			if fetcher.lastSearchScope != "projects/test-project" {
-				t.Errorf("lastSearchScope = %q, want %q", fetcher.lastSearchScope, "projects/test-project")
+			if diff := cmp.Diff(tc.wantMaps, gotMaps, cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
+				t.Errorf("discoverCAILBGraph() maps diff (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(caiLBAssetTypes, fetcher.lastAssetTypes); diff != "" {
-				t.Errorf("lastAssetTypes diff (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.wantHistoryNames, fetcher.lastHistoryNames); diff != "" {
-				t.Errorf("lastHistoryNames diff (-want +got):\n%s", diff)
-			}
-			wantWindow := &assetpb.TimeWindow{
-				StartTime: timestamppb.New(startTime),
-				EndTime:   timestamppb.New(endTime),
-			}
-			if !fetcher.lastTimeWindow.GetStartTime().AsTime().Equal(wantWindow.GetStartTime().AsTime()) {
-				t.Errorf("TimeWindow.StartTime = %v, want %v", fetcher.lastTimeWindow.GetStartTime().AsTime(), wantWindow.GetStartTime().AsTime())
-			}
-			if !fetcher.lastTimeWindow.GetEndTime().AsTime().Equal(wantWindow.GetEndTime().AsTime()) {
-				t.Errorf("TimeWindow.EndTime = %v, want %v", fetcher.lastTimeWindow.GetEndTime().AsTime(), wantWindow.GetEndTime().AsTime())
-			}
+			assertCAIVIPLeases(t, got.vipLeases, tc.wantVIPLeases, tc.wantNoVIPs, startTime)
+			assertCAIFetcherRequests(t, fetcher, tc.wantHistoryNames, startTime, endTime)
 		})
+	}
+}
+
+func assertCAIVIPLeases(t *testing.T, leases k8saudit.IPLeaseHistory, wantLeases []wantVIPLease, wantNoVIPs []string, fallbackTime time.Time) {
+	t.Helper()
+	for _, want := range wantLeases {
+		lease, err := leases.GetResourceLeaseHolderAt(want.ip, want.at)
+		if err != nil {
+			t.Fatalf("GetResourceLeaseHolderAt(%q, %v) unexpected error: %v", want.ip, want.at, err)
+		}
+		if !lease.StartAt.Equal(want.wantStart) {
+			t.Errorf("GetResourceLeaseHolderAt(%q).StartAt = %v, want %v", want.ip, lease.StartAt, want.wantStart)
+		}
+		if diff := cmp.Diff(want.holder, lease.Holder); diff != "" {
+			t.Errorf("GetResourceLeaseHolderAt(%q).Holder diff (-want +got):\n%s", want.ip, diff)
+		}
+	}
+	for _, ip := range wantNoVIPs {
+		if lease, err := leases.GetResourceLeaseHolderAt(ip, fallbackTime); err == nil {
+			t.Errorf("GetResourceLeaseHolderAt(%q) = %+v, want error (not leased)", ip, lease)
+		}
+	}
+}
+
+func assertCAIFetcherRequests(t *testing.T, fetcher *fakeCAIFetcher, wantHistoryNames []string, startTime, endTime time.Time) {
+	t.Helper()
+	if fetcher.lastSearchScope != "projects/test-project" {
+		t.Errorf("lastSearchScope = %q, want %q", fetcher.lastSearchScope, "projects/test-project")
+	}
+	if diff := cmp.Diff(caiLBAssetTypes, fetcher.lastAssetTypes); diff != "" {
+		t.Errorf("lastAssetTypes diff (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantHistoryNames, fetcher.lastHistoryNames); diff != "" {
+		t.Errorf("lastHistoryNames diff (-want +got):\n%s", diff)
+	}
+	wantWindow := &assetpb.TimeWindow{
+		StartTime: timestamppb.New(startTime),
+		EndTime:   timestamppb.New(endTime),
+	}
+	if !fetcher.lastTimeWindow.GetStartTime().AsTime().Equal(wantWindow.GetStartTime().AsTime()) {
+		t.Errorf("TimeWindow.StartTime = %v, want %v", fetcher.lastTimeWindow.GetStartTime().AsTime(), wantWindow.GetStartTime().AsTime())
+	}
+	if !fetcher.lastTimeWindow.GetEndTime().AsTime().Equal(wantWindow.GetEndTime().AsTime()) {
+		t.Errorf("TimeWindow.EndTime = %v, want %v", fetcher.lastTimeWindow.GetEndTime().AsTime(), wantWindow.GetEndTime().AsTime())
 	}
 }

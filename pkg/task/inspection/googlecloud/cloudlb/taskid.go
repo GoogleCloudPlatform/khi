@@ -16,25 +16,54 @@
 package cloudlb
 
 import (
-	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 )
 
 // TaskIDPrefix is the prefix for all task IDs in this package.
 const TaskIDPrefix = "cloud.google.com/log/cloudlb/"
 
-// ClusterIdentityTaskID is the task ID for aliasing the cluster identity.
-var ClusterIdentityTaskID = taskid.NewDefaultImplementationID[k8scommon.GoogleCloudClusterIdentity](TaskIDPrefix + "cluster-identity")
+var (
+	// ClusterIdentityTaskID is the task ID for aliasing the cluster identity.
+	ClusterIdentityTaskID = taskid.NewDefaultImplementationID[k8scommon.GoogleCloudClusterIdentity](TaskIDPrefix + "cluster-identity")
 
-// TagLBTopologyDiscovery is the tag for discovery tasks producing Cloud Load Balancing topology mappings.
-var TagLBTopologyDiscovery = coretask.NewTag[*LBTopology]("googlecloud-cloudlb-topology-discovery")
+	// K8sAuditForwardingRuleDiscoveryTaskID is the task ID for discovering forwarding rule to Kubernetes entry mappings from Kubernetes audit manifests.
+	K8sAuditForwardingRuleDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-forwarding-rule")
 
-// K8sAuditLBTopologyDiscoveryTaskID is the task ID for discovering Cloud Load Balancing topology from Kubernetes audit manifests.
-var K8sAuditLBTopologyDiscoveryTaskID = taskid.NewDefaultImplementationID[*LBTopology](TaskIDPrefix + "discovery/k8s-audit-lb-topology")
+	// K8sAuditURLMapDiscoveryTaskID is the task ID for discovering URL map to Kubernetes entry mappings from Kubernetes audit manifests.
+	K8sAuditURLMapDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-url-map")
 
-// CAILBTopologyDiscoveryTaskID is the task ID for discovering Cloud Load Balancing topology from Cloud Asset Inventory.
-var CAILBTopologyDiscoveryTaskID = taskid.NewDefaultImplementationID[*LBTopology](TaskIDPrefix + "discovery/cai-lb-topology")
+	// K8sAuditTargetProxyDiscoveryTaskID is the task ID for discovering target proxy to Kubernetes entry mappings from Kubernetes audit manifests.
+	K8sAuditTargetProxyDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-target-proxy")
 
-// LBTopologyInventoryTaskID is the task ID for the inventory task that aggregates discovered Cloud Load Balancing topologies.
-var LBTopologyInventoryTaskID = taskid.NewDefaultImplementationID[*LBTopology](TaskIDPrefix + "lb-topology-inventory")
+	// K8sAuditNEGToServiceDiscoveryTaskID is the task ID for discovering NEG to core/v1 Kubernetes Service mappings from Kubernetes audit manifests.
+	K8sAuditNEGToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-neg-to-service")
+
+	// K8sAuditNEGToBackendServiceDiscoveryTaskID is the task ID for discovering container-native Ingress NEG to BackendService mappings from Kubernetes audit manifests.
+	K8sAuditNEGToBackendServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.NEGToBackendServiceMap](TaskIDPrefix + "discovery/k8s-audit-neg-to-backend-service")
+
+	// CAIForwardingRuleDiscoveryTaskID is the task ID for discovering forwarding rule to Kubernetes entry mappings from Cloud Asset Inventory.
+	CAIForwardingRuleDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-forwarding-rule")
+
+	// CAIURLMapDiscoveryTaskID is the task ID for discovering URL map to Kubernetes entry mappings from Cloud Asset Inventory.
+	CAIURLMapDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-url-map")
+
+	// CAITargetProxyDiscoveryTaskID is the task ID for discovering target proxy to Kubernetes entry mappings from Cloud Asset Inventory.
+	CAITargetProxyDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-target-proxy")
+
+	// CAINEGToServiceDiscoveryTaskID is the task ID for discovering NEG to core/v1 Kubernetes Service mappings from Cloud Asset Inventory.
+	CAINEGToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-neg-to-service")
+
+	// CAINEGToBackendServiceDiscoveryTaskID is the task ID for discovering NEG to BackendService mappings from Cloud Asset Inventory.
+	CAINEGToBackendServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.NEGToBackendServiceMap](TaskIDPrefix + "discovery/cai-neg-to-backend-service")
+
+	// CAIBackendServiceToServiceDiscoveryTaskID is the task ID for discovering BackendService to Kubernetes Service mappings from Cloud Asset Inventory.
+	CAIBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-backend-service-to-service")
+
+	// CAILBVIPDiscoveryTaskID is the task ID for discovering load balancer VIP lease histories from Cloud Asset Inventory forwarding rules.
+	CAILBVIPDiscoveryTaskID = taskid.NewDefaultImplementationID[k8saudit.IPLeaseHistory](TaskIDPrefix + "discovery/cai-lb-vip")
+
+	// NEGJoinedBackendServiceToServiceDiscoveryTaskID is the task ID for synthesizing BackendService to Kubernetes Service mappings by joining NEG inventories.
+	NEGJoinedBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/neg-joined-backend-service-to-service")
+)

@@ -41,6 +41,8 @@ var (
 	pathIPLeaseStatusAddresses = structured.CompileFieldPath("status.addresses")
 	pathIPLeaseAddressType     = structured.CompileFieldPath("type")
 	pathIPLeaseAddress         = structured.CompileFieldPath("address")
+	pathIPLeaseAddressValue    = structured.CompileFieldPath("value")
+	pathIPLeaseStatusLBIngress = structured.CompileFieldPath("status.loadBalancer.ingress")
 )
 
 // ipLeaseHistoryInventoryTask merges IP lease histories discovered across tasks.
@@ -52,7 +54,7 @@ var ipLeaseHistoryInventoryTask = inspectiontaskbase.DefineInventoryTask(
 	},
 )
 
-// ipLeaseHistoryDiscoveryTask extracts IP lease history from pod, endpointslice, and node manifests in audit logs.
+// ipLeaseHistoryDiscoveryTask extracts IP lease history from pod, endpointslice, node, service, ingress, and gateway manifests in audit logs.
 var ipLeaseHistoryDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 	k8saudit.IPLeaseHistoryDiscoveryTaskID,
 	func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[k8saudit.IPLeaseHistory] {
@@ -74,6 +76,10 @@ var ipLeaseHistoryDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 					processEndpointSliceResource(ctx, group, leaseHistory)
 				case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "node":
 					processNodeResource(group, leaseHistory)
+				case (group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service") || group.Resource.Kind == "ingress":
+					processLoadBalancerIngressIPs(group, leaseHistory)
+				case group.Resource.Kind == "gateway":
+					processGatewayAddresses(group, leaseHistory)
 				}
 			}
 			return leaseHistory, nil
@@ -173,23 +179,50 @@ func processEndpointSliceResource(ctx context.Context, group *k8saudit.ResourceM
 }
 
 func processNodeResource(group *k8saudit.ResourceManifestLogGroup, leaseHistory k8saudit.IPLeaseHistory) {
+	touchLeasesFromManifestList(group, leaseHistory, pathIPLeaseStatusAddresses, func(entry structured.NodeReader) string {
+		if entry.ReadStringOrDefault(pathIPLeaseAddressType, "") != "InternalIP" {
+			return ""
+		}
+		return entry.ReadStringOrDefault(pathIPLeaseAddress, "")
+	})
+}
+
+func processLoadBalancerIngressIPs(group *k8saudit.ResourceManifestLogGroup, leaseHistory k8saudit.IPLeaseHistory) {
+	touchLeasesFromManifestList(group, leaseHistory, pathIPLeaseStatusLBIngress, func(entry structured.NodeReader) string {
+		return entry.ReadStringOrDefault(pathIPLeaseIP, "")
+	})
+}
+
+func processGatewayAddresses(group *k8saudit.ResourceManifestLogGroup, leaseHistory k8saudit.IPLeaseHistory) {
+	touchLeasesFromManifestList(group, leaseHistory, pathIPLeaseStatusAddresses, func(entry structured.NodeReader) string {
+		addrType := entry.ReadStringOrDefault(pathIPLeaseAddressType, "")
+		if addrType != "" && addrType != "IPAddress" {
+			return ""
+		}
+		return entry.ReadStringOrDefault(pathIPLeaseAddressValue, "")
+	})
+}
+
+func touchLeasesFromManifestList(
+	group *k8saudit.ResourceManifestLogGroup,
+	leaseHistory k8saudit.IPLeaseHistory,
+	listPath structured.FieldPath,
+	extractIP func(entry structured.NodeReader) string,
+) {
 	for _, l := range group.Logs {
 		if l.ResourceBodyReader == nil {
 			continue
 		}
-		addressesReader, err := l.ResourceBodyReader.GetReader(pathIPLeaseStatusAddresses)
+		listReader, err := l.ResourceBodyReader.GetReader(listPath)
 		if err != nil {
 			continue
 		}
-		for _, addrReader := range addressesReader.Children() {
-			if addrReader.ReadStringOrDefault(pathIPLeaseAddressType, "") != "InternalIP" {
+		for _, entry := range listReader.Children() {
+			ip := strings.TrimSpace(extractIP(entry))
+			if ip == "" {
 				continue
 			}
-			address := addrReader.ReadStringOrDefault(pathIPLeaseAddress, "")
-			if address == "" {
-				continue
-			}
-			leaseHistory.TouchResourceLease(address, l.Log.Timestamp, group.Resource)
+			leaseHistory.TouchResourceLease(ip, l.Log.Timestamp, group.Resource)
 		}
 	}
 }
