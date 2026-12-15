@@ -52,6 +52,20 @@ type stubValidationSession struct {
 	findings []ValidationFinding
 }
 
+type observingValidationRule struct {
+	inner     ValidationRule
+	onInspect func(src *LogSource)
+}
+
+type observingValidationSession struct {
+	inner     ValidationSession
+	onInspect func(src *LogSource)
+}
+
+type errorSizeResultStore struct {
+	inspectioncore.Store
+}
+
 type countingResultStore struct {
 	underlying inspectioncore.Store
 	reads      atomic.Int32
@@ -60,6 +74,9 @@ type countingResultStore struct {
 var (
 	_ ValidationRule       = (*stubValidationRule)(nil)
 	_ ValidationSession    = (*stubValidationSession)(nil)
+	_ ValidationRule       = (*observingValidationRule)(nil)
+	_ ValidationSession    = (*observingValidationSession)(nil)
+	_ inspectioncore.Store = (*errorSizeResultStore)(nil)
 	_ inspectioncore.Store = (*countingResultStore)(nil)
 )
 
@@ -77,12 +94,44 @@ func (s *stubValidationSession) HasUnresolved() bool {
 	return len(s.findings) > 0
 }
 
-func (s *stubValidationSession) CandidateLogs(_ *cel.TrigramIndex) (*roaring.Bitmap, bool) {
+func (s *stubValidationSession) CandidateLogs(_ *cel.TrigramIndex, _ int, _ *roaring.Bitmap) (*roaring.Bitmap, bool) {
 	return nil, true
 }
 
 func (s *stubValidationSession) Finalize() []ValidationFinding {
 	return s.findings
+}
+
+func (r *observingValidationRule) ID() string          { return r.inner.ID() }
+func (r *observingValidationRule) Description() string { return r.inner.Description() }
+func (r *observingValidationRule) NewSession(report string) ValidationSession {
+	return &observingValidationSession{
+		inner:     r.inner.NewSession(report),
+		onInspect: r.onInspect,
+	}
+}
+
+func (s *observingValidationSession) Inspect(ctx context.Context, src *LogSource) error {
+	if s.onInspect != nil {
+		s.onInspect(src)
+	}
+	return s.inner.Inspect(ctx, src)
+}
+
+func (s *observingValidationSession) HasUnresolved() bool {
+	return s.inner.HasUnresolved()
+}
+
+func (s *observingValidationSession) CandidateLogs(trigram *cel.TrigramIndex, maxPerPattern int, exclude *roaring.Bitmap) (*roaring.Bitmap, bool) {
+	return s.inner.CandidateLogs(trigram, maxPerPattern, exclude)
+}
+
+func (s *observingValidationSession) Finalize() []ValidationFinding {
+	return s.inner.Finalize()
+}
+
+func (s *errorSizeResultStore) GetInspectionResultSizeInBytes() (int, error) {
+	return 0, errors.New("size unavailable")
 }
 
 func (s *countingResultStore) GetWriter() (io.WriteCloser, error) {
@@ -511,7 +560,9 @@ func TestLoadLogSourceFromReader_CandidateFilter(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			src, err := loadLogSourceFromReader(context.Background(), "insp-filter", bytes.NewReader(archiveBytes), tc.filter)
+			src, err := loadLogSourceFromReader(context.Background(), "insp-filter", bytes.NewReader(archiveBytes), coldLoadOptions{
+				filter: tc.filter,
+			})
 			if err != nil {
 				t.Fatalf("loadLogSourceFromReader() unexpected error: %v", err)
 			}
@@ -523,5 +574,579 @@ func TestLoadLogSourceFromReader_CandidateFilter(t *testing.T) {
 				t.Errorf("loaded log IDs mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+
+	// Verifies logByID and loadedIDs allocation invariants across trigram and filter combinations.
+	t.Run("tracks sparse lookup and loadedIDs according to trigram and filter options", func(t *testing.T) {
+		trigram := cel.NewTrigramIndex()
+		cases := []struct {
+			name          string
+			opts          coldLoadOptions
+			wantHasLookup bool
+			wantLoadedIDs []uint32
+		}{
+			{
+				name:          "unrestricted without trigram omits lookup and loadedIDs",
+				opts:          coldLoadOptions{},
+				wantHasLookup: false,
+				wantLoadedIDs: nil,
+			},
+			{
+				name: "restricted without trigram populates lookup only",
+				opts: coldLoadOptions{
+					filter: validationLogFilter{restricted: true, allowed: roaring.BitmapOf(2)},
+				},
+				wantHasLookup: true,
+				wantLoadedIDs: nil,
+			},
+			{
+				name: "unrestricted with trigram populates lookup only",
+				opts: coldLoadOptions{
+					trigram: trigram,
+				},
+				wantHasLookup: true,
+				wantLoadedIDs: nil,
+			},
+			{
+				name: "restricted with trigram populates lookup and loadedIDs",
+				opts: coldLoadOptions{
+					filter:  validationLogFilter{restricted: true, allowed: roaring.BitmapOf(2)},
+					trigram: trigram,
+				},
+				wantHasLookup: true,
+				wantLoadedIDs: []uint32{2},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				src, err := loadLogSourceFromReader(context.Background(), "insp-opts", bytes.NewReader(archiveBytes), tc.opts)
+				if err != nil {
+					t.Fatalf("loadLogSourceFromReader() unexpected error = %v", err)
+				}
+				if gotHasLookup := src.logByID != nil; gotHasLookup != tc.wantHasLookup {
+					t.Errorf("logByID != nil = %v, want %v", gotHasLookup, tc.wantHasLookup)
+				}
+				var gotLoaded []uint32
+				if src.loadedIDs != nil {
+					gotLoaded = src.loadedIDs.ToArray()
+				}
+				if diff := cmp.Diff(tc.wantLoadedIDs, gotLoaded); diff != "" {
+					t.Errorf("loadedIDs mismatch (-want +got):\n%s", diff)
+				}
+			})
+		}
+	})
+
+	// Skips remaining LogChunks once the restricted filter is satisfied, skips InternPool chunks when reusing an existing pool, and stops reading early on Pass 2.
+	t.Run("skips satisfied log chunks and stops early when reusing InternPool", func(t *testing.T) {
+		var multiBuf bytes.Buffer
+		multiWriter, err := khifilev6model.NewWriter(&multiBuf)
+		if err != nil {
+			t.Fatalf("NewWriter() unexpected error: %v", err)
+		}
+		multiGen := id.NewGenerator()
+		multiBuilder := khifilev6model.NewBuilder(multiGen, multiWriter)
+		multiBuilder.LogAccumulator.SetChunkSizeLimit(1)
+		for i := range 4 {
+			summary := fmt.Sprintf("Multi-chunk log %d", i+1)
+			body := structured.NewStandardMap([]string{"summary"}, []structured.Node{structured.NewStandardScalarNode(summary)})
+			entryLog := log.NewLogWithTimestamp(multiGen, structured.NewNodeReader(body), at)
+			if err := multiBuilder.LogAccumulator.AddLog(&khifilev6model.StagingLog{
+				Log:       entryLog,
+				Summary:   summary,
+				Timestamp: at,
+				Severity:  inspectioncore.SeverityInfo,
+				LogType:   k8saudit.LogTypeAudit,
+			}); err != nil {
+				t.Fatalf("AddLog(%d) unexpected error: %v", i, err)
+			}
+		}
+		if err := multiBuilder.Build(context.Background()); err != nil {
+			t.Fatalf("Build() unexpected error: %v", err)
+		}
+		multiArchive := multiBuf.Bytes()
+
+		// Corrupt the second ChunkTypeLog payload to prove Pass 1 skips decompressing it once log 1 satisfies the filter.
+		corruptedArchive := corruptNthLogChunk(t, multiArchive, 2)
+		pass1Src, err := loadLogSourceFromReader(context.Background(), "insp-multi", bytes.NewReader(corruptedArchive), coldLoadOptions{
+			filter: validationLogFilter{restricted: true, allowed: roaring.BitmapOf(1)},
+		})
+		if err != nil {
+			t.Fatalf("pass1 loadLogSourceFromReader() unexpected error: %v", err)
+		}
+		if len(pass1Src.Logs) != 1 || pass1Src.Logs[0].ID != 1 {
+			t.Fatalf("pass1 Logs = %v, want single log ID 1", pass1Src.Logs)
+		}
+		if got := pass1Src.InternPool.ResolveStringFromID(pass1Src.Logs[0].SummaryStringID); got != "Multi-chunk log 1" {
+			t.Errorf("pass1 resolved summary = %q, want %q", got, "Multi-chunk log 1")
+		}
+
+		// Pass 2 reuses existingPool and stops reading before EOF as soon as log 1 is found.
+		pass2Reader := bytes.NewReader(multiArchive)
+		pass2Src, err := loadLogSourceFromReader(context.Background(), "insp-multi", pass2Reader, coldLoadOptions{
+			filter:       validationLogFilter{restricted: true, allowed: roaring.BitmapOf(1)},
+			existingPool: pass1Src.InternPool,
+		})
+		if err != nil {
+			t.Fatalf("pass2 loadLogSourceFromReader() unexpected error: %v", err)
+		}
+		if pass2Src.InternPool != pass1Src.InternPool {
+			t.Errorf("pass2 InternPool pointer = %p, want reused %p", pass2Src.InternPool, pass1Src.InternPool)
+		}
+		if pass2Reader.Len() == 0 {
+			t.Errorf("pass2Reader.Len() = 0, want unread tail bytes proving early stop")
+		}
+		if got := pass2Src.lookupLog(1); got == nil {
+			t.Errorf("lookupLog(1) = nil, want log ID 1")
+		}
+		if got := pass2Src.lookupLog(2); got != nil {
+			t.Errorf("lookupLog(2) = %v, want nil for unloaded log ID", got)
+		}
+
+		// Reusing an empty pool while scanning past InternPool chunks skips InternPool ingestion.
+		emptyPool := khifilev6model.NewReadonlyInternPool()
+		if _, err := loadLogSourceFromReader(context.Background(), "insp-multi", bytes.NewReader(multiArchive), coldLoadOptions{
+			filter:       validationLogFilter{restricted: true, allowed: roaring.BitmapOf(999)},
+			existingPool: emptyPool,
+		}); err != nil {
+			t.Fatalf("emptyPool loadLogSourceFromReader() unexpected error: %v", err)
+		}
+		if got := emptyPool.ResolveStringFromID(pass1Src.Logs[0].SummaryStringID); got != "" {
+			t.Errorf("emptyPool resolved string = %q, want empty string because InternPool chunks must be skipped", got)
+		}
+	})
+}
+
+func corruptNthLogChunk(t *testing.T, archiveBytes []byte, targetLogChunk int) []byte {
+	t.Helper()
+	khiReader, err := khifilev6model.NewReader(bytes.NewReader(archiveBytes))
+	if err != nil {
+		t.Fatalf("NewReader() unexpected error: %v", err)
+	}
+	var out bytes.Buffer
+	khiWriter, err := khifilev6model.NewWriter(&out)
+	if err != nil {
+		t.Fatalf("NewWriter() unexpected error: %v", err)
+	}
+	logChunkCount := 0
+	for {
+		rawChunk, err := khiReader.NextRawChunk()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("NextRawChunk() unexpected error: %v", err)
+		}
+		if rawChunk.Type == khifilev6model.ChunkTypeLog {
+			logChunkCount++
+			if logChunkCount == targetLogChunk {
+				rawChunk = &khifilev6model.RawChunk{
+					Type: khifilev6model.ChunkTypeLog,
+					Data: []byte("not-valid-gzip"),
+				}
+			}
+		}
+		if err := khiWriter.WriteRawChunk(rawChunk); err != nil {
+			t.Fatalf("WriteRawChunk() unexpected error: %v", err)
+		}
+	}
+	if logChunkCount < targetLogChunk {
+		t.Fatalf("archive had %d log chunks, want at least %d", logChunkCount, targetLogChunk)
+	}
+	return out.Bytes()
+}
+
+type testLogEntry struct {
+	summary string
+	fields  map[string]string
+}
+
+func registerMultiLogValidationArchive(
+	tb testing.TB,
+	server *coreinspection.InspectionTaskServer,
+	inspectionID string,
+	entries []testLogEntry,
+) *countingResultStore {
+	tb.Helper()
+	var buf bytes.Buffer
+	writer, err := khifilev6model.NewWriter(&buf)
+	if err != nil {
+		tb.Fatalf("NewWriter() unexpected error: %v", err)
+	}
+	gen := id.NewGenerator()
+	builder := khifilev6model.NewBuilder(gen, writer)
+	baseTime := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	for i, entry := range entries {
+		keys := make([]string, 0, len(entry.fields))
+		vals := make([]structured.Node, 0, len(entry.fields))
+		for k, v := range entry.fields {
+			keys = append(keys, k)
+			vals = append(vals, structured.NewStandardScalarNode(v))
+		}
+		at := baseTime.Add(time.Duration(i) * time.Second)
+		entryLog := log.NewLogWithTimestamp(gen, structured.NewNodeReader(structured.NewStandardMap(keys, vals)), at)
+		if err := builder.LogAccumulator.AddLog(&khifilev6model.StagingLog{
+			Log:       entryLog,
+			Summary:   entry.summary,
+			Timestamp: at,
+			Severity:  inspectioncore.SeverityInfo,
+			LogType:   k8saudit.LogTypeAudit,
+		}); err != nil {
+			tb.Fatalf("AddLog(%d) unexpected error: %v", i, err)
+		}
+	}
+	if err := builder.Build(context.Background()); err != nil {
+		tb.Fatalf("Build() unexpected error: %v", err)
+	}
+
+	archivePath := filepath.Join(tb.TempDir(), inspectionID+".khi")
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0600); err != nil {
+		tb.Fatalf("os.WriteFile() unexpected error: %v", err)
+	}
+	baseStore := inspectioncore.NewFileSystemInspectionResultRepository(archivePath)
+	counting := &countingResultStore{underlying: baseStore}
+	server.RegisterImportedInspection(inspectionID, counting, typedmap.NewTypedMap().AsReadonly())
+	return counting
+}
+
+func buildColdSamplingTestEntries() []testLogEntry {
+	const totalLogs = 520
+	entries := make([]testLogEntry, totalLogs)
+	for i := range totalLogs {
+		fields := map[string]string{
+			"pod":       "high-freq-pod",
+			"namespace": "default",
+			"seq":       fmt.Sprintf("seq-%04d", i+1),
+		}
+		summary := fmt.Sprintf("Event high-freq-pod seq-%04d", i+1)
+		switch {
+		case i < coldSampleLimitPerPattern+4:
+			// Lowercase false-positive trigrams for case-sensitive TargetToken in Pass 1.
+			fields["marker"] = "targettoken"
+			if i < 5 {
+				fields["rare"] = "raretoken"
+			}
+		case i == coldSampleLimitPerPattern+4:
+			// True case-sensitive match beyond Pass 1 sample boundary triggers targeted Pass 2.
+			fields["marker"] = "TargetToken"
+			fields["apiVersion"] = "v1"
+		}
+		entries[i] = testLogEntry{
+			summary: summary,
+			fields:  fields,
+		}
+	}
+	return entries
+}
+
+// TestWorkbenchManager_ValidateReport_BoundedColdSampling verifies two-pass bounded cold sampling, TrigramIndex preservation on sparse cold sources, and targeted residual fallback.
+func TestWorkbenchManager_ValidateReport_BoundedColdSampling(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	store := registerMultiLogValidationArchive(t, server, "insp-cold-sample", buildColdSamplingTestEntries())
+	mgr := newTestManager(t, server, 64*1024*1024)
+	mgr.indexManager.StartAsyncIndexing(context.Background(), "insp-cold-sample")
+	mgr.indexManager.Wait()
+
+	type observedPass struct {
+		LogCount   int
+		HasTrigram bool
+	}
+
+	testCases := []struct {
+		name         string
+		report       string
+		wantReads    int32
+		wantPasses   []observedPass
+		wantFindings []ValidationFinding
+	}{
+		// Samples at most coldSampleLimitPerPattern logs for a 520-log token, preserves TrigramIndex, and skips Pass 2 when a nonexistent token remains.
+		{
+			name:      "high-frequency token plus nonexistent token runs bounded Pass 1 without Pass 2",
+			report:    "Common `high-freq-pod` and missing `hallucinated-pod-xyz`.",
+			wantReads: 1,
+			wantPasses: []observedPass{
+				{LogCount: coldSampleLimitPerPattern, HasTrigram: true},
+			},
+			wantFindings: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "hallucinated-pod-xyz",
+					Message: "Not found in inspection logs.",
+				},
+			},
+		},
+		// Runs targeted Pass 2 only for TargetToken's unchecked residual log IDs after Pass 1 hits case-mismatch trigram false positives.
+		{
+			name:      "trigram false positive in Pass 1 triggers targeted Pass 2 and grounds token",
+			report:    "Common `high-freq-pod` and case-sensitive `TargetToken`.",
+			wantReads: 2,
+			wantPasses: []observedPass{
+				{LogCount: coldSampleLimitPerPattern, HasTrigram: true},
+				{LogCount: 5, HasTrigram: true},
+			},
+			wantFindings: nil,
+		},
+		// Skips Pass 2 when all candidate logs for a false-positive token were already checked in Pass 1.
+		{
+			name:      "bounded false positive within Pass 1 limit does not trigger Pass 2",
+			report:    "Rare `RareToken`.",
+			wantReads: 1,
+			wantPasses: []observedPass{
+				{LogCount: 5, HasTrigram: true},
+			},
+			wantFindings: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "RareToken",
+					Message: "Not found in inspection logs.",
+				},
+			},
+		},
+		// Grounds an anchored composite whose 2-rune part appears beyond Pass 1's anchor sample via Pass 2 residual anchor logs.
+		{
+			name:      "anchored composite with short part beyond Pass 1 sample grounds in Pass 2",
+			report:    "Anchored `default/v1`.",
+			wantReads: 2,
+			wantPasses: []observedPass{
+				{LogCount: coldSampleLimitPerPattern, HasTrigram: true},
+				{LogCount: 520 - coldSampleLimitPerPattern, HasTrigram: true},
+			},
+			wantFindings: nil,
+		},
+		// Preserves TrigramIndex during an unconstrained glob full scan so absent 3+ rune tokens are not re-scanned.
+		{
+			name:      "unconstrained glob performs single full pass with TrigramIndex preserved",
+			report:    "Glob `hi*od` and absent `hallucinated-pod-xyz`.",
+			wantReads: 1,
+			wantPasses: []observedPass{
+				{LogCount: 520, HasTrigram: true},
+			},
+			wantFindings: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "hallucinated-pod-xyz",
+					Message: "Not found in inspection logs.",
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store.reads.Store(0)
+			var gotPasses []observedPass
+			spyRule := &observingValidationRule{
+				inner: NewLogExistenceRule(),
+				onInspect: func(src *LogSource) {
+					gotPasses = append(gotPasses, observedPass{
+						LogCount:   len(src.Logs),
+						HasTrigram: src.TrigramIndex != nil,
+					})
+				},
+			}
+
+			res, err := mgr.ValidateReport(context.Background(), []string{"insp-cold-sample"}, tc.report, spyRule)
+			if err != nil {
+				t.Fatalf("ValidateReport() unexpected error = %v", err)
+			}
+			if gotReads := store.reads.Load(); gotReads != tc.wantReads {
+				t.Errorf("store reads = %d, want %d", gotReads, tc.wantReads)
+			}
+			if diff := cmp.Diff(tc.wantPasses, gotPasses); diff != "" {
+				t.Errorf("observed cold passes mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tc.wantFindings, res.Findings); diff != "" {
+				t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestWorkbenchManager_ValidateReport_DiskTrigramReuse verifies that cold validation loads persisted .trigram files from disk without building new indexes and handles a nil indexManager gracefully.
+func TestWorkbenchManager_ValidateReport_DiskTrigramReuse(t *testing.T) {
+	// Loads a persisted .trigram index from disk when RAM cache is empty and prunes absent tokens with zero archive reads.
+	t.Run("reuses persisted disk trigram index without reading cold archive", func(t *testing.T) {
+		server := inspectionserver.NewServer(t)
+		store := registerValidationArchive(t, server, "insp-disk-tri", "Pod disk-pod-1 started", map[string]string{
+			"pod": "disk-pod-1",
+		})
+		indexDir := t.TempDir()
+
+		builderIndexMgr := NewInspectionIndexManager(server, indexDir)
+		builderIndexMgr.StartAsyncIndexing(context.Background(), "insp-disk-tri")
+		builderIndexMgr.Wait()
+		store.reads.Store(0)
+
+		coldIndexMgr := NewInspectionIndexManager(server, indexDir)
+		t.Cleanup(coldIndexMgr.Wait)
+		if _, cached := coldIndexMgr.GetCachedTrigramIndex("insp-disk-tri"); cached {
+			t.Fatalf("GetCachedTrigramIndex() = true before disk load, want false")
+		}
+		coldMgr := NewWorkbenchManager(server, coldIndexMgr, 64*1024*1024)
+
+		res, err := coldMgr.ValidateReport(context.Background(), []string{"insp-disk-tri"}, "Missing `hallucinated-disk-pod`.")
+		if err != nil {
+			t.Fatalf("ValidateReport() unexpected error = %v", err)
+		}
+		if gotReads := store.reads.Load(); gotReads != 0 {
+			t.Errorf("store reads = %d, want 0 when disk .trigram prunes cold archive", gotReads)
+		}
+		wantFindings := []ValidationFinding{
+			{
+				RuleID:  RuleIDLogExistence,
+				Line:    1,
+				Target:  "hallucinated-disk-pod",
+				Message: "Not found in inspection logs.",
+			},
+		}
+		if diff := cmp.Diff(wantFindings, res.Findings); diff != "" {
+			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	// Falls back to cold streaming when WorkbenchManager.indexManager is nil.
+	t.Run("handles nil indexManager gracefully via streaming fallback", func(t *testing.T) {
+		server := inspectionserver.NewServer(t)
+		store := registerValidationArchive(t, server, "insp-nil-idx", "Pod nil-idx-pod started", map[string]string{
+			"pod": "nil-idx-pod",
+		})
+		mgr := &WorkbenchManager{
+			entries:          make(map[string]*entry),
+			inspectionServer: server,
+			now:              time.Now,
+		}
+
+		res, err := mgr.ValidateReport(context.Background(), []string{"insp-nil-idx"}, "Found `nil-idx-pod`.")
+		if err != nil {
+			t.Fatalf("ValidateReport() unexpected error = %v", err)
+		}
+		if gotReads := store.reads.Load(); gotReads != 1 {
+			t.Errorf("store reads = %d, want 1", gotReads)
+		}
+		if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
+			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+// TestWorkbenchManager_ValidateReport_ColdSizeOrder verifies that cold archives are inspected in ascending size order while preserving caller InspectionIDs order in the result.
+func TestWorkbenchManager_ValidateReport_ColdSizeOrder(t *testing.T) {
+	// Reads the smaller cold archive first and skips reading the larger archive when all spans resolve.
+	t.Run("scans smaller cold archive before larger archive and skips large archive when resolved", func(t *testing.T) {
+		server := inspectionserver.NewServer(t)
+		largeEntries := make([]testLogEntry, 80)
+		for i := range largeEntries {
+			largeEntries[i] = testLogEntry{
+				summary: fmt.Sprintf("Large archive filler event %03d with payload %s", i, strings.Repeat("x", 120)),
+				fields: map[string]string{
+					"pod":    fmt.Sprintf("large-pod-%03d", i),
+					"detail": strings.Repeat(fmt.Sprintf("chunk-%03d-", i), 10),
+				},
+			}
+		}
+		largeStore := registerMultiLogValidationArchive(t, server, "insp-large", largeEntries)
+		smallStore := registerValidationArchive(t, server, "insp-small", "Pod small-pod-1 started", map[string]string{
+			"pod": "small-pod-1",
+		})
+
+		largeSize, err := largeStore.GetInspectionResultSizeInBytes()
+		if err != nil {
+			t.Fatalf("largeStore size error = %v", err)
+		}
+		smallSize, err := smallStore.GetInspectionResultSizeInBytes()
+		if err != nil {
+			t.Fatalf("smallStore size error = %v", err)
+		}
+		if smallSize >= largeSize {
+			t.Fatalf("expected smallSize (%d) < largeSize (%d)", smallSize, largeSize)
+		}
+
+		mgr := newTestManager(t, server, 64*1024*1024)
+		requestedIDs := []string{"insp-large", "insp-small"}
+		res, err := mgr.ValidateReport(context.Background(), requestedIDs, "Observed `small-pod-1`.")
+		if err != nil {
+			t.Fatalf("ValidateReport() unexpected error = %v", err)
+		}
+		if diff := cmp.Diff(requestedIDs, res.InspectionIDs); diff != "" {
+			t.Errorf("InspectionIDs mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
+			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+		}
+		if gotSmallReads := smallStore.reads.Load(); gotSmallReads != 1 {
+			t.Errorf("smallStore reads = %d, want 1", gotSmallReads)
+		}
+		if gotLargeReads := largeStore.reads.Load(); gotLargeReads != 0 {
+			t.Errorf("largeStore reads = %d, want 0 (large archive should not be read)", gotLargeReads)
+		}
+	})
+
+	// Orders archives with unavailable, unready, or missing sizes after archives with known sizes while preserving stable tie order.
+	t.Run("sorts unavailable sizes after known sizes", func(t *testing.T) {
+		server := inspectionserver.NewServer(t)
+		if err := server.AddInspectionType(coreinspection.InspectionType{
+			Id:   inspectionserver.TypeID,
+			Name: "Test Type",
+		}); err != nil {
+			t.Fatalf("AddInspectionType() unexpected error: %v", err)
+		}
+		unstartedID, err := server.CreateInspection(inspectionserver.TypeID)
+		if err != nil {
+			t.Fatalf("CreateInspection() unexpected error: %v", err)
+		}
+		smallStore := registerValidationArchive(t, server, "insp-known", "Pod known-pod", map[string]string{"pod": "known-pod"})
+		server.RegisterImportedInspection("insp-err-size", &errorSizeResultStore{Store: smallStore.underlying}, typedmap.NewTypedMap().AsReadonly())
+
+		mgr := newTestManager(t, server, 64*1024*1024)
+		ids := []string{"insp-missing", unstartedID, "insp-err-size", "insp-known"}
+		mgr.sortColdInspectionsBySize(ids)
+
+		want := []string{"insp-known", "insp-missing", unstartedID, "insp-err-size"}
+		if diff := cmp.Diff(want, ids); diff != "" {
+			t.Errorf("sortColdInspectionsBySize() mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func BenchmarkValidateReportColdTrigram(b *testing.B) {
+	server := inspectionserver.NewServer(b)
+	const totalLogs = 2000
+	entries := make([]testLogEntry, totalLogs)
+	for i := range totalLogs {
+		entries[i] = testLogEntry{
+			summary: fmt.Sprintf("Pod common-frontend-pod reconciled iteration-%04d in default", i),
+			fields: map[string]string{
+				"namespace": "default",
+				"pod":       "common-frontend-pod",
+				"insertId":  fmt.Sprintf("bench-insert-%04d", i),
+				"message":   fmt.Sprintf("reconciled workload state %04d", i),
+			},
+		}
+	}
+	registerMultiLogValidationArchive(b, server, "insp-bench", entries)
+	indexMgr := NewInspectionIndexManager(server, b.TempDir())
+	b.Cleanup(indexMgr.Wait)
+	indexMgr.StartAsyncIndexing(context.Background(), "insp-bench")
+	indexMgr.Wait()
+
+	mgr := NewWorkbenchManager(server, indexMgr, 64*1024*1024)
+	report := strings.Join([]string{
+		"Observed `common-frontend-pod` in `default` (`bench-insert-0005`, `bench-insert-1999`).",
+		"Short spans `0`, `2`, `OK`, `v1` and absent `hallucinated-pod-alpha`, `hallucinated-pod-beta`.",
+	}, "\n")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		res, err := mgr.ValidateReport(context.Background(), []string{"insp-bench"}, report)
+		if err != nil {
+			b.Fatalf("ValidateReport() unexpected error = %v", err)
+		}
+		if len(res.Findings) != 2 {
+			b.Fatalf("len(Findings) = %d, want 2", len(res.Findings))
+		}
 	}
 }
