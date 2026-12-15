@@ -21,10 +21,16 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/RoaringBitmap/roaring/v2"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
+	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
+	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
+	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/summary"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
@@ -51,6 +57,24 @@ type LogSource struct {
 	InternPool *khifilev6model.ReadonlyInternPool
 	// TrigramIndex is an optional trigram index; when nil, validation scans logs directly without waiting for index construction.
 	TrigramIndex *cel.TrigramIndex
+}
+
+// TimeRange represents an inclusive UTC time window for an inspection.
+type TimeRange struct {
+	// Start is the inclusive start timestamp of the inspection window.
+	Start time.Time
+	// End is the inclusive end timestamp of the inspection window.
+	End time.Time
+}
+
+// ValidationContext provides inspection-level metadata to ValidationRule sessions.
+type ValidationContext struct {
+	// InspectionIDs lists the identifiers of all checked inspections.
+	InspectionIDs []string
+	// MetadataTerms lists non-empty metadata terms extracted from the checked inspections.
+	MetadataTerms []string
+	// TimeRanges lists the valid inclusive time windows of the checked inspections.
+	TimeRanges []TimeRange
 }
 
 // ValidationFinding represents a single issue detected by a ValidationRule.
@@ -84,8 +108,8 @@ type ValidationRule interface {
 	ID() string
 	// Description returns a short summary of what the rule checks.
 	Description() string
-	// NewSession initializes per-report validation state before inspecting one or more log sources.
-	NewSession(report string) ValidationSession
+	// NewSession initializes per-report validation state with inspection metadata before inspecting one or more log sources.
+	NewSession(report string, vctx ValidationContext) ValidationSession
 }
 
 // ValidationRuleSummary describes a validation rule executed during report validation.
@@ -126,14 +150,14 @@ func DefaultValidationRules() []ValidationRule {
 	}
 }
 
-// NewReportValidator creates a ReportValidator for report using rules, defaulting to DefaultValidationRules when none are supplied.
-func NewReportValidator(report string, rules ...ValidationRule) *ReportValidator {
+// NewReportValidator creates a ReportValidator for report and vctx using rules, defaulting to DefaultValidationRules when none are supplied.
+func NewReportValidator(report string, vctx ValidationContext, rules ...ValidationRule) *ReportValidator {
 	if len(rules) == 0 {
 		rules = DefaultValidationRules()
 	}
 	sessions := make([]ValidationSession, len(rules))
 	for i, rule := range rules {
-		sessions[i] = rule.NewSession(report)
+		sessions[i] = rule.NewSession(report, vctx)
 	}
 	return &ReportValidator{
 		rules:    slices.Clone(rules),
@@ -265,11 +289,12 @@ func (m *WorkbenchManager) ValidateReport(
 	if len(inspectionIDs) == 0 {
 		return nil, errors.New("at least one inspection ID is required")
 	}
-	if err := m.verifyInspectionsReady(inspectionIDs); err != nil {
+	vctx, err := m.prepareValidationContext(inspectionIDs)
+	if err != nil {
 		return nil, err
 	}
 
-	validator := NewReportValidator(report, rules...)
+	validator := NewReportValidator(report, vctx, rules...)
 	coldIDs, err := m.inspectLoadedInspections(ctx, inspectionIDs, validator)
 	if err != nil {
 		return nil, err
@@ -290,23 +315,39 @@ func (m *WorkbenchManager) ValidateReport(
 	return validator.Finalize(inspectionIDs), nil
 }
 
-func (m *WorkbenchManager) verifyInspectionsReady(inspectionIDs []string) error {
+func (m *WorkbenchManager) prepareValidationContext(inspectionIDs []string) (ValidationContext, error) {
 	if m.inspectionServer == nil {
-		return errors.New("inspection server is not available")
+		return ValidationContext{}, errors.New("inspection server is not available")
+	}
+	vctx := ValidationContext{
+		InspectionIDs: slices.Clone(inspectionIDs),
+	}
+	seenTerms := make(map[string]struct{})
+	addTerm := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
+		}
+		if _, exists := seenTerms[trimmed]; exists {
+			return
+		}
+		seenTerms[trimmed] = struct{}{}
+		vctx.MetadataTerms = append(vctx.MetadataTerms, trimmed)
 	}
 	for _, id := range inspectionIDs {
 		task := m.inspectionServer.GetInspection(id)
 		if task == nil {
-			return &InspectionValidationError{InspectionID: id, Err: ErrInspectionNotFound}
+			return ValidationContext{}, &InspectionValidationError{InspectionID: id, Err: ErrInspectionNotFound}
 		}
 		if _, err := task.Result(); err != nil {
-			return &InspectionValidationError{
+			return ValidationContext{}, &InspectionValidationError{
 				InspectionID: id,
 				Err:          fmt.Errorf("%w: %w", ErrInspectionNotReady, err),
 			}
 		}
+		collectInspectionMetadata(task, addTerm, &vctx.TimeRanges)
 	}
-	return nil
+	return vctx, nil
 }
 
 func (m *WorkbenchManager) inspectLoadedInspections(ctx context.Context, inspectionIDs []string, validator *ReportValidator) ([]string, error) {
@@ -359,6 +400,61 @@ func (m *WorkbenchManager) inspectColdInspection(ctx context.Context, inspection
 
 func (f validationLogFilter) includes(logID uint32) bool {
 	return !f.restricted || f.allowed.Contains(logID)
+}
+
+func collectInspectionMetadata(task *coreinspection.InspectionTaskRunner, addTerm func(string), timeRanges *[]TimeRange) {
+	meta, err := task.GetCurrentMetadata()
+	if err != nil {
+		return
+	}
+	collectHeaderMetadata(meta, addTerm, timeRanges)
+	collectSummaryMetadata(meta, addTerm)
+	collectFilterVocabularyMetadata(meta, addTerm)
+}
+
+func collectHeaderMetadata(meta *typedmap.ReadonlyTypedMap, addTerm func(string), timeRanges *[]TimeRange) {
+	header, found := typedmap.Get(meta, inspectionmetadata.HeaderMetadataKey)
+	if !found || header == nil {
+		return
+	}
+	addTerm(header.InspectionName)
+	addTerm(header.InspectionType)
+	addTerm(header.SuggestedFileName)
+	if header.StartTimeUnixSeconds > 0 && header.EndTimeUnixSeconds >= header.StartTimeUnixSeconds {
+		*timeRanges = append(*timeRanges, TimeRange{
+			Start: time.Unix(header.StartTimeUnixSeconds, 0).UTC(),
+			End:   time.Unix(header.EndTimeUnixSeconds, 0).UTC(),
+		})
+	}
+}
+
+func collectSummaryMetadata(meta *typedmap.ReadonlyTypedMap, addTerm func(string)) {
+	collector, found := typedmap.Get(meta, summary.MetadataKey)
+	if !found || collector == nil {
+		return
+	}
+	snap := collector.Snapshot()
+	for _, kv := range snap.CoreLabels {
+		addTerm(kv.Value)
+	}
+	for _, kv := range snap.CommonProperties {
+		addTerm(kv.Value)
+	}
+}
+
+func collectFilterVocabularyMetadata(meta *typedmap.ReadonlyTypedMap, addTerm func(string)) {
+	vocabMeta, found := typedmap.Get(meta, inspectionmetadata.FilterVocabularyMetadataKey)
+	if !found || vocabMeta == nil {
+		return
+	}
+	vocab := vocabMeta.Get()
+	for _, logType := range vocab.LogTypes {
+		addTerm(logType)
+	}
+	for _, tt := range vocab.TimelineTypes {
+		addTerm(tt.Label)
+		addTerm(tt.PathKey())
+	}
 }
 
 func loadLogSourceFromReader(

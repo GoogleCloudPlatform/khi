@@ -52,6 +52,8 @@ type compositePart struct {
 type spanCandidate struct {
 	text           string
 	grounded       bool
+	outOfTimeRange bool
+	altTerms       []string
 	globPattern    string
 	globRegexp     *regexp.Regexp
 	isComposite    bool
@@ -94,24 +96,29 @@ func (r *LogExistenceRule) Description() string {
 }
 
 // NewSession extracts inline code spans from report and prepares reusable state across one or more log sources.
-func (r *LogExistenceRule) NewSession(report string) ValidationSession {
+func (r *LogExistenceRule) NewSession(report string, vctx ValidationContext) ValidationSession {
 	spans := md.ExtractInlineCodeSpans(report)
+	allowlist := newValidationAllowlist(vctx)
 	candidates := make([]*spanCandidate, 0, len(spans))
 	byText := make(map[string]*spanCandidate, len(spans))
+	unresolvedCount := 0
 	for _, span := range spans {
 		if _, exists := byText[span.Text]; exists {
 			continue
 		}
-		cand := newSpanCandidate(span.Text)
+		cand := newSpanCandidate(span.Text, allowlist, vctx.TimeRanges)
 		candidates = append(candidates, cand)
 		byText[span.Text] = cand
+		if !cand.grounded {
+			unresolvedCount++
+		}
 	}
 	return &logExistenceSession{
 		ruleID:          r.ID(),
 		spans:           spans,
 		candidates:      candidates,
 		byText:          byText,
-		unresolvedCount: len(candidates),
+		unresolvedCount: unresolvedCount,
 	}
 }
 
@@ -205,6 +212,10 @@ func (s *logExistenceSession) evaluateCandidateWithTrigram(matcher *logTermMatch
 	}
 	unconstrained = exactRes.unconstrained
 
+	if lookupAltTerms(matcher, cand.altTerms) {
+		return true, false
+	}
+
 	if cand.globRegexp != nil {
 		globRes := matcher.lookupCompiledGlob(cand.globPattern, cand.globRegexp)
 		if globRes.grounded {
@@ -217,20 +228,8 @@ func (s *logExistenceSession) evaluateCandidateWithTrigram(matcher *logTermMatch
 		return false, unconstrained
 	}
 
-	allGrounded := true
-	for i := range cand.compositeParts {
-		if cand.compositeParts[i].grounded {
-			continue
-		}
-		partRes := matcher.lookupTerm(cand.compositeParts[i].searchTerm)
-		if partRes.grounded {
-			cand.compositeParts[i].grounded = true
-		} else {
-			allGrounded = false
-			unconstrained = unconstrained || partRes.unconstrained
-		}
-	}
-	return allGrounded, unconstrained
+	allGrounded, compUnconstrained := evaluateCompositePartsWithTrigram(matcher, cand.compositeParts)
+	return allGrounded, unconstrained || compUnconstrained
 }
 
 func (s *logExistenceSession) inspectStreaming(ctx context.Context, source *LogSource) error {
@@ -305,6 +304,9 @@ func (s *logExistenceSession) matchText(text string) {
 }
 
 func (c *spanCandidate) ungroundedMessage() string {
+	if c.outOfTimeRange {
+		return "Not found in inspection logs and outside the checked inspection time range."
+	}
 	if !c.isComposite {
 		return "Not found in inspection logs."
 	}
@@ -396,13 +398,64 @@ func (m *logTermMatcher) resolveStructYAML(structID uint32) (string, bool) {
 	return yamlStr, true
 }
 
-func newSpanCandidate(text string) *spanCandidate {
+func lookupAltTerms(matcher *logTermMatcher, altTerms []string) bool {
+	for _, alt := range altTerms {
+		if matcher.lookupTerm(alt).grounded {
+			return true
+		}
+	}
+	return false
+}
+
+func evaluateCompositePartsWithTrigram(matcher *logTermMatcher, parts []compositePart) (allGrounded bool, unconstrained bool) {
+	allGrounded = true
+	for i := range parts {
+		if parts[i].grounded {
+			continue
+		}
+		partRes := matcher.lookupTerm(parts[i].searchTerm)
+		if partRes.grounded {
+			parts[i].grounded = true
+			continue
+		}
+		allGrounded = false
+		unconstrained = unconstrained || partRes.unconstrained
+	}
+	return allGrounded, unconstrained
+}
+
+func newSpanCandidate(text string, allowlist *validationAllowlist, timeRanges []TimeRange) *spanCandidate {
 	cand := &spanCandidate{
 		text: text,
+	}
+	if allowlist.allows(text) {
+		cand.grounded = true
+		return cand
+	}
+	if applyTimeSpan(cand, timeRanges) {
+		return cand
 	}
 	if pattern, re, ok := compileWildcardGlob(text); ok {
 		cand.globPattern = pattern
 		cand.globRegexp = re
+	}
+	if key, val, ok := parseYAMLKeyValue(text); ok {
+		if utf8.RuneCountInString(val) < minCompositePartLen {
+			cand.altTerms = buildShortYAMLKeyValueAlts(text, key, val)
+			return cand
+		}
+		cand.isComposite = true
+		cand.compositeParts = []compositePart{
+			{
+				label:      key,
+				searchTerm: key + ":",
+			},
+			{
+				label:      val,
+				searchTerm: val,
+			},
+		}
+		return cand
 	}
 	if parts, ok := parseCompositeSpanParts(text); ok {
 		cand.isComposite = true
@@ -411,25 +464,86 @@ func newSpanCandidate(text string) *spanCandidate {
 	return cand
 }
 
+func applyTimeSpan(cand *spanCandidate, timeRanges []TimeRange) bool {
+	if ts, ok := parseTimestamp(cand.text); ok {
+		if len(timeRanges) == 0 {
+			return false
+		}
+		if inAnyTimeRange(ts, timeRanges) {
+			cand.grounded = true
+		} else {
+			cand.outOfTimeRange = true
+		}
+		return true
+	}
+	leftTS, rightTS, ok := parseTimeRange(cand.text)
+	if !ok {
+		return false
+	}
+	if len(timeRanges) == 0 {
+		return true
+	}
+	if leftTS.isFull && rightTS.isFull && rightTS.full.Before(leftTS.full) {
+		cand.outOfTimeRange = true
+		return true
+	}
+	if inAnyTimeRange(leftTS, timeRanges) && inAnyTimeRange(rightTS, timeRanges) {
+		cand.grounded = true
+	} else {
+		cand.outOfTimeRange = true
+	}
+	return true
+}
+
+func buildShortYAMLKeyValueAlts(text, key, val string) []string {
+	forms := []string{
+		key + ": " + val,
+		key + `: "` + val + `"`,
+		key + ": '" + val + "'",
+		key + "=" + val,
+	}
+	alts := make([]string, 0, len(forms))
+	for _, form := range forms {
+		if form != text {
+			alts = append(alts, form)
+		}
+	}
+	return alts
+}
+
+func parseYAMLKeyValue(text string) (string, string, bool) {
+	if strings.Count(text, ": ") != 1 {
+		return "", "", false
+	}
+	key, rawVal, _ := strings.Cut(text, ": ")
+	if !isValidFieldKey(key) {
+		return "", "", false
+	}
+	val, _ := unwrapMatchingQuotes(rawVal)
+	if val == "" || strings.ContainsAny(val, " \t\r\n") {
+		return "", "", false
+	}
+	return key, val, true
+}
+
 func parseCompositeSpanParts(text string) ([]compositePart, bool) {
 	if strings.ContainsAny(text, " \t\r\n") {
 		return nil, false
 	}
-	switch {
-	case strings.Contains(text, "/"):
+	if strings.Contains(text, "/") {
 		return buildCompositeParts(splitNonEmpty(text, "/"), "")
-	case strings.Count(text, "=") == 1 && !strings.ContainsAny(text, "<>!~"):
+	}
+	if strings.Count(text, "=") == 1 && !strings.ContainsAny(text, "<>!~") {
 		k, v, _ := strings.Cut(text, "=")
 		return buildCompositeParts([]string{k, v}, "")
-	case strings.Contains(text, "."):
-		keys, ok := parseDottedFieldPath(text)
-		if !ok {
-			return nil, false
-		}
-		return buildCompositeParts(keys, ":")
-	default:
-		return nil, false
 	}
+	if left, right, ok := splitSingleRange(text); ok {
+		return buildCompositeParts([]string{left, right}, "")
+	}
+	if keys, ok := parseDottedFieldPath(text); ok {
+		return buildCompositeParts(keys, ":")
+	}
+	return nil, false
 }
 
 func buildCompositeParts(raw []string, termSuffix string) ([]compositePart, bool) {
@@ -452,6 +566,11 @@ func buildCompositeParts(raw []string, termSuffix string) ([]compositePart, bool
 func matchCandidateInText(cand *spanCandidate, text string) bool {
 	if strings.Contains(text, cand.text) {
 		return true
+	}
+	for _, alt := range cand.altTerms {
+		if strings.Contains(text, alt) {
+			return true
+		}
 	}
 	if cand.globRegexp != nil && cand.globRegexp.MatchString(text) {
 		return true
@@ -481,6 +600,10 @@ func unionCandidateForSpan(
 ) bool {
 	if unionPatternCandidates(trigram, regexp.QuoteMeta(cand.text), seenPatterns, combined) {
 		return true
+	}
+	for _, alt := range cand.altTerms {
+		// Every short YAML key: value alternate form has length >= 4 (len(key) >= 2), so trigrams always constrain it.
+		unionPatternCandidates(trigram, regexp.QuoteMeta(alt), seenPatterns, combined)
 	}
 	if cand.globRegexp != nil && unionPatternCandidates(trigram, cand.globPattern, seenPatterns, combined) {
 		return true

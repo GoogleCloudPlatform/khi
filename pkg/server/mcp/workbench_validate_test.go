@@ -33,6 +33,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
+	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
@@ -932,4 +933,119 @@ func parseReportUploadGrantMarkdown(t *testing.T, markdown string, wantBaseURL s
 		t.Fatalf("issued upload URL = %q, want prefix %q", uploadURL, wantBaseURL)
 	}
 	return reportUploadID, uploadURL
+}
+
+// TestWorkbenchHandler_HandleValidateReport_MetadataAndVocabulary verifies end-to-end MCP validate_report grounding for inspection metadata, KHI vocabulary, timestamps, and YAML snippets while flagging fabricated values.
+func TestWorkbenchHandler_HandleValidateReport_MetadataAndVocabulary(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	var buf bytes.Buffer
+	writer, err := khifilev6model.NewWriter(&buf)
+	if err != nil {
+		t.Fatalf("NewWriter() unexpected error: %v", err)
+	}
+	gen := id.NewGenerator()
+	builder := khifilev6model.NewBuilder(gen, writer)
+	bodyNode, err := structured.FromYAML(`pod: pod-api
+exitCode: 137
+generation: 2
+`)
+	if err != nil {
+		t.Fatalf("FromYAML() unexpected error: %v", err)
+	}
+	at := time.Date(2026, 10, 1, 10, 15, 0, 0, time.UTC)
+	entryLog := log.NewLogWithTimestamp(gen, structured.NewNodeReader(bodyNode), at)
+	if err := builder.LogAccumulator.AddLog(&khifilev6model.StagingLog{
+		Log:       entryLog,
+		Summary:   "Pod pod-api exited",
+		Timestamp: at,
+		Severity:  inspectioncore.SeverityError,
+		LogType:   k8saudit.LogTypeAudit,
+	}); err != nil {
+		t.Fatalf("AddLog() unexpected error: %v", err)
+	}
+	if err := builder.Build(context.Background()); err != nil {
+		t.Fatalf("Build() unexpected error: %v", err)
+	}
+	archivePath := filepath.Join(t.TempDir(), "inspection-1.khi")
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0600); err != nil {
+		t.Fatalf("os.WriteFile() unexpected error: %v", err)
+	}
+	metaMap := typedmap.NewTypedMap()
+	header := &inspectionmetadata.HeaderMetadata{
+		InspectionName:       "cluster-outage",
+		InspectionType:       "Google Kubernetes Engine",
+		StartTimeUnixSeconds: time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC).Unix(),
+		EndTimeUnixSeconds:   time.Date(2026, 10, 1, 10, 30, 0, 0, time.UTC).Unix(),
+	}
+	typedmap.Set(metaMap, inspectionmetadata.HeaderMetadataKey, header)
+	store := inspectioncore.NewFileSystemInspectionResultRepository(archivePath)
+	server.RegisterImportedInspection("inspection-1", store, metaMap.AsReadonly())
+
+	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
+	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
+	t.Cleanup(indexMgr.Wait)
+	handler := NewWorkbenchHandler(WorkbenchHandlerConfig{Manager: mgr})
+
+	testCases := []struct {
+		name  string
+		input ValidateReportInput
+		want  *mcpsdk.CallToolResult
+	}{
+		// Passes with zero issues when report references checked inspection ID, header name, KHI session URL, in-window time range, and YAML snippets.
+		{
+			name: "grounds metadata vocabulary time range and YAML snippets",
+			input: ValidateReportInput{
+				InspectionIDs: []string{"inspection-1"},
+				Report:        "Checked `inspection-1` (`cluster-outage`) during `10:00Z–10:30Z` via `/session/0?inspectionId=inspection-1` with `timelineQuery`, `generation: 2`, and `exitCode: 137` on `pod-api`.",
+			},
+			want: wantTextResult(strings.Join([]string{
+				"# Report validation",
+				"",
+				"Inspections checked: `inspection-1`",
+				"",
+				"Found 0 issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
+			}, "\n")),
+		},
+		// Flags unknown inspection ID and out-of-window timestamp while keeping grounded values clean.
+		{
+			name: "flags unknown inspection ID and out-of-window timestamp",
+			input: ValidateReportInput{
+				InspectionIDs: []string{"inspection-1"},
+				Report:        "Saw `pod-api` at `12:00Z` in `inspection-999`.",
+			},
+			want: wantTextResult(strings.Join([]string{
+				"# Report validation",
+				"",
+				"Inspections checked: `inspection-1`",
+				"",
+				"Found 2 potential grounding issues.",
+				"",
+				"## Rules checked",
+				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (2 findings)",
+				"",
+				"## Findings",
+				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
+				"",
+				"| Line | Rule | Target | Message |",
+				"| --- | --- | --- | --- |",
+				"| 1 | `log-existence` | `12:00Z` | Not found in inspection logs and outside the checked inspection time range. |",
+				"| 1 | `log-existence` | `inspection-999` | Not found in inspection logs. |",
+			}, "\n")),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, _, err := handler.handleValidateReport(context.Background(), nil, tc.input)
+			if err != nil {
+				t.Fatalf("handleValidateReport() unexpected error = %v", err)
+			}
+			if diff := cmp.Diff(tc.want, res, ignoreMCPUnexported); diff != "" {
+				t.Errorf("handleValidateReport() result mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
 }
