@@ -464,6 +464,7 @@ describe('timeline-background-layout', () => {
     });
 
     // Applies the 8% sRGB green subtree tint, converted to Display-P3, to non-selected rows in the subtree.
+    // The expected color is 8% of the Display-P3 green (0.36329, 0.61945, 0.32047) over the opaque black row color.
     it('applies the subtree tint to children of the selection', () => {
       const rows = [
         fakeRow(0, 25, 1, TimelineHighlightType.ChildrenOfSelected, true),
@@ -471,15 +472,11 @@ describe('timeline-background-layout', () => {
 
       const rects = buildRowBackgroundRects(rows, CHART_STYLE, 200);
 
-      expectColorCloseTo(rects[0].topColor, [
-        SUBTREE_GREEN_P3[0] * 0.08,
-        SUBTREE_GREEN_P3[1] * 0.08,
-        SUBTREE_GREEN_P3[2] * 0.08,
-        1,
-      ]);
+      expectColorCloseTo(rects[0].topColor, [0.02906, 0.04956, 0.02564, 1]);
     });
 
     // Blends the hovered tint, using 45% of the tint's own alpha, on top of the subtree tint for a hovered subtree row.
+    // The expected color is the hovered tint at 22.5% opacity over the subtree-tinted row (0.02906, 0.04956, 0.02564).
     it('applies the hovered tint above the subtree tint', () => {
       const style: TimelineChartStyle = {
         ...CHART_STYLE,
@@ -492,12 +489,7 @@ describe('timeline-background-layout', () => {
 
       const rects = buildRowBackgroundRects(rows, style, 200);
 
-      expectColorCloseTo(rects[0].topColor, [
-        SUBTREE_GREEN_P3[0] * 0.08 * 0.775,
-        SUBTREE_GREEN_P3[1] * 0.08 * 0.775 + 0.5 * 0.225,
-        SUBTREE_GREEN_P3[2] * 0.08 * 0.775 + 0.225,
-        1,
-      ]);
+      expectColorCloseTo(rects[0].topColor, [0.02252, 0.15091, 0.24487, 1]);
     });
   });
 
@@ -664,6 +656,23 @@ describe('timeline-background-layout', () => {
       const rects = buildHighlightFrameRects(rows, 200);
 
       expect(rects.map(geometry)).toEqual([[0, 23, 200, 2]]);
+    });
+
+    // Closes the frame on the last row when the selected subtree continues past the end of the visible rows.
+    it('draws the bottom rail on the last row when the subtree reaches the end of the rows', () => {
+      const rows = [
+        fakeRow(0, 25, 0),
+        fakeRow(25, 25, 0, TimelineHighlightType.Selected, true),
+        fakeRow(50, 25, 1, TimelineHighlightType.ChildrenOfSelected, true),
+      ];
+
+      const rects = buildHighlightFrameRects(rows, 200);
+
+      expect(rects.map(geometry)).toEqual([
+        [0, 25, 200, 2],
+        [0, 49, 200, 1],
+        [0, 73, 200, 2],
+      ]);
     });
   });
 
