@@ -47,13 +47,18 @@ type compiledSpanPattern struct {
 
 // defaultSpanPatternRules returns the ordered registry of span-to-regex rewrite rules.
 // Rules are evaluated first-match-wins, so more specific notations must precede broader ones.
+// Every rewritten pattern escapes literal segments with regexp.QuoteMeta and is rejected by compileSpanPattern unless it remains constrained by trigrams (at least one 3+ rune literal run).
 func defaultSpanPatternRules() []spanPatternRule {
 	return []spanPatternRule{
+		// Expands glob tokens containing "*" (bytes in [A-Za-z0-9-_./:*]) by collapsing consecutive "*" into `[A-Za-z0-9-_./:]*` (e.g. "frontend-pod-*" -> `frontend-pod-[A-Za-z0-9-_./:]*`, "node-**" -> `node-[A-Za-z0-9-_./:]*`).
 		{name: "wildcard-glob", rewrite: rewriteWildcardGlob},
+		// Converts single-line key=value spans (key >= 2 runes, value >= 1 rune, excluding whitespace and `=<>!~`) into single-line `key.*value` (e.g. "app=db" -> `app.*db`, "app.kubernetes.io/name=store-web" -> `app\.kubernetes\.io/name.*store-web`). Placed before slash-pair so namespaced label keys stay intact.
 		newQuotedTemplateRule("key-value", keyValueSpanPattern, `$1.*$2`),
-		// Match slash pairs in either order because Kubernetes YAML commonly serializes name before namespace.
+		// Converts 2-segment "a/b" spans (each segment >= 2 non-whitespace, non-"/" runes) into order-insensitive multiline `(?s)(?:a.*b|b.*a)` (e.g. "default/my-pod" -> `(?s)(?:default.*my-pod|my-pod.*default)`), because Kubernetes YAML commonly serializes name before namespace.
 		newQuotedTemplateRule("slash-pair", slashPairSpanPattern, `(?s)(?:$1.*$2|$2.*$1)`),
+		// Converts 3+ segment slash-delimited spans without whitespace (each non-empty segment >= 2 runes) into ordered multiline `(?s)a.*b.*c` (e.g. "apps/v1/Deployment" -> `(?s)apps.*v1.*Deployment`).
 		{name: "slash-path", rewrite: rewriteSlashPath},
+		// Converts dotted YAML/JSON field paths (optional leading "$." and "[N]"/"[*]" subscripts; >= 2 identifier keys, each >= 2 ASCII chars) into ordered multiline `(?s)a:.*b:.*c:` (e.g. "$.spec.containers[0].name" -> `(?s)spec:.*containers:.*name:`).
 		{name: "dotted-field-path", rewrite: rewriteDottedFieldPath},
 	}
 }
