@@ -21,7 +21,6 @@
   (mouseleave)="onMouseLeave()"
   (click)="onMouseEvent($event, clickOnTimelineItem)"
 >
-  <canvas class="background-2d-canvas" #background2dCanvas></canvas>
   <canvas class="gl-canvas" #glCanvas></canvas>
   @if (showLoadingScreen()) {
     <div class="overlay">

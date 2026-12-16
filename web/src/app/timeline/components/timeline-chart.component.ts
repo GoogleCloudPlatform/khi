@@ -31,7 +31,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { GLContextManager } from './canvas/glcontextmanager';
-import { TimelineBackgroundRenderer } from './canvas/timeline-background-renderer';
 import {
   TimelineRenderer,
   TimelineRendererRenderArgs,
@@ -64,8 +63,8 @@ export interface TimelineChartMouseEvent extends HitTestResult {
 
 /**
  * The `TimelineChartComponent` renders the main timeline visualization, including the background grid,
- * timeline rows, events, and revisions. It uses a hybrid rendering approach with 2D Canvas for the background
- * and WebGL for the high-performance timeline content.
+ * timeline rows, events, and revisions. Everything is drawn by WebGL on a single canvas: a background pass
+ * paints row colors, grid lines, and highlight frames beneath the timeline content.
  */
 @Component({
   selector: 'khi-timeline-chart',
@@ -76,8 +75,6 @@ export interface TimelineChartMouseEvent extends HitTestResult {
 export class TimelineChartComponent implements AfterViewInit {
   private readonly container =
     viewChild<ElementRef<HTMLDivElement>>('container');
-  private readonly background2dCanvas =
-    viewChild<ElementRef<HTMLCanvasElement>>('background2dCanvas');
   private readonly glCanvas =
     viewChild<ElementRef<HTMLCanvasElement>>('glCanvas');
 
@@ -192,8 +189,6 @@ export class TimelineChartComponent implements AfterViewInit {
     return !this.readyToRender() || this.forceNotReadyToRender();
   });
 
-  private backgroundRenderer!: TimelineBackgroundRenderer;
-
   private lastMouseEvent: MouseEvent | null = null;
 
   constructor() {
@@ -227,13 +222,6 @@ export class TimelineChartComponent implements AfterViewInit {
   }
 
   async ngAfterViewInit(): Promise<void> {
-    const bgCanvas = this.background2dCanvas()!.nativeElement;
-    const bgContext = bgCanvas.getContext('2d', { colorSpace: 'display-p3' });
-    if (!bgContext) {
-      throw new Error('Failed to get 2D context');
-    }
-    this.backgroundRenderer = new TimelineBackgroundRenderer(bgContext);
-
     this.resizeObserver = new ResizeObserver(() => {
       this.ngZone.runOutsideAngular(() => {
         this.handleResize();
@@ -269,7 +257,6 @@ export class TimelineChartComponent implements AfterViewInit {
         visibleViewportLeftPx: this.visibleViewportLeftPx(),
         visibleViewportWidthPx: this.visibleViewportWidthPx(),
       });
-      this.backgroundRenderer.render(this.leftEdgeTime(), this.pixelsPerNs());
       this.invalidate = false;
     });
   }
@@ -328,27 +315,21 @@ export class TimelineChartComponent implements AfterViewInit {
 
   private handleResize() {
     const container = this.container()?.nativeElement;
-    const canvas = this.background2dCanvas()?.nativeElement;
     const glCanvas = this.glCanvas()?.nativeElement;
-    if (!container || !canvas || !glCanvas || !this.backgroundRenderer) {
+    if (!container || !glCanvas) {
       return;
     }
     const rect = container.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
 
-    canvas.style.width = `${rect.width}px`;
-    canvas.style.height = `${rect.height}px`;
     glCanvas.style.width = `${rect.width}px`;
     glCanvas.style.height = `${rect.height}px`;
 
     // Changing actual canvas size or renderer size may clear the current canvas and cause flickering effect.
     // Delay changing the actual size until the next render.
     this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
       glCanvas.width = rect.width * dpr;
       glCanvas.height = rect.height * dpr;
-      this.backgroundRenderer.resize(rect.width, rect.height, dpr);
       this.timelineRenderer.resize(rect.width, rect.height, dpr);
       this.invalidate = true;
     });
@@ -365,25 +346,22 @@ export class TimelineChartComponent implements AfterViewInit {
     const filteredLogIds = this.filteredLogIds();
     const hideEvents = this.hideEvents();
     this.invalidate = true;
+    // TimelineRenderer.update() only stores state, so it is safe to call before the GL context is set up;
+    // rendering itself is gated on readyToRender().
     if (
       rulerViewModel === undefined ||
       rulerStyle === undefined ||
       chartViewModel === undefined ||
-      chartStyle === undefined ||
-      this.backgroundRenderer === undefined
+      chartStyle === undefined
     ) {
       return;
     }
-    this.backgroundRenderer.update(
-      rulerViewModel,
-      chartViewModel,
-      rulerStyle,
-      chartStyle,
-      timelineHighlights,
-    );
     this.timelineRenderer.update(
       chartViewModel,
       chartStyle,
+      rulerViewModel,
+      rulerStyle,
+      timelineHighlights,
       selectedLogIndex,
       highlightedLogIndexBitset,
       filteredLogIds,
