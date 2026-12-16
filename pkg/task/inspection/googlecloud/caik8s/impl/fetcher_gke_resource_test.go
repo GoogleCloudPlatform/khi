@@ -15,9 +15,7 @@
 package caik8s_impl
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -28,8 +26,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
-	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
-	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/progress"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
 	tasktest "github.com/GoogleCloudPlatform/khi/pkg/core/task/test"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/caik8s"
@@ -38,187 +34,108 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-func TestDiscoverGKEResourceAssetNames(t *testing.T) {
-	startTime := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	endTime := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
-
-	cluster := k8scommon.GoogleCloudClusterIdentity{
-		ProjectID:   "test-project",
-		ClusterName: "test-cluster",
-		Location:    "us-central1-a",
-	}
-
-	clusterCandidates := clusterAssetNameCandidates(cluster)
-	expectedClusterQuery := fmt.Sprintf("name=%q OR name=%q", clusterCandidates[0], clusterCandidates[1])
-	matchedClusterName := clusterCandidates[0]
-	expectedNodePoolQuery := fmt.Sprintf("parentFullResourceName=%q", matchedClusterName)
-	nodePoolName := matchedClusterName + "/nodePools/default-pool"
-
+func TestResolveGKEResourceListTarget(t *testing.T) {
 	testCases := []struct {
-		name                 string
-		searchResultsPerCall [][]*assetpb.ResourceSearchResult
-		searchErr            error
-		searchErrPerCall     []error
-		batchAssets          []*assetpb.TemporalAsset
-		batchErr             error
-		wantCount            int
-		wantErr              bool
-		wantSearchQueries    []string
-		wantBatchAssetNames  []string
+		name     string
+		cluster  k8scommon.GoogleCloudClusterIdentity
+		wantSkip bool
 	}{
+		// Skips listing when cluster identity is incomplete.
 		{
-			name: "successfully fetches cluster and nodepool snapshots",
-			searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-				{
-					{Name: matchedClusterName, AssetType: caik8s.GKEClusterAssetType},
-				},
-				{
-					{Name: nodePoolName, AssetType: caik8s.GKENodePoolAssetType},
-				},
-			},
-			batchAssets: []*assetpb.TemporalAsset{
-				{
-					Window: &assetpb.TimeWindow{StartTime: timestamppb.New(startTime)},
-					Asset:  &assetpb.Asset{Name: matchedClusterName, AssetType: caik8s.GKEClusterAssetType},
-				},
-				{
-					Window: &assetpb.TimeWindow{StartTime: timestamppb.New(startTime)},
-					Asset:  &assetpb.Asset{Name: nodePoolName, AssetType: caik8s.GKENodePoolAssetType},
-				},
-			},
-			wantCount:           2,
-			wantErr:             false,
-			wantSearchQueries:   []string{expectedClusterQuery, expectedNodePoolQuery},
-			wantBatchAssetNames: []string{matchedClusterName, nodePoolName},
+			name:     "skips incomplete cluster",
+			cluster:  k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", Location: "us-central1-a"},
+			wantSkip: true,
 		},
+		// Resolves the project parent and both GKE Cluster and NodePool asset types for a complete cluster.
 		{
-			name:                 "returns empty when cluster is not found",
-			searchResultsPerCall: [][]*assetpb.ResourceSearchResult{{}},
-			wantCount:            0,
-			wantErr:              false,
-			wantSearchQueries:    []string{expectedClusterQuery},
-			wantBatchAssetNames:  nil,
-		},
-		{
-			name:              "returns error when cluster search fails",
-			searchErr:         errors.New("cluster search failed"),
-			wantErr:           true,
-			wantSearchQueries: []string{expectedClusterQuery},
-		},
-		{
-			name: "returns error when nodepool search fails",
-			searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-				{
-					{Name: matchedClusterName, AssetType: caik8s.GKEClusterAssetType},
-				},
+			name: "resolves complete cluster target",
+			cluster: k8scommon.GoogleCloudClusterIdentity{
+				ProjectID:   "test-project",
+				ClusterName: "test-cluster",
+				Location:    "us-central1-a",
 			},
-			searchErrPerCall:  []error{nil, errors.New("nodepool search failed")},
-			wantErr:           true,
-			wantSearchQueries: []string{expectedClusterQuery, expectedNodePoolQuery},
-		},
-		{
-			name: "returns error when batch get assets history fails",
-			searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-				{
-					{Name: matchedClusterName, AssetType: caik8s.GKEClusterAssetType},
-				},
-				{
-					{Name: nodePoolName, AssetType: caik8s.GKENodePoolAssetType},
-				},
-			},
-			batchErr:            errors.New("batch get failed"),
-			wantErr:             true,
-			wantSearchQueries:   []string{expectedClusterQuery, expectedNodePoolQuery},
-			wantBatchAssetNames: []string{matchedClusterName, nodePoolName},
+			wantSkip: false,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			fetcher := &mockCAIFetcher{
-				searchResultsPerCall: tc.searchResultsPerCall,
-				searchErr:            tc.searchErr,
-				searchErrPerCall:     tc.searchErrPerCall,
-				batchAssets:          tc.batchAssets,
-				batchErr:             tc.batchErr,
+			target, skip, err := resolveGKEResourceListTarget(tc.cluster)
+			if err != nil {
+				t.Fatalf("resolveGKEResourceListTarget() unexpected error: %v", err)
 			}
-			progressMeta := inspectionmetadata.NewTaskProgressMetadata("test")
-			ctx := progress.WithContext(t.Context(), progressMeta)
-
-			got, err := gcpcommon.FetchCAIAssetSnapshots(
-				ctx,
-				fetcher,
-				"projects/test-project",
-				startTime,
-				endTime,
-				func(ctx context.Context, f gcpcommon.CAIFetcher) ([]string, error) {
-					return discoverGKEResourceAssetNames(ctx, f, cluster)
-				},
-			)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("FetchCAIAssetSnapshots() error = %v, wantErr %v", err, tc.wantErr)
+			if skip != tc.wantSkip {
+				t.Fatalf("skip = %v, want %v", skip, tc.wantSkip)
 			}
-			if !tc.wantErr {
-				if len(got) != tc.wantCount {
-					t.Errorf("len(got) = %d, want %d", len(got), tc.wantCount)
-				}
-				snap := progressMeta.Snapshot()
-				if len(tc.wantBatchAssetNames) > 0 && snap.Ratio != 1.0 {
-					t.Errorf("progressMeta.Ratio = %f, want 1.0", snap.Ratio)
-				}
-				if snap.Message == "" {
-					t.Errorf("progressMeta.Message is empty")
-				}
+			if tc.wantSkip {
+				return
 			}
-
-			if diff := cmp.Diff(tc.wantSearchQueries, fetcher.recordedSearchQueries()); diff != "" {
-				t.Errorf("search queries mismatch (-want +got):\n%s", diff)
+			if target.ProjectID != "test-project" {
+				t.Errorf("ProjectID = %q, want test-project", target.ProjectID)
 			}
-			if diff := cmp.Diff(tc.wantBatchAssetNames, fetcher.gotBatchAssetNames, cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("batch asset names mismatch (-want +got):\n%s", diff)
+			if target.Parent != "projects/test-project" {
+				t.Errorf("Parent = %q, want projects/test-project", target.Parent)
+			}
+			if target.ProgressLabel == "" {
+				t.Errorf("ProgressLabel is empty")
+			}
+			wantTypes := []string{caik8s.GKEClusterAssetType, caik8s.GKENodePoolAssetType}
+			if diff := cmp.Diff(wantTypes, target.AssetTypes); diff != "" {
+				t.Errorf("AssetTypes mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
+}
 
-	t.Run("reports determinate 2-step progress when finding cluster and nodepools", func(t *testing.T) {
-		fetcher := &mockCAIFetcher{
-			searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-				{
-					{Name: matchedClusterName, AssetType: caik8s.GKEClusterAssetType},
-				},
-				{
-					{Name: nodePoolName, AssetType: caik8s.GKENodePoolAssetType},
-				},
-			},
-		}
-		progressMeta := inspectionmetadata.NewTaskProgressMetadata("test-task")
-		ctx := progress.WithContext(t.Context(), progressMeta)
-
-		assetNames, err := discoverGKEResourceAssetNames(ctx, fetcher, cluster)
-		if err != nil {
-			t.Fatalf("discoverGKEResourceAssetNames() error = %v", err)
-		}
-		if len(assetNames) != 2 {
-			t.Errorf("len(assetNames) = %d, want 2", len(assetNames))
-		}
-
-		snap := progressMeta.Snapshot()
-		if snap.Ratio != 1.0 {
-			t.Errorf("progressMeta.Ratio = %f, want 1.0", snap.Ratio)
-		}
-		if snap.Indeterminate {
-			t.Errorf("progressMeta.Indeterminate = true, want false")
-		}
-		wantMsg := "[2/2] Searching GKE nodepools in Cloud Asset Inventory... (2 resources scanned)"
-		if snap.Message != wantMsg {
-			t.Errorf("progressMeta.Message = %q, want %q", snap.Message, wantMsg)
-		}
+func TestGKEResourceListTarget_Match(t *testing.T) {
+	target, skip, err := resolveGKEResourceListTarget(k8scommon.GoogleCloudClusterIdentity{
+		ProjectID:   "test-project",
+		ClusterName: "test-cluster",
+		Location:    "us-central1-a",
 	})
+	if err != nil || skip {
+		t.Fatalf("unexpected resolver result: skip=%v, err=%v", skip, err)
+	}
+
+	testCases := []struct {
+		name  string
+		asset *assetpb.Asset
+		want  bool
+	}{
+		// Accepts the regional cluster asset name.
+		{name: "regional cluster accepted", asset: &assetpb.Asset{Name: regionalClusterAssetName}, want: true},
+		// Accepts the zonal cluster asset name.
+		{name: "zonal cluster accepted", asset: &assetpb.Asset{Name: zonalClusterAssetName}, want: true},
+		// Accepts a standard node pool under the zonal cluster.
+		{name: "zonal node pool accepted", asset: &assetpb.Asset{Name: zonalClusterAssetName + "/nodePools/default-pool"}, want: true},
+		// Accepts an Autopilot node pool under the regional cluster.
+		{name: "autopilot node pool accepted", asset: &assetpb.Asset{Name: regionalClusterAssetName + "/nodePools/nap-azfbjix6"}, want: true},
+		// Rejects a sibling cluster whose name starts with the target cluster name.
+		{name: "sibling cluster prefix rejected", asset: &assetpb.Asset{Name: siblingClusterAssetName}, want: false},
+		// Rejects a node pool belonging to a sibling cluster sharing the same prefix.
+		{name: "sibling cluster node pool rejected", asset: &assetpb.Asset{Name: siblingClusterAssetName + "/nodePools/default-pool"}, want: false},
+		// Rejects unrelated child paths such as /k8s/ resources.
+		{name: "k8s child path rejected", asset: &assetpb.Asset{Name: nodeAssetName}, want: false},
+		// Rejects clusters in another location.
+		{name: "different location rejected", asset: &assetpb.Asset{Name: "//container.googleapis.com/projects/test-project/locations/us-east1/clusters/test-cluster"}, want: false},
+		// Safely rejects nil assets.
+		{name: "nil asset rejected", asset: nil, want: false},
+		// Safely rejects assets with an empty name.
+		{name: "empty asset name rejected", asset: &assetpb.Asset{}, want: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := target.Match(tc.asset); got != tc.want {
+				t.Errorf("Match(%v) = %v, want %v", tc.asset, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestGKEResourceSuite_FetcherTask(t *testing.T) {
-	startTime := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	endTime := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
+	startTime := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	updateTime := startTime.Add(-5 * time.Minute)
 
 	completeCluster := k8scommon.GoogleCloudClusterIdentity{
 		ProjectID:   "test-project",
@@ -226,103 +143,83 @@ func TestGKEResourceSuite_FetcherTask(t *testing.T) {
 		Location:    "us-central1-a",
 	}
 
-	incompleteCluster := k8scommon.GoogleCloudClusterIdentity{
-		ProjectID:   "test-project",
-		ClusterName: "",
-		Location:    "us-central1-a",
+	clusterData, err := structpb.NewStruct(map[string]any{"name": "test-cluster"})
+	if err != nil {
+		t.Fatalf("failed to create cluster structpb: %v", err)
+	}
+	nodePoolData, err := structpb.NewStruct(map[string]any{"name": "default-pool"})
+	if err != nil {
+		t.Fatalf("failed to create nodepool structpb: %v", err)
 	}
 
-	clusterCandidates := clusterAssetNameCandidates(completeCluster)
-	clusterQuery := fmt.Sprintf("name=%q OR name=%q", clusterCandidates[0], clusterCandidates[1])
-	clusterAssetName := clusterCandidates[0]
-	nodePoolQuery := fmt.Sprintf("parentFullResourceName=%q", clusterAssetName)
-	nodePoolAssetName := clusterAssetName + "/nodePools/default-pool"
-
-	clusterData, _ := structpb.NewStruct(map[string]any{
-		"name": "test-cluster",
-	})
-	nodePoolData, _ := structpb.NewStruct(map[string]any{
-		"name": "default-pool",
-	})
+	nodePoolAssetName := regionalClusterAssetName + "/nodePools/default-pool"
+	autopilotPoolAssetName := regionalClusterAssetName + "/nodePools/nap-azfbjix6"
 
 	testCases := []struct {
-		name                 string
-		taskMode             inspectioncore.InspectionTaskModeType
-		cluster              k8scommon.GoogleCloudClusterIdentity
-		searchErr            error
-		wantCount            int
-		wantSearchQueries    []string
-		wantSearchAssetTypes [][]string
+		name             string
+		taskMode         inspectioncore.InspectionTaskModeType
+		cluster          k8scommon.GoogleCloudClusterIdentity
+		listErr          error
+		wantNames        []string
+		wantRequestCount int
 	}{
+		// Returns empty without querying CAI in DryRun mode.
 		{
-			name:      "returns empty on DryRun mode",
-			taskMode:  inspectioncore.TaskModeDryRun,
-			cluster:   completeCluster,
-			wantCount: 0,
+			name:     "returns empty on DryRun mode",
+			taskMode: inspectioncore.TaskModeDryRun,
+			cluster:  completeCluster,
 		},
+		// Returns empty without querying CAI when cluster identity is incomplete.
 		{
-			name:      "returns empty when cluster identity is incomplete",
-			taskMode:  inspectioncore.TaskModeRun,
-			cluster:   incompleteCluster,
-			wantCount: 0,
+			name:     "returns empty when cluster identity is incomplete",
+			taskMode: inspectioncore.TaskModeRun,
+			cluster:  k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", Location: "us-central1-a"},
 		},
+		// Lists cluster and node pools in one RPC at startTime while excluding sibling clusters.
 		{
-			name:      "fetches cluster and nodepool temporal assets successfully",
-			taskMode:  inspectioncore.TaskModeRun,
-			cluster:   completeCluster,
-			wantCount: 2,
-			wantSearchQueries: []string{
-				clusterQuery,
-				nodePoolQuery,
-			},
-			wantSearchAssetTypes: [][]string{
-				{caik8s.GKEClusterAssetType},
-				{caik8s.GKENodePoolAssetType},
-			},
+			name:             "fetches cluster and nodepool snapshots successfully",
+			taskMode:         inspectioncore.TaskModeRun,
+			cluster:          completeCluster,
+			wantNames:        []string{regionalClusterAssetName, nodePoolAssetName, autopilotPoolAssetName},
+			wantRequestCount: 1,
 		},
+		// Returns empty without error when CAI ListAssets fails.
 		{
-			name:      "returns empty without error when CAI search fails",
-			taskMode:  inspectioncore.TaskModeRun,
-			cluster:   completeCluster,
-			searchErr: errors.New("permission denied"),
-			wantCount: 0,
-			wantSearchQueries: []string{
-				clusterQuery,
-			},
-			wantSearchAssetTypes: [][]string{
-				{caik8s.GKEClusterAssetType},
-			},
+			name:             "returns empty without error when ListAssets fails",
+			taskMode:         inspectioncore.TaskModeRun,
+			cluster:          completeCluster,
+			listErr:          errors.New("permission denied"),
+			wantRequestCount: 1,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			mockServer := &mockAssetServer{
-				searchResultsByQuery: map[string][]*assetpb.ResourceSearchResult{
-					clusterQuery: {
-						{Name: clusterAssetName, AssetType: caik8s.GKEClusterAssetType},
-					},
-					nodePoolQuery: {
-						{Name: nodePoolAssetName, AssetType: caik8s.GKENodePoolAssetType},
-					},
-				},
-				searchErr: tc.searchErr,
-				batchAssets: []*assetpb.TemporalAsset{
+				listErr: tc.listErr,
+				listAssets: []*assetpb.Asset{
 					{
-						Window: &assetpb.TimeWindow{StartTime: timestamppb.New(startTime)},
-						Asset: &assetpb.Asset{
-							Name:      clusterAssetName,
-							AssetType: caik8s.GKEClusterAssetType,
-							Resource:  &assetpb.Resource{Data: clusterData},
-						},
+						Name:       regionalClusterAssetName,
+						AssetType:  caik8s.GKEClusterAssetType,
+						UpdateTime: timestamppb.New(updateTime),
+						Resource:   &assetpb.Resource{Data: clusterData},
 					},
 					{
-						Window: &assetpb.TimeWindow{StartTime: timestamppb.New(startTime)},
-						Asset: &assetpb.Asset{
-							Name:      nodePoolAssetName,
-							AssetType: caik8s.GKENodePoolAssetType,
-							Resource:  &assetpb.Resource{Data: nodePoolData},
-						},
+						Name:       nodePoolAssetName,
+						AssetType:  caik8s.GKENodePoolAssetType,
+						UpdateTime: timestamppb.New(updateTime),
+						Resource:   &assetpb.Resource{Data: nodePoolData},
+					},
+					{
+						Name:       autopilotPoolAssetName,
+						AssetType:  caik8s.GKENodePoolAssetType,
+						UpdateTime: timestamppb.New(updateTime),
+						Resource:   &assetpb.Resource{Data: nodePoolData},
+					},
+					{
+						Name:       siblingClusterAssetName,
+						AssetType:  caik8s.GKEClusterAssetType,
+						UpdateTime: timestamppb.New(updateTime),
 					},
 				},
 			}
@@ -331,7 +228,6 @@ func TestGKEResourceSuite_FetcherTask(t *testing.T) {
 			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
 			got, _, err := inspectiontest.Run(t, ctx, gkeResourceSuite.FetcherTask, tc.taskMode, map[string]any{},
 				tasktest.Given(gcpcommon.InputStartTimeTaskID.Ref(), startTime),
-				tasktest.Given(gcpcommon.InputEndTimeTaskID.Ref(), endTime),
 				tasktest.Given(gcpcommon.APIClientFactoryTaskID.Ref(), factory),
 				tasktest.Given(gcpcommon.APIClientCallOptionsInjectorTaskID.Ref(), googlecloud.NewCallOptionInjector()),
 				tasktest.Given(k8scommon.ClusterIdentityTaskID.Ref(), tc.cluster),
@@ -340,24 +236,26 @@ func TestGKEResourceSuite_FetcherTask(t *testing.T) {
 				t.Fatalf("GKEResourceFetcherTask unexpected error: %v", err)
 			}
 
-			if len(got) != tc.wantCount {
-				t.Errorf("len(got) = %d, want %d", len(got), tc.wantCount)
+			var gotNames []string
+			for _, s := range got {
+				gotNames = append(gotNames, s.TemporalAsset.GetAsset().GetName())
+			}
+			if diff := cmp.Diff(tc.wantNames, gotNames, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("snapshot names mismatch (-want +got):\n%s", diff)
 			}
 
-			var gotQueries []string
-			var gotAssetTypes [][]string
-			for _, searchRequest := range mockServer.recordedSearchRequests() {
-				gotQueries = append(gotQueries, searchRequest.Query)
-				gotAssetTypes = append(gotAssetTypes, searchRequest.AssetTypes)
-				if searchRequest.Scope != "projects/test-project" {
-					t.Errorf("search scope = %s, want projects/test-project", searchRequest.Scope)
+			reqs := mockServer.recordedListRequests()
+			if len(reqs) != tc.wantRequestCount {
+				t.Fatalf("ListAssets request count = %d, want %d", len(reqs), tc.wantRequestCount)
+			}
+			if len(reqs) > 0 {
+				wantTypes := []string{caik8s.GKEClusterAssetType, caik8s.GKENodePoolAssetType}
+				if diff := cmp.Diff(wantTypes, reqs[0].AssetTypes); diff != "" {
+					t.Errorf("AssetTypes mismatch (-want +got):\n%s", diff)
 				}
-			}
-			if diff := cmp.Diff(tc.wantSearchQueries, gotQueries, cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("search queries mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.wantSearchAssetTypes, gotAssetTypes, cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("search asset types mismatch (-want +got):\n%s", diff)
+				if reqs[0].ReadTime == nil || !reqs[0].ReadTime.AsTime().Equal(startTime) {
+					t.Errorf("ReadTime = %v, want %v", reqs[0].ReadTime, startTime)
+				}
 			}
 		})
 	}

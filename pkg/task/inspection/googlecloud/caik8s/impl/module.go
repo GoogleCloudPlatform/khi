@@ -47,10 +47,10 @@ var Module = coreinspection.Module{
 
 // clusterResourceSuite bundles the 5 CAI tasks for Kubernetes cluster resource snapshots.
 var clusterResourceSuite = gcpcommon.DefineCAITaskSuite(gcpcommon.CAITaskSuiteConfig[*k8saudit.ResourceIdentity]{
-	TaskIDs:                  caik8s.ClusterResourceTaskIDs,
-	BindSearchTargetResolver: bindClusterResourceSearchTargetResolver,
-	PreprocessRawMap:         preprocessK8sTemporalAssetMap,
-	ExtractIdentity:          extractK8sIdentity,
+	TaskIDs:                caik8s.ClusterResourceTaskIDs,
+	BindListTargetResolver: bindClusterResourceListTargetResolver,
+	PreprocessRawMap:       preprocessK8sTemporalAssetMap,
+	ExtractIdentity:        extractK8sIdentity,
 	IdentityGroupKey: func(identity *k8saudit.ResourceIdentity) string {
 		return identity.String()
 	},
@@ -61,7 +61,7 @@ var clusterResourceSuite = gcpcommon.DefineCAITaskSuite(gcpcommon.CAITaskSuiteCo
 // gkeResourceSuite bundles the 5 CAI tasks for GKE Cluster and NodePool snapshots.
 var gkeResourceSuite = gcpcommon.DefineCAITaskSuite(gcpcommon.CAITaskSuiteConfig[gkeResourceIdentity]{
 	TaskIDs:                   caik8s.GKEResourceTaskIDs,
-	BindSearchTargetResolver:  bindGKEResourceSearchTargetResolver,
+	BindListTargetResolver:    bindGKEResourceListTargetResolver,
 	ExtractIdentity:           extractGKEIdentity,
 	IdentityGroupKey:          gkeIdentityGroupKey,
 	FormatLogSummary:          formatGKEResourceLogSummary,

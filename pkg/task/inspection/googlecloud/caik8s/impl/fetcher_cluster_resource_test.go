@@ -17,16 +17,15 @@ package caik8s_impl
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	assetpb "cloud.google.com/go/asset/apiv1/assetpb"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -36,8 +35,6 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/gcpqueryutil"
-	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
-	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/progress"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
 	tasktest "github.com/GoogleCloudPlatform/khi/pkg/core/task/test"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
@@ -48,56 +45,41 @@ import (
 const (
 	regionalClusterAssetName     = "//container.googleapis.com/projects/test-project/locations/us-central1-a/clusters/test-cluster"
 	zonalClusterAssetName        = "//container.googleapis.com/projects/test-project/zones/us-central1-a/clusters/test-cluster"
+	siblingClusterAssetName      = "//container.googleapis.com/projects/test-project/locations/us-central1-a/clusters/test-cluster-2"
 	defaultNamespaceAssetName    = regionalClusterAssetName + "/k8s/namespaces/default"
 	kubeSystemNamespaceAssetName = regionalClusterAssetName + "/k8s/namespaces/kube-system"
 	podAssetName                 = defaultNamespaceAssetName + "/pods/pod-1"
+	zonalPodAssetName            = zonalClusterAssetName + "/k8s/namespaces/default/pods/pod-1"
+	siblingPodAssetName          = siblingClusterAssetName + "/k8s/namespaces/default/pods/pod-1"
+	kubeSystemPodAssetName       = kubeSystemNamespaceAssetName + "/pods/pod-1"
 	nodeAssetName                = regionalClusterAssetName + "/k8s/nodes/node-1"
-
-	clusterParentQuery          = `parentFullResourceName="` + regionalClusterAssetName + `" OR parentFullResourceName="` + zonalClusterAssetName + `"`
-	defaultNamespaceParentQuery = `parentFullResourceName="` + defaultNamespaceAssetName + `"`
 )
 
 type mockAssetServer struct {
 	assetpb.UnimplementedAssetServiceServer
 
-	searchResultsByQuery map[string][]*assetpb.ResourceSearchResult
-	searchErr            error
-	batchAssets          []*assetpb.TemporalAsset
+	listAssets []*assetpb.Asset
+	listErr    error
 
-	mu             sync.Mutex
-	batchRequests  []*assetpb.BatchGetAssetsHistoryRequest
-	searchRequests []*assetpb.SearchAllResourcesRequest
+	mu           sync.Mutex
+	listRequests []*assetpb.ListAssetsRequest
 }
 
-func (m *mockAssetServer) recordedBatchRequests() []*assetpb.BatchGetAssetsHistoryRequest {
+func (m *mockAssetServer) recordedListRequests() []*assetpb.ListAssetsRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.batchRequests)
+	return slices.Clone(m.listRequests)
 }
 
-func (m *mockAssetServer) recordedSearchRequests() []*assetpb.SearchAllResourcesRequest {
+func (m *mockAssetServer) ListAssets(_ context.Context, req *assetpb.ListAssetsRequest) (*assetpb.ListAssetsResponse, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.Clone(m.searchRequests)
-}
-
-func (m *mockAssetServer) BatchGetAssetsHistory(_ context.Context, req *assetpb.BatchGetAssetsHistoryRequest) (*assetpb.BatchGetAssetsHistoryResponse, error) {
-	m.mu.Lock()
-	m.batchRequests = append(m.batchRequests, req)
+	m.listRequests = append(m.listRequests, req)
 	m.mu.Unlock()
 
-	return &assetpb.BatchGetAssetsHistoryResponse{Assets: m.batchAssets}, nil
-}
-
-func (m *mockAssetServer) SearchAllResources(_ context.Context, req *assetpb.SearchAllResourcesRequest) (*assetpb.SearchAllResourcesResponse, error) {
-	m.mu.Lock()
-	m.searchRequests = append(m.searchRequests, req)
-	m.mu.Unlock()
-
-	if m.searchErr != nil {
-		return nil, m.searchErr
+	if m.listErr != nil {
+		return nil, m.listErr
 	}
-	return &assetpb.SearchAllResourcesResponse{Results: m.searchResultsByQuery[req.Query]}, nil
+	return &assetpb.ListAssetsResponse{Assets: m.listAssets}, nil
 }
 
 func setupMockServer(t *testing.T, srv *mockAssetServer) *googlecloud.ClientFactory {
@@ -118,7 +100,7 @@ func setupMockServer(t *testing.T, srv *mockAssetServer) *googlecloud.ClientFact
 	})
 
 	factory, err := googlecloud.NewClientFactory(func(f *googlecloud.ClientFactory) error {
-		f.ClientOptions = append(f.ClientOptions, func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+		f.ClientOptions = append(f.ClientOptions, func(opts []option.ClientOption, _ googlecloud.ResourceContainer) ([]option.ClientOption, error) {
 			return append(opts,
 				option.WithEndpoint(listener.Addr().String()),
 				option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "dummy"})),
@@ -137,86 +119,7 @@ func setupMockServer(t *testing.T, srv *mockAssetServer) *googlecloud.ClientFact
 	return factory
 }
 
-// mockCAIFetcher returns canned CAI responses and records the arguments it was called with.
-type mockCAIFetcher struct {
-	searchResultsPerCall [][]*assetpb.ResourceSearchResult
-	searchErr            error
-	searchErrPerCall     []error
-	batchAssets          []*assetpb.TemporalAsset
-	batchErr             error
-
-	searchCalls []recordedSearchCall
-
-	batchCallCount     int
-	gotBatchParent     string
-	gotBatchAssetNames []string
-}
-
-// recordedSearchCall captures the arguments of a single SearchResources call.
-type recordedSearchCall struct {
-	scope      string
-	query      string
-	assetTypes []string
-}
-
-var _ gcpcommon.CAIFetcher = (*mockCAIFetcher)(nil)
-
-func (m *mockCAIFetcher) SearchResources(ctx context.Context, scope, query string, assetTypes []string, onProgress gcpcommon.CAISearchProgressCallback) ([]*assetpb.ResourceSearchResult, error) {
-	callIndex := len(m.searchCalls)
-	m.searchCalls = append(m.searchCalls, recordedSearchCall{scope: scope, query: query, assetTypes: assetTypes})
-	if callIndex < len(m.searchErrPerCall) && m.searchErrPerCall[callIndex] != nil {
-		return nil, m.searchErrPerCall[callIndex]
-	}
-	if m.searchErr != nil {
-		return nil, m.searchErr
-	}
-	if callIndex >= len(m.searchResultsPerCall) {
-		return nil, nil
-	}
-	results := m.searchResultsPerCall[callIndex]
-	for i := range results {
-		if onProgress != nil {
-			onProgress(i + 1)
-		}
-	}
-	return results, nil
-}
-
-// recordedSearchQueries returns the queries of the recorded SearchResources calls in call order.
-func (m *mockCAIFetcher) recordedSearchQueries() []string {
-	var queries []string
-	for _, call := range m.searchCalls {
-		queries = append(queries, call.query)
-	}
-	return queries
-}
-
-// recordedSearchAssetTypes returns the asset types of the recorded SearchResources calls in call order.
-func (m *mockCAIFetcher) recordedSearchAssetTypes() [][]string {
-	var assetTypes [][]string
-	for _, call := range m.searchCalls {
-		assetTypes = append(assetTypes, call.assetTypes)
-	}
-	return assetTypes
-}
-
-func (m *mockCAIFetcher) BatchGetAssetsHistory(ctx context.Context, parent string, assetNames []string, contentType assetpb.ContentType, timeWindow *assetpb.TimeWindow) ([]*assetpb.TemporalAsset, error) {
-	m.batchCallCount++
-	m.gotBatchParent = parent
-	m.gotBatchAssetNames = assetNames
-	if len(assetNames) > 0 {
-		totalChunks := (len(assetNames) + gcpcommon.MaxCAIBatchHistorySize - 1) / gcpcommon.MaxCAIBatchHistorySize
-		tracker := progress.NewTracker(ctx, totalChunks, progress.WithUnit("chunks"))
-		defer tracker.Done()
-		for i := 1; i <= totalChunks; i++ {
-			tracker.Add(1)
-		}
-	}
-	return m.batchAssets, m.batchErr
-}
-
-// newPodTemporalAsset builds a temporal asset carrying a minimal pod manifest.
-func newPodTemporalAsset(t *testing.T, startTime, endTime time.Time) *assetpb.TemporalAsset {
+func newPodAsset(t *testing.T, name string, updateTime time.Time) *assetpb.Asset {
 	t.Helper()
 	podData, err := structpb.NewStruct(map[string]any{
 		"apiVersion": "v1",
@@ -229,398 +132,254 @@ func newPodTemporalAsset(t *testing.T, startTime, endTime time.Time) *assetpb.Te
 	if err != nil {
 		t.Fatalf("failed to create structpb: %v", err)
 	}
-	return &assetpb.TemporalAsset{
-		Window: &assetpb.TimeWindow{
-			StartTime: timestamppb.New(startTime),
-			EndTime:   timestamppb.New(endTime),
-		},
-		Asset: &assetpb.Asset{
-			Name:      podAssetName,
-			AssetType: "k8s.io/Pod",
-			Resource: &assetpb.Resource{
-				Data: podData,
-			},
-		},
+	return &assetpb.Asset{
+		Name:       name,
+		AssetType:  "k8s.io/Pod",
+		UpdateTime: timestamppb.New(updateTime),
+		Resource:   &assetpb.Resource{Data: podData},
 	}
 }
 
+// Emits both the regional (locations/) and zonal (zones/) CAI naming forms for a cluster.
 func TestClusterAssetNameCandidates(t *testing.T) {
+	cluster := k8scommon.GoogleCloudClusterIdentity{
+		ProjectID:   "test-project",
+		ClusterName: "test-cluster",
+		Location:    "us-central1-a",
+	}
+	want := []string{regionalClusterAssetName, zonalClusterAssetName}
+	got := clusterAssetNameCandidates(cluster)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("clusterAssetNameCandidates() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestFilterAssetTypesByNamespaceFilter(t *testing.T) {
+	allDefaults := defaultAssetTypes()
+	var wantClusterScoped, wantNamespaced []string
+	for _, assetType := range allDefaults {
+		if _, ok := clusterScopedAssetTypes[assetType]; ok {
+			wantClusterScoped = append(wantClusterScoped, assetType)
+		} else {
+			wantNamespaced = append(wantNamespaced, assetType)
+		}
+	}
+	if len(wantClusterScoped) != 8 || len(wantNamespaced) != 19 {
+		t.Fatalf("unexpected default scope split: clusterScoped=%d, namespaced=%d", len(wantClusterScoped), len(wantNamespaced))
+	}
+
 	testCases := []struct {
-		name    string
-		cluster k8scommon.GoogleCloudClusterIdentity
-		want    []string
+		name   string
+		filter *gcpqueryutil.SetFilterParseResult
+		want   []string
 	}{
+		// Keeps all 27 asset types when the subtractive filter excludes neither scope.
 		{
-			name: "emits the regional and the zonal naming form of the cluster",
-			cluster: k8scommon.GoogleCloudClusterIdentity{
-				ProjectID:   "test-project",
-				ClusterName: "test-cluster",
-				Location:    "us-central1-a",
-			},
-			want: []string{regionalClusterAssetName, zonalClusterAssetName},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := clusterAssetNameCandidates(tc.cluster)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("clusterAssetNameCandidates() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// makeNamespaceParents builds count namespace parents under clusterParent, each carrying a namespace
-// name of namespaceNameLength characters so that the query length can be controlled from the test.
-func makeNamespaceParents(clusterParent string, count, namespaceNameLength int) []string {
-	var parents []string
-	for i := range count {
-		parents = append(parents, fmt.Sprintf("%s/k8s/namespaces/%s%02d", clusterParent, strings.Repeat("n", namespaceNameLength-2), i))
-	}
-	return parents
-}
-
-// parentSearchQuery renders the CAI query that matches exactly the given parent asset names.
-func parentSearchQuery(parentAssetNames ...string) string {
-	var comparisons []string
-	for _, parent := range parentAssetNames {
-		comparisons = append(comparisons, fmt.Sprintf("parentFullResourceName=%q", parent))
-	}
-	return strings.Join(comparisons, " OR ")
-}
-
-func TestAssetTypesWithNamespace(t *testing.T) {
-	testCases := []struct {
-		name       string
-		assetTypes []string
-		want       []string
-	}{
-		{
-			name:       "appends the Namespace asset type when the kind filter omits it",
-			assetTypes: []string{"k8s.io/Pod"},
-			want:       []string{"k8s.io/Pod", "k8s.io/Namespace"},
-		},
-		{
-			name:       "leaves the asset types unchanged when the Namespace asset type is present",
-			assetTypes: []string{"k8s.io/Namespace", "k8s.io/Pod"},
-			want:       []string{"k8s.io/Namespace", "k8s.io/Pod"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := assetTypesWithNamespace(tc.assetTypes)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("assetTypesWithNamespace() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-func TestTargetNamespaceParents(t *testing.T) {
-	testCases := []struct {
-		name          string
-		searchResults []*assetpb.ResourceSearchResult
-		filter        *gcpqueryutil.SetFilterParseResult
-		want          []string
-	}{
-		{
-			name: "selects the Namespace assets the additive filter accepts",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-				{Name: kubeSystemNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-				{Name: nodeAssetName, AssetType: "k8s.io/Node"},
-			},
-			filter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
-			want:   []string{defaultNamespaceAssetName},
-		},
-		{
-			name: "selects every Namespace asset the subtractive filter keeps",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-				{Name: kubeSystemNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-			},
+			name:   "subtract mode excluding one namespace keeps all asset types",
 			filter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"kube-system"}},
-			want:   []string{defaultNamespaceAssetName},
+			want:   allDefaults,
 		},
+		// Drops all 8 cluster-scoped asset types when #cluster-scoped is subtracted.
 		{
-			name: "selects no parent when only cluster scoped resources are requested",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-			},
+			name:   "subtract mode excluding #cluster-scoped keeps only namespaced types",
+			filter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"#cluster-scoped"}},
+			want:   wantNamespaced,
+		},
+		// Drops all 19 namespaced asset types when #namespaced is subtracted.
+		{
+			name:   "subtract mode excluding #namespaced keeps only cluster-scoped types",
+			filter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"#namespaced"}},
+			want:   wantClusterScoped,
+		},
+		// Returns empty when both #cluster-scoped and #namespaced are subtracted.
+		{
+			name:   "subtract mode excluding both scopes returns empty",
+			filter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"#cluster-scoped", "#namespaced"}},
+			want:   nil,
+		},
+		// Keeps only cluster-scoped asset types when additive mode selects #cluster-scoped only.
+		{
+			name:   "additive mode with #cluster-scoped keeps only cluster-scoped types",
 			filter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#cluster-scoped"}},
+			want:   wantClusterScoped,
+		},
+		// Keeps only namespaced asset types when additive mode selects specific namespaces only.
+		{
+			name:   "additive mode with specific namespace keeps only namespaced types",
+			filter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
+			want:   wantNamespaced,
+		},
+		// Keeps both scopes when additive mode includes both #cluster-scoped and a namespace.
+		{
+			name:   "additive mode with #cluster-scoped and namespace keeps all asset types",
+			filter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#cluster-scoped", "default"}},
+			want:   allDefaults,
+		},
+		// Returns empty when additive mode lists no entries.
+		{
+			name:   "additive mode with empty list returns empty",
+			filter: &gcpqueryutil.SetFilterParseResult{Additives: []string{}},
 			want:   nil,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := targetNamespaceParents(tc.searchResults, tc.filter)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("targetNamespaceParents() mismatch (-want +got):\n%s", diff)
+			got := filterAssetTypesByNamespaceFilter(allDefaults, tc.filter)
+			if diff := cmp.Diff(tc.want, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("filterAssetTypesByNamespaceFilter() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestFilterSearchResultsByAssetType(t *testing.T) {
-	searchResults := []*assetpb.ResourceSearchResult{
-		{Name: nodeAssetName, AssetType: "k8s.io/Node"},
-		{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
+func TestResolveClusterResourceListTarget(t *testing.T) {
+	completeCluster := k8scommon.GoogleCloudClusterIdentity{
+		ProjectID:   "test-project",
+		ClusterName: "test-cluster",
+		Location:    "us-central1-a",
 	}
 
 	testCases := []struct {
-		name       string
-		assetTypes []string
-		want       []string
+		name            string
+		cluster         k8scommon.GoogleCloudClusterIdentity
+		kindFilter      *gcpqueryutil.SetFilterParseResult
+		namespaceFilter *gcpqueryutil.SetFilterParseResult
+		wantSkip        bool
+		wantAssetTypes  []string
 	}{
+		// Skips when cluster identity is incomplete.
 		{
-			name:       "drops the Namespace assets the kind filter did not request",
-			assetTypes: []string{"k8s.io/Node"},
-			want:       []string{nodeAssetName},
+			name:            "skips incomplete cluster",
+			cluster:         k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project"},
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
+			wantSkip:        true,
 		},
+		// Skips when kindFilter contains a validation error.
 		{
-			name:       "keeps the Namespace assets the kind filter requested",
-			assetTypes: []string{"k8s.io/Node", "k8s.io/Namespace"},
-			want:       []string{nodeAssetName, defaultNamespaceAssetName},
+			name:            "skips kind filter validation error",
+			cluster:         completeCluster,
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{ValidationError: "bad kind"},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
+			wantSkip:        true,
+		},
+		// Skips when namespaceFilter contains a validation error.
+		{
+			name:            "skips namespace filter validation error",
+			cluster:         completeCluster,
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{ValidationError: "bad namespace"},
+			wantSkip:        true,
+		},
+		// Skips when scope pre-filtering eliminates every requested asset type.
+		{
+			name:            "skips when cluster-scoped kind conflicts with namespaced-only filter",
+			cluster:         completeCluster,
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"node"}},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
+			wantSkip:        true,
+		},
+		// Does not force k8s.io/Namespace into AssetTypes when only pods are requested.
+		{
+			name:            "does not force Namespace asset type when omitted by kind filter",
+			cluster:         completeCluster,
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true},
+			wantAssetTypes:  []string{"k8s.io/Pod"},
+		},
+		// Omits k8s.io/Node when #cluster-scoped is excluded while keeping k8s.io/Pod.
+		{
+			name:            "pre-filters excluded scope from requested kinds",
+			cluster:         completeCluster,
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"node", "pod"}},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"#cluster-scoped"}},
+			wantAssetTypes:  []string{"k8s.io/Pod"},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var got []string
-			for _, searchResult := range filterSearchResultsByAssetType(searchResults, tc.assetTypes) {
-				got = append(got, searchResult.Name)
+			target, skip, err := resolveClusterResourceListTarget(tc.cluster, tc.kindFilter, tc.namespaceFilter)
+			if err != nil {
+				t.Fatalf("resolveClusterResourceListTarget() unexpected error: %v", err)
 			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("filterSearchResultsByAssetType() mismatch (-want +got):\n%s", diff)
+			if skip != tc.wantSkip {
+				t.Fatalf("skip = %v, want %v", skip, tc.wantSkip)
 			}
-		})
-	}
-}
-
-func TestDiscoverClusterResourceAssetNames(t *testing.T) {
-	startTime := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	endTime := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
-
-	splitNamespaceParents := makeNamespaceParents(regionalClusterAssetName, gcpcommon.MaxCAISearchQueryComparisons+1, 10)
-	splitNamespaceResults := make([]*assetpb.ResourceSearchResult, 0, len(splitNamespaceParents))
-	for _, parent := range splitNamespaceParents {
-		splitNamespaceResults = append(splitNamespaceResults, &assetpb.ResourceSearchResult{Name: parent, AssetType: "k8s.io/Namespace"})
-	}
-
-	testCases := []struct {
-		name                 string
-		assetTypes           []string
-		fetcher              *mockCAIFetcher
-		namespaceFilter      *gcpqueryutil.SetFilterParseResult
-		wantSearchQueries    []string
-		wantSearchAssetTypes [][]string
-		wantCount            int
-		wantErr              bool
-		wantBatchCallCount   int
-		wantBatchAssets      []string
-	}{
-		{
-			name:       "searches the namespaces discovered by the cluster parented phase",
-			assetTypes: []string{"k8s.io/Pod"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					{
-						{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-						{Name: kubeSystemNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-					},
-					{{Name: podAssetName, AssetType: "k8s.io/Pod"}},
-				},
-				batchAssets: []*assetpb.TemporalAsset{newPodTemporalAsset(t, startTime, endTime)},
-			},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
-			wantSearchQueries:    []string{clusterParentQuery, defaultNamespaceParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Pod", "k8s.io/Namespace"}, {"k8s.io/Pod"}},
-			wantCount:            1,
-			wantBatchCallCount:   1,
-			wantBatchAssets:      []string{podAssetName},
-		},
-		{
-			name:       "skips the namespace parented phase when only cluster scoped resources are requested",
-			assetTypes: []string{"k8s.io/Node"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					{
-						{Name: nodeAssetName, AssetType: "k8s.io/Node"},
-						{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-					},
-				},
-			},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"#cluster-scoped"}},
-			wantSearchQueries:    []string{clusterParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Node", "k8s.io/Namespace"}},
-			wantCount:            0,
-			wantBatchCallCount:   1,
-			wantBatchAssets:      []string{nodeAssetName},
-		},
-		{
-			name:       "skips the history lookup when the namespace filter excludes every asset",
-			assetTypes: []string{"k8s.io/Pod"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					{{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"}},
-				},
-			},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"nonexistent-ns"}},
-			wantSearchQueries:    []string{clusterParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Pod", "k8s.io/Namespace"}},
-			wantCount:            0,
-			wantBatchCallCount:   0,
-		},
-		{
-			name:       "keeps the excluded Namespace object because Namespace assets are cluster scoped",
-			assetTypes: []string{"k8s.io/Namespace", "k8s.io/Pod"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					{
-						{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-						{Name: kubeSystemNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-					},
-					{{Name: podAssetName, AssetType: "k8s.io/Pod"}},
-				},
-				batchAssets: []*assetpb.TemporalAsset{newPodTemporalAsset(t, startTime, endTime)},
-			},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"kube-system"}},
-			wantSearchQueries:    []string{clusterParentQuery, defaultNamespaceParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Namespace", "k8s.io/Pod"}, {"k8s.io/Namespace", "k8s.io/Pod"}},
-			wantCount:            1,
-			wantBatchCallCount:   1,
-			wantBatchAssets:      []string{defaultNamespaceAssetName, kubeSystemNamespaceAssetName, podAssetName},
-		},
-		{
-			name:       "splits the namespace parented phase into several searches",
-			assetTypes: []string{"k8s.io/Pod"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					splitNamespaceResults,
-					{{Name: podAssetName, AssetType: "k8s.io/Pod"}},
-					nil,
-				},
-				batchAssets: []*assetpb.TemporalAsset{newPodTemporalAsset(t, startTime, endTime)},
-			},
-			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#namespaced"}},
-			wantSearchQueries: []string{
-				clusterParentQuery,
-				parentSearchQuery(splitNamespaceParents[:gcpcommon.MaxCAISearchQueryComparisons]...),
-				parentSearchQuery(splitNamespaceParents[gcpcommon.MaxCAISearchQueryComparisons:]...),
-			},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Pod", "k8s.io/Namespace"}, {"k8s.io/Pod"}, {"k8s.io/Pod"}},
-			wantCount:            1,
-			wantBatchCallCount:   1,
-			wantBatchAssets:      []string{podAssetName},
-		},
-		{
-			name:       "drops cluster scoped assets when the namespace filter selects namespaces only",
-			assetTypes: []string{"k8s.io/Node"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					{
-						{Name: nodeAssetName, AssetType: "k8s.io/Node"},
-						{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-					},
-					nil,
-				},
-			},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
-			wantSearchQueries:    []string{clusterParentQuery, defaultNamespaceParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Node", "k8s.io/Namespace"}, {"k8s.io/Node"}},
-			wantCount:            0,
-			wantBatchCallCount:   0,
-		},
-		{
-			name:            "propagates search failures",
-			assetTypes:      []string{"k8s.io/Pod"},
-			fetcher:         &mockCAIFetcher{searchErr: errors.New("search error")},
-			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#namespaced"}},
-			wantErr:         true,
-		},
-		{
-			name:       "propagates history lookup failures",
-			assetTypes: []string{"k8s.io/Node"},
-			fetcher: &mockCAIFetcher{
-				searchResultsPerCall: [][]*assetpb.ResourceSearchResult{
-					{{Name: nodeAssetName, AssetType: "k8s.io/Node"}},
-				},
-				batchErr: errors.New("batch error"),
-			},
-			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#cluster-scoped"}},
-			wantErr:         true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			target := clusterResourceDiscoveryTarget{
-				scope:                      "projects/test-project",
-				clusterAssetNameCandidates: []string{regionalClusterAssetName, zonalClusterAssetName},
-				assetTypes:                 tc.assetTypes,
-				namespaceFilter:            tc.namespaceFilter,
-			}
-
-			progressMeta := inspectionmetadata.NewTaskProgressMetadata("test")
-			ctx := progress.WithContext(t.Context(), progressMeta)
-			got, err := gcpcommon.FetchCAIAssetSnapshots(
-				ctx,
-				tc.fetcher,
-				target.scope,
-				startTime,
-				endTime,
-				func(ctx context.Context, f gcpcommon.CAIFetcher) ([]string, error) {
-					return discoverClusterResourceAssetNames(ctx, f, target)
-				},
-			)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("FetchCAIAssetSnapshots() error = %v, wantErr %v", err, tc.wantErr)
-			}
-			if tc.wantErr {
+			if tc.wantSkip {
 				return
 			}
+			if target.ProjectID != "test-project" {
+				t.Errorf("ProjectID = %q, want %q", target.ProjectID, "test-project")
+			}
+			if target.Parent != "projects/test-project" {
+				t.Errorf("Parent = %q, want %q", target.Parent, "projects/test-project")
+			}
+			if target.ProgressLabel == "" {
+				t.Errorf("ProgressLabel is empty")
+			}
+			if diff := cmp.Diff(tc.wantAssetTypes, target.AssetTypes); diff != "" {
+				t.Errorf("AssetTypes mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
 
-			snap := progressMeta.Snapshot()
-			if tc.wantBatchCallCount > 0 && snap.Ratio != 1.0 {
-				t.Errorf("progress.Ratio = %f, want 1.0", snap.Ratio)
-			}
-			if snap.Message == "" {
-				t.Errorf("progress.Message is empty")
-			}
+func TestClusterResourceListTarget_Match(t *testing.T) {
+	cluster := k8scommon.GoogleCloudClusterIdentity{
+		ProjectID:   "test-project",
+		ClusterName: "test-cluster",
+		Location:    "us-central1-a",
+	}
+	target, skip, err := resolveClusterResourceListTarget(
+		cluster,
+		&gcpqueryutil.SetFilterParseResult{SubtractMode: true},
+		&gcpqueryutil.SetFilterParseResult{SubtractMode: true, Subtractives: []string{"kube-system"}},
+	)
+	if err != nil || skip {
+		t.Fatalf("unexpected resolver result: skip=%v, err=%v", skip, err)
+	}
 
-			if len(got) != tc.wantCount {
-				t.Errorf("len(got) = %d, want %d", len(got), tc.wantCount)
-			}
-			if diff := cmp.Diff(tc.wantSearchQueries, tc.fetcher.recordedSearchQueries()); diff != "" {
-				t.Errorf("search queries mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.wantSearchAssetTypes, tc.fetcher.recordedSearchAssetTypes()); diff != "" {
-				t.Errorf("search asset types mismatch (-want +got):\n%s", diff)
-			}
-			for _, searchCall := range tc.fetcher.searchCalls {
-				if searchCall.scope != target.scope {
-					t.Errorf("search scope = %s, want %s", searchCall.scope, target.scope)
-				}
-			}
-			if tc.fetcher.batchCallCount != tc.wantBatchCallCount {
-				t.Errorf("batchCallCount = %d, want %d", tc.fetcher.batchCallCount, tc.wantBatchCallCount)
-			}
-			if diff := cmp.Diff(tc.wantBatchAssets, tc.fetcher.gotBatchAssetNames); diff != "" {
-				t.Errorf("batch asset names mismatch (-want +got):\n%s", diff)
-			}
-			if tc.wantBatchCallCount > 0 && tc.fetcher.gotBatchParent != target.scope {
-				t.Errorf("batch parent = %s, want %s", tc.fetcher.gotBatchParent, target.scope)
+	testCases := []struct {
+		name  string
+		asset *assetpb.Asset
+		want  bool
+	}{
+		// Accepts a pod under the regional cluster path in an allowed namespace.
+		{name: "regional pod in allowed namespace", asset: &assetpb.Asset{Name: podAssetName}, want: true},
+		// Accepts a pod under the zonal cluster path in an allowed namespace.
+		{name: "zonal pod in allowed namespace", asset: &assetpb.Asset{Name: zonalPodAssetName}, want: true},
+		// Rejects a pod belonging to a sibling cluster sharing the same name prefix.
+		{name: "sibling cluster prefix pod rejected", asset: &assetpb.Asset{Name: siblingPodAssetName}, want: false},
+		// Rejects a pod in a different project.
+		{name: "different project rejected", asset: &assetpb.Asset{Name: "//container.googleapis.com/projects/other/locations/us-central1-a/clusters/test-cluster/k8s/namespaces/default/pods/p"}, want: false},
+		// Rejects a pod in a subtracted namespace.
+		{name: "excluded namespace pod rejected", asset: &assetpb.Asset{Name: kubeSystemPodAssetName}, want: false},
+		// Accepts a cluster-scoped Node when #cluster-scoped is allowed.
+		{name: "cluster-scoped node accepted", asset: &assetpb.Asset{Name: nodeAssetName}, want: true},
+		// Keeps Namespace objects because Namespace itself is cluster-scoped in Kubernetes.
+		{name: "cluster-scoped namespace object kept", asset: &assetpb.Asset{Name: kubeSystemNamespaceAssetName}, want: true},
+		// Rejects the cluster resource itself without a /k8s/ segment.
+		{name: "cluster resource without k8s segment rejected", asset: &assetpb.Asset{Name: regionalClusterAssetName}, want: false},
+		// Safely rejects nil assets.
+		{name: "nil asset rejected", asset: nil, want: false},
+		// Safely rejects assets with an empty name.
+		{name: "empty asset name rejected", asset: &assetpb.Asset{}, want: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := target.Match(tc.asset); got != tc.want {
+				t.Errorf("Match(%v) = %v, want %v", tc.asset, got, tc.want)
 			}
 		})
 	}
 }
 
 func TestClusterResourceSuite_FetcherTask(t *testing.T) {
-	startTime := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	endTime := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
+	startTime := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	updateTime := startTime.Add(-5 * time.Minute)
 
 	completeCluster := k8scommon.GoogleCloudClusterIdentity{
 		ProjectID:   "test-project",
@@ -628,91 +387,81 @@ func TestClusterResourceSuite_FetcherTask(t *testing.T) {
 		Location:    "us-central1-a",
 	}
 
-	incompleteCluster := k8scommon.GoogleCloudClusterIdentity{
-		ProjectID:   "test-project",
-		ClusterName: "",
-		Location:    "us-central1-a",
-	}
-
 	testCases := []struct {
-		name                 string
-		taskMode             inspectioncore.InspectionTaskModeType
-		cluster              k8scommon.GoogleCloudClusterIdentity
-		kindFilter           *gcpqueryutil.SetFilterParseResult
-		namespaceFilter      *gcpqueryutil.SetFilterParseResult
-		searchErr            error
-		wantCount            int
-		wantSearchQueries    []string
-		wantSearchAssetTypes [][]string
+		name             string
+		taskMode         inspectioncore.InspectionTaskModeType
+		cluster          k8scommon.GoogleCloudClusterIdentity
+		kindFilter       *gcpqueryutil.SetFilterParseResult
+		namespaceFilter  *gcpqueryutil.SetFilterParseResult
+		listErr          error
+		wantNames        []string
+		wantRequestCount int
+		wantAssetTypes   []string
 	}{
+		// Returns empty without querying CAI in DryRun mode.
 		{
 			name:            "returns empty on DryRun mode",
 			taskMode:        inspectioncore.TaskModeDryRun,
 			cluster:         completeCluster,
 			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
 			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#namespaced"}},
-			wantCount:       0,
 		},
+		// Returns empty without querying CAI when cluster identity is incomplete.
 		{
 			name:            "returns empty when cluster identity is incomplete",
 			taskMode:        inspectioncore.TaskModeRun,
-			cluster:         incompleteCluster,
+			cluster:         k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", Location: "us-central1-a"},
 			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
 			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#namespaced"}},
-			wantCount:       0,
 		},
+		// Returns empty without querying CAI when the namespace filter has a validation error.
 		{
-			name:            "returns empty without querying CAI when the kind filter matches no asset type",
+			name:            "returns empty when namespace filter is invalid",
 			taskMode:        inspectioncore.TaskModeRun,
 			cluster:         completeCluster,
-			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{}},
-			namespaceFilter: &gcpqueryutil.SetFilterParseResult{Additives: []string{"#namespaced"}},
-			wantCount:       0,
+			kindFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
+			namespaceFilter: &gcpqueryutil.SetFilterParseResult{ValidationError: "invalid"},
 		},
+		// Issues a single ListAssets RPC at startTime and keeps only matching cluster and namespace pods.
 		{
-			name:                 "searches the cluster and its namespaces by exact parent resource name",
-			taskMode:             inspectioncore.TaskModeRun,
-			cluster:              completeCluster,
-			kindFilter:           &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
-			wantCount:            1,
-			wantSearchQueries:    []string{clusterParentQuery, defaultNamespaceParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Pod", "k8s.io/Namespace"}, {"k8s.io/Pod"}},
+			name:             "lists assets at startTime and filters by cluster and namespace",
+			taskMode:         inspectioncore.TaskModeRun,
+			cluster:          completeCluster,
+			kindFilter:       &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
+			namespaceFilter:  &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
+			wantNames:        []string{podAssetName, zonalPodAssetName},
+			wantRequestCount: 1,
+			wantAssetTypes:   []string{"k8s.io/Pod"},
 		},
+		// Returns empty without an error when CAI ListAssets fails.
 		{
-			name:                 "returns empty without an error when the CAI search fails",
-			taskMode:             inspectioncore.TaskModeRun,
-			cluster:              completeCluster,
-			kindFilter:           &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
-			namespaceFilter:      &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
-			searchErr:            errors.New("permission denied"),
-			wantCount:            0,
-			wantSearchQueries:    []string{clusterParentQuery},
-			wantSearchAssetTypes: [][]string{{"k8s.io/Pod", "k8s.io/Namespace"}},
+			name:             "returns empty without an error when ListAssets fails",
+			taskMode:         inspectioncore.TaskModeRun,
+			cluster:          completeCluster,
+			kindFilter:       &gcpqueryutil.SetFilterParseResult{Additives: []string{"pod"}},
+			namespaceFilter:  &gcpqueryutil.SetFilterParseResult{Additives: []string{"default"}},
+			listErr:          errors.New("permission denied"),
+			wantRequestCount: 1,
+			wantAssetTypes:   []string{"k8s.io/Pod"},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			mockServer := &mockAssetServer{
-				searchResultsByQuery: map[string][]*assetpb.ResourceSearchResult{
-					clusterParentQuery: {
-						{Name: defaultNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-						{Name: kubeSystemNamespaceAssetName, AssetType: "k8s.io/Namespace"},
-					},
-					defaultNamespaceParentQuery: {
-						{Name: podAssetName, AssetType: "k8s.io/Pod"},
-					},
+				listAssets: []*assetpb.Asset{
+					newPodAsset(t, podAssetName, updateTime),
+					newPodAsset(t, zonalPodAssetName, updateTime),
+					newPodAsset(t, siblingPodAssetName, updateTime),
+					newPodAsset(t, kubeSystemPodAssetName, updateTime),
 				},
-				searchErr:   tc.searchErr,
-				batchAssets: []*assetpb.TemporalAsset{newPodTemporalAsset(t, startTime, endTime)},
+				listErr: tc.listErr,
 			}
 			factory := setupMockServer(t, mockServer)
 
 			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
 			got, _, err := inspectiontest.Run(t, ctx, clusterResourceSuite.FetcherTask, tc.taskMode, map[string]any{},
 				tasktest.Given(gcpcommon.InputStartTimeTaskID.Ref(), startTime),
-				tasktest.Given(gcpcommon.InputEndTimeTaskID.Ref(), endTime),
 				tasktest.Given(gcpcommon.APIClientFactoryTaskID.Ref(), factory),
 				tasktest.Given(gcpcommon.APIClientCallOptionsInjectorTaskID.Ref(), googlecloud.NewCallOptionInjector()),
 				tasktest.Given(k8scommon.ClusterIdentityTaskID.Ref(), tc.cluster),
@@ -723,35 +472,28 @@ func TestClusterResourceSuite_FetcherTask(t *testing.T) {
 				t.Fatalf("FetcherTask unexpected error: %v", err)
 			}
 
-			if len(got) != tc.wantCount {
-				t.Errorf("len(got) = %d, want %d", len(got), tc.wantCount)
+			var gotNames []string
+			for _, s := range got {
+				gotNames = append(gotNames, s.TemporalAsset.GetAsset().GetName())
+			}
+			if diff := cmp.Diff(tc.wantNames, gotNames, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("snapshot names mismatch (-want +got):\n%s", diff)
 			}
 
-			var gotQueries []string
-			var gotAssetTypes [][]string
-			for _, searchRequest := range mockServer.recordedSearchRequests() {
-				gotQueries = append(gotQueries, searchRequest.Query)
-				gotAssetTypes = append(gotAssetTypes, searchRequest.AssetTypes)
-				if searchRequest.Scope != "projects/test-project" {
-					t.Errorf("search scope = %s, want projects/test-project", searchRequest.Scope)
+			reqs := mockServer.recordedListRequests()
+			if len(reqs) != tc.wantRequestCount {
+				t.Fatalf("ListAssets request count = %d, want %d", len(reqs), tc.wantRequestCount)
+			}
+			if len(reqs) > 0 {
+				if reqs[0].Parent != "projects/test-project" {
+					t.Errorf("Parent = %q, want projects/test-project", reqs[0].Parent)
 				}
-			}
-			if diff := cmp.Diff(tc.wantSearchQueries, gotQueries); diff != "" {
-				t.Errorf("search queries mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.wantSearchAssetTypes, gotAssetTypes); diff != "" {
-				t.Errorf("search asset types mismatch (-want +got):\n%s", diff)
-			}
-			if tc.wantCount == 0 {
-				return
-			}
-
-			gotBatchRequests := mockServer.recordedBatchRequests()
-			if len(gotBatchRequests) != 1 {
-				t.Fatalf("batch request count = %d, want 1", len(gotBatchRequests))
-			}
-			if diff := cmp.Diff([]string{podAssetName}, gotBatchRequests[0].AssetNames); diff != "" {
-				t.Errorf("batch asset names mismatch (-want +got):\n%s", diff)
+				if diff := cmp.Diff(tc.wantAssetTypes, reqs[0].AssetTypes); diff != "" {
+					t.Errorf("AssetTypes mismatch (-want +got):\n%s", diff)
+				}
+				if reqs[0].ReadTime == nil || !reqs[0].ReadTime.AsTime().Equal(startTime) {
+					t.Errorf("ReadTime = %v, want %v", reqs[0].ReadTime, startTime)
+				}
 			}
 		})
 	}
@@ -772,6 +514,7 @@ func TestResolveAssetTypes(t *testing.T) {
 		filter *gcpqueryutil.SetFilterParseResult
 		want   []string
 	}{
+		// Ignores unmapped custom kinds in subtract mode and returns all default asset types.
 		{
 			name: "subtract mode with unmapped kind returns all default types",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -780,6 +523,7 @@ func TestResolveAssetTypes(t *testing.T) {
 			},
 			want: allDefaults,
 		},
+		// Returns nil when the kind filter has a validation error.
 		{
 			name: "validation error returns nil",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -787,6 +531,7 @@ func TestResolveAssetTypes(t *testing.T) {
 			},
 			want: nil,
 		},
+		// Returns all default asset types when subtract mode has no exclusions.
 		{
 			name: "subtract mode with empty subtractives returns all default types",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -795,6 +540,7 @@ func TestResolveAssetTypes(t *testing.T) {
 			},
 			want: allDefaults,
 		},
+		// Excludes k8s.io/Pod in subtract mode.
 		{
 			name: "subtract mode with pod returns default types without pod",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -803,6 +549,7 @@ func TestResolveAssetTypes(t *testing.T) {
 			},
 			want: defaultWithoutPod,
 		},
+		// Returns sorted asset types matching the requested additive kinds.
 		{
 			name: "additive mode with pod and deployment returns mapped asset types",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -811,6 +558,7 @@ func TestResolveAssetTypes(t *testing.T) {
 			},
 			want: []string{"apps.k8s.io/Deployment", "k8s.io/Pod"},
 		},
+		// Returns nil when additive mode lists no kinds.
 		{
 			name: "additive mode with empty additives returns nil",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -838,6 +586,7 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 		namespace string
 		want      bool
 	}{
+		// Matches a namespace not listed in subtractives.
 		{
 			name: "subtract mode matches non-excluded namespace",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -847,6 +596,7 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 			namespace: "default",
 			want:      true,
 		},
+		// Excludes a namespace listed in subtractives.
 		{
 			name: "subtract mode excludes specified namespace",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -856,6 +606,7 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 			namespace: "kube-system",
 			want:      false,
 		},
+		// Excludes cluster-scoped resources when #cluster-scoped is subtracted.
 		{
 			name: "subtract mode excludes cluster-scoped when #cluster-scoped is subtracted",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -865,6 +616,7 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 			namespace: "",
 			want:      false,
 		},
+		// Keeps namespaced resources when only #cluster-scoped is subtracted.
 		{
 			name: "subtract mode includes namespaced when #cluster-scoped is subtracted",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -874,6 +626,7 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 			namespace: "default",
 			want:      true,
 		},
+		// Excludes namespaced resources when #namespaced is subtracted.
 		{
 			name: "subtract mode excludes namespaced when #namespaced is subtracted",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -883,6 +636,7 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 			namespace: "default",
 			want:      false,
 		},
+		// Keeps cluster-scoped resources when only #namespaced is subtracted.
 		{
 			name: "subtract mode includes cluster-scoped when #namespaced is subtracted",
 			filter: &gcpqueryutil.SetFilterParseResult{
@@ -892,56 +646,56 @@ func TestMatchesNamespaceFilter(t *testing.T) {
 			namespace: "",
 			want:      true,
 		},
+		// Matches cluster-scoped resources when #cluster-scoped is listed in additives.
 		{
 			name: "additive mode matches cluster-scoped when #cluster-scoped is specified",
 			filter: &gcpqueryutil.SetFilterParseResult{
-				SubtractMode: false,
-				Additives:    []string{"#cluster-scoped"},
+				Additives: []string{"#cluster-scoped"},
 			},
 			namespace: "",
 			want:      true,
 		},
+		// Rejects namespaced resources when only #cluster-scoped is listed in additives.
 		{
 			name: "additive mode does not match namespaced when #cluster-scoped is specified",
 			filter: &gcpqueryutil.SetFilterParseResult{
-				SubtractMode: false,
-				Additives:    []string{"#cluster-scoped"},
+				Additives: []string{"#cluster-scoped"},
 			},
 			namespace: "default",
 			want:      false,
 		},
+		// Matches any namespace when #namespaced is listed in additives.
 		{
 			name: "additive mode matches namespaced when #namespaced is specified",
 			filter: &gcpqueryutil.SetFilterParseResult{
-				SubtractMode: false,
-				Additives:    []string{"#namespaced"},
+				Additives: []string{"#namespaced"},
 			},
 			namespace: "default",
 			want:      true,
 		},
+		// Rejects cluster-scoped resources when only #namespaced is listed in additives.
 		{
 			name: "additive mode does not match cluster-scoped when #namespaced is specified",
 			filter: &gcpqueryutil.SetFilterParseResult{
-				SubtractMode: false,
-				Additives:    []string{"#namespaced"},
+				Additives: []string{"#namespaced"},
 			},
 			namespace: "",
 			want:      false,
 		},
+		// Matches a namespace explicitly listed in additives.
 		{
 			name: "additive mode matches specified namespace",
 			filter: &gcpqueryutil.SetFilterParseResult{
-				SubtractMode: false,
-				Additives:    []string{"default"},
+				Additives: []string{"default"},
 			},
 			namespace: "default",
 			want:      true,
 		},
+		// Rejects a namespace omitted from additives.
 		{
 			name: "additive mode does not match unspecified namespace",
 			filter: &gcpqueryutil.SetFilterParseResult{
-				SubtractMode: false,
-				Additives:    []string{"default"},
+				Additives: []string{"default"},
 			},
 			namespace: "kube-system",
 			want:      false,

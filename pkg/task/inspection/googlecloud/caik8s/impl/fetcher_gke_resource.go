@@ -17,84 +17,50 @@ package caik8s_impl
 import (
 	"context"
 	"fmt"
+	"strings"
 
-	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/progress"
+	assetpb "cloud.google.com/go/asset/apiv1/assetpb"
+
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/caik8s"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 )
 
-func bindGKEResourceSearchTargetResolver(b *coretask.Binder) gcpcommon.CAISearchTargetResolver {
+const gkeResourceProgressLabel = "Listing GKE cluster and nodepool resources in Cloud Asset Inventory"
+
+func bindGKEResourceListTargetResolver(b *coretask.Binder) gcpcommon.CAIListTargetResolver {
 	cluster := coretask.Use(b, k8scommon.ClusterIdentityTaskID.Ref())
-	return func(ctx context.Context) (string, gcpcommon.CAIAssetSearchTarget, bool, error) {
-		return resolveGKEResourceSearchTarget(cluster.Get(ctx))
+	return func(ctx context.Context) (gcpcommon.CAIAssetListTarget, bool, error) {
+		return resolveGKEResourceListTarget(cluster.Get(ctx))
 	}
 }
 
-func resolveGKEResourceSearchTarget(cluster k8scommon.GoogleCloudClusterIdentity) (string, gcpcommon.CAIAssetSearchTarget, bool, error) {
+func resolveGKEResourceListTarget(cluster k8scommon.GoogleCloudClusterIdentity) (gcpcommon.CAIAssetListTarget, bool, error) {
 	if !cluster.IsComplete() {
-		return "", gcpcommon.CAIAssetSearchTarget{}, true, nil
+		return gcpcommon.CAIAssetListTarget{}, true, nil
 	}
 
-	scope := fmt.Sprintf("projects/%s", cluster.ProjectID)
-	return cluster.ProjectID, gcpcommon.CAIAssetSearchTarget{
-		Scope: scope,
-		Discover: func(ctx context.Context, fetcher gcpcommon.CAIFetcher) ([]string, error) {
-			return discoverGKEResourceAssetNames(ctx, fetcher, cluster)
+	candidates := clusterAssetNameCandidates(cluster)
+	return gcpcommon.CAIAssetListTarget{
+		ProjectID:     cluster.ProjectID,
+		Parent:        fmt.Sprintf("projects/%s", cluster.ProjectID),
+		AssetTypes:    []string{caik8s.GKEClusterAssetType, caik8s.GKENodePoolAssetType},
+		ProgressLabel: gkeResourceProgressLabel,
+		Match: func(asset *assetpb.Asset) bool {
+			return matchesGKEResourceAsset(asset, candidates)
 		},
 	}, false, nil
 }
 
-// discoverGKEResourceAssetNames searches CAI for the cluster and its nodepools and returns their full resource names.
-func discoverGKEResourceAssetNames(
-	ctx context.Context,
-	fetcher gcpcommon.CAIFetcher,
-	cluster k8scommon.GoogleCloudClusterIdentity,
-) ([]string, error) {
-	scope := fmt.Sprintf("projects/%s", cluster.ProjectID)
-	progress.Report(ctx, 0, "[1/2] Searching GKE cluster in Cloud Asset Inventory... (0 resources scanned)")
-
-	candidates := clusterAssetNameCandidates(cluster)
-	clusterQuery := fmt.Sprintf("name=%q OR name=%q", candidates[0], candidates[1])
-	clusterSearchResults, err := fetcher.SearchResources(
-		ctx,
-		scope,
-		clusterQuery,
-		[]string{caik8s.GKEClusterAssetType},
-		func(scannedInQuery int) {
-			progress.Report(ctx, 0, fmt.Sprintf("[1/2] Searching GKE cluster in Cloud Asset Inventory... (%d resources scanned)", scannedInQuery))
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search GKE cluster from CAI: %w", err)
+// matchesGKEResourceAsset reports whether asset is one of the target cluster candidates or a node pool under it.
+func matchesGKEResourceAsset(asset *assetpb.Asset, clusterCandidates []string) bool {
+	name := asset.GetName()
+	for _, candidate := range clusterCandidates {
+		// Require exact equality or the "/nodePools/" delimiter so "cluster-a" never matches "cluster-a-2".
+		if name == candidate || strings.HasPrefix(name, candidate+"/nodePools/") {
+			return true
+		}
 	}
-	if len(clusterSearchResults) == 0 {
-		return []string{}, nil
-	}
-
-	clusterAssetName := clusterSearchResults[0].Name
-	progress.Report(ctx, 0.5, fmt.Sprintf("[2/2] Searching GKE nodepools in Cloud Asset Inventory... (%d resources scanned)", len(clusterSearchResults)))
-
-	nodePoolQuery := fmt.Sprintf("parentFullResourceName=%q", clusterAssetName)
-	nodePoolSearchResults, err := fetcher.SearchResources(
-		ctx,
-		scope,
-		nodePoolQuery,
-		[]string{caik8s.GKENodePoolAssetType},
-		func(scannedInQuery int) {
-			progress.Report(ctx, 0.5, fmt.Sprintf("[2/2] Searching GKE nodepools in Cloud Asset Inventory... (%d resources scanned)", len(clusterSearchResults)+scannedInQuery))
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search GKE nodepools from CAI: %w", err)
-	}
-	progress.Report(ctx, 1.0, fmt.Sprintf("[2/2] Searching GKE nodepools in Cloud Asset Inventory... (%d resources scanned)", len(clusterSearchResults)+len(nodePoolSearchResults)))
-
-	assetNames := make([]string, 0, 1+len(nodePoolSearchResults))
-	assetNames = append(assetNames, clusterAssetName)
-	for _, res := range nodePoolSearchResults {
-		assetNames = append(assetNames, res.Name)
-	}
-	return assetNames, nil
+	return false
 }

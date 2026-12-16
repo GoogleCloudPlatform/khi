@@ -219,9 +219,9 @@ func newTestCAITaskSuiteConfig(targetTimeline *khifilev6.TimelinePath) CAITaskSu
 	taskIDs := NewCAITaskIDSet("cloud.google.com/cai/test/")
 	return CAITaskSuiteConfig[string]{
 		TaskIDs: taskIDs,
-		BindSearchTargetResolver: func(_ *coretask.Binder) CAISearchTargetResolver {
-			return func(_ context.Context) (string, CAIAssetSearchTarget, bool, error) {
-				return "", CAIAssetSearchTarget{}, true, nil
+		BindListTargetResolver: func(_ *coretask.Binder) CAIListTargetResolver {
+			return func(_ context.Context) (CAIAssetListTarget, bool, error) {
+				return CAIAssetListTarget{}, true, nil
 			}
 		},
 		ExtractIdentity: func(reader *structured.NodeReader) (string, bool) {
@@ -254,67 +254,72 @@ func newTestCAITaskSuiteConfig(targetTimeline *khifilev6.TimelinePath) CAITaskSu
 }
 
 func TestCAITaskSuite_FetcherTask(t *testing.T) {
+	startTime := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+
 	testCases := []struct {
-		name          string
-		mode          inspectioncore.InspectionTaskModeType
-		skip          bool
-		targetErr     error
-		discoverErr   error
-		mockServer    *mockCAIAssetServer
-		wantSnapshots int
-		wantErr       bool
+		name             string
+		mode             inspectioncore.InspectionTaskModeType
+		skip             bool
+		assetTypes       []string
+		targetErr        error
+		mockServer       *mockCAIAssetServer
+		wantSnapshots    int
+		wantRequestCount int
+		wantErr          bool
 	}{
+		// Returns an empty slice without calling CAI in DryRun mode.
 		{
-			name:          "DryRun mode returns empty slice immediately",
-			mode:          inspectioncore.TaskModeDryRun,
-			skip:          false,
-			wantSnapshots: 0,
-			wantErr:       false,
+			name:       "DryRun mode returns empty slice immediately",
+			mode:       inspectioncore.TaskModeDryRun,
+			assetTypes: []string{"compute.googleapis.com/Instance"},
+			mockServer: &mockCAIAssetServer{},
 		},
+		// Returns an empty slice without calling CAI when the resolver sets skip=true.
 		{
-			name:          "Run mode with skip=true returns empty slice immediately",
-			mode:          inspectioncore.TaskModeRun,
-			skip:          true,
-			wantSnapshots: 0,
-			wantErr:       false,
+			name:       "Run mode with skip=true returns empty slice immediately",
+			mode:       inspectioncore.TaskModeRun,
+			skip:       true,
+			assetTypes: []string{"compute.googleapis.com/Instance"},
+			mockServer: &mockCAIAssetServer{},
 		},
+		// Returns an empty slice without calling CAI when the resolved target has empty AssetTypes.
 		{
-			name:          "Run mode propagates ResolveSearchTarget error",
-			mode:          inspectioncore.TaskModeRun,
-			targetErr:     errors.New("resolve target error"),
-			wantSnapshots: 0,
-			wantErr:       true,
+			name:       "Run mode with empty AssetTypes skips CAI call",
+			mode:       inspectioncore.TaskModeRun,
+			assetTypes: nil,
+			mockServer: &mockCAIAssetServer{},
 		},
+		// Propagates errors returned by the list target resolver.
 		{
-			name:          "Run mode suppresses Discover error and returns empty slice",
-			mode:          inspectioncore.TaskModeRun,
-			discoverErr:   errors.New("discover error"),
-			wantSnapshots: 0,
-			wantErr:       false,
+			name:      "Run mode propagates resolver error",
+			mode:      inspectioncore.TaskModeRun,
+			targetErr: errors.New("resolve target error"),
+			wantErr:   true,
 		},
+		// Streams assets at startTime with RESOURCE content type and keeps only assets accepted by Match.
 		{
-			name: "Run mode fetches snapshots using configured mock server",
-			mode: inspectioncore.TaskModeRun,
+			name:       "Run mode lists snapshots at startTime and applies Match",
+			mode:       inspectioncore.TaskModeRun,
+			assetTypes: []string{"compute.googleapis.com/Instance"},
 			mockServer: &mockCAIAssetServer{
-				batchAssets: []*assetpb.TemporalAsset{
-					{
-						Asset: &assetpb.Asset{
-							Name: "//compute.googleapis.com/projects/p1/zones/z/instances/i-1",
-						},
-					},
+				listAssets: []*assetpb.Asset{
+					{Name: "//compute.googleapis.com/projects/p1/zones/z/instances/keep"},
+					{Name: "//compute.googleapis.com/projects/p1/zones/z/instances/drop"},
 				},
 			},
-			wantSnapshots: 1,
-			wantErr:       false,
+			wantSnapshots:    1,
+			wantRequestCount: 1,
 		},
+		// Suppresses CAI ListAssets failures and returns an empty slice so inspection continues with audit logs.
 		{
-			name: "Run mode suppresses fetch failure error and returns empty slice",
-			mode: inspectioncore.TaskModeRun,
+			name:       "Run mode suppresses fetch failure error and returns empty slice",
+			mode:       inspectioncore.TaskModeRun,
+			assetTypes: []string{"compute.googleapis.com/Instance"},
 			mockServer: &mockCAIAssetServer{
-				batchErr: errors.New("simulated fetch failure"),
+				listErr: errors.New("simulated fetch failure"),
 			},
-			wantSnapshots: 0,
-			wantErr:       false,
+			wantSnapshots:    0,
+			wantRequestCount: 1,
 		},
 	}
 
@@ -325,18 +330,18 @@ func TestCAITaskSuite_FetcherTask(t *testing.T) {
 				factory = setupMockCAIServer(t, tc.mockServer)
 			}
 			cfg := newTestCAITaskSuiteConfig(&khifilev6.TimelinePath{ID: 1})
-			cfg.BindSearchTargetResolver = func(_ *coretask.Binder) CAISearchTargetResolver {
-				return func(_ context.Context) (string, CAIAssetSearchTarget, bool, error) {
+			cfg.BindListTargetResolver = func(_ *coretask.Binder) CAIListTargetResolver {
+				return func(_ context.Context) (CAIAssetListTarget, bool, error) {
 					if tc.targetErr != nil {
-						return "", CAIAssetSearchTarget{}, false, tc.targetErr
+						return CAIAssetListTarget{}, false, tc.targetErr
 					}
-					return "p1", CAIAssetSearchTarget{
-						Scope: "projects/p1",
-						Discover: func(_ context.Context, _ CAIFetcher) ([]string, error) {
-							if tc.discoverErr != nil {
-								return nil, tc.discoverErr
-							}
-							return []string{"//compute.googleapis.com/projects/p1/zones/z/instances/i-1"}, nil
+					return CAIAssetListTarget{
+						ProjectID:     "p1",
+						Parent:        "projects/p1",
+						AssetTypes:    tc.assetTypes,
+						ProgressLabel: "Listing test assets",
+						Match: func(asset *assetpb.Asset) bool {
+							return asset.GetName() == "//compute.googleapis.com/projects/p1/zones/z/instances/keep"
 						},
 					}, tc.skip, nil
 				}
@@ -347,14 +352,27 @@ func TestCAITaskSuite_FetcherTask(t *testing.T) {
 			snapshots, _, err := inspectiontest.Run(t, ctx, suite.FetcherTask, tc.mode, map[string]any{},
 				tasktest.Given(APIClientFactoryTaskID.Ref(), factory),
 				tasktest.Given(APIClientCallOptionsInjectorTaskID.Ref(), googlecloud.NewCallOptionInjector()),
-				tasktest.Given(InputStartTimeTaskID.Ref(), time.Now()),
-				tasktest.Given(InputEndTimeTaskID.Ref(), time.Now()),
+				tasktest.Given(InputStartTimeTaskID.Ref(), startTime),
 			)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("FetcherTask error = %v, wantErr %v", err, tc.wantErr)
 			}
 			if !tc.wantErr && len(snapshots) != tc.wantSnapshots {
 				t.Errorf("len(snapshots) = %d, want %d", len(snapshots), tc.wantSnapshots)
+			}
+			if tc.mockServer != nil {
+				reqs := tc.mockServer.recordedListRequests()
+				if len(reqs) != tc.wantRequestCount {
+					t.Fatalf("ListAssets request count = %d, want %d", len(reqs), tc.wantRequestCount)
+				}
+				if len(reqs) > 0 {
+					if reqs[0].ContentType != assetpb.ContentType_RESOURCE {
+						t.Errorf("ContentType = %v, want RESOURCE", reqs[0].ContentType)
+					}
+					if reqs[0].ReadTime == nil || !reqs[0].ReadTime.AsTime().Equal(startTime) {
+						t.Errorf("ReadTime = %v, want %v", reqs[0].ReadTime, startTime)
+					}
+				}
 			}
 		})
 	}
