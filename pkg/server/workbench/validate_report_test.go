@@ -334,7 +334,7 @@ func TestWorkbenchManager_ValidateReport(t *testing.T) {
 		// Combines hot loaded alpha and cold unloaded beta without opening beta as a workbench or evicting alpha.
 		{
 			name:          "hot loaded and cold unloaded inspections ground cross-inspection spans without eviction",
-			report:        "Pods `pod-alpha` (`alpha111`), `pod-beta` (`beta222`), and composite `ns-alpha/pod-beta`.",
+			report:        "Pods `pod-alpha` (`alpha111`), `pod-beta` (`beta222`), and pairs `ns-alpha/pod-alpha`, `ns-beta/pod-beta`.",
 			inspectionIDs: []string{"insp-alpha", "insp-beta"},
 			wantBetaReads: 1,
 			wantFindings:  nil,
@@ -915,20 +915,24 @@ func TestWorkbenchManager_ValidateReport_BoundedColdSampling(t *testing.T) {
 			},
 			wantFindings: nil,
 		},
-		// Preserves TrigramIndex during an unconstrained glob full scan so absent 3+ rune tokens are not re-scanned.
+		// Rejects an unconstrained glob without reading the cold archive when its verbatim form is absent from the trigram index.
 		{
-			name:      "unconstrained glob performs single full pass with TrigramIndex preserved",
-			report:    "Glob `hi*od` and absent `hallucinated-pod-xyz`.",
-			wantReads: 1,
-			wantPasses: []observedPass{
-				{LogCount: 520, HasTrigram: true},
-			},
+			name:       "unconstrained glob skips cold archive when absent verbatim",
+			report:     "Glob `hi*od` and absent `hallucinated-pod-xyz`.",
+			wantReads:  0,
+			wantPasses: nil,
 			wantFindings: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "hallucinated-pod-xyz",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "hi*od",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
@@ -963,6 +967,45 @@ func TestWorkbenchManager_ValidateReport_BoundedColdSampling(t *testing.T) {
 			}
 		})
 	}
+
+	// Performs a single full pass with TrigramIndex preserved when a custom rule requests a full scan.
+	t.Run("custom rule requesting full scan loads all logs once with TrigramIndex preserved", func(t *testing.T) {
+		store.reads.Store(0)
+		var gotPasses []observedPass
+		stubFinding := ValidationFinding{
+			RuleID:  "full-scan-stub",
+			Line:    1,
+			Target:  "stub",
+			Message: "stub finding",
+		}
+		spyRule := &observingValidationRule{
+			inner: &stubValidationRule{
+				id:       "full-scan-stub",
+				findings: []ValidationFinding{stubFinding},
+			},
+			onInspect: func(src *LogSource) {
+				gotPasses = append(gotPasses, observedPass{
+					LogCount:   len(src.Logs),
+					HasTrigram: src.TrigramIndex != nil,
+				})
+			},
+		}
+
+		res, err := mgr.ValidateReport(context.Background(), []string{"insp-cold-sample"}, "Stub report.", spyRule)
+		if err != nil {
+			t.Fatalf("ValidateReport() unexpected error = %v", err)
+		}
+		if gotReads := store.reads.Load(); gotReads != 1 {
+			t.Errorf("store reads = %d, want 1", gotReads)
+		}
+		wantPasses := []observedPass{{LogCount: 520, HasTrigram: true}}
+		if diff := cmp.Diff(wantPasses, gotPasses); diff != "" {
+			t.Errorf("observed cold passes mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]ValidationFinding{stubFinding}, res.Findings); diff != "" {
+			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+		}
+	})
 }
 
 // TestWorkbenchManager_ValidateReport_DiskTrigramReuse verifies that cold validation loads persisted .trigram files from disk without building new indexes and handles a nil indexManager gracefully.

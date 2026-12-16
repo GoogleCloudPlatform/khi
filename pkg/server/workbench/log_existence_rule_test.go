@@ -112,55 +112,67 @@ func TestLogExistenceRule(t *testing.T) {
 			}, "\n"),
 			want: nil,
 		},
-		// Passes when wildcard globs actually match log summary or YAML body tokens, skips <3-rune standalone spans, and rejects unmatched/reversed/invalid 3+ rune globs.
+		// Passes when trigram-constrained wildcard globs match log text, skips <3-rune standalone spans, and flags unconstrained/unmatched/invalid globs.
 		{
 			name: "verifies wildcard globs against inspection logs",
 			report: strings.Join([]string{
-				"1. Grounded globs `frontend-pod-*`, `frontend-*-7f8b9c`, `*-pool-1`, `node-**`, `Az*z`, `abc123*`, `app.kubernetes.io/*`, `2026-10-01T10:15:*`, `ok*`, and skipped short `*`, `a*` matched logs.",
-				"2. Ungrounded globs `hallucinated-pod-*`, `7f8b9c*frontend`, `Container *OOMKilled`, `frontend-pod-*-ghost`, short-literal `***`, `a**`, and invalid `foo*(bar)`.",
+				"1. Grounded globs `frontend-pod-*`, `frontend-*-7f8b9c`, `*-pool-1`, `node-**`, `abc123*`, `app.kubernetes.io/*`, `2026-10-01T10:15:*`, and skipped short `*`, `a*` matched logs.",
+				"2. Ungrounded or unconstrained globs `hallucinated-pod-*`, `7f8b9c*frontend`, `Container *OOMKilled`, `frontend-pod-*-ghost`, `Az*z`, `ok*`, `***`, `a**`, and invalid `foo*(bar)`.",
 			}, "\n"),
 			want: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "***",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "7f8b9c*frontend",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "Az*z",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "Container *OOMKilled",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "a**",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "foo*(bar)",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "frontend-pod-*-ghost",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "hallucinated-pod-*",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "ok*",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
@@ -183,19 +195,19 @@ func TestLogExistenceRule(t *testing.T) {
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "fake-svc.default.svc.cluster.local",
-					Message: "Not found in inspection logs (unmatched components: `fake-svc`, `default`, `svc`, `cluster`, `local`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "metadata.nginx",
-					Message: "Not found in inspection logs (unmatched component: `nginx`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "spec.containers[0].hallucinatedField",
-					Message: "Not found in inspection logs (unmatched component: `hallucinatedField`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
@@ -277,25 +289,25 @@ func TestLogExistenceRule(t *testing.T) {
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "http://127.0.0.1:8080/api/v1/mcp-assets/abc.png",
-					Message: "Not found in inspection logs (unmatched components: `http:`, `127.0.0.1:8080`, `api`, `v1`, `mcp-assets`, `abc.png`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "insp-validate",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "scn_abc123",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "timelineId=42",
-					Message: "Not found in inspection logs (unmatched components: `timelineId`, `42`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
@@ -330,53 +342,65 @@ func TestLogExistenceRule(t *testing.T) {
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "default/ghost-pod-999",
-					Message: "Not found in inspection logs (unmatched component: `ghost-pod-999`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    3,
 					Target:  "ghost-ns/ghost-pod",
-					Message: "Not found in inspection logs (unmatched components: `ghost-ns`, `ghost-pod`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    4,
 					Target:  "app=ghost-app",
-					Message: "Not found in inspection logs (unmatched component: `ghost-app`).",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
-		// Verifies anchored composite spans with 2-rune parts in summary and body, rejecting fabricated anchors, missing short parts, and unanchored all-short composites.
+		// Verifies regex-rewritten notations containing short segments within the same log text, while flagging cross-field summary/body splits, case mismatches, missing segments, and unconstrained pairs.
 		{
-			name: "verifies anchored composite spans with short parts",
+			name: "verifies rewritten patterns with short segments",
 			report: strings.Join([]string{
-				"1. Grounded anchored composites `default/ok`, `node-pool-1/ok`, `frontend-pod-7f8b9c/id`, `default/frontend-pod-7f8b9c/ok`, and dotted `metadata.id`.",
-				"2. Missing short part `default/zz`, fabricated anchor `ghost-ns/ok`, case-mismatched anchor `Default/ok`, and unanchored short composite `v1/v2`.",
+				"1. Grounded notations `default/ok`, `ok/default`, `frontend-pod-7f8b9c/id`, `default/frontend-pod-7f8b9c/ok`, `Az09z=ok`, `app.kubernetes.io/name=store-web`, and `metadata.id`.",
+				"2. Missing or split `default/zz`, `ghost-ns/ok`, `Default/ok`, `node-pool-1/ok`, `v1/v2`, and `id=9`.",
 			}, "\n"),
 			want: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "Default/ok",
-					Message: "Not found in inspection logs (unmatched components: `Default`, `ok`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "default/zz",
-					Message: "Not found in inspection logs (unmatched component: `zz`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "ghost-ns/ok",
-					Message: "Not found in inspection logs (unmatched components: `ghost-ns`, `ok`).",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "id=9",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    2,
+					Target:  "node-pool-1/ok",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "v1/v2",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
@@ -486,7 +510,7 @@ spec:
 	return wb
 }
 
-// TestLogExistenceRule_MultiWorkbench verifies union-of-logs grounding for verbatim tokens, globs, and composite spans across multiple workbenches with and without trigram indexes.
+// TestLogExistenceRule_MultiWorkbench verifies union-of-logs grounding for verbatim tokens and same-text rewritten spans across multiple workbenches with and without trigram indexes.
 func TestLogExistenceRule_MultiWorkbench(t *testing.T) {
 	testCases := []struct {
 		name           string
@@ -494,16 +518,42 @@ func TestLogExistenceRule_MultiWorkbench(t *testing.T) {
 		wantFindings   []ValidationFinding
 		wantUnresolved bool
 	}{
-		// Grounds disjoint verbatim tokens, summary and body wildcard globs, and composite spans split across both workbenches.
+		// Grounds disjoint verbatim tokens, wildcard globs, and same-log rewritten spans across inspections.
 		{
-			name: "grounds disjoint tokens globs and cross-workbench composites",
+			name: "grounds disjoint tokens globs and same-log rewritten spans",
 			report: strings.Join([]string{
 				"1. Pods `frontend-pod-7f8b9c` (`abc123valid`) and `worker-pod-2` (`second999valid`).",
 				"2. Globs `frontend-pod-*`, `worker-pod-*`, and body glob `second999*` match across inspections.",
-				"3. Cross-inspection composites `default/worker-pod-2`, `app=staging`, and `status.image` pass.",
+				"3. Same-log rewritten spans `default/frontend-pod-7f8b9c`, `staging/worker-pod-2`, `env=staging`, and `spec.containers[0].image` pass.",
 			}, "\n"),
 			wantFindings:   nil,
 			wantUnresolved: false,
+		},
+		// Flags rewritten notations whose operands only exist in separate logs or separate inspections.
+		{
+			name:   "flags rewritten spans split across different inspections",
+			report: "Split spans `default/worker-pod-2`, `app=staging`, and `status.image` fail.",
+			wantFindings: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "app=staging",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "default/worker-pod-2",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "status.image",
+					Message: notFoundFindingMessage,
+				},
+			},
+			wantUnresolved: true,
 		},
 		// Skips standalone spans shorter than 3 runes without full scans while strictly flagging absent 3+ rune spans.
 		{
@@ -514,31 +564,38 @@ func TestLogExistenceRule_MultiWorkbench(t *testing.T) {
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "qzx",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 			},
 			wantUnresolved: true,
 		},
-		// Grounds an unconstrained wildcard glob (no 3-rune literal run) via streaming fallback.
+		// Rejects an unconstrained wildcard glob (no 3-rune literal run) as a verbatim-only span without triggering a full scan.
 		{
-			name:           "grounds unconstrained wildcard glob via streaming fallback",
-			report:         "Worker glob `wo*er`.",
-			wantFindings:   nil,
-			wantUnresolved: false,
+			name:   "flags unconstrained wildcard glob when absent verbatim",
+			report: "Worker glob `wo*er`.",
+			wantFindings: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "wo*er",
+					Message: notFoundFindingMessage,
+				},
+			},
+			wantUnresolved: true,
 		},
-		// Grounds an anchored composite span whose 2-rune part appears in a log matched by its >=3-rune anchor in the second workbench.
+		// Grounds a slash-pair span whose 2-rune segment appears in the same YAML body as its 3+ rune segment in the second workbench.
 		{
-			name:           "grounds anchored composite with short part via anchor match",
+			name:           "grounds slash-pair with short segment in second workbench",
 			report:         "Composite `staging/v2`.",
 			wantFindings:   nil,
 			wantUnresolved: false,
 		},
-		// Flags only tokens and composite components absent from all workbenches, preserving every line occurrence.
+		// Flags only tokens and rewritten spans absent from all workbenches, preserving every line occurrence.
 		{
-			name: "flags tokens and composite components absent from all workbenches",
+			name: "flags tokens and rewritten spans absent from all workbenches",
 			report: strings.Join([]string{
-				"1. Missing token `ghost-token-xyz` and partial composite `default/ghost-pod`.",
-				"2. Reverse partial composite `ghost-ns/worker-pod-2` and field path `spec.containers[0].ghostField`.",
+				"1. Missing token `ghost-token-xyz` and partial pair `default/ghost-pod`.",
+				"2. Reverse partial pair `ghost-ns/worker-pod-2` and field path `spec.containers[0].ghostField`.",
 				"3. Repeated missing token `ghost-token-xyz`.",
 			}, "\n"),
 			wantFindings: []ValidationFinding{
@@ -546,31 +603,31 @@ func TestLogExistenceRule_MultiWorkbench(t *testing.T) {
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "default/ghost-pod",
-					Message: "Not found in inspection logs (unmatched component: `ghost-pod`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "ghost-token-xyz",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "ghost-ns/worker-pod-2",
-					Message: "Not found in inspection logs (unmatched component: `ghost-ns`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    2,
 					Target:  "spec.containers[0].ghostField",
-					Message: "Not found in inspection logs (unmatched component: `ghostField`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    3,
 					Target:  "ghost-token-xyz",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 			},
 			wantUnresolved: true,
@@ -623,7 +680,7 @@ func TestLogExistenceRule_MultiWorkbench(t *testing.T) {
 	}
 }
 
-// TestLogExistenceRule_CandidateLogs verifies that CandidateLogs prunes absent tokens, narrows matching log IDs, and requests full scan for short unconstrained terms.
+// TestLogExistenceRule_CandidateLogs verifies that CandidateLogs prunes absent tokens, narrows matching log IDs, and avoids full scans for short or unconstrained patterns.
 func TestLogExistenceRule_CandidateLogs(t *testing.T) {
 	wb := setupValidateReportTestWorkbench(t)
 	trigram := wb.searchIndex.TrigramIndex
@@ -712,20 +769,29 @@ func TestLogExistenceRule_CandidateLogs(t *testing.T) {
 				NeedsFullScan: false,
 			},
 		},
-		// Requests a full scan for a wildcard glob without any 3-rune literal run.
+		// Treats a wildcard glob without any 3-rune literal run as a verbatim span without requesting a full scan.
 		{
-			name:   "unconstrained wildcard glob requests full scan",
+			name:   "unconstrained wildcard glob does not request full scan",
 			report: "Worker `wo*er`.",
 			want: candidateExpectation{
 				CandidateIDs:  nil,
-				NeedsFullScan: true,
+				NeedsFullScan: false,
 			},
 		},
-		// Narrows a partially grounded composite span to candidate log IDs matching the remaining unresolved part.
+		// Prunes a slash-pair whose first operand is absent from the trigram index without returning candidates for the second operand alone.
 		{
-			name:           "composite with matching unresolved part returns candidate log ID",
+			name:           "slash-pair with absent operand prunes candidates",
 			report:         "Pod `staging/frontend-pod-7f8b9c`.",
 			preInspectSrc2: true,
+			want: candidateExpectation{
+				CandidateIDs:  nil,
+				NeedsFullScan: false,
+			},
+		},
+		// Narrows a slash-pair whose operands both match in wb1 to the intersecting candidate log ID.
+		{
+			name:   "slash-pair with both operands present returns candidate log ID",
+			report: "Pod `default/frontend-pod-7f8b9c`.",
 			want: candidateExpectation{
 				CandidateIDs:  []uint32{1},
 				NeedsFullScan: false,
@@ -781,10 +847,10 @@ func TestLogExistenceRule_CandidateLogs(t *testing.T) {
 				NeedsFullScan: false,
 			},
 		},
-		// Deduplicates shared anchor patterns across multiple composite spans.
+		// Deduplicates identical derived regex patterns produced by distinct spans such as different array indices.
 		{
-			name:   "deduplicates shared composite anchor patterns across spans",
-			report: "Pods `default/v1` and `default/frontend-pod-7f8b9c`.",
+			name:   "deduplicates identical derived patterns across spans",
+			report: "Paths `spec.containers[0].name` and `spec.containers[1].name`.",
 			want: candidateExpectation{
 				CandidateIDs:  []uint32{1},
 				NeedsFullScan: false,
@@ -834,8 +900,8 @@ func TestLogExistenceRule_CandidateLogs(t *testing.T) {
 	})
 }
 
-// TestLogExistenceRule_LocalizedStreamingFallback verifies that streaming fallback in inspectWithTrigram evaluates only unconstrained candidates and never re-scans trigram-proven absent terms.
-func TestLogExistenceRule_LocalizedStreamingFallback(t *testing.T) {
+// TestLogExistenceRule_NoStreamingFallback verifies that inspectWithTrigram never falls back to scanning unindexed logs for unconstrained globs, short pairs, or absent tokens.
+func TestLogExistenceRule_NoStreamingFallback(t *testing.T) {
 	wb := NewWorkbench("wb-localized", "insp-localized")
 	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
 
@@ -849,7 +915,9 @@ func TestLogExistenceRule_LocalizedStreamingFallback(t *testing.T) {
 		{
 			ID:              2,
 			SummaryStringID: pool.InternString("unindexed-summary-token").ID(),
-			BodyStructID:    internTestYAML(t, pool, "detail: unindexed-body-token\n"),
+			BodyStructID: internTestYAML(t, pool, `detail: unindexed-body-token
+ab: cd
+`),
 		},
 	}
 	ingestTestPool(wb, pool)
@@ -867,60 +935,24 @@ func TestLogExistenceRule_LocalizedStreamingFallback(t *testing.T) {
 		TrigramIndex: trigramIdx,
 	}
 
-	testCases := []struct {
-		name   string
-		report string
-		want   []ValidationFinding
-	}{
-		// Stops streaming immediately after the unconstrained glob matches log 1 without scanning log 2 for the trigram-absent token.
-		{
-			name:   "unconstrained glob resolves on log 1 without re-scanning trigram-absent summary token",
-			report: "Glob `wo*er` and absent `unindexed-summary-token`.",
-			want: []ValidationFinding{
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    1,
-					Target:  "unindexed-summary-token",
-					Message: "Not found in inspection logs.",
-				},
-			},
-		},
-		// Excludes trigram-proven absent body tokens even when an unmatched unconstrained glob scans all summaries and bodies.
-		{
-			name:   "unmatched unconstrained glob scans bodies without grounding trigram-absent body token",
-			report: "Missing glob `zz*qq` and absent `unindexed-body-token`.",
-			want: []ValidationFinding{
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    1,
-					Target:  "unindexed-body-token",
-					Message: "Not found in inspection logs.",
-				},
-				{
-					RuleID:  RuleIDLogExistence,
-					Line:    1,
-					Target:  "zz*qq",
-					Message: "Not found in inspection logs.",
-				},
-			},
-		},
+	report := "Glob `wo*er`, pair `ab=cd`, slash `v1/v2`, and absent `unindexed-summary-token`, `unindexed-body-token`."
+	validator := NewReportValidator(report)
+	if err := validator.InspectLogSource(context.Background(), src); err != nil {
+		t.Fatalf("InspectLogSource() unexpected error = %v", err)
 	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			validator := NewReportValidator(tc.report)
-			if err := validator.InspectLogSource(context.Background(), src); err != nil {
-				t.Fatalf("InspectLogSource() unexpected error = %v", err)
-			}
-			res := validator.Finalize([]string{src.InspectionID})
-			if diff := cmp.Diff(tc.want, res.Findings); diff != "" {
-				t.Errorf("Findings mismatch (-want +got):\n%s", diff)
-			}
-		})
+	want := []ValidationFinding{
+		{RuleID: RuleIDLogExistence, Line: 1, Target: "ab=cd", Message: notFoundFindingMessage},
+		{RuleID: RuleIDLogExistence, Line: 1, Target: "unindexed-body-token", Message: notFoundFindingMessage},
+		{RuleID: RuleIDLogExistence, Line: 1, Target: "unindexed-summary-token", Message: notFoundFindingMessage},
+		{RuleID: RuleIDLogExistence, Line: 1, Target: "v1/v2", Message: notFoundFindingMessage},
+		{RuleID: RuleIDLogExistence, Line: 1, Target: "wo*er", Message: notFoundFindingMessage},
+	}
+	if diff := cmp.Diff(want, validator.Finalize([]string{src.InspectionID}).Findings); diff != "" {
+		t.Errorf("Findings mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// TestLogExistenceRule_ParallelStreamingBodies verifies race-free parallel body serialization, anchored short-part matching, and early exit without a trigram index.
+// TestLogExistenceRule_ParallelStreamingBodies verifies race-free parallel body serialization, rewritten-pattern matching, and early exit without a trigram index.
 func TestLogExistenceRule_ParallelStreamingBodies(t *testing.T) {
 	wb := NewWorkbench("wb-parallel", "insp-parallel")
 	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
@@ -967,34 +999,40 @@ globTarget: alpha99omega
 		report string
 		want   []ValidationFinding
 	}{
-		// Grounds verbatim tokens, globs, body-anchored composites, and summary-anchored body-short composites across parallel workers with early exit.
+		// Grounds verbatim tokens, globs, key-value pairs, and forward/reversed slash pairs across parallel workers with early exit.
 		{
 			name:   "grounds multi-worker body matches and exits early",
-			report: "Tokens `worker-005`, `tail-token-99`, glob `alpha*omega`, body composite `parallel-ns/v9`, and summary-anchored `summary-anchor-only/v7`.",
+			report: "Tokens `worker-005`, `tail-token-99`, glob `alpha*omega`, slash pairs `parallel-ns/v9`, `v9/parallel-ns`, and key-value `seq=100`.",
 			want:   nil,
 		},
-		// Scans all parallel chunks without data races and flags only ungrounded tokens and unanchored short composite parts.
+		// Scans all parallel chunks without data races and flags missing tokens, missing short segments, fabricated pairs, and summary/body splits.
 		{
-			name:   "flags missing tokens and unanchored short composite parts across all workers",
-			report: "Found `worker-010`, missing `ghost-parallel-token`, missing short `parallel-ns/zz`, and fabricated anchor `ghost-anchor/v9`.",
+			name:   "flags missing tokens and unmatched rewritten spans across all workers",
+			report: "Found `worker-010`, missing `ghost-parallel-token`, missing short `parallel-ns/zz`, fabricated `ghost-anchor/v9`, and split `summary-anchor-only/v7`.",
 			want: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "ghost-anchor/v9",
-					Message: "Not found in inspection logs (unmatched components: `ghost-anchor`, `v9`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "ghost-parallel-token",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "parallel-ns/zz",
-					Message: "Not found in inspection logs (unmatched component: `zz`).",
+					Message: notFoundFindingMessage,
+				},
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "summary-anchor-only/v7",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
@@ -1014,7 +1052,7 @@ globTarget: alpha99omega
 	}
 }
 
-// TestLogExistenceRule_AnchoredShortEdgeCases verifies multi-log anchor+short grounding, summary-only logs, body-only logs, duplicate/invalid struct IDs, and canceled context propagation.
+// TestLogExistenceRule_AnchoredShortEdgeCases verifies same-text slash-pair grounding, summary-only logs, body-only logs, duplicate/invalid struct IDs, and canceled context propagation.
 func TestLogExistenceRule_AnchoredShortEdgeCases(t *testing.T) {
 	wb := NewWorkbench("wb-edge", "insp-edge")
 	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
@@ -1084,41 +1122,48 @@ ver: v8
 		report string
 		want   []ValidationFinding
 	}{
-		// Grounds multi-short anchored composites across zero-ID slot 1, false-positive log 2, body-only log 3, and summary-only log 4, and grounds two-log anchor+short sequences in both summaries and bodies.
+		// Grounds same-text slash pairs across zero-ID slot 1, false-positive log 2, body-only log 3, and summary-only log 4, while rejecting a 3-part path split across logs.
 		{
-			name:   "grounds multi-log and multi-short anchored composites across summary and body",
-			report: "Checks `CaseAnchor/ok/v6`, `sum-anchor/v5`, and `body-anchor/v8`.",
-			want:   nil,
+			name:   "grounds same-log slash pairs across summary and body logs",
+			report: "Checks `CaseAnchor/ok`, `CaseAnchor/v6`, `sum-anchor/v5`, `body-anchor/v8`, and split `CaseAnchor/ok/v6`.",
+			want: []ValidationFinding{
+				{
+					RuleID:  RuleIDLogExistence,
+					Line:    1,
+					Target:  "CaseAnchor/ok/v6",
+					Message: notFoundFindingMessage,
+				},
+			},
 		},
-		// Rejects an unanchored short part present in summaries without its anchor and ignores body structs attached to zero-ID gap slots.
+		// Rejects an unanchored short segment present in summaries without its paired term and ignores body structs attached to zero-ID gap slots.
 		{
-			name:   "rejects unanchored short part in summary and skips zero-ID body slot",
+			name:   "rejects unpaired short segment in summary and skips zero-ID body slot",
 			report: "Missing `ghost-sum-anchor/zz` and `zero-id-only-token`.",
 			want: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "ghost-sum-anchor/zz",
-					Message: "Not found in inspection logs (unmatched components: `ghost-sum-anchor`, `zz`).",
+					Message: notFoundFindingMessage,
 				},
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "zero-id-only-token",
-					Message: "Not found in inspection logs.",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
-		// Handles a summary-only log source (no body structs) when a token is absent.
+		// Flags a missing slash pair even when a stale trigram ID points to a zero-ID slot.
 		{
-			name:   "flags missing token with stale trigram ID on anchored composite",
+			name:   "flags missing token with stale trigram ID on slash pair",
 			report: "Missing `caseanchor/qq`.",
 			want: []ValidationFinding{
 				{
 					RuleID:  RuleIDLogExistence,
 					Line:    1,
 					Target:  "caseanchor/qq",
-					Message: "Not found in inspection logs (unmatched component: `qq`).",
+					Message: notFoundFindingMessage,
 				},
 			},
 		},
