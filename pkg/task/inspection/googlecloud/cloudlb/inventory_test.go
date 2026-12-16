@@ -127,3 +127,29 @@ func TestSortedResourceIdentityKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatScopedResourceKey(t *testing.T) {
+	testCases := []struct {
+		desc  string
+		scope string
+		name  string
+		want  string
+	}{
+		// Global scope and name are joined with a slash after trimming whitespace.
+		{desc: "global resource", scope: " global ", name: " my-fr ", want: "global/my-fr"},
+		// Regional scope and name are joined with a slash.
+		{desc: "regional resource", scope: "us-central1", name: "my-rbs", want: "us-central1/my-rbs"},
+		// Blank scope returns an empty string instead of a leading slash.
+		{desc: "blank scope", scope: "  ", name: "my-fr", want: ""},
+		// Blank name returns an empty string instead of a trailing slash.
+		{desc: "blank name", scope: "us-central1", name: " ", want: ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			if got := FormatScopedResourceKey(tc.scope, tc.name); got != tc.want {
+				t.Errorf("FormatScopedResourceKey(%q, %q) = %q, want %q", tc.scope, tc.name, got, tc.want)
+			}
+		})
+	}
+}

@@ -42,6 +42,7 @@ type moduleDAGSnapshot struct {
 	negToService            cloudlb.ResourceIdentityMap
 	negToBackendService     k8scommon.NEGToBackendServiceMap
 	backendServiceToService cloudlb.ResourceIdentityMap
+	targetPoolToService     cloudlb.ResourceIdentityMap
 	vipLeases               k8saudit.IPLeaseHistory
 }
 
@@ -55,6 +56,7 @@ func newModuleConsumerTask(includeK8sAuditGate bool) coretask.Task[moduleDAGSnap
 			negSvcInput := coretask.Use(b, cloudlb.NEGToServiceInventoryTaskID.Ref())
 			negBSInput := coretask.Use(b, k8scommon.NEGToBackendServiceInventoryTaskID.Ref())
 			bsSvcInput := coretask.Use(b, cloudlb.BackendServiceToServiceInventoryTaskID.Ref())
+			targetPoolInput := coretask.Use(b, cloudlb.TargetPoolToServiceInventoryTaskID.Ref())
 			ipLeaseInput := coretask.Use(b, k8saudit.IPLeaseHistoryInventoryTaskID.Ref())
 			if includeK8sAuditGate {
 				coretask.After(b, k8saudit.K8sAuditLogParserTailRef)
@@ -67,8 +69,23 @@ func newModuleConsumerTask(includeK8sAuditGate bool) coretask.Task[moduleDAGSnap
 					negToService:            negSvcInput.Get(ctx),
 					negToBackendService:     negBSInput.Get(ctx),
 					backendServiceToService: bsSvcInput.Get(ctx),
+					targetPoolToService:     targetPoolInput.Get(ctx),
 					vipLeases:               ipLeaseInput.Get(ctx),
 				}, nil
+			}
+		},
+	)
+}
+
+func newSharedInventoryOnlyConsumerTask() coretask.Task[struct{}] {
+	return inspectiontaskbase.DefineInspectionTask(
+		taskid.NewDefaultImplementationID[struct{}](cloudlb.TaskIDPrefix+"test-shared-only-consumer"),
+		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[struct{}] {
+			_ = coretask.Use(b, k8saudit.IPLeaseHistoryInventoryTaskID.Ref())
+			_ = coretask.Use(b, k8scommon.NEGToBackendServiceInventoryTaskID.Ref())
+			coretask.After(b, k8saudit.K8sAuditLogParserTailRef)
+			return func(context.Context, inspectioncore.InspectionTaskModeType) (struct{}, error) {
+				return struct{}{}, nil
 			}
 		},
 	)
@@ -107,9 +124,8 @@ func TestModuleRegistersIntoInspectionServer(t *testing.T) {
 	}
 }
 
-func TestModuleDAGResolutionAcyclicity(t *testing.T) {
+func TestModuleDAGResolutionAndFeatureGates(t *testing.T) {
 	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	endTime := startTime.Add(time.Hour)
 
 	stubDeps := append(
 		newTestSharedInventoryTasks(),
@@ -117,39 +133,55 @@ func TestModuleDAGResolutionAcyclicity(t *testing.T) {
 		coretask.DefineConstant(gcpcommon.APIClientFactoryTaskID, (*googlecloud.ClientFactory)(nil)),
 		coretask.DefineConstant(gcpcommon.APIClientCallOptionsInjectorTaskID, (*googlecloud.CallOptionInjector)(nil)),
 		coretask.DefineConstant(gcpcommon.InputStartTimeTaskID, startTime),
-		coretask.DefineConstant(gcpcommon.InputEndTimeTaskID, endTime),
 		coretask.DefineConstant(k8saudit.ManifestGeneratorTaskID, k8saudit.ResourceManifestLogGroupMap{}),
 		coretask.DefineConstant(taskid.NewImplementationID(k8saudit.K8sAuditLogParserTailRef, "test"), struct{}{}),
 	)
 
 	testCases := []struct {
 		desc                 string
-		includeK8sAuditGate  bool
+		consumer             coretask.UntypedTask
 		wantK8sAuditIncluded bool
+		wantCAIGraphIncluded bool
+		wantCAIVIPIncluded   bool
+		wantCAINEGBSIncluded bool
 	}{
-		// With K8s audit feature gate active, all real Module tasks resolve acyclically including K8s audit and CAI discovery tasks.
+		// With K8s audit gate and Cloud LB inventories active, all real Module tasks resolve acyclically without requiring InputEndTimeTaskID.
 		{
-			desc:                 "with k8s audit feature gate enabled",
-			includeK8sAuditGate:  true,
+			desc:                 "cloudlb consumer with k8s audit gate enabled",
+			consumer:             newModuleConsumerTask(true),
 			wantK8sAuditIncluded: true,
+			wantCAIGraphIncluded: true,
+			wantCAIVIPIncluded:   true,
+			wantCAINEGBSIncluded: true,
 		},
-		// Without K8s audit feature gate active, real Module tasks resolve acyclically and skip K8s audit manifest discovery tasks.
+		// Without K8s audit gate active, Cloud LB resolves acyclically and skips K8s audit discovery while keeping CAI projections active.
 		{
-			desc:                 "without k8s audit feature gate",
-			includeK8sAuditGate:  false,
+			desc:                 "cloudlb consumer without k8s audit gate",
+			consumer:             newModuleConsumerTask(false),
 			wantK8sAuditIncluded: false,
+			wantCAIGraphIncluded: true,
+			wantCAIVIPIncluded:   true,
+			wantCAINEGBSIncluded: true,
+		},
+		// Non-LB consumer reading only shared IP lease and NEG-to-BackendService inventories never pulls in CAI tasks when ForwardingRuleToEntryInventoryTaskID is absent.
+		{
+			desc:                 "shared-inventory-only consumer skips CAI discovery",
+			consumer:             newSharedInventoryOnlyConsumerTask(),
+			wantK8sAuditIncluded: false,
+			wantCAIGraphIncluded: false,
+			wantCAIVIPIncluded:   false,
+			wantCAINEGBSIncluded: false,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			consumer := newModuleConsumerTask(tc.includeK8sAuditGate)
 			available := make([]coretask.UntypedTask, 0, 1+len(Module.Tasks)+len(stubDeps))
-			available = append(available, consumer)
+			available = append(available, tc.consumer)
 			available = append(available, Module.Tasks...)
 			available = append(available, stubDeps...)
 
-			resolved, err := coretask.ResolveGraph([]coretask.UntypedTask{consumer}, available, nil)
+			resolved, err := coretask.ResolveGraph([]coretask.UntypedTask{tc.consumer}, available, nil)
 			if err != nil {
 				t.Fatalf("coretask.ResolveGraph() failed: %v", err)
 			}
@@ -158,21 +190,27 @@ func TestModuleDAGResolutionAcyclicity(t *testing.T) {
 			for _, task := range resolved.GetAll() {
 				resolvedIDs[task.UntypedID().String()] = true
 			}
-			if got := resolvedIDs[cloudlb.K8sAuditForwardingRuleDiscoveryTaskID.String()]; got != tc.wantK8sAuditIncluded {
-				t.Errorf("K8sAuditForwardingRuleDiscoveryTaskID included = %t, want %t", got, tc.wantK8sAuditIncluded)
+			gotPresence := map[string]bool{
+				"k8sAuditFR": resolvedIDs[cloudlb.K8sAuditForwardingRuleDiscoveryTaskID.String()],
+				"caiGraph":   resolvedIDs[caiLBGraphTaskID.String()],
+				"caiVIP":     resolvedIDs[cloudlb.CAILBVIPDiscoveryTaskID.String()],
+				"caiNEGBS":   resolvedIDs[cloudlb.CAINEGToBackendServiceDiscoveryTaskID.String()],
 			}
-			if !resolvedIDs[caiLBGraphTaskID.String()] {
-				t.Errorf("expected caiLBGraphTask to be included in resolved DAG")
+			wantPresence := map[string]bool{
+				"k8sAuditFR": tc.wantK8sAuditIncluded,
+				"caiGraph":   tc.wantCAIGraphIncluded,
+				"caiVIP":     tc.wantCAIVIPIncluded,
+				"caiNEGBS":   tc.wantCAINEGBSIncluded,
 			}
-			if !resolvedIDs[cloudlb.NEGJoinedBackendServiceToServiceDiscoveryTaskID.String()] {
-				t.Errorf("expected negJoinedBackendServiceToServiceDiscoveryTask to be included in resolved DAG")
+			if diff := cmp.Diff(wantPresence, gotPresence); diff != "" {
+				t.Errorf("resolved task presence diff (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
 func TestModuleDAGExecutionEndToEnd(t *testing.T) {
-	// End-to-end execution of Module tasks combines K8s audit discovery, CAI graph projections, cross-inventory NEG synthesis, and shared k8scommon/k8saudit inventories.
+	// End-to-end execution combines K8s audit discovery, CAI graph projections, cross-inventory NEG synthesis, and shared k8scommon/k8saudit inventories.
 	leaseTime := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
 	ingID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "default", Name: "my-ingress"}
 	gwID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "my-gateway"}
@@ -198,16 +236,19 @@ metadata:
   namespace: default
   annotations:
     cloud.google.com/neg-status: '{"network_endpoint_groups":{"80":"neg-k8s"}}'
+    service.kubernetes.io/backend-service: bs-k8s-l4
+    networking.gke.io/target-pool: tp-pool-k8s
 `),
 	}
 
 	caiGraph := newCAIResolvedLBGraph()
-	caiGraph.forwardingRuleToEntry["fr-cai"] = gwID
-	caiGraph.urlMapToEntry["um-cai"] = gwID
-	caiGraph.targetProxyToEntry["tp-cai"] = gwID
+	caiGraph.forwardingRuleToEntry["global/fr-cai"] = gwID
+	caiGraph.urlMapToEntry["global/um-cai"] = gwID
+	caiGraph.targetProxyToEntry["global/tp-cai"] = gwID
 	caiGraph.negToService["neg-cai"] = caiSvcID
 	k8scommon.AddNEGToBackendService(caiGraph.negToBackendService, "neg-cai", "bs-cai-from-neg")
-	caiGraph.backendServiceToService["bs-cai-direct"] = caiSvcID
+	caiGraph.backendServiceToService["us-central1/bs-cai-direct"] = caiSvcID
+	caiGraph.targetPoolToService["us-central1/tp-pool-cai"] = caiSvcID
 	caiGraph.vipLeases.TouchResourceLease("203.0.113.50", leaseTime, gwID)
 
 	deps := make([]coretask.UntypedTask, 0, len(Module.Tasks)+6)
@@ -223,7 +264,7 @@ metadata:
 		coretask.DefineConstant(k8scommon.ClusterIdentityTaskID, k8scommon.GoogleCloudClusterIdentity{
 			ProjectID:   "test-project",
 			ClusterName: "test-cluster",
-			Location:    "us-central1",
+			Location:    "us-central1-a",
 		}),
 		coretask.DefineConstant(k8saudit.ManifestGeneratorTaskID, manifests),
 		coretask.DefineConstant(taskid.NewImplementationID(k8saudit.K8sAuditLogParserTailRef, "test"), struct{}{}),
@@ -236,33 +277,37 @@ metadata:
 		t.Fatalf("RunInspectionTaskWithDependency() failed: %v", err)
 	}
 
-	wantFR := cloudlb.ResourceIdentityMap{"fr-k8s": ingID, "fr-cai": gwID}
-	if diff := cmp.Diff(wantFR, got.forwardingRules); diff != "" {
-		t.Errorf("ForwardingRuleToEntryInventory diff (-want +got):\n%s", diff)
+	wantMaps := map[string]cloudlb.ResourceIdentityMap{
+		"forwardingRules": {"global/fr-k8s": ingID, "global/fr-cai": gwID},
+		"urlMaps":         {"global/um-k8s": ingID, "global/um-cai": gwID},
+		"targetProxies":   {"global/tp-k8s": ingID, "global/tp-cai": gwID},
+		"negToService":    {"neg-k8s": k8sSvcID, "neg-cai": caiSvcID},
+		"backendServiceToService": {
+			"global/neg-k8s":            k8sSvcID,
+			"neg-k8s":                   k8sSvcID,
+			"us-central1/bs-k8s-l4":     k8sSvcID,
+			"bs-cai-from-neg":           caiSvcID,
+			"us-central1/bs-cai-direct": caiSvcID,
+		},
+		"targetPoolToService": {
+			"us-central1/tp-pool-k8s": k8sSvcID,
+			"us-central1/tp-pool-cai": caiSvcID,
+		},
 	}
-	wantUM := cloudlb.ResourceIdentityMap{"um-k8s": ingID, "um-cai": gwID}
-	if diff := cmp.Diff(wantUM, got.urlMaps); diff != "" {
-		t.Errorf("URLMapToEntryInventory diff (-want +got):\n%s", diff)
+	gotMaps := map[string]cloudlb.ResourceIdentityMap{
+		"forwardingRules":         got.forwardingRules,
+		"urlMaps":                 got.urlMaps,
+		"targetProxies":           got.targetProxies,
+		"negToService":            got.negToService,
+		"backendServiceToService": got.backendServiceToService,
+		"targetPoolToService":     got.targetPoolToService,
 	}
-	wantTP := cloudlb.ResourceIdentityMap{"tp-k8s": ingID, "tp-cai": gwID}
-	if diff := cmp.Diff(wantTP, got.targetProxies); diff != "" {
-		t.Errorf("TargetProxyToEntryInventory diff (-want +got):\n%s", diff)
-	}
-	wantNEGSvc := cloudlb.ResourceIdentityMap{"neg-k8s": k8sSvcID, "neg-cai": caiSvcID}
-	if diff := cmp.Diff(wantNEGSvc, got.negToService); diff != "" {
-		t.Errorf("NEGToServiceInventory diff (-want +got):\n%s", diff)
+	if diff := cmp.Diff(wantMaps, gotMaps); diff != "" {
+		t.Errorf("module inventory maps diff (-want +got):\n%s", diff)
 	}
 	wantNEGBS := k8scommon.NEGToBackendServiceMap{"neg-k8s": {"neg-k8s"}, "neg-cai": {"bs-cai-from-neg"}}
 	if diff := cmp.Diff(wantNEGBS, got.negToBackendService); diff != "" {
 		t.Errorf("NEGToBackendServiceInventory diff (-want +got):\n%s", diff)
-	}
-	wantBSSvc := cloudlb.ResourceIdentityMap{
-		"neg-k8s":         k8sSvcID,
-		"bs-cai-from-neg": caiSvcID,
-		"bs-cai-direct":   caiSvcID,
-	}
-	if diff := cmp.Diff(wantBSSvc, got.backendServiceToService); diff != "" {
-		t.Errorf("BackendServiceToServiceInventory diff (-want +got):\n%s", diff)
 	}
 
 	lease, err := got.vipLeases.GetResourceLeaseHolderAt("203.0.113.50", leaseTime)

@@ -37,6 +37,8 @@ var Module = coreinspection.Module{
 		k8sAuditTargetProxyDiscoveryTask,
 		k8sAuditNEGToServiceDiscoveryTask,
 		k8sAuditNEGToBackendServiceDiscoveryTask,
+		k8sAuditBackendServiceToServiceDiscoveryTask,
+		k8sAuditTargetPoolToServiceDiscoveryTask,
 		caiLBGraphTask,
 		caiForwardingRuleDiscoveryTask,
 		caiURLMapDiscoveryTask,
@@ -44,6 +46,7 @@ var Module = coreinspection.Module{
 		caiNEGToServiceDiscoveryTask,
 		caiNEGToBackendServiceDiscoveryTask,
 		caiBackendServiceToServiceDiscoveryTask,
+		caiTargetPoolToServiceDiscoveryTask,
 		caiLBVIPDiscoveryTask,
 		negJoinedBackendServiceToServiceDiscoveryTask,
 		forwardingRuleToEntryInventoryTask,
@@ -51,5 +54,6 @@ var Module = coreinspection.Module{
 		targetProxyToEntryInventoryTask,
 		negToServiceInventoryTask,
 		backendServiceToServiceInventoryTask,
+		targetPoolToServiceInventoryTask,
 	},
 }

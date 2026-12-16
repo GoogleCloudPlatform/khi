@@ -108,10 +108,22 @@ func TestResourceMapInventoryTasks(t *testing.T) {
 			task: backendServiceToServiceInventoryTask,
 			tag:  cloudlb.TagBackendServiceToServiceDiscovery,
 			results: []cloudlb.ResourceIdentityMap{
-				{"bs-1": svcID},
+				{"us-central1/bs-1": svcID},
 			},
 			want: cloudlb.ResourceIdentityMap{
-				"bs-1": svcID,
+				"us-central1/bs-1": svcID,
+			},
+		},
+		// TargetPoolToService inventory merges maps produced under TagTargetPoolToServiceDiscovery.
+		{
+			desc: "target pool to service inventory merges results",
+			task: targetPoolToServiceInventoryTask,
+			tag:  cloudlb.TagTargetPoolToServiceDiscovery,
+			results: []cloudlb.ResourceIdentityMap{
+				{"us-central1/tp-1": svcID},
+			},
+			want: cloudlb.ResourceIdentityMap{
+				"us-central1/tp-1": svcID,
 			},
 		},
 	}

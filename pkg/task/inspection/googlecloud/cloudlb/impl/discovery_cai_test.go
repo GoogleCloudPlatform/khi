@@ -37,36 +37,19 @@ import (
 )
 
 type fakeCAIFetcher struct {
-	searchResults    []*assetpb.ResourceSearchResult
-	searchErr        error
-	historyAssets    []*assetpb.TemporalAsset
-	historyErr       error
-	searchCalls      int
-	historyCalls     int
-	lastSearchScope  string
-	lastAssetTypes   []string
-	lastHistoryNames []string
-	lastTimeWindow   *assetpb.TimeWindow
+	assets    []*assetpb.Asset
+	listErr   error
+	listCalls int
+	lastReq   gcpcommon.CAIListAssetsRequest
 }
 
-func (f *fakeCAIFetcher) SearchResources(_ context.Context, scope, _ string, assetTypes []string, _ gcpcommon.CAISearchProgressCallback) ([]*assetpb.ResourceSearchResult, error) {
-	f.searchCalls++
-	f.lastSearchScope = scope
-	f.lastAssetTypes = assetTypes
-	if f.searchErr != nil {
-		return nil, f.searchErr
+func (f *fakeCAIFetcher) ListAssets(_ context.Context, req gcpcommon.CAIListAssetsRequest, handle func(asset *assetpb.Asset)) error {
+	f.listCalls++
+	f.lastReq = req
+	for _, asset := range f.assets {
+		handle(asset)
 	}
-	return f.searchResults, nil
-}
-
-func (f *fakeCAIFetcher) BatchGetAssetsHistory(_ context.Context, _ string, assetNames []string, _ assetpb.ContentType, timeWindow *assetpb.TimeWindow) ([]*assetpb.TemporalAsset, error) {
-	f.historyCalls++
-	f.lastHistoryNames = assetNames
-	f.lastTimeWindow = timeWindow
-	if f.historyErr != nil {
-		return nil, f.historyErr
-	}
-	return f.historyAssets, nil
+	return f.listErr
 }
 
 var _ gcpcommon.CAIFetcher = (*fakeCAIFetcher)(nil)
@@ -85,14 +68,10 @@ type wantCAIResolvedMaps struct {
 	negToService            cloudlb.ResourceIdentityMap
 	negToBackendService     k8scommon.NEGToBackendServiceMap
 	backendServiceToService cloudlb.ResourceIdentityMap
+	targetPoolToService     cloudlb.ResourceIdentityMap
 }
 
-func newTestTemporalAsset(t *testing.T, assetType, assetName string, data map[string]any, deleted bool) *assetpb.TemporalAsset {
-	t.Helper()
-	return newTestTemporalAssetWithWindow(t, assetType, assetName, data, deleted, nil)
-}
-
-func newTestTemporalAssetWithWindow(t *testing.T, assetType, assetName string, data map[string]any, deleted bool, windowStart *time.Time) *assetpb.TemporalAsset {
+func newTestCAIAsset(t *testing.T, assetType, assetName string, data map[string]any, updateTime *time.Time) *assetpb.Asset {
 	t.Helper()
 	st, err := structpb.NewStruct(data)
 	if err != nil {
@@ -103,59 +82,38 @@ func newTestTemporalAssetWithWindow(t *testing.T, assetType, assetName string, d
 		AssetType: assetType,
 		Resource:  &assetpb.Resource{Data: st},
 	}
-	var window *assetpb.TimeWindow
-	if windowStart != nil {
-		window = &assetpb.TimeWindow{
-			StartTime: timestamppb.New(*windowStart),
-		}
+	if updateTime != nil {
+		asset.UpdateTime = timestamppb.New(*updateTime)
 	}
-	if deleted {
-		return &assetpb.TemporalAsset{
-			Window:  window,
-			Deleted: true,
-			Asset: &assetpb.Asset{
-				Name:      assetName,
-				AssetType: assetType,
-			},
-			PriorAsset: asset,
-		}
-	}
-	return &assetpb.TemporalAsset{
-		Window:  window,
-		Deleted: false,
-		Asset:   asset,
+	return asset
+}
+
+func snapshotResolvedMaps(g *caiResolvedLBGraph) wantCAIResolvedMaps {
+	return wantCAIResolvedMaps{
+		forwardingRuleToEntry:   g.forwardingRuleToEntry,
+		urlMapToEntry:           g.urlMapToEntry,
+		targetProxyToEntry:      g.targetProxyToEntry,
+		negToService:            g.negToService,
+		negToBackendService:     g.negToBackendService,
+		backendServiceToService: g.backendServiceToService,
+		targetPoolToService:     g.targetPoolToService,
 	}
 }
 
-func assertEmptyCAIResolvedGraph(t *testing.T, got *caiResolvedLBGraph) {
-	t.Helper()
-	gotMaps := wantCAIResolvedMaps{
-		forwardingRuleToEntry:   got.forwardingRuleToEntry,
-		urlMapToEntry:           got.urlMapToEntry,
-		targetProxyToEntry:      got.targetProxyToEntry,
-		negToService:            got.negToService,
-		negToBackendService:     got.negToBackendService,
-		backendServiceToService: got.backendServiceToService,
-	}
-	wantMaps := wantCAIResolvedMaps{
+func emptyResolvedMaps() wantCAIResolvedMaps {
+	return wantCAIResolvedMaps{
 		forwardingRuleToEntry:   cloudlb.ResourceIdentityMap{},
 		urlMapToEntry:           cloudlb.ResourceIdentityMap{},
 		targetProxyToEntry:      cloudlb.ResourceIdentityMap{},
 		negToService:            cloudlb.ResourceIdentityMap{},
 		negToBackendService:     k8scommon.NEGToBackendServiceMap{},
 		backendServiceToService: cloudlb.ResourceIdentityMap{},
-	}
-	if diff := cmp.Diff(wantMaps, gotMaps, cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
-		t.Errorf("resolved CAI maps diff (-want +got):\n%s", diff)
-	}
-	if ids := got.vipLeases.GetAllIdentifiers(); len(ids) != 0 {
-		t.Errorf("vipLeases.GetAllIdentifiers() = %v, want empty", ids)
+		targetPoolToService:     cloudlb.ResourceIdentityMap{},
 	}
 }
 
 func TestCAILBGraphTask_SkipsCAI(t *testing.T) {
 	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	endTime := startTime.Add(time.Hour)
 
 	testCases := []struct {
 		desc     string
@@ -190,12 +148,16 @@ func TestCAILBGraphTask_SkipsCAI(t *testing.T) {
 				tasktest.Given(gcpcommon.APIClientFactoryTaskID.Ref(), (*googlecloud.ClientFactory)(nil)),
 				tasktest.Given(gcpcommon.APIClientCallOptionsInjectorTaskID.Ref(), (*googlecloud.CallOptionInjector)(nil)),
 				tasktest.Given(gcpcommon.InputStartTimeTaskID.Ref(), startTime),
-				tasktest.Given(gcpcommon.InputEndTimeTaskID.Ref(), endTime),
 			)
 			if err != nil {
 				t.Fatalf("inspectiontest.Run() failed: %v", err)
 			}
-			assertEmptyCAIResolvedGraph(t, got)
+			if diff := cmp.Diff(emptyResolvedMaps(), snapshotResolvedMaps(got), cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
+				t.Errorf("resolved CAI maps diff (-want +got):\n%s", diff)
+			}
+			if ids := got.vipLeases.GetAllIdentifiers(); len(ids) != 0 {
+				t.Errorf("vipLeases.GetAllIdentifiers() = %v, want empty", ids)
+			}
 		})
 	}
 }
@@ -206,12 +168,13 @@ func TestCAIProjectionTasks(t *testing.T) {
 	leaseTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	graph := newCAIResolvedLBGraph()
-	graph.forwardingRuleToEntry["fr-1"] = gwID
-	graph.urlMapToEntry["um-1"] = gwID
-	graph.targetProxyToEntry["tp-1"] = gwID
+	graph.forwardingRuleToEntry["global/fr-1"] = gwID
+	graph.urlMapToEntry["global/um-1"] = gwID
+	graph.targetProxyToEntry["global/tp-1"] = gwID
 	graph.negToService["neg-1"] = svcID
 	graph.negToBackendService["neg-1"] = []string{"bs-1"}
-	graph.backendServiceToService["bs-1"] = svcID
+	graph.backendServiceToService["us-central1/bs-1"] = svcID
+	graph.targetPoolToService["us-central1/pool-1"] = svcID
 	graph.vipLeases.TouchResourceLease("203.0.113.10", leaseTime, gwID)
 
 	mapCases := []struct {
@@ -220,48 +183,20 @@ func TestCAIProjectionTasks(t *testing.T) {
 		taskMode inspectioncore.InspectionTaskModeType
 		want     cloudlb.ResourceIdentityMap
 	}{
-		// DryRun mode on a CAI map projection task returns nil without returning graph contents.
-		{
-			desc:     "dry run forwarding rule projection",
-			task:     caiForwardingRuleDiscoveryTask,
-			taskMode: inspectioncore.TaskModeDryRun,
-			want:     nil,
-		},
-		// Run mode projects forwardingRuleToEntry from the shared CAI graph.
-		{
-			desc:     "forwarding rule projection",
-			task:     caiForwardingRuleDiscoveryTask,
-			taskMode: inspectioncore.TaskModeRun,
-			want:     cloudlb.ResourceIdentityMap{"fr-1": gwID},
-		},
-		// Run mode projects urlMapToEntry from the shared CAI graph.
-		{
-			desc:     "url map projection",
-			task:     caiURLMapDiscoveryTask,
-			taskMode: inspectioncore.TaskModeRun,
-			want:     cloudlb.ResourceIdentityMap{"um-1": gwID},
-		},
-		// Run mode projects targetProxyToEntry from the shared CAI graph.
-		{
-			desc:     "target proxy projection",
-			task:     caiTargetProxyDiscoveryTask,
-			taskMode: inspectioncore.TaskModeRun,
-			want:     cloudlb.ResourceIdentityMap{"tp-1": gwID},
-		},
-		// Run mode projects negToService from the shared CAI graph.
-		{
-			desc:     "neg to service projection",
-			task:     caiNEGToServiceDiscoveryTask,
-			taskMode: inspectioncore.TaskModeRun,
-			want:     cloudlb.ResourceIdentityMap{"neg-1": svcID},
-		},
-		// Run mode projects backendServiceToService from the shared CAI graph.
-		{
-			desc:     "backend service to service projection",
-			task:     caiBackendServiceToServiceDiscoveryTask,
-			taskMode: inspectioncore.TaskModeRun,
-			want:     cloudlb.ResourceIdentityMap{"bs-1": svcID},
-		},
+		// DryRun mode on a CAI map projection task returns nil.
+		{desc: "dry run forwarding rule", task: caiForwardingRuleDiscoveryTask, taskMode: inspectioncore.TaskModeDryRun, want: nil},
+		// Projects forwardingRuleToEntry.
+		{desc: "forwarding rule", task: caiForwardingRuleDiscoveryTask, taskMode: inspectioncore.TaskModeRun, want: cloudlb.ResourceIdentityMap{"global/fr-1": gwID}},
+		// Projects urlMapToEntry.
+		{desc: "url map", task: caiURLMapDiscoveryTask, taskMode: inspectioncore.TaskModeRun, want: cloudlb.ResourceIdentityMap{"global/um-1": gwID}},
+		// Projects targetProxyToEntry.
+		{desc: "target proxy", task: caiTargetProxyDiscoveryTask, taskMode: inspectioncore.TaskModeRun, want: cloudlb.ResourceIdentityMap{"global/tp-1": gwID}},
+		// Projects negToService.
+		{desc: "neg to service", task: caiNEGToServiceDiscoveryTask, taskMode: inspectioncore.TaskModeRun, want: cloudlb.ResourceIdentityMap{"neg-1": svcID}},
+		// Projects backendServiceToService.
+		{desc: "backend service to service", task: caiBackendServiceToServiceDiscoveryTask, taskMode: inspectioncore.TaskModeRun, want: cloudlb.ResourceIdentityMap{"us-central1/bs-1": svcID}},
+		// Projects targetPoolToService.
+		{desc: "target pool to service", task: caiTargetPoolToServiceDiscoveryTask, taskMode: inspectioncore.TaskModeRun, want: cloudlb.ResourceIdentityMap{"us-central1/pool-1": svcID}},
 	}
 
 	for _, tc := range mapCases {
@@ -279,691 +214,654 @@ func TestCAIProjectionTasks(t *testing.T) {
 		})
 	}
 
-	// NEGToBackendService projection returns negToBackendService in Run mode and nil in DryRun mode.
-	t.Run("neg to backend service projection", func(t *testing.T) {
+	// Projects negToBackendService and vipLeases from the shared CAI graph.
+	t.Run("neg to backend service and vip leases", func(t *testing.T) {
 		ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
-		got, _, err := inspectiontest.Run(t, ctx, caiNEGToBackendServiceDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
+		gotNEGBS, _, err := inspectiontest.Run(t, ctx, caiNEGToBackendServiceDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
 			tasktest.Given(caiLBGraphTaskID.Ref(), graph),
 		)
 		if err != nil {
-			t.Fatalf("inspectiontest.Run() failed: %v", err)
+			t.Fatalf("caiNEGToBackendServiceDiscoveryTask failed: %v", err)
 		}
-		want := k8scommon.NEGToBackendServiceMap{"neg-1": {"bs-1"}}
-		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("caiNEGToBackendServiceDiscoveryTask diff (-want +got):\n%s", diff)
+		if diff := cmp.Diff(k8scommon.NEGToBackendServiceMap{"neg-1": {"bs-1"}}, gotNEGBS); diff != "" {
+			t.Errorf("negToBackendService diff (-want +got):\n%s", diff)
 		}
-	})
-
-	// VIP lease projection returns the graph's IPLeaseHistory in Run mode.
-	t.Run("vip lease projection", func(t *testing.T) {
-		ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
-		got, _, err := inspectiontest.Run(t, ctx, caiLBVIPDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
+		gotVIP, _, err := inspectiontest.Run(t, ctx, caiLBVIPDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
 			tasktest.Given(caiLBGraphTaskID.Ref(), graph),
 		)
 		if err != nil {
-			t.Fatalf("inspectiontest.Run() failed: %v", err)
+			t.Fatalf("caiLBVIPDiscoveryTask failed: %v", err)
 		}
-		lease, err := got.GetResourceLeaseHolderAt("203.0.113.10", leaseTime)
+		lease, err := gotVIP.GetResourceLeaseHolderAt("203.0.113.10", leaseTime)
 		if err != nil {
 			t.Fatalf("GetResourceLeaseHolderAt() failed: %v", err)
 		}
 		if diff := cmp.Diff(gwID, lease.Holder); diff != "" {
-			t.Errorf("vip lease holder diff (-want +got):\n%s", diff)
+			t.Errorf("VIP lease holder diff (-want +got):\n%s", diff)
 		}
 	})
 }
 
-func TestDiscoverCAILBGraph_GracefulDegradation(t *testing.T) {
-	cluster := k8scommon.GoogleCloudClusterIdentity{
-		ProjectID:   "test-project",
-		ClusterName: "test-cluster",
-		Location:    "us-central1",
-	}
+func TestDiscoverCAILBGraph_ListAssetsError(t *testing.T) {
+	// ListAssets error discards partial streamed assets and returns an empty resolved graph without panicking.
 	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	endTime := startTime.Add(time.Hour)
-
-	testCases := []struct {
-		desc             string
-		fetcher          *fakeCAIFetcher
-		wantSearchCalls  int
-		wantHistoryCalls int
-	}{
-		// SearchResources permission error degrades gracefully to an empty graph without calling history.
-		{
-			desc: "SearchResources error returns empty graph",
-			fetcher: &fakeCAIFetcher{
-				searchErr: errors.New("permission denied"),
-			},
-			wantSearchCalls:  1,
-			wantHistoryCalls: 0,
+	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
+	fetcher := &fakeCAIFetcher{
+		assets: []*assetpb.Asset{
+			newTestCAIAsset(t, caiAssetTypeK8sService,
+				"//container.googleapis.com/projects/test-project/locations/us-central1/clusters/test-cluster/k8s/namespaces/default/services/svc-a",
+				map[string]any{
+					"metadata": map[string]any{
+						"namespace":   "default",
+						"name":        "svc-a",
+						"annotations": map[string]any{annServiceTCPForwardingRule: "fr-partial"},
+					},
+				}, &startTime),
 		},
-		// Empty SearchResources result returns an empty graph without calling BatchGetAssetsHistory.
-		{
-			desc: "no matching assets skips BatchGetAssetsHistory",
-			fetcher: &fakeCAIFetcher{
-				searchResults: []*assetpb.ResourceSearchResult{nil, {Name: ""}},
-			},
-			wantSearchCalls:  1,
-			wantHistoryCalls: 0,
-		},
-		// BatchGetAssetsHistory error degrades gracefully to an empty graph.
-		{
-			desc: "BatchGetAssetsHistory error returns empty graph",
-			fetcher: &fakeCAIFetcher{
-				searchResults: []*assetpb.ResourceSearchResult{
-					{Name: "//compute.googleapis.com/projects/test-project/global/urlMaps/um-1"},
-				},
-				historyErr: errors.New("history export denied"),
-			},
-			wantSearchCalls:  1,
-			wantHistoryCalls: 1,
-		},
+		listErr: errors.New("permission denied"),
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.desc, func(t *testing.T) {
-			got := discoverCAILBGraph(t.Context(), tc.fetcher, cluster, startTime, endTime)
-			assertEmptyCAIResolvedGraph(t, got)
-			if tc.fetcher.searchCalls != tc.wantSearchCalls {
-				t.Errorf("searchCalls = %d, want %d", tc.fetcher.searchCalls, tc.wantSearchCalls)
-			}
-			if tc.fetcher.historyCalls != tc.wantHistoryCalls {
-				t.Errorf("historyCalls = %d, want %d", tc.fetcher.historyCalls, tc.wantHistoryCalls)
-			}
-		})
+	got := discoverCAILBGraph(t.Context(), fetcher, cluster, startTime)
+	if diff := cmp.Diff(emptyResolvedMaps(), snapshotResolvedMaps(got), cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
+		t.Errorf("resolved maps diff (-want +got):\n%s", diff)
+	}
+	if fetcher.listCalls != 1 {
+		t.Errorf("listCalls = %d, want 1", fetcher.listCalls)
 	}
 }
 
-func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
+func TestDiscoverCAILBGraph(t *testing.T) {
+	startTime := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	pastTime := startTime.Add(-10 * time.Minute)
+	earlierPast := startTime.Add(-20 * time.Minute)
+	futureTime := startTime.Add(10 * time.Minute)
+
 	cluster := k8scommon.GoogleCloudClusterIdentity{
 		ProjectID:   "test-project",
 		ClusterName: "test-cluster",
-		Location:    "us-central1",
+		Location:    "us-central1-a",
 	}
-	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	endTime := startTime.Add(time.Hour)
-	earlierWindow := startTime.Add(-15 * time.Minute)
-	laterWindow := startTime.Add(20 * time.Minute)
+	k8sBase := "//container.googleapis.com/projects/test-project/zones/us-central1-a/clusters/test-cluster/k8s"
+	siblingBase := "//container.googleapis.com/projects/test-project/zones/us-central1-a/clusters/test-cluster-2/k8s"
+	otherBase := "//container.googleapis.com/projects/test-project/locations/us-central1/clusters/other-cluster/k8s"
 
-	gwID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "my-gateway"}
-	ingID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "app-ns", Name: "my-ingress"}
-	gwSvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "default", Name: "my-service"}
-	l4SvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "app-ns", Name: "l4-service"}
-	rbsDescSvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "app-ns", Name: "rbs-desc-svc"}
-	rbsGKENetSvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "app-ns", Name: "rbs-gkenet-svc"}
-	rbsPathSvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "app-ns", Name: "rbs-path-svc"}
-	standaloneSvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "default", Name: "standalone-svc"}
-	legacySvcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "default", Name: "legacy-svc"}
+	gwID := newGatewayIdentity("app-ns", "gw-global")
+	gwRegID := newGatewayIdentity("app-ns", "gw-reg")
+	ingIntID := newIngressIdentity("app-ns", "ing-int")
+	svcL4ID := newServiceIdentity("app-ns", "svc-l4")
+	svcPoolID := newServiceIdentity("app-ns", "svc-pool")
+	svcBackendID := newServiceIdentity("app-ns", "svc-backend")
+	svcSNEGID := newServiceIdentity("app-ns", "svc-sneg")
+	svcGlobalID := newServiceIdentity("app-ns", "svc-global")
+	svcRegionalID := newServiceIdentity("app-ns", "svc-regional")
 
 	testCases := []struct {
-		desc             string
-		searchResults    []*assetpb.ResourceSearchResult
-		wantHistoryNames []string
-		buildAssets      func(t *testing.T) []*assetpb.TemporalAsset
-		wantMaps         wantCAIResolvedMaps
-		wantVIPLeases    []wantVIPLease
-		wantNoVIPs       []string
+		desc          string
+		buildAssets   func(t *testing.T) []*assetpb.Asset
+		wantMaps      wantCAIResolvedMaps
+		wantVIPLeases []wantVIPLease
+		wantNoVIPs    []string
 	}{
-		// Gateway UrlMap, BackendService, Zonal NEG, TargetProxy, and ForwardingRule resolve while another cluster's resources and malformed entries are excluded.
+		// Gateway CRD (resource.data.json + top-level metadata), internal Ingress missing FR.IPAddress, L4 RBS/TargetPool Services, and zonal cluster paths resolve with scoped keys and clamped lease times.
 		{
-			desc: "gateway graph resolution filters out other cluster resources",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: "//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-xxxx-default-my-gateway-abcd1234"},
-				{Name: "//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-xxxx-default-my-gateway-abcd1234"},
-				{Name: "//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-yyyy-default-other-gw"},
-			},
-			wantHistoryNames: []string{
-				"//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-xxxx-default-my-gateway-abcd1234",
-				"//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-yyyy-default-other-gw",
-			},
-			buildAssets: func(t *testing.T) []*assetpb.TemporalAsset {
-				return []*assetpb.TemporalAsset{
+			desc: "gateway CRD, internal ingress fallback VIP, L4 RBS/TargetPool, and updateTime clamping",
+			buildAssets: func(t *testing.T) []*assetpb.Asset {
+				return []*assetpb.Asset{
 					nil,
-					{Asset: &assetpb.Asset{Name: "//compute.googleapis.com/projects/test-project/global/urlMaps/empty-no-data", AssetType: caiAssetTypeURLMap}},
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "invalid-single-segment", map[string]any{
-						"description": `{"k8sResource":"/namespaces/default/gateways/no-name"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "/empty-resource-type", map[string]any{
-						"description": `{"k8sResource":"/namespaces/default/gateways/no-type"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-xxxx-default-my-gateway-abcd1234", map[string]any{
-						"name":           "gkegw1-xxxx-default-my-gateway-abcd1234",
-						"description":    `{"k8sResource":"/namespaces/default/gateways/my-gateway","k8sCluster":"/projects/123456/locations/us-central1/clusters/test-cluster"}`,
-						"defaultService": "backendServices/bs-default",
-						"pathMatchers": []any{
-							map[string]any{
-								"routeRules": []any{
-									map[string]any{
-										"routeAction": map[string]any{
-											"weightedBackendServices": []any{
-												map[string]any{
-													"backendService": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-gw-app",
+					{Name: "//compute.googleapis.com/projects/test-project/global/forwardingRules/no-data", AssetType: caiAssetTypeGlobalForwardingRule},
+					// Compute FR yielded before Ingress to verify arrival-order independence and earlier updateTime coalescing.
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gkegw1-fr",
+						map[string]any{
+							"IPAddress": "198.51.100.10",
+							"target":    "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpProxies/gkegw1-tp",
+						}, &earlierPast),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/k8s-fr-int",
+						map[string]any{
+							// IPAddress intentionally omitted; must come from Ingress.status.loadBalancer.ingress[].ip.
+							"target": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpProxies/k8s-tp-int",
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sGateway,
+						k8sBase+"/namespaces/app-ns/apis/gateway.networking.k8s.io/gateways/gw-global",
+						map[string]any{
+							"metadata": map[string]any{
+								"name":      "gw-global",
+								"namespace": "app-ns",
+							},
+							"json": map[string]any{
+								"metadata": map[string]any{
+									"annotations": map[string]any{
+										annGatewayForwardingRules:   "/projects/123456/global/forwardingRules/gkegw1-fr",
+										annGatewayURLMaps:           "/projects/123456/global/urlMaps/gkegw1-um",
+										annGatewayTargetHTTPProxies: "/projects/123456/global/targetHttpProxies/gkegw1-tp",
+										annGatewayBackendServices:   "/projects/123456/global/backendServices/gkegw1-bs",
+									},
+								},
+								"spec": map[string]any{"gatewayClassName": "gke-l7-global-external-managed"},
+								"status": map[string]any{
+									"addresses": []any{
+										map[string]any{"type": "IPAddress", "value": "198.51.100.10"},
+										map[string]any{"type": "Hostname", "value": "gw.example.com"},
+									},
+								},
+							},
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeK8sGateway,
+						k8sBase+"/namespaces/app-ns/apis/gateway.networking.k8s.io/gateways/gw-reg",
+						map[string]any{
+							// Top-level metadata fallback when json omits metadata, plus regional bare-name default and future updateTime clamping.
+							"metadata": map[string]any{
+								"annotations": map[string]any{annGatewayForwardingRules: "gkegw1-reg-fr"},
+							},
+							"json": map[string]any{
+								"spec": map[string]any{"gatewayClassName": "gke-l7-regional-external-managed"},
+								"status": map[string]any{
+									"addresses": []any{map[string]any{"value": "203.0.113.20"}},
+								},
+							},
+						}, &futureTime),
+					newTestCAIAsset(t, caiAssetTypeK8sIngress,
+						k8sBase+"/namespaces/app-ns/ingresses/ing-int",
+						map[string]any{
+							"metadata": map[string]any{
+								"annotations": map[string]any{
+									annIngressForwardingRule: "k8s-fr-int",
+									annIngressURLMap:         "k8s-um-int",
+									annIngressTargetProxy:    "k8s-tp-int",
+									annIngressBackends:       `{"k8s1-neg-backend":"HEALTHY"}`,
+								},
+							},
+							"spec": map[string]any{"ingressClassName": "gce-internal"},
+							"status": map[string]any{
+								"loadBalancer": map[string]any{
+									"ingress": []any{map[string]any{"ip": "10.100.0.9"}},
+								},
+							},
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeK8sService,
+						k8sBase+"/namespaces/app-ns/services/svc-l4",
+						map[string]any{
+							"metadata": map[string]any{
+								"annotations": map[string]any{
+									annServiceTCPForwardingRule: "fr-l4",
+									annServiceBackendService:    "rbs-l4",
+								},
+							},
+							"status": map[string]any{
+								"loadBalancer": map[string]any{
+									"ingress": []any{map[string]any{"ip": "10.100.0.11"}},
+								},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sService,
+						k8sBase+"/namespaces/app-ns/services/svc-pool",
+						map[string]any{
+							"metadata": map[string]any{
+								"annotations": map[string]any{annServiceTargetPool: "pool-legacy"},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sService,
+						k8sBase+"/namespaces/app-ns/services/svc-backend",
+						map[string]any{
+							"metadata": map[string]any{
+								"annotations": map[string]any{annServiceNEGStatus: `{"network_endpoint_groups":{"80":"k8s1-neg-backend"}}`},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/gkegw1-bs",
+						map[string]any{
+							"backends": []any{
+								map[string]any{"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-neg-backend"},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/k8s1-neg-backend",
+						map[string]any{
+							"description": `{"kubernetes.io/service-name":"app-ns/svc-backend"}`,
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-pool",
+						map[string]any{
+							"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetPools/pool-legacy",
+							"IPAddress": "192.0.2.30",
+						}, &pastTime),
+				}
+			},
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
+					"global/gkegw1-fr":          gwID,
+					"us-central1/gkegw1-reg-fr": gwRegID,
+					"us-central1/k8s-fr-int":    ingIntID,
+					"us-central1/fr-l4":         svcL4ID,
+					"us-central1/fr-pool":       svcPoolID,
+				},
+				urlMapToEntry: cloudlb.ResourceIdentityMap{
+					"global/gkegw1-um":       gwID,
+					"us-central1/k8s-um-int": ingIntID,
+				},
+				targetProxyToEntry: cloudlb.ResourceIdentityMap{
+					"global/gkegw1-tp":       gwID,
+					"us-central1/k8s-tp-int": ingIntID,
+				},
+				negToService: cloudlb.ResourceIdentityMap{
+					"k8s1-neg-backend": svcBackendID,
+				},
+				negToBackendService: k8scommon.NEGToBackendServiceMap{
+					"k8s1-neg-backend": {"gkegw1-bs"},
+				},
+				backendServiceToService: cloudlb.ResourceIdentityMap{
+					"global/gkegw1-bs":             svcBackendID,
+					"us-central1/k8s1-neg-backend": svcBackendID,
+					"us-central1/rbs-l4":           svcL4ID,
+				},
+				targetPoolToService: cloudlb.ResourceIdentityMap{
+					"us-central1/pool-legacy": svcPoolID,
+				},
+			},
+			wantVIPLeases: []wantVIPLease{
+				{ip: "198.51.100.10", at: startTime, wantStart: earlierPast, holder: gwID},
+				{ip: "203.0.113.20", at: startTime, wantStart: startTime, holder: gwRegID},
+				{ip: "10.100.0.9", at: startTime, wantStart: pastTime, holder: ingIntID},
+				{ip: "10.100.0.11", at: startTime, wantStart: startTime, holder: svcL4ID},
+				{ip: "192.0.2.30", at: startTime, wantStart: pastTime, holder: svcPoolID},
+			},
+			wantNoVIPs: []string{"gw.example.com"},
+		},
+		// Standalone NEG resolved via kube-system UID attaches to both global and regional BackendServices, including regional TargetTcpProxy -> FR without usedBy, and global/regional same-short-name BackendServices coexist.
+		{
+			desc: "standalone NEG reverse lookup and same-short-name global/regional BackendService coexistence",
+			buildAssets: func(t *testing.T) []*assetpb.Asset {
+				return []*assetpb.Asset{
+					// Yield FR first so arrival order exercises full multi-phase resolution.
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gpx-fr",
+						map[string]any{
+							"target":    "https://www.googleapis.com/compute/v1/projects/test-project/global/targetTcpProxies/gpx-tp",
+							"IPAddress": "198.51.100.40",
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/ipx-fr",
+						map[string]any{
+							"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetTcpProxies/ipx-tp",
+							"IPAddress": "10.100.0.41",
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
+						"//compute.googleapis.com/projects/test-project/global/targetTcpProxies/gpx-tp",
+						map[string]any{"service": "https://www.googleapis.com/compute/v1/projects/test-project/global/backendServices/gpx-bs"}, nil),
+					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetTcpProxies/ipx-tp",
+						map[string]any{"service": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/ipx-bs"}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/gpx-bs",
+						map[string]any{
+							"backends": []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/sneg-proxy"}},
+							"usedBy":   []any{map[string]any{"reference": "/projects/test-project/global/targetTcpProxies/gpx-tp"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/ipx-bs",
+						map[string]any{
+							"backends": []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/sneg-proxy"}},
+							"usedBy":   []any{map[string]any{"reference": "/projects/test-project/regions/us-central1/targetTcpProxies/ipx-tp"}},
+						}, nil),
+					// Same short name "shared-name-bs" in global and us-central1 backed by distinct NEGs.
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/shared-name-bs",
+						map[string]any{
+							"backends": []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-global"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/shared-name-bs",
+						map[string]any{
+							"backends": []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-regional"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/sneg-proxy",
+						map[string]any{"description": `{"cluster-uid":"uid-target","namespace":"app-ns","service-name":"svc-sneg"}`}, nil),
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-global",
+						map[string]any{"description": `{"cluster-uid":"uid-target","namespace":"app-ns","service-name":"svc-global"}`}, nil),
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-regional",
+						map[string]any{"description": `{"cluster-uid":"uid-target","namespace":"app-ns","service-name":"svc-regional"}`}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sNamespace,
+						k8sBase+"/namespaces/default",
+						map[string]any{"metadata": map[string]any{"uid": "uid-wrong-ns"}}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sNamespace,
+						k8sBase+"/namespaces/kube-system",
+						map[string]any{"metadata": map[string]any{"uid": "uid-target"}}, nil),
+				}
+			},
+			wantMaps: wantCAIResolvedMaps{
+				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
+					"global/gpx-fr":      svcSNEGID,
+					"us-central1/ipx-fr": svcSNEGID,
+				},
+				urlMapToEntry: cloudlb.ResourceIdentityMap{},
+				targetProxyToEntry: cloudlb.ResourceIdentityMap{
+					"global/gpx-tp":      svcSNEGID,
+					"us-central1/ipx-tp": svcSNEGID,
+				},
+				negToService: cloudlb.ResourceIdentityMap{
+					"sneg-proxy":   svcSNEGID,
+					"neg-global":   svcGlobalID,
+					"neg-regional": svcRegionalID,
+				},
+				negToBackendService: k8scommon.NEGToBackendServiceMap{
+					"sneg-proxy":   {"gpx-bs", "ipx-bs"},
+					"neg-global":   {"shared-name-bs"},
+					"neg-regional": {"shared-name-bs"},
+				},
+				backendServiceToService: cloudlb.ResourceIdentityMap{
+					"global/gpx-bs":              svcSNEGID,
+					"us-central1/ipx-bs":         svcSNEGID,
+					"global/shared-name-bs":      svcGlobalID,
+					"us-central1/shared-name-bs": svcRegionalID,
+				},
+				targetPoolToService: cloudlb.ResourceIdentityMap{},
+			},
+			wantVIPLeases: []wantVIPLease{
+				{ip: "198.51.100.40", at: startTime, wantStart: pastTime, holder: svcSNEGID},
+				{ip: "10.100.0.41", at: startTime, wantStart: pastTime, holder: svcSNEGID},
+			},
+		},
+		// Strict whitelist excludes sibling-prefix clusters, other clusters' K8s/NEG assets, and unowned Compute LBs sharing the exact same internal VIP.
+		{
+			desc: "whitelist isolates sibling-prefix cluster, other cluster NEGs, and shared VIPs",
+			buildAssets: func(t *testing.T) []*assetpb.Asset {
+				return []*assetpb.Asset{
+					newTestCAIAsset(t, caiAssetTypeK8sNamespace,
+						k8sBase+"/namespaces/kube-system",
+						map[string]any{"metadata": map[string]any{"uid": "uid-target"}}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sNamespace,
+						siblingBase+"/namespaces/kube-system",
+						map[string]any{"metadata": map[string]any{"uid": "uid-sibling"}}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sIngress,
+						siblingBase+"/namespaces/app-ns/ingresses/ing-sibling",
+						map[string]any{
+							"metadata": map[string]any{
+								"annotations": map[string]any{annIngressForwardingRule: "fr-sibling"},
+							},
+							"status": map[string]any{
+								"loadBalancer": map[string]any{"ingress": []any{map[string]any{"ip": "10.100.0.9"}}},
+							},
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeK8sService,
+						otherBase+"/namespaces/app-ns/services/svc-other",
+						map[string]any{
+							"metadata": map[string]any{
+								"annotations": map[string]any{
+									annServiceTCPForwardingRule: "fr-other",
+									annServiceBackendService:    "rbs-other",
+									annServiceTargetPool:        "pool-other",
+								},
+							},
+							"status": map[string]any{
+								"loadBalancer": map[string]any{"ingress": []any{map[string]any{"ip": "10.100.0.8"}}},
+							},
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-other",
+						map[string]any{"description": `{"cluster-uid":"uid-sibling","namespace":"app-ns","service-name":"svc-other"}`}, nil),
+					// Unowned Compute FR with no k8sCluster and same VIP 10.100.0.9 must be ignored.
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-unowned",
+						map[string]any{
+							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-sibling"}`,
+							"IPAddress":   "10.100.0.9",
+						}, &pastTime),
+					// Unowned Compute TargetPool and URLMap must be ignored.
+					newTestCAIAsset(t, caiAssetTypeTargetPool,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/pool-unowned",
+						map[string]any{"description": `{"kubernetes.io/service-name":"app-ns/svc-other"}`}, nil),
+					newTestCAIAsset(t, caiAssetTypeURLMap,
+						"//compute.googleapis.com/projects/test-project/global/urlMaps/um-unowned",
+						map[string]any{
+							"description":    `{"k8sResource":"/namespaces/app-ns/gateways/gw-other","k8sCluster":"/projects/999/locations/us-central1/clusters/other-cluster"}`,
+							"defaultService": "/projects/test-project/global/backendServices/bs-unowned",
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-unowned",
+						map[string]any{
+							"description": `{invalid-json`,
+							"backends":    []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-other"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
+						"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-unowned",
+						map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-unowned"}, nil),
+					// Malformed Compute asset names (empty and zonal non-NEG) and nameless K8s assets are skipped safely.
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule, "", map[string]any{"IPAddress": "10.100.0.12"}, nil),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/forwardingRules/fr-zonal-invalid", map[string]any{}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sService, k8sBase+"/", map[string]any{}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sIngress, k8sBase+"/", map[string]any{}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sGateway, k8sBase+"/", map[string]any{}, nil),
+				}
+			},
+			wantMaps:   emptyResolvedMaps(),
+			wantNoVIPs: []string{"10.100.0.8", "10.100.0.9", "10.100.0.12"},
+		},
+		// Compute description k8sCluster fallback seeds TargetProxy -> URLMap -> BackendService (weighted route rules) when K8s Gateway asset is absent.
+		{
+			desc: "k8sCluster description fallback seeds target proxy and URL map",
+			buildAssets: func(t *testing.T) []*assetpb.Asset {
+				return []*assetpb.Asset{
+					newTestCAIAsset(t, caiAssetTypeTargetHTTPSProxy,
+						"",
+						map[string]any{
+							"selfLink":    "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpsProxies/gw-tps",
+							"description": `{"k8sResource":"/namespaces/app-ns/gateways/gw-global","k8sCluster":"/projects/123456/zones/us-central1-a/clusters/test-cluster"}`,
+							"urlMap":      "/projects/test-project/global/urlMaps/gw-um",
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeURLMap,
+						"//compute.googleapis.com/projects/test-project/global/urlMaps/gw-um",
+						map[string]any{
+							"pathMatchers": []any{
+								map[string]any{
+									"defaultService": "/projects/test-project/global/backendServices/gw-bs-default",
+									"routeRules": []any{
+										map[string]any{
+											"routeAction": map[string]any{
+												"weightedBackendServices": []any{
+													map[string]any{"backendService": "/projects/test-project/global/backendServices/gw-bs-weighted"},
 												},
 											},
 										},
 									},
 								},
 							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/regions/us-central1/urlMaps/gkegw1-yyyy-default-other-gw", map[string]any{
-						"name":           "gkegw1-yyyy-default-other-gw",
-						"description":    `{"k8sResource":"/namespaces/default/gateways/other-gw","k8sCluster":"/projects/123456/locations/us-central1/clusters/other-cluster"}`,
-						"defaultService": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-other-cluster",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/manual-non-k8s-um", map[string]any{
-						"name":        "manual-non-k8s-um",
-						"description": "manual production url map",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/bad-paths-um", map[string]any{
-						"name":        "bad-paths-um",
-						"description": `{"k8sResource":"/other/default/gateways/wrong-prefix"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/unsupported-kind-um", map[string]any{
-						"name":        "unsupported-kind-um",
-						"description": `{"k8sResource":"/namespaces/default/deployments/unsupported"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/bad-ingress-ns-um", map[string]any{
-						"name":        "bad-ingress-ns-um",
-						"description": `{"kubernetes.io/ingress-name":"/missing-ns"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/bad-ingress-name-um", map[string]any{
-						"name":        "bad-ingress-name-um",
-						"description": `{"kubernetes.io/ingress-name":"missing-name/"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/k8s2-um-ing", map[string]any{
-						"name": "k8s2-um-ing",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetHTTPProxy, "//compute.googleapis.com/projects/test-project/global/targetHttpProxies/k8s2-tp-ing", map[string]any{
-						"name":        "k8s2-tp-ing",
-						"description": `{"kubernetes.io/ingress-name": "app-ns/my-ingress"}`,
-						"urlMap":      "https://www.googleapis.com/compute/v1/projects/test-project/global/urlMaps/k8s2-um-ing",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetHTTPProxy, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetHttpProxies/gkegw1-tp-from-um", map[string]any{
-						"name":   "gkegw1-tp-from-um",
-						"urlMap": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/urlMaps/gkegw1-xxxx-default-my-gateway-abcd1234",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetTCPProxy, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetTcpProxies/gkegw1-tp-tcp-desc", map[string]any{
-						"name":        "gkegw1-tp-tcp-desc",
-						"description": `{"k8sResource":"/namespaces/default/gateways/my-gateway","k8sCluster":"/projects/123456/locations/us-central1/clusters/test-cluster"}`,
-						"service":     "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-gw-app",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/um-other-via-tp", map[string]any{
-						"name":           "um-other-via-tp",
-						"defaultService": "https://www.googleapis.com/compute/v1/projects/test-project/global/backendServices/bs-other-via-tp",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/global/backendServices/bs-other-via-tp", map[string]any{
-						"name":        "bs-other-via-tp",
-						"description": `{"kubernetes.io/service-name":"default/other-svc"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetHTTPProxy, "//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-other-cluster", map[string]any{
-						"name":        "tp-other-cluster",
-						"description": `{"k8sResource":"/namespaces/default/gateways/other-gw","k8sCluster":"/projects/123456/locations/us-central1/clusters/other-cluster"}`,
-						"urlMap":      "https://www.googleapis.com/compute/v1/projects/test-project/global/urlMaps/um-other-via-tp",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetHTTPProxy, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetHttpProxies/tp-linked-to-excluded-um", map[string]any{
-						"name":        "tp-linked-to-excluded-um",
-						"description": `{"kubernetes.io/ingress-name":"app-ns/should-exclude"}`,
-						"urlMap":      "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/urlMaps/gkegw1-yyyy-default-other-gw",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetTCPProxy, "//compute.googleapis.com/projects/test-project/global/targetTcpProxies/tp-tcp-other-cluster", map[string]any{
-						"name":        "tp-tcp-other-cluster",
-						"description": `{"k8sResource":"/namespaces/default/gateways/other-gw","k8sCluster":"/projects/123456/locations/us-central1/clusters/other-cluster"}`,
-						"service":     "https://www.googleapis.com/compute/v1/projects/test-project/global/backendServices/bs-tcp-other-cluster",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/global/backendServices/bs-tcp-other-cluster", map[string]any{
-						"name":        "bs-tcp-other-cluster",
-						"description": `{"kubernetes.io/service-name":"default/other-tcp-svc"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-abcd1234-default-my-service-80-12345678", map[string]any{
-						"name":        "k8s1-abcd1234-default-my-service-80-12345678",
-						"description": `{"cluster-uid":"uid-cluster-a","namespace":"default","service-name":"my-service","port":"80"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-missing-svc", map[string]any{
-						"name":        "neg-missing-svc",
-						"description": `{"namespace":"default"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-missing-ns", map[string]any{
-						"name":        "neg-missing-ns",
-						"description": `{"service-name":"orphan-svc"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-sibling-neg", map[string]any{
-						"name":        "k8s1-other-sibling-neg",
-						"description": `{"cluster-uid":"uid-cluster-b","namespace":"default","service-name":"other-sibling","port":"80"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-neg", map[string]any{
-						"name":        "k8s1-other-neg",
-						"description": `{"cluster-uid":"uid-cluster-b","namespace":"default","service-name":"other-svc","port":"80"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-gw-app", map[string]any{
-						"name": "bs-gw-app",
-						"backends": []any{
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/instanceGroups/ig-ignored",
-							},
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-sibling-neg",
-							},
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-abcd1234-default-my-service-80-12345678",
-							},
-						},
-						"usedBy": []any{
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpsProxies/gkegw1-tp-https",
-							},
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpProxies/tp-other-cluster",
-							},
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpProxies/tp-linked-to-excluded-um",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-via-usedby", map[string]any{
-						"name": "bs-via-usedby",
-						"usedBy": []any{
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/urlMaps/um-unmatched",
-							},
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpProxies/gkegw1-tp-http",
-							},
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/urlMaps/gkegw1-xxxx-default-my-gateway-abcd1234",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-orphan", map[string]any{
-						"name": "bs-orphan",
-						"usedBy": []any{
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpProxies/tp-orphan",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-other-cluster", map[string]any{
-						"name":        "bs-other-cluster",
-						"description": `{"kubernetes.io/service-name":"default/other-svc"}`,
-						"backends": []any{
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-other-neg",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-direct-other-cluster", map[string]any{
-						"name":        "bs-direct-other-cluster",
-						"description": `{"kubernetes.io/service-name":"default/other-svc","k8sCluster":"/projects/123456/locations/us-central1/clusters/other-cluster"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeGlobalForwardingRule, "//compute.googleapis.com/projects/test-project/global/forwardingRules/k8s2-gfr-ing", map[string]any{
-						"name":      "k8s2-gfr-ing",
-						"IPAddress": "203.0.113.15",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpProxies/k8s2-tp-ing",
-					}, false),
-					newTestTemporalAssetWithWindow(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/gkegw1-fr-https", map[string]any{
-						"name":      "gkegw1-fr-https",
-						"IPAddress": "203.0.113.10",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpsProxies/gkegw1-tp-https",
-					}, false, &earlierWindow),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/gkegw1-fr-default-bs", map[string]any{
-						"name":           "gkegw1-fr-default-bs",
-						"IPAddress":      "203.0.113.11",
-						"backendService": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-default",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-other-cluster", map[string]any{
-						"name":        "fr-other-cluster",
-						"description": `{"k8sResource":"/namespaces/default/gateways/other-gw","k8sCluster":"/projects/123456/locations/us-central1/clusters/other-cluster"}`,
-						"IPAddress":   "203.0.113.12",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-unknown-proxy", map[string]any{
-						"name":      "fr-unknown-proxy",
-						"IPAddress": "203.0.113.13",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpsProxies/tp-unknown",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-target-instance", map[string]any{
-						"name":      "fr-target-instance",
-						"IPAddress": "203.0.113.14",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/targetInstances/gkegw1-tp-https",
-					}, false),
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/gw-bs-weighted",
+						map[string]any{
+							"description": `{"networking.gke.io/service-name":"app-ns/svc-backend"}`,
+							"usedBy":      []any{map[string]any{"reference": "/projects/test-project/global/urlMaps/gw-um"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gw-frs",
+						map[string]any{
+							"target":    "/projects/test-project/global/targetHttpsProxies/gw-tps",
+							"IPAddress": "198.51.100.77",
+						}, &pastTime),
 				}
 			},
 			wantMaps: wantCAIResolvedMaps{
-				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
-					"gkegw1-fr-https":      gwID,
-					"gkegw1-fr-default-bs": gwID,
-					"k8s2-gfr-ing":         ingID,
-				},
-				urlMapToEntry: cloudlb.ResourceIdentityMap{
-					"gkegw1-xxxx-default-my-gateway-abcd1234": gwID,
-					"k8s2-um-ing": ingID,
-				},
-				targetProxyToEntry: cloudlb.ResourceIdentityMap{
-					"gkegw1-tp-https":    gwID,
-					"gkegw1-tp-http":     gwID,
-					"gkegw1-tp-from-um":  gwID,
-					"gkegw1-tp-tcp-desc": gwID,
-					"k8s2-tp-ing":        ingID,
-				},
-				negToService: cloudlb.ResourceIdentityMap{
-					"k8s1-abcd1234-default-my-service-80-12345678": gwSvcID,
-				},
-				negToBackendService: k8scommon.NEGToBackendServiceMap{
-					"k8s1-abcd1234-default-my-service-80-12345678": {"bs-gw-app"},
-				},
-				backendServiceToService: cloudlb.ResourceIdentityMap{
-					"bs-gw-app": gwSvcID,
-				},
-			},
-			wantVIPLeases: []wantVIPLease{
-				{ip: "203.0.113.10", at: earlierWindow, wantStart: earlierWindow, holder: gwID},
-				{ip: "203.0.113.11", at: startTime, wantStart: startTime, holder: gwID},
-				{ip: "203.0.113.15", at: startTime, wantStart: startTime, holder: ingID},
-			},
-			wantNoVIPs: []string{"203.0.113.12", "203.0.113.13", "203.0.113.14"},
-		},
-		// L4 RBS ForwardingRule -> BackendService -> NEG and description-based BackendServices resolve Service, NEG->BackendService, and VIP leases.
-		{
-			desc: "L4 RBS ForwardingRule to BackendService to NEG and VIP",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-l4-rbs"},
-			},
-			wantHistoryNames: []string{
-				"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-l4-rbs",
-			},
-			buildAssets: func(t *testing.T) []*assetpb.TemporalAsset {
-				return []*assetpb.TemporalAsset{
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-l4-rbs", map[string]any{
-						"name":        "neg-l4-rbs",
-						"description": `{"cluster-uid":"uid-cluster-a","namespace":"app-ns","service-name":"l4-service","port":"80"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeRegionBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-l4-rbs", map[string]any{
-						"name": "bs-l4-rbs",
-						"backends": []any{
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-unknown",
-							},
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-l4-rbs",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeRegionBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-l4-desc", map[string]any{
-						"name":        "bs-l4-desc",
-						"description": `{"kubernetes.io/service-name":"app-ns/rbs-desc-svc"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeRegionBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-l4-gkenet", map[string]any{
-						"name":        "bs-l4-gkenet",
-						"description": `{"networking.gke.io/service-name":"app-ns/rbs-gkenet-svc","networking.gke.io/api-version":"ga"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-l4-k8spath", map[string]any{
-						"name":        "bs-l4-k8spath",
-						"description": `{"k8sResource":"/namespaces/app-ns/services/rbs-path-svc"}`,
-					}, false),
-					newTestTemporalAssetWithWindow(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-l4-rbs", map[string]any{
-						"name":           "fr-l4-rbs",
-						"IPAddress":      "198.51.100.1",
-						"backendService": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-l4-rbs",
-					}, false, &laterWindow),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-l4-gkenet", map[string]any{
-						"name":        "fr-l4-gkenet",
-						"description": `{"networking.gke.io/service-name":"app-ns/rbs-gkenet-svc","networking.gke.io/api-version":"ga"}`,
-						"IPAddress":   "198.51.100.2",
-					}, false),
-				}
-			},
-			wantMaps: wantCAIResolvedMaps{
-				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
-					"fr-l4-rbs":    l4SvcID,
-					"fr-l4-gkenet": rbsGKENetSvcID,
-				},
-				urlMapToEntry:      cloudlb.ResourceIdentityMap{},
-				targetProxyToEntry: cloudlb.ResourceIdentityMap{},
-				negToService: cloudlb.ResourceIdentityMap{
-					"neg-l4-rbs": l4SvcID,
-				},
-				negToBackendService: k8scommon.NEGToBackendServiceMap{
-					"neg-unknown": {"bs-l4-rbs"},
-					"neg-l4-rbs":  {"bs-l4-rbs"},
-				},
-				backendServiceToService: cloudlb.ResourceIdentityMap{
-					"bs-l4-rbs":     l4SvcID,
-					"bs-l4-desc":    rbsDescSvcID,
-					"bs-l4-gkenet":  rbsGKENetSvcID,
-					"bs-l4-k8spath": rbsPathSvcID,
-				},
-			},
-			wantVIPLeases: []wantVIPLease{
-				{ip: "198.51.100.1", at: laterWindow, wantStart: laterWindow, holder: l4SvcID},
-				{ip: "198.51.100.2", at: startTime, wantStart: startTime, holder: rbsGKENetSvcID},
-			},
-		},
-		// Standalone NEG attached to multiple BackendServices resolves NEGToService, 1:N NEGToBackendService, and BackendServiceToService without a UrlMap.
-		{
-			desc: "standalone NEG BackendService resolution",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: "//compute.googleapis.com/projects/test-project/global/backendServices/bs-standalone"},
-			},
-			wantHistoryNames: []string{
-				"//compute.googleapis.com/projects/test-project/global/backendServices/bs-standalone",
-			},
-			buildAssets: func(t *testing.T) []*assetpb.TemporalAsset {
-				return []*assetpb.TemporalAsset{
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone", map[string]any{
-						"name":        "neg-standalone",
-						"description": `{"cluster-uid":"uid-cluster-a","namespace":"default","service-name":"standalone-svc","port":"8080"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-other-standalone", map[string]any{
-						"name":        "neg-other-standalone",
-						"description": `{"k8sCluster":"/projects/123456/locations/us-central1/clusters/different-cluster","namespace":"default","service-name":"other-svc","port":"8080"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/global/backendServices/bs-standalone", map[string]any{
-						"name": "bs-standalone",
-						"backends": []any{
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone",
-							},
-						},
-						"usedBy": []any{
-							map[string]any{
-								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/global/targetTcpProxies/tp-tcp-standalone",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeRegionBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-standalone-regional", map[string]any{
-						"name": "bs-standalone-regional",
-						"backends": []any{
-							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone",
-							},
-						},
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetTCPProxy, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetTcpProxies/tp-tcp-standalone-regional", map[string]any{
-						"name":    "tp-tcp-standalone-regional",
-						"service": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-standalone-regional",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetTCPProxy, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetTcpProxies/tp-tcp-orphan", map[string]any{
-						"name":    "tp-tcp-orphan",
-						"service": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/backendServices/bs-unknown",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-standalone-regional", map[string]any{
-						"name":      "fr-standalone-regional",
-						"IPAddress": "198.51.100.40",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetTcpProxies/tp-tcp-standalone-regional",
-					}, false),
-				}
-			},
-			wantMaps: wantCAIResolvedMaps{
-				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
-					"fr-standalone-regional": standaloneSvcID,
-				},
-				urlMapToEntry: cloudlb.ResourceIdentityMap{},
-				targetProxyToEntry: cloudlb.ResourceIdentityMap{
-					"tp-tcp-standalone":          standaloneSvcID,
-					"tp-tcp-standalone-regional": standaloneSvcID,
-				},
-				negToService: cloudlb.ResourceIdentityMap{
-					"neg-standalone": standaloneSvcID,
-				},
-				negToBackendService: k8scommon.NEGToBackendServiceMap{
-					"neg-standalone": {"bs-standalone", "bs-standalone-regional"},
-				},
-				backendServiceToService: cloudlb.ResourceIdentityMap{
-					"bs-standalone":          standaloneSvcID,
-					"bs-standalone-regional": standaloneSvcID,
-				},
-			},
-			wantVIPLeases: []wantVIPLease{
-				{ip: "198.51.100.40", at: startTime, wantStart: startTime, holder: standaloneSvcID},
-			},
-		},
-		// Legacy TargetPool with kubernetes.io/service-name links its ForwardingRule and VIP lease to the Service.
-		{
-			desc: "legacy TargetPool and ForwardingRule resolution",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: "//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/tp-legacy"},
-			},
-			wantHistoryNames: []string{
-				"//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/tp-legacy",
-			},
-			buildAssets: func(t *testing.T) []*assetpb.TemporalAsset {
-				return []*assetpb.TemporalAsset{
-					newTestTemporalAsset(t, caiAssetTypeTargetPool, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/tp-legacy", map[string]any{
-						"name":        "tp-legacy",
-						"description": `{"kubernetes.io/service-name":"default/legacy-svc"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeTargetPool, "//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/tp-other", map[string]any{
-						"name":        "tp-other",
-						"description": `{"kubernetes.io/service-name":"default/other-svc","k8sCluster":"/projects/123456/locations/us-central1/clusters/other-cluster"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-legacy", map[string]any{
-						"name":      "fr-legacy",
-						"IPAddress": "203.0.113.30",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetPools/tp-legacy",
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-other", map[string]any{
-						"name":      "fr-other",
-						"IPAddress": "203.0.113.31",
-						"target":    "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetPools/tp-other",
-					}, false),
-				}
-			},
-			wantMaps: wantCAIResolvedMaps{
-				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
-					"fr-legacy": legacySvcID,
-				},
-				urlMapToEntry:           cloudlb.ResourceIdentityMap{},
-				targetProxyToEntry:      cloudlb.ResourceIdentityMap{},
+				forwardingRuleToEntry:   cloudlb.ResourceIdentityMap{"global/gw-frs": gwID},
+				urlMapToEntry:           cloudlb.ResourceIdentityMap{"global/gw-um": gwID},
+				targetProxyToEntry:      cloudlb.ResourceIdentityMap{"global/gw-tps": gwID},
 				negToService:            cloudlb.ResourceIdentityMap{},
 				negToBackendService:     k8scommon.NEGToBackendServiceMap{},
-				backendServiceToService: cloudlb.ResourceIdentityMap{},
+				backendServiceToService: cloudlb.ResourceIdentityMap{"global/gw-bs-weighted": svcBackendID},
+				targetPoolToService:     cloudlb.ResourceIdentityMap{},
 			},
 			wantVIPLeases: []wantVIPLease{
-				{ip: "203.0.113.30", at: startTime, wantStart: startTime, holder: legacySvcID},
+				{ip: "198.51.100.77", at: startTime, wantStart: pastTime, holder: gwID},
 			},
-			wantNoVIPs: []string{"203.0.113.31"},
 		},
-		// Deleted historical snapshots carrying PriorAsset within [startTime, endTime] resolve Ingress UrlMap, ForwardingRule, and VIP lease cleanly.
+		// Direct BackendService ForwardingRules, TargetPool k8sCluster descriptions, TargetProxies without usedBy, and URLMap-only Gateway/Ingress links resolve accurately.
 		{
-			desc: "deleted historical snapshots still resolve via PriorAsset",
-			searchResults: []*assetpb.ResourceSearchResult{
-				{Name: "//compute.googleapis.com/projects/test-project/global/urlMaps/k8s-um-deleted"},
-			},
-			wantHistoryNames: []string{
-				"//compute.googleapis.com/projects/test-project/global/urlMaps/k8s-um-deleted",
-			},
-			buildAssets: func(t *testing.T) []*assetpb.TemporalAsset {
-				return []*assetpb.TemporalAsset{
-					newTestTemporalAsset(t, caiAssetTypeURLMap, "//compute.googleapis.com/projects/test-project/global/urlMaps/k8s-um-deleted", map[string]any{
-						"description": `{"kubernetes.io/ingress-name":"app-ns/my-ingress"}`,
-					}, true),
-					newTestTemporalAsset(t, caiAssetTypeGlobalForwardingRule, "//compute.googleapis.com/projects/test-project/global/forwardingRules/k8s-fr-deleted", map[string]any{
-						"description": `{"k8sResource":"/namespaces/app-ns/ingresses/my-ingress","k8sCluster":"/projects/123456/zones/us-central1/clusters/test-cluster"}`,
-						"IPAddress":   "198.51.100.99",
-					}, true),
+			desc: "direct BackendService FR, description-seeded TargetPool/URLMap, and TargetProxy fallback",
+			buildAssets: func(t *testing.T) []*assetpb.Asset {
+				return []*assetpb.Asset{
+					newTestCAIAsset(t, caiAssetTypeK8sNamespace,
+						k8sBase+"/namespaces/kube-system",
+						map[string]any{"metadata": map[string]any{"uid": "uid-target"}}, nil),
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-direct",
+						map[string]any{"description": `{"cluster-uid":"uid-target","namespace":"app-ns","service-name":"svc-l4"}`}, nil),
+					// Regional BackendService without usedBy feeds a direct FR and a TargetTcpProxy resolved via backendServiceKey.
+					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/rbs-direct",
+						map[string]any{
+							"backends": []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-direct"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-direct-svc",
+						map[string]any{
+							"backendService": "/projects/test-project/regions/us-central1/backendServices/rbs-direct",
+							"IPAddress":      "10.100.0.50",
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetTcpProxies/tp-no-usedby-svc",
+						map[string]any{
+							"service": "/projects/test-project/regions/us-central1/backendServices/rbs-direct",
+						}, nil),
+					// URLMap seeded via k8sCluster ingresses path propagates to an unannotated TargetHttpProxy and a usedBy-linked BackendService.
+					newTestCAIAsset(t, caiAssetTypeURLMap,
+						"//compute.googleapis.com/projects/test-project/global/urlMaps/um-ing-desc",
+						map[string]any{
+							"description":    `{"k8sResource":"/namespaces/app-ns/ingresses/ing-int","k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+							"defaultService": "/projects/test-project/global/backendServices/bs-entry-only",
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-entry-only",
+						map[string]any{
+							"description": `{"k8sResource":"/namespaces/app-ns/unknownkind/ignored"}`,
+							"usedBy": []any{
+								map[string]any{"reference": "/projects/test-project/global/urlMaps/um-ing-desc"},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-ownerless",
+						map[string]any{
+							"description": `{"k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+							"usedBy": []any{
+								map[string]any{"reference": "/projects/test-project/global/urlMaps/um-ing-desc"},
+								map[string]any{"reference": "/projects/test-project/global/targetHttpProxies/tp-from-um-usedby"},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
+						"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-from-um",
+						map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-ing-desc"}, nil),
+					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
+						"//compute.googleapis.com/projects/test-project/global/targetTcpProxies/tp-from-bs-entry",
+						map[string]any{"service": "/projects/test-project/global/backendServices/bs-entry-only"}, nil),
+					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
+						"//compute.googleapis.com/projects/test-project/global/targetTcpProxies/tp-from-ing-desc",
+						map[string]any{
+							"service":     "/projects/test-project/global/backendServices/bs-entry-only",
+							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-int"}`,
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-entry-bs",
+						map[string]any{"backendService": "/projects/test-project/global/backendServices/bs-entry-only"}, nil),
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-desc-direct",
+						map[string]any{
+							"description": `{"k8sResource":"/namespaces/app-ns/gateways/gw-global","k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+						}, nil),
+					// Allowed FR with neither description nor resolved target stays out of forwardingRuleToEntry.
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-empty-desc",
+						map[string]any{
+							"description": `{"k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeTargetPool,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/pool-desc",
+						map[string]any{
+							"description": `{"k8sResource":"/namespaces/app-ns/services/svc-pool","k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+						}, nil),
+					// Gateway without resource.data.json wrapper uses top-level fields directly.
+					newTestCAIAsset(t, caiAssetTypeK8sGateway,
+						k8sBase+"/namespaces/app-ns/apis/gateway.networking.k8s.io/gateways/gw-reg",
+						map[string]any{
+							"metadata": map[string]any{
+								"name":        "gw-reg",
+								"namespace":   "app-ns",
+								"annotations": map[string]any{annGatewayURLMaps: "um-flat-gw"},
+							},
+							"spec": map[string]any{"gatewayClassName": "gke-l7-rilb"},
+						}, nil),
 				}
 			},
 			wantMaps: wantCAIResolvedMaps{
 				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
-					"k8s-fr-deleted": ingID,
+					"us-central1/fr-direct-svc": svcL4ID,
+					"global/fr-entry-bs":        ingIntID,
+					"global/fr-desc-direct":     gwID,
 				},
 				urlMapToEntry: cloudlb.ResourceIdentityMap{
-					"k8s-um-deleted": ingID,
+					"global/um-ing-desc":     ingIntID,
+					"us-central1/um-flat-gw": gwRegID,
 				},
-				targetProxyToEntry:      cloudlb.ResourceIdentityMap{},
-				negToService:            cloudlb.ResourceIdentityMap{},
-				negToBackendService:     k8scommon.NEGToBackendServiceMap{},
-				backendServiceToService: cloudlb.ResourceIdentityMap{},
+				targetProxyToEntry: cloudlb.ResourceIdentityMap{
+					"us-central1/tp-no-usedby-svc": svcL4ID,
+					"global/tp-from-um-usedby":     ingIntID,
+					"global/tp-from-um":            ingIntID,
+					"global/tp-from-bs-entry":      ingIntID,
+					"global/tp-from-ing-desc":      ingIntID,
+				},
+				negToService: cloudlb.ResourceIdentityMap{
+					"neg-direct": svcL4ID,
+				},
+				negToBackendService: k8scommon.NEGToBackendServiceMap{
+					"neg-direct": {"rbs-direct"},
+				},
+				backendServiceToService: cloudlb.ResourceIdentityMap{
+					"us-central1/rbs-direct": svcL4ID,
+				},
+				targetPoolToService: cloudlb.ResourceIdentityMap{
+					"us-central1/pool-desc": svcPoolID,
+				},
 			},
 			wantVIPLeases: []wantVIPLease{
-				{ip: "198.51.100.99", at: startTime, wantStart: startTime, holder: ingID},
+				{ip: "10.100.0.50", at: startTime, wantStart: pastTime, holder: svcL4ID},
 			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			fetcher := &fakeCAIFetcher{
-				searchResults: tc.searchResults,
-				historyAssets: tc.buildAssets(t),
-			}
-			got := discoverCAILBGraph(t.Context(), fetcher, cluster, startTime, endTime)
-			gotMaps := wantCAIResolvedMaps{
-				forwardingRuleToEntry:   got.forwardingRuleToEntry,
-				urlMapToEntry:           got.urlMapToEntry,
-				targetProxyToEntry:      got.targetProxyToEntry,
-				negToService:            got.negToService,
-				negToBackendService:     got.negToBackendService,
-				backendServiceToService: got.backendServiceToService,
-			}
-			if diff := cmp.Diff(tc.wantMaps, gotMaps, cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
+			fetcher := &fakeCAIFetcher{assets: tc.buildAssets(t)}
+			got := discoverCAILBGraph(t.Context(), fetcher, cluster, startTime)
+			if diff := cmp.Diff(tc.wantMaps, snapshotResolvedMaps(got), cmp.AllowUnexported(wantCAIResolvedMaps{})); diff != "" {
 				t.Errorf("discoverCAILBGraph() maps diff (-want +got):\n%s", diff)
 			}
-			assertCAIVIPLeases(t, got.vipLeases, tc.wantVIPLeases, tc.wantNoVIPs, startTime)
-			assertCAIFetcherRequests(t, fetcher, tc.wantHistoryNames, startTime, endTime)
+			for _, want := range tc.wantVIPLeases {
+				lease, err := got.vipLeases.GetResourceLeaseHolderAt(want.ip, want.at)
+				if err != nil {
+					t.Fatalf("GetResourceLeaseHolderAt(%q, %v) failed: %v", want.ip, want.at, err)
+				}
+				if !lease.StartAt.Equal(want.wantStart) {
+					t.Errorf("GetResourceLeaseHolderAt(%q).StartAt = %v, want %v", want.ip, lease.StartAt, want.wantStart)
+				}
+				if diff := cmp.Diff(want.holder, lease.Holder); diff != "" {
+					t.Errorf("GetResourceLeaseHolderAt(%q).Holder diff (-want +got):\n%s", want.ip, diff)
+				}
+			}
+			for _, ip := range tc.wantNoVIPs {
+				if lease, err := got.vipLeases.GetResourceLeaseHolderAt(ip, startTime); err == nil {
+					t.Errorf("GetResourceLeaseHolderAt(%q) = %+v, want error", ip, lease)
+				}
+			}
+			wantReq := gcpcommon.CAIListAssetsRequest{
+				Parent:      "projects/test-project",
+				ReadTime:    startTime,
+				AssetTypes:  caiLBAssetTypes,
+				ContentType: assetpb.ContentType_RESOURCE,
+			}
+			if diff := cmp.Diff(wantReq, fetcher.lastReq); diff != "" {
+				t.Errorf("CAIListAssetsRequest diff (-want +got):\n%s", diff)
+			}
 		})
-	}
-}
-
-func assertCAIVIPLeases(t *testing.T, leases k8saudit.IPLeaseHistory, wantLeases []wantVIPLease, wantNoVIPs []string, fallbackTime time.Time) {
-	t.Helper()
-	for _, want := range wantLeases {
-		lease, err := leases.GetResourceLeaseHolderAt(want.ip, want.at)
-		if err != nil {
-			t.Fatalf("GetResourceLeaseHolderAt(%q, %v) unexpected error: %v", want.ip, want.at, err)
-		}
-		if !lease.StartAt.Equal(want.wantStart) {
-			t.Errorf("GetResourceLeaseHolderAt(%q).StartAt = %v, want %v", want.ip, lease.StartAt, want.wantStart)
-		}
-		if diff := cmp.Diff(want.holder, lease.Holder); diff != "" {
-			t.Errorf("GetResourceLeaseHolderAt(%q).Holder diff (-want +got):\n%s", want.ip, diff)
-		}
-	}
-	for _, ip := range wantNoVIPs {
-		if lease, err := leases.GetResourceLeaseHolderAt(ip, fallbackTime); err == nil {
-			t.Errorf("GetResourceLeaseHolderAt(%q) = %+v, want error (not leased)", ip, lease)
-		}
-	}
-}
-
-func assertCAIFetcherRequests(t *testing.T, fetcher *fakeCAIFetcher, wantHistoryNames []string, startTime, endTime time.Time) {
-	t.Helper()
-	if fetcher.lastSearchScope != "projects/test-project" {
-		t.Errorf("lastSearchScope = %q, want %q", fetcher.lastSearchScope, "projects/test-project")
-	}
-	if diff := cmp.Diff(caiLBAssetTypes, fetcher.lastAssetTypes); diff != "" {
-		t.Errorf("lastAssetTypes diff (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff(wantHistoryNames, fetcher.lastHistoryNames); diff != "" {
-		t.Errorf("lastHistoryNames diff (-want +got):\n%s", diff)
-	}
-	wantWindow := &assetpb.TimeWindow{
-		StartTime: timestamppb.New(startTime),
-		EndTime:   timestamppb.New(endTime),
-	}
-	if !fetcher.lastTimeWindow.GetStartTime().AsTime().Equal(wantWindow.GetStartTime().AsTime()) {
-		t.Errorf("TimeWindow.StartTime = %v, want %v", fetcher.lastTimeWindow.GetStartTime().AsTime(), wantWindow.GetStartTime().AsTime())
-	}
-	if !fetcher.lastTimeWindow.GetEndTime().AsTime().Equal(wantWindow.GetEndTime().AsTime()) {
-		t.Errorf("TimeWindow.EndTime = %v, want %v", fetcher.lastTimeWindow.GetEndTime().AsTime(), wantWindow.GetEndTime().AsTime())
 	}
 }

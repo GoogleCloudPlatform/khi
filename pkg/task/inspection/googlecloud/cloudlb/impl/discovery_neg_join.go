@@ -25,6 +25,7 @@ import (
 )
 
 // negJoinedBackendServiceToServiceDiscoveryTask derives BackendService to Kubernetes Service mappings by joining NEGToService and NEGToBackendService inventories.
+// Because k8scommon.NEGToBackendServiceInventoryTaskID stores unscoped short names, these entries act as unscoped "<name>" fallbacks alongside scoped "<scope>/<name>" entries.
 var negJoinedBackendServiceToServiceDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 	cloudlb.NEGJoinedBackendServiceToServiceDiscoveryTaskID,
 	func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[cloudlb.ResourceIdentityMap] {

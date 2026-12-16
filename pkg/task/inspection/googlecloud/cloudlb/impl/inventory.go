@@ -51,6 +51,12 @@ var (
 		cloudlb.BackendServiceToServiceInventoryTaskID,
 		cloudlb.TagBackendServiceToServiceDiscovery,
 	)
+
+	// targetPoolToServiceInventoryTask aggregates scoped TargetPool to Kubernetes Service mappings across discovery tasks.
+	targetPoolToServiceInventoryTask = defineResourceMapInventoryTask(
+		cloudlb.TargetPoolToServiceInventoryTaskID,
+		cloudlb.TagTargetPoolToServiceDiscovery,
+	)
 )
 
 func defineResourceMapInventoryTask(

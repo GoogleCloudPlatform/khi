@@ -16,7 +16,6 @@ package cloudlb_impl
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
@@ -30,6 +29,8 @@ import (
 )
 
 var (
+	pathIngressClass               = structured.CompileFieldPath(`metadata.annotations.kubernetes\.io/ingress\.class`)
+	pathIngressClassName           = structured.CompileFieldPath("spec.ingressClassName")
 	pathIngressForwardingRule      = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/forwarding-rule`)
 	pathIngressHTTPSForwardingRule = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/https-forwarding-rule`)
 	pathIngressURLMap              = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/url-map`)
@@ -37,6 +38,7 @@ var (
 	pathIngressHTTPSTargetProxy    = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/https-target-proxy`)
 	pathIngressBackends            = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/backends`)
 
+	pathGatewayClassName          = structured.CompileFieldPath("spec.gatewayClassName")
 	pathGatewayForwardingRules    = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/forwarding-rules`)
 	pathGatewayURLMaps            = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/url-maps`)
 	pathGatewayTargetHTTPProxies  = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-http-proxies`)
@@ -44,88 +46,147 @@ var (
 	pathGatewayTargetTCPProxies   = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-tcp-proxies`)
 
 	pathServiceTCPForwardingRule = structured.CompileFieldPath(`metadata.annotations.service\.kubernetes\.io/tcp-forwarding-rule`)
+	pathServiceBackendService    = structured.CompileFieldPath(`metadata.annotations.service\.kubernetes\.io/backend-service`)
+	pathServiceTargetPool        = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-pool`)
 	pathServiceNEGStatus         = structured.CompileFieldPath(`metadata.annotations.cloud\.google\.com/neg-status`)
 	pathMetadataOwnerRefs        = structured.CompileFieldPath("metadata.ownerReferences")
 	pathOwnerRefKind             = structured.CompileFieldPath("kind")
 	pathOwnerRefName             = structured.CompileFieldPath("name")
 	pathSNEGServiceNameLabel     = structured.CompileFieldPath(`metadata.labels.networking\.gke\.io/service-name`)
 
-	// k8sAuditForwardingRuleDiscoveryTask extracts forwarding rule to entry mappings from Ingress, Gateway, and L4 Service manifests.
+	// k8sAuditForwardingRuleDiscoveryTask extracts scoped forwarding rule to entry mappings from Ingress, Gateway, and L4 Service manifests.
 	k8sAuditForwardingRuleDiscoveryTask = defineK8sAuditDiscoveryTask(
 		cloudlb.K8sAuditForwardingRuleDiscoveryTaskID,
 		cloudlb.TagForwardingRuleToEntryDiscovery,
-		func(resourceLogs k8saudit.ResourceManifestLogGroupMap) cloudlb.ResourceIdentityMap {
+		func(resourceLogs k8saudit.ResourceManifestLogGroupMap, clusterRegion string) cloudlb.ResourceIdentityMap {
 			return discoverEntryAnnotations(
 				resourceLogs,
-				[]structured.FieldPath{pathIngressForwardingRule, pathIngressHTTPSForwardingRule},
-				[]structured.FieldPath{pathGatewayForwardingRules},
-				[]structured.FieldPath{pathServiceTCPForwardingRule},
+				entryAnnotationPaths{
+					ingress: []structured.FieldPath{pathIngressForwardingRule, pathIngressHTTPSForwardingRule},
+					gateway: []structured.FieldPath{pathGatewayForwardingRules},
+					service: []structured.FieldPath{pathServiceTCPForwardingRule},
+				},
+				clusterRegion,
 			)
 		},
 	)
 
-	// k8sAuditURLMapDiscoveryTask extracts URL map to entry mappings from Ingress and Gateway manifests.
+	// k8sAuditURLMapDiscoveryTask extracts scoped URL map to entry mappings from Ingress and Gateway manifests.
 	k8sAuditURLMapDiscoveryTask = defineK8sAuditDiscoveryTask(
 		cloudlb.K8sAuditURLMapDiscoveryTaskID,
 		cloudlb.TagURLMapToEntryDiscovery,
-		func(resourceLogs k8saudit.ResourceManifestLogGroupMap) cloudlb.ResourceIdentityMap {
+		func(resourceLogs k8saudit.ResourceManifestLogGroupMap, clusterRegion string) cloudlb.ResourceIdentityMap {
 			return discoverEntryAnnotations(
 				resourceLogs,
-				[]structured.FieldPath{pathIngressURLMap},
-				[]structured.FieldPath{pathGatewayURLMaps},
-				nil,
+				entryAnnotationPaths{
+					ingress: []structured.FieldPath{pathIngressURLMap},
+					gateway: []structured.FieldPath{pathGatewayURLMaps},
+				},
+				clusterRegion,
 			)
 		},
 	)
 
-	// k8sAuditTargetProxyDiscoveryTask extracts target proxy to entry mappings from Ingress and Gateway manifests.
+	// k8sAuditTargetProxyDiscoveryTask extracts scoped target proxy to entry mappings from Ingress and Gateway manifests.
 	k8sAuditTargetProxyDiscoveryTask = defineK8sAuditDiscoveryTask(
 		cloudlb.K8sAuditTargetProxyDiscoveryTaskID,
 		cloudlb.TagTargetProxyToEntryDiscovery,
-		func(resourceLogs k8saudit.ResourceManifestLogGroupMap) cloudlb.ResourceIdentityMap {
+		func(resourceLogs k8saudit.ResourceManifestLogGroupMap, clusterRegion string) cloudlb.ResourceIdentityMap {
 			return discoverEntryAnnotations(
 				resourceLogs,
-				[]structured.FieldPath{pathIngressTargetProxy, pathIngressHTTPSTargetProxy},
-				[]structured.FieldPath{pathGatewayTargetHTTPProxies, pathGatewayTargetHTTPSProxies, pathGatewayTargetTCPProxies},
-				nil,
+				entryAnnotationPaths{
+					ingress: []structured.FieldPath{pathIngressTargetProxy, pathIngressHTTPSTargetProxy},
+					gateway: []structured.FieldPath{pathGatewayTargetHTTPProxies, pathGatewayTargetHTTPSProxies, pathGatewayTargetTCPProxies},
+				},
+				clusterRegion,
 			)
 		},
 	)
 
-	// k8sAuditNEGToServiceDiscoveryTask extracts NEG to core/v1 Service mappings from Service and SNEG manifests.
+	// k8sAuditNEGToServiceDiscoveryTask extracts unscoped NEG to core/v1 Kubernetes Service mappings from Service and SNEG manifests.
 	k8sAuditNEGToServiceDiscoveryTask = defineK8sAuditDiscoveryTask(
 		cloudlb.K8sAuditNEGToServiceDiscoveryTaskID,
 		cloudlb.TagNEGToServiceDiscovery,
-		discoverK8sAuditNEGToService,
+		func(resourceLogs k8saudit.ResourceManifestLogGroupMap, _ string) cloudlb.ResourceIdentityMap {
+			return discoverK8sAuditNEGToService(resourceLogs)
+		},
 	)
 
 	// k8sAuditNEGToBackendServiceDiscoveryTask discovers container-native Ingress cases where an Ingress backend matches a known NEG name.
 	k8sAuditNEGToBackendServiceDiscoveryTask = defineK8sAuditDiscoveryTask(
 		cloudlb.K8sAuditNEGToBackendServiceDiscoveryTaskID,
 		k8scommon.TagNEGToBackendServiceDiscovery,
-		discoverK8sAuditNEGToBackendService,
+		func(resourceLogs k8saudit.ResourceManifestLogGroupMap, _ string) k8scommon.NEGToBackendServiceMap {
+			return discoverK8sAuditNEGToBackendService(resourceLogs)
+		},
+	)
+
+	// k8sAuditBackendServiceToServiceDiscoveryTask extracts scoped BackendService to core/v1 Service mappings from L4 Service annotations and container-native Ingress backends.
+	k8sAuditBackendServiceToServiceDiscoveryTask = defineK8sAuditDiscoveryTask(
+		cloudlb.K8sAuditBackendServiceToServiceDiscoveryTaskID,
+		cloudlb.TagBackendServiceToServiceDiscovery,
+		discoverK8sAuditBackendServiceToService,
+	)
+
+	// k8sAuditTargetPoolToServiceDiscoveryTask extracts scoped TargetPool to core/v1 Service mappings from L4 Service manifests.
+	k8sAuditTargetPoolToServiceDiscoveryTask = defineK8sAuditDiscoveryTask(
+		cloudlb.K8sAuditTargetPoolToServiceDiscoveryTaskID,
+		cloudlb.TagTargetPoolToServiceDiscovery,
+		func(resourceLogs k8saudit.ResourceManifestLogGroupMap, clusterRegion string) cloudlb.ResourceIdentityMap {
+			return discoverEntryAnnotations(
+				resourceLogs,
+				entryAnnotationPaths{
+					service: []structured.FieldPath{pathServiceTargetPool},
+				},
+				clusterRegion,
+			)
+		},
 	)
 )
 
-type negStatusAnnotation struct {
-	NetworkEndpointGroups map[string]string `json:"network_endpoint_groups"`
+type entryAnnotationPaths struct {
+	ingress []structured.FieldPath
+	gateway []structured.FieldPath
+	service []structured.FieldPath
+}
+
+type scopedAnnotationRecorder struct {
+	resource *k8saudit.ResourceIdentity
+	scope    string
+	dst      cloudlb.ResourceIdentityMap
+}
+
+func (r scopedAnnotationRecorder) recordSingle(reader *structured.NodeReader, fieldPath structured.FieldPath) {
+	if key := normalizeScopedResourceKey(reader.ReadStringOrDefault(fieldPath, ""), r.scope); key != "" {
+		r.dst[key] = r.resource
+	}
+}
+
+func (r scopedAnnotationRecorder) recordCSV(reader *structured.NodeReader, fieldPath structured.FieldPath) {
+	for item := range strings.SplitSeq(reader.ReadStringOrDefault(fieldPath, ""), ",") {
+		if key := normalizeScopedResourceKey(item, r.scope); key != "" {
+			r.dst[key] = r.resource
+		}
+	}
 }
 
 func defineK8sAuditDiscoveryTask[T any](
 	id taskid.TaskImplementationID[T],
 	tag coretask.Tag[T],
-	discover func(resourceLogs k8saudit.ResourceManifestLogGroupMap) T,
+	discover func(resourceLogs k8saudit.ResourceManifestLogGroupMap, clusterRegion string) T,
 ) coretask.Task[T] {
 	return inspectiontaskbase.DefineInspectionTask(
 		id,
 		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[T] {
 			manifestGeneratorInput := coretask.Use(b, k8saudit.ManifestGeneratorTaskID.Ref())
+			clusterInput := coretask.Use(b, cloudlb.ClusterIdentityTaskID.Ref())
 			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (T, error) {
 				if taskMode == inspectioncore.TaskModeDryRun {
 					var zero T
 					return zero, nil
 				}
-				return discover(manifestGeneratorInput.Get(ctx)), nil
+				clusterRegion := clusterRegionFromLocation(clusterInput.Get(ctx).Location)
+				return discover(manifestGeneratorInput.Get(ctx), clusterRegion), nil
 			}
 		},
 		coretask.ProvidesTag(tag),
@@ -135,9 +196,8 @@ func defineK8sAuditDiscoveryTask[T any](
 
 func discoverEntryAnnotations(
 	resourceLogs k8saudit.ResourceManifestLogGroupMap,
-	ingressPaths []structured.FieldPath,
-	gatewayPaths []structured.FieldPath,
-	servicePaths []structured.FieldPath,
+	paths entryAnnotationPaths,
+	clusterRegion string,
 ) cloudlb.ResourceIdentityMap {
 	result := make(cloudlb.ResourceIdentityMap)
 	for _, group := range resourceLogs {
@@ -145,33 +205,86 @@ func discoverEntryAnnotations(
 			continue
 		}
 		switch {
-		case group.Resource.APIVersion == "networking.k8s.io/v1" && group.Resource.Kind == "ingress":
-			recordGroupAnnotations(group, ingressPaths, result, recordAnnotationValue)
-		case group.Resource.APIVersion == "gateway.networking.k8s.io/v1" && group.Resource.Kind == "gateway":
-			recordGroupAnnotations(group, gatewayPaths, result, recordCommaSeparatedResourceNames)
-		case group.Resource.APIVersion == "gateway.networking.k8s.io/v1beta1" && group.Resource.Kind == "gateway":
-			recordGroupAnnotations(group, gatewayPaths, result, recordCommaSeparatedResourceNames)
-		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
-			recordGroupAnnotations(group, servicePaths, result, recordAnnotationValue)
+		case isIngressResource(group.Resource):
+			recordIngressAnnotations(group, paths.ingress, clusterRegion, result)
+		case isGatewayResource(group.Resource):
+			recordGatewayAnnotations(group, paths.gateway, clusterRegion, result)
+		case isServiceResource(group.Resource):
+			recordServiceAnnotations(group, paths.service, clusterRegion, result)
 		}
 	}
 	return result
 }
 
-func recordGroupAnnotations(
+func recordIngressAnnotations(
 	group *k8saudit.ResourceManifestLogGroup,
 	paths []structured.FieldPath,
+	clusterRegion string,
 	dst cloudlb.ResourceIdentityMap,
-	record func(*structured.NodeReader, structured.FieldPath, cloudlb.ResourceIdentityMap, *k8saudit.ResourceIdentity),
 ) {
 	for _, l := range group.Logs {
 		if l.ResourceBodyReader == nil {
 			continue
 		}
+		rec := scopedAnnotationRecorder{
+			resource: group.Resource,
+			scope:    resolveIngressReaderScope(l.ResourceBodyReader, clusterRegion),
+			dst:      dst,
+		}
 		for _, fieldPath := range paths {
-			record(l.ResourceBodyReader, fieldPath, dst, group.Resource)
+			rec.recordSingle(l.ResourceBodyReader, fieldPath)
 		}
 	}
+}
+
+func recordGatewayAnnotations(
+	group *k8saudit.ResourceManifestLogGroup,
+	paths []structured.FieldPath,
+	clusterRegion string,
+	dst cloudlb.ResourceIdentityMap,
+) {
+	for _, l := range group.Logs {
+		if l.ResourceBodyReader == nil {
+			continue
+		}
+		rec := scopedAnnotationRecorder{
+			resource: group.Resource,
+			scope:    gatewayDefaultScope(l.ResourceBodyReader.ReadStringOrDefault(pathGatewayClassName, ""), clusterRegion),
+			dst:      dst,
+		}
+		for _, fieldPath := range paths {
+			rec.recordCSV(l.ResourceBodyReader, fieldPath)
+		}
+	}
+}
+
+func recordServiceAnnotations(
+	group *k8saudit.ResourceManifestLogGroup,
+	paths []structured.FieldPath,
+	clusterRegion string,
+	dst cloudlb.ResourceIdentityMap,
+) {
+	rec := scopedAnnotationRecorder{
+		resource: group.Resource,
+		scope:    clusterRegion,
+		dst:      dst,
+	}
+	for _, l := range group.Logs {
+		if l.ResourceBodyReader == nil {
+			continue
+		}
+		for _, fieldPath := range paths {
+			rec.recordSingle(l.ResourceBodyReader, fieldPath)
+		}
+	}
+}
+
+func resolveIngressReaderScope(reader *structured.NodeReader, clusterRegion string) string {
+	ingressClass := strings.TrimSpace(reader.ReadStringOrDefault(pathIngressClass, ""))
+	if ingressClass == "" {
+		ingressClass = strings.TrimSpace(reader.ReadStringOrDefault(pathIngressClassName, ""))
+	}
+	return ingressScopeFromClass(ingressClass, clusterRegion)
 }
 
 func discoverK8sAuditNEGToService(resourceLogs k8saudit.ResourceManifestLogGroupMap) cloudlb.ResourceIdentityMap {
@@ -181,9 +294,9 @@ func discoverK8sAuditNEGToService(resourceLogs k8saudit.ResourceManifestLogGroup
 			continue
 		}
 		switch {
-		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
+		case isServiceResource(group.Resource):
 			processServiceNEGStatus(group, result)
-		case group.Resource.APIVersion == "networking.gke.io/v1beta1" && group.Resource.Kind == "servicenetworkendpointgroup":
+		case isSNEGResource(group.Resource):
 			processSNEGToService(group, result)
 		}
 	}
@@ -198,11 +311,11 @@ func discoverK8sAuditNEGToBackendService(resourceLogs k8saudit.ResourceManifestL
 			continue
 		}
 		switch {
-		case group.Resource.APIVersion == "networking.k8s.io/v1" && group.Resource.Kind == "ingress":
+		case isIngressResource(group.Resource):
 			collectGroupIngressBackends(group, ingressBackends)
-		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
+		case isServiceResource(group.Resource):
 			collectGroupServiceNEGs(group, knownNEGs)
-		case group.Resource.APIVersion == "networking.gke.io/v1beta1" && group.Resource.Kind == "servicenetworkendpointgroup":
+		case isSNEGResource(group.Resource):
 			if group.Resource.Name != "" {
 				knownNEGs[group.Resource.Name] = struct{}{}
 			}
@@ -219,12 +332,57 @@ func discoverK8sAuditNEGToBackendService(resourceLogs k8saudit.ResourceManifestL
 	return result
 }
 
+func discoverK8sAuditBackendServiceToService(
+	resourceLogs k8saudit.ResourceManifestLogGroupMap,
+	clusterRegion string,
+) cloudlb.ResourceIdentityMap {
+	result := discoverEntryAnnotations(
+		resourceLogs,
+		entryAnnotationPaths{service: []structured.FieldPath{pathServiceBackendService}},
+		clusterRegion,
+	)
+	negToService := discoverK8sAuditNEGToService(resourceLogs)
+	if len(negToService) == 0 {
+		return result
+	}
+	for _, group := range resourceLogs {
+		if group.Resource.Type() != k8saudit.Resource || !isIngressResource(group.Resource) {
+			continue
+		}
+		recordIngressBackendServices(group, negToService, clusterRegion, result)
+	}
+	return result
+}
+
+func recordIngressBackendServices(
+	group *k8saudit.ResourceManifestLogGroup,
+	negToService cloudlb.ResourceIdentityMap,
+	clusterRegion string,
+	dst cloudlb.ResourceIdentityMap,
+) {
+	for _, l := range group.Logs {
+		if l.ResourceBodyReader == nil {
+			continue
+		}
+		scope := resolveIngressReaderScope(l.ResourceBodyReader, clusterRegion)
+		for _, bsName := range parseIngressBackendsJSON(l.ResourceBodyReader.ReadStringOrDefault(pathIngressBackends, "")) {
+			svcID := negToService[bsName]
+			if svcID == nil {
+				continue
+			}
+			if key := normalizeScopedResourceKey(bsName, scope); key != "" {
+				dst[key] = svcID
+			}
+		}
+	}
+}
+
 func processServiceNEGStatus(group *k8saudit.ResourceManifestLogGroup, dst cloudlb.ResourceIdentityMap) {
 	for _, l := range group.Logs {
 		if l.ResourceBodyReader == nil {
 			continue
 		}
-		for _, negName := range parseServiceNEGNames(l.ResourceBodyReader) {
+		for _, negName := range parseNEGStatusJSON(l.ResourceBodyReader.ReadStringOrDefault(pathServiceNEGStatus, "")) {
 			dst[negName] = group.Resource
 		}
 	}
@@ -239,12 +397,7 @@ func processSNEGToService(group *k8saudit.ResourceManifestLogGroup, dst cloudlb.
 		if svcName == "" {
 			continue
 		}
-		dst[group.Resource.Name] = &k8saudit.ResourceIdentity{
-			APIVersion: "core/v1",
-			Kind:       "service",
-			Namespace:  group.Resource.Namespace,
-			Name:       svcName,
-		}
+		dst[group.Resource.Name] = newServiceIdentity(group.Resource.Namespace, svcName)
 	}
 }
 
@@ -253,7 +406,9 @@ func collectGroupIngressBackends(group *k8saudit.ResourceManifestLogGroup, dst m
 		if l.ResourceBodyReader == nil {
 			continue
 		}
-		collectIngressBackends(l.ResourceBodyReader, dst)
+		for _, bsName := range parseIngressBackendsJSON(l.ResourceBodyReader.ReadStringOrDefault(pathIngressBackends, "")) {
+			dst[bsName] = struct{}{}
+		}
 	}
 }
 
@@ -262,81 +417,10 @@ func collectGroupServiceNEGs(group *k8saudit.ResourceManifestLogGroup, dst map[s
 		if l.ResourceBodyReader == nil {
 			continue
 		}
-		for _, negName := range parseServiceNEGNames(l.ResourceBodyReader) {
+		for _, negName := range parseNEGStatusJSON(l.ResourceBodyReader.ReadStringOrDefault(pathServiceNEGStatus, "")) {
 			dst[negName] = struct{}{}
 		}
 	}
-}
-
-func recordAnnotationValue(
-	reader *structured.NodeReader,
-	fieldPath structured.FieldPath,
-	dst cloudlb.ResourceIdentityMap,
-	resource *k8saudit.ResourceIdentity,
-) {
-	if val := strings.TrimSpace(reader.ReadStringOrDefault(fieldPath, "")); val != "" {
-		dst[val] = resource
-	}
-}
-
-func recordCommaSeparatedResourceNames(
-	reader *structured.NodeReader,
-	fieldPath structured.FieldPath,
-	dst cloudlb.ResourceIdentityMap,
-	resource *k8saudit.ResourceIdentity,
-) {
-	raw := reader.ReadStringOrDefault(fieldPath, "")
-	for _, item := range strings.Split(raw, ",") {
-		if name := normalizeComputeResourceName(item); name != "" {
-			dst[name] = resource
-		}
-	}
-}
-
-func normalizeComputeResourceName(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	if strings.Contains(trimmed, "/") {
-		_, name := extractComputeResourceRef(trimmed)
-		return name
-	}
-	return trimmed
-}
-
-func collectIngressBackends(reader *structured.NodeReader, dst map[string]struct{}) {
-	raw := strings.TrimSpace(reader.ReadStringOrDefault(pathIngressBackends, ""))
-	if raw == "" {
-		return
-	}
-	var backends map[string]string
-	if err := json.Unmarshal([]byte(raw), &backends); err != nil {
-		return
-	}
-	for bsName := range backends {
-		if trimmed := strings.TrimSpace(bsName); trimmed != "" {
-			dst[trimmed] = struct{}{}
-		}
-	}
-}
-
-func parseServiceNEGNames(reader *structured.NodeReader) []string {
-	raw := strings.TrimSpace(reader.ReadStringOrDefault(pathServiceNEGStatus, ""))
-	if raw == "" {
-		return nil
-	}
-	var status negStatusAnnotation
-	if err := json.Unmarshal([]byte(raw), &status); err != nil {
-		return nil
-	}
-	names := make([]string, 0, len(status.NetworkEndpointGroups))
-	for _, negName := range status.NetworkEndpointGroups {
-		if trimmed := strings.TrimSpace(negName); trimmed != "" {
-			names = append(names, trimmed)
-		}
-	}
-	return names
 }
 
 func extractSNEGServiceName(reader *structured.NodeReader) string {
@@ -351,4 +435,20 @@ func extractSNEGServiceName(reader *structured.NodeReader) string {
 		}
 	}
 	return strings.TrimSpace(reader.ReadStringOrDefault(pathSNEGServiceNameLabel, ""))
+}
+
+func isIngressResource(id *k8saudit.ResourceIdentity) bool {
+	return id.APIVersion == "networking.k8s.io/v1" && id.Kind == "ingress"
+}
+
+func isGatewayResource(id *k8saudit.ResourceIdentity) bool {
+	return id.Kind == "gateway" && (id.APIVersion == "gateway.networking.k8s.io/v1" || id.APIVersion == "gateway.networking.k8s.io/v1beta1")
+}
+
+func isServiceResource(id *k8saudit.ResourceIdentity) bool {
+	return id.APIVersion == "core/v1" && id.Kind == "service"
+}
+
+func isSNEGResource(id *k8saudit.ResourceIdentity) bool {
+	return id.APIVersion == "networking.gke.io/v1beta1" && id.Kind == "servicenetworkendpointgroup"
 }

@@ -43,6 +43,12 @@ var (
 	// K8sAuditNEGToBackendServiceDiscoveryTaskID is the task ID for discovering container-native Ingress NEG to BackendService mappings from Kubernetes audit manifests.
 	K8sAuditNEGToBackendServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.NEGToBackendServiceMap](TaskIDPrefix + "discovery/k8s-audit-neg-to-backend-service")
 
+	// K8sAuditBackendServiceToServiceDiscoveryTaskID is the task ID for discovering scoped BackendService to Kubernetes Service mappings from Kubernetes audit manifests.
+	K8sAuditBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-backend-service-to-service")
+
+	// K8sAuditTargetPoolToServiceDiscoveryTaskID is the task ID for discovering scoped TargetPool to Kubernetes Service mappings from Kubernetes audit manifests.
+	K8sAuditTargetPoolToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-target-pool-to-service")
+
 	// CAIForwardingRuleDiscoveryTaskID is the task ID for discovering forwarding rule to Kubernetes entry mappings from Cloud Asset Inventory.
 	CAIForwardingRuleDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-forwarding-rule")
 
@@ -58,8 +64,11 @@ var (
 	// CAINEGToBackendServiceDiscoveryTaskID is the task ID for discovering NEG to BackendService mappings from Cloud Asset Inventory.
 	CAINEGToBackendServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.NEGToBackendServiceMap](TaskIDPrefix + "discovery/cai-neg-to-backend-service")
 
-	// CAIBackendServiceToServiceDiscoveryTaskID is the task ID for discovering BackendService to Kubernetes Service mappings from Cloud Asset Inventory.
+	// CAIBackendServiceToServiceDiscoveryTaskID is the task ID for discovering scoped BackendService to Kubernetes Service mappings from Cloud Asset Inventory.
 	CAIBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-backend-service-to-service")
+
+	// CAITargetPoolToServiceDiscoveryTaskID is the task ID for discovering scoped TargetPool to Kubernetes Service mappings from Cloud Asset Inventory.
+	CAITargetPoolToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-target-pool-to-service")
 
 	// CAILBVIPDiscoveryTaskID is the task ID for discovering load balancer VIP lease histories from Cloud Asset Inventory forwarding rules.
 	CAILBVIPDiscoveryTaskID = taskid.NewDefaultImplementationID[k8saudit.IPLeaseHistory](TaskIDPrefix + "discovery/cai-lb-vip")
