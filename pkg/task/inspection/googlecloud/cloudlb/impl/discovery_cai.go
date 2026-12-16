@@ -40,8 +40,14 @@ import (
 const (
 	caiAssetTypeURLMap               = "compute.googleapis.com/UrlMap"
 	caiAssetTypeBackendService       = "compute.googleapis.com/BackendService"
+	caiAssetTypeRegionBackendService = "compute.googleapis.com/RegionBackendService"
 	caiAssetTypeNetworkEndpointGroup = "compute.googleapis.com/NetworkEndpointGroup"
 	caiAssetTypeForwardingRule       = "compute.googleapis.com/ForwardingRule"
+	caiAssetTypeGlobalForwardingRule = "compute.googleapis.com/GlobalForwardingRule"
+	caiAssetTypeTargetHTTPProxy      = "compute.googleapis.com/TargetHttpProxy"
+	caiAssetTypeTargetHTTPSProxy     = "compute.googleapis.com/TargetHttpsProxy"
+	caiAssetTypeTargetTCPProxy       = "compute.googleapis.com/TargetTcpProxy"
+	caiAssetTypeTargetSSLProxy       = "compute.googleapis.com/TargetSslProxy"
 	caiAssetTypeTargetPool           = "compute.googleapis.com/TargetPool"
 )
 
@@ -52,11 +58,17 @@ const (
 )
 
 var (
+	// SearchAllResources rejects RegionBackendService and GlobalForwardingRule with INVALID_ARGUMENT,
+	// whereas BatchGetAssetsHistory returns those exact asset types, so collectAsset handles both.
 	caiLBAssetTypes = []string{
 		caiAssetTypeURLMap,
 		caiAssetTypeBackendService,
 		caiAssetTypeNetworkEndpointGroup,
 		caiAssetTypeForwardingRule,
+		caiAssetTypeTargetHTTPProxy,
+		caiAssetTypeTargetHTTPSProxy,
+		caiAssetTypeTargetTCPProxy,
+		caiAssetTypeTargetSSLProxy,
 		caiAssetTypeTargetPool,
 	}
 
@@ -163,17 +175,14 @@ type caiResolvedLBGraph struct {
 }
 
 type caiLBDescription struct {
-	K8sResource        string `json:"k8sResource"`
-	K8sCluster         string `json:"k8sCluster"`
-	IngressName        string `json:"k8s.io/ingress-name"`
-	ClusterName        string `json:"k8s.io/cluster-name"`
-	ClusterLocation    string `json:"k8s.io/cluster-location"`
-	ServiceName        string `json:"kubernetes.io/service-name"`
-	NEGServiceName     string `json:"service-name"`
-	Namespace          string `json:"namespace"`
-	ClusterUID         string `json:"cluster-uid"`
-	NEGClusterName     string `json:"cluster-name"`
-	NEGClusterLocation string `json:"cluster-location"`
+	K8sResource              string `json:"k8sResource"`
+	K8sCluster               string `json:"k8sCluster"`
+	IngressName              string `json:"kubernetes.io/ingress-name"`
+	ServiceName              string `json:"kubernetes.io/service-name"`
+	GKENetworkingServiceName string `json:"networking.gke.io/service-name"`
+	NEGServiceName           string `json:"service-name"`
+	Namespace                string `json:"namespace"`
+	ClusterUID               string `json:"cluster-uid"`
 }
 
 type computeResourceRef struct {
@@ -204,6 +213,13 @@ type caiTargetPoolRecord struct {
 	desc caiLBDescription
 }
 
+type caiTargetProxyRecord struct {
+	name           string
+	desc           caiLBDescription
+	urlMap         string
+	backendService string
+}
+
 type caiForwardingRuleRecord struct {
 	name           string
 	desc           caiLBDescription
@@ -221,8 +237,11 @@ type caiTopologyGraph struct {
 	negs                    []caiNEGRecord
 	backendServices         []caiBackendServiceRecord
 	targetPools             []caiTargetPoolRecord
+	targetProxies           []caiTargetProxyRecord
 	forwardingRules         []caiForwardingRuleRecord
 	backendServiceToEntry   map[string]*k8saudit.ResourceIdentity
+	excludedURLMaps         map[string]bool
+	excludedTargetProxies   map[string]bool
 	excludedBackendServices map[string]bool
 	excludedNEGs            map[string]bool
 	excludedClusterUIDs     map[string]bool
@@ -319,6 +338,8 @@ func buildLBGraphFromCAIAssets(
 		defaultLeaseTime:        defaultLeaseTime,
 		resolved:                newCAIResolvedLBGraph(),
 		backendServiceToEntry:   make(map[string]*k8saudit.ResourceIdentity),
+		excludedURLMaps:         make(map[string]bool),
+		excludedTargetProxies:   make(map[string]bool),
 		excludedBackendServices: make(map[string]bool),
 		excludedNEGs:            make(map[string]bool),
 		excludedClusterUIDs:     make(map[string]bool),
@@ -334,9 +355,11 @@ func buildLBGraphFromCAIAssets(
 	}
 
 	g.resolveURLMaps()
+	g.resolveTargetProxyDescriptions()
 	g.resolveExclusions()
 	g.resolveNEGs()
 	g.resolveBackendServices()
+	g.resolveTargetProxyLinks()
 	g.resolveTargetPools()
 	g.resolveForwardingRules()
 	return g.resolved
@@ -382,7 +405,7 @@ func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, observedAt time.Ti
 			name: name,
 			desc: desc,
 		})
-	case caiAssetTypeBackendService:
+	case caiAssetTypeBackendService, caiAssetTypeRegionBackendService:
 		g.backendServices = append(g.backendServices, caiBackendServiceRecord{
 			name:       name,
 			desc:       desc,
@@ -394,7 +417,16 @@ func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, observedAt time.Ti
 			name: name,
 			desc: desc,
 		})
-	case caiAssetTypeForwardingRule:
+	case caiAssetTypeTargetHTTPProxy, caiAssetTypeTargetHTTPSProxy, caiAssetTypeTargetTCPProxy, caiAssetTypeTargetSSLProxy:
+		_, urlMapName := extractComputeResourceRef(structStringField(data, "urlMap"))
+		_, bsName := extractComputeResourceRef(structStringField(data, "service"))
+		g.targetProxies = append(g.targetProxies, caiTargetProxyRecord{
+			name:           name,
+			desc:           desc,
+			urlMap:         urlMapName,
+			backendService: bsName,
+		})
+	case caiAssetTypeForwardingRule, caiAssetTypeGlobalForwardingRule:
 		_, bsName := extractComputeResourceRef(structStringField(data, "backendService"))
 		targetType, targetName := extractComputeResourceRef(structStringField(data, "target"))
 		g.forwardingRules = append(g.forwardingRules, caiForwardingRuleRecord{
@@ -412,9 +444,7 @@ func (g *caiTopologyGraph) resolveURLMaps() {
 	for _, um := range g.urlMaps {
 		match := matchCAICluster(um.desc, g.cluster)
 		if match == clusterMatchOther {
-			for _, bsName := range um.backendServices {
-				g.excludedBackendServices[bsName] = true
-			}
+			g.excludedURLMaps[um.name] = true
 			continue
 		}
 		entryID := parseEntryFromDescription(um.desc)
@@ -428,7 +458,44 @@ func (g *caiTopologyGraph) resolveURLMaps() {
 	}
 }
 
+func (g *caiTopologyGraph) resolveTargetProxyDescriptions() {
+	for _, tp := range g.targetProxies {
+		if matchCAICluster(tp.desc, g.cluster) != clusterMatchOther {
+			continue
+		}
+		g.excludedTargetProxies[tp.name] = true
+		if tp.urlMap != "" {
+			g.excludedURLMaps[tp.urlMap] = true
+		}
+		if tp.backendService != "" {
+			g.excludedBackendServices[tp.backendService] = true
+		}
+	}
+	for _, tp := range g.targetProxies {
+		if g.excludedTargetProxies[tp.name] || g.excludedURLMaps[tp.urlMap] {
+			g.excludedTargetProxies[tp.name] = true
+			continue
+		}
+		entryID := parseEntryFromDescription(tp.desc)
+		if entryID == nil {
+			continue
+		}
+		g.resolved.targetProxyToEntry[tp.name] = entryID
+		if tp.urlMap != "" && g.resolved.urlMapToEntry[tp.urlMap] == nil {
+			g.resolved.urlMapToEntry[tp.urlMap] = entryID
+		}
+	}
+}
+
 func (g *caiTopologyGraph) resolveExclusions() {
+	for _, um := range g.urlMaps {
+		if !g.excludedURLMaps[um.name] {
+			continue
+		}
+		for _, bsName := range um.backendServices {
+			g.excludedBackendServices[bsName] = true
+		}
+	}
 	g.excludeOtherClusterBackendServices()
 	g.excludeOtherClusterNEGs()
 }
@@ -514,8 +581,23 @@ func (g *caiTopologyGraph) linkBackendServiceUsedBy(bs caiBackendServiceRecord, 
 		return
 	}
 	for _, ref := range bs.usedByRefs {
-		if isTargetProxyType(ref.resourceType) {
+		if isTargetProxyType(ref.resourceType) && !g.excludedTargetProxies[ref.name] {
 			g.resolved.targetProxyToEntry[ref.name] = proxyOwner
+		}
+	}
+}
+
+func (g *caiTopologyGraph) resolveTargetProxyLinks() {
+	for _, tp := range g.targetProxies {
+		if g.resolved.targetProxyToEntry[tp.name] != nil {
+			continue
+		}
+		if entryID := g.resolved.urlMapToEntry[tp.urlMap]; entryID != nil {
+			g.resolved.targetProxyToEntry[tp.name] = entryID
+			continue
+		}
+		if svcID := g.resolved.backendServiceToService[tp.backendService]; svcID != nil {
+			g.resolved.targetProxyToEntry[tp.name] = svcID
 		}
 	}
 }
@@ -591,23 +673,12 @@ func parseCAIDescription(raw string) caiLBDescription {
 }
 
 func matchCAICluster(desc caiLBDescription, cluster k8scommon.GoogleCloudClusterIdentity) clusterMatchStatus {
-	if desc.K8sCluster != "" {
-		locSuffix := "/locations/" + cluster.Location + "/clusters/" + cluster.ClusterName
-		zoneSuffix := "/zones/" + cluster.Location + "/clusters/" + cluster.ClusterName
-		if strings.HasSuffix(desc.K8sCluster, locSuffix) || strings.HasSuffix(desc.K8sCluster, zoneSuffix) {
-			return clusterMatchYes
-		}
-		return clusterMatchOther
-	}
-
-	name, loc := desc.ClusterName, desc.ClusterLocation
-	if name == "" {
-		name, loc = desc.NEGClusterName, desc.NEGClusterLocation
-	}
-	if name == "" {
+	if desc.K8sCluster == "" {
 		return clusterMatchUnknown
 	}
-	if name == cluster.ClusterName && (loc == "" || loc == cluster.Location) {
+	locSuffix := "/locations/" + cluster.Location + "/clusters/" + cluster.ClusterName
+	zoneSuffix := "/zones/" + cluster.Location + "/clusters/" + cluster.ClusterName
+	if strings.HasSuffix(desc.K8sCluster, locSuffix) || strings.HasSuffix(desc.K8sCluster, zoneSuffix) {
 		return clusterMatchYes
 	}
 	return clusterMatchOther
@@ -625,6 +696,9 @@ func parseEntryFromDescription(desc caiLBDescription) *k8saudit.ResourceIdentity
 
 func parseServiceFromDescription(desc caiLBDescription) *k8saudit.ResourceIdentity {
 	if id := parseNamespacedName(desc.ServiceName, "core/v1", "service"); id != nil {
+		return id
+	}
+	if id := parseNamespacedName(desc.GKENetworkingServiceName, "core/v1", "service"); id != nil {
 		return id
 	}
 	if id := parseK8sResourcePath(desc.K8sResource); id != nil && id.Kind == "service" {

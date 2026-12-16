@@ -106,6 +106,7 @@ func TestK8sAuditDiscoveryTasks_DryRun(t *testing.T) {
 func TestK8sAuditEntryDiscoveryTasks(t *testing.T) {
 	ingressID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "default", Name: "my-ingress"}
 	gatewayID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "app-ns", Name: "my-gateway"}
+	l4ServiceID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "app-ns", Name: "my-l4-service"}
 
 	manifests := k8saudit.ResourceManifestLogGroupMap{
 		"namespace-scope": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
@@ -133,23 +134,44 @@ metadata:
   name: my-gateway
   namespace: app-ns
   annotations:
-    networking.gke.io/forwarding-rules: '["gkegw1-xxxx-app-ns-my-gateway-http","gkegw1-xxxx-app-ns-my-gateway-https",""]'
-    networking.gke.io/url-map: gkegw1-xxxx-app-ns-my-gateway-abcd1234
-    networking.gke.io/target-proxies: "gkegw1-tp-http, gkegw1-tp-https, "
+    networking.gke.io/forwarding-rules: "/projects/123456/global/forwardingRules/gkegw1-xxxx-app-ns-my-gateway-http, /projects/123456/regions/us-central1/forwardingRules/gkegw1-xxxx-app-ns-my-gateway-https, , /"
+    networking.gke.io/url-maps: "/projects/123456/global/urlMaps/gkegw1-xxxx-app-ns-my-gateway-abcd1234"
+    networking.gke.io/target-http-proxies: "/projects/123456/global/targetHttpProxies/gkegw1-tp-http"
+    networking.gke.io/target-https-proxies: "gkegw1-tp-https"
+    networking.gke.io/target-tcp-proxies: "/projects/123456/global/targetTcpProxies/gkegw1-tp-tcp"
 `),
-		"malformed-gateway": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+		"l4-service": buildManifestLogGroup(t, l4ServiceID, `apiVersion: v1
+kind: Service
+metadata:
+  name: my-l4-service
+  namespace: app-ns
+  annotations:
+    service.kubernetes.io/tcp-forwarding-rule: k8s2-tcp-xxxx-app-ns-my-l4-service
+`),
+		"custom-service": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+			APIVersion: "custom.example.com/v1",
+			Kind:       "service",
+			Namespace:  "app-ns",
+			Name:       "custom-l4-service",
+		}, `apiVersion: custom.example.com/v1
+kind: Service
+metadata:
+  annotations:
+    service.kubernetes.io/tcp-forwarding-rule: should-ignore
+`),
+		"blank-gateway": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
 			APIVersion: "gateway.networking.k8s.io/v1",
 			Kind:       "gateway",
 			Namespace:  "app-ns",
-			Name:       "bad-gateway",
+			Name:       "blank-gateway",
 		}, `apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  name: bad-gateway
+  name: blank-gateway
   namespace: app-ns
   annotations:
-    networking.gke.io/forwarding-rules: '["unterminated'
-    networking.gke.io/url-map: "   "
+    networking.gke.io/forwarding-rules: "  "
+    networking.gke.io/url-maps: "   "
 `),
 	}
 
@@ -158,7 +180,7 @@ metadata:
 		task coretask.Task[cloudlb.ResourceIdentityMap]
 		want cloudlb.ResourceIdentityMap
 	}{
-		// ForwardingRule discovery extracts single Ingress HTTP/HTTPS annotations and Gateway JSON-array annotations while ignoring malformed JSON.
+		// ForwardingRule discovery extracts Ingress HTTP/HTTPS annotations, normalized Gateway paths, and core/v1 Service TCP forwarding rules.
 		{
 			desc: "forwarding rule discovery",
 			task: k8sAuditForwardingRuleDiscoveryTask,
@@ -167,9 +189,10 @@ metadata:
 				"k8s-fws-default-my-ingress":          ingressID,
 				"gkegw1-xxxx-app-ns-my-gateway-http":  gatewayID,
 				"gkegw1-xxxx-app-ns-my-gateway-https": gatewayID,
+				"k8s2-tcp-xxxx-app-ns-my-l4-service":  l4ServiceID,
 			},
 		},
-		// URLMap discovery extracts single-value annotations from Ingress and Gateway while ignoring blank annotations.
+		// URLMap discovery extracts Ingress annotations and normalized Gateway url-maps paths while ignoring blank annotations.
 		{
 			desc: "url map discovery",
 			task: k8sAuditURLMapDiscoveryTask,
@@ -178,7 +201,7 @@ metadata:
 				"gkegw1-xxxx-app-ns-my-gateway-abcd1234": gatewayID,
 			},
 		},
-		// TargetProxy discovery extracts HTTP/HTTPS Ingress annotations and comma-separated Gateway annotations.
+		// TargetProxy discovery extracts HTTP/HTTPS Ingress annotations and protocol-specific Gateway target proxy annotations.
 		{
 			desc: "target proxy discovery",
 			task: k8sAuditTargetProxyDiscoveryTask,
@@ -187,6 +210,7 @@ metadata:
 				"k8s-tps-default-my-ingress": ingressID,
 				"gkegw1-tp-http":             gatewayID,
 				"gkegw1-tp-https":            gatewayID,
+				"gkegw1-tp-tcp":              gatewayID,
 			},
 		},
 	}

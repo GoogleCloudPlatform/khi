@@ -37,17 +37,20 @@ var (
 	pathIngressHTTPSTargetProxy    = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/https-target-proxy`)
 	pathIngressBackends            = structured.CompileFieldPath(`metadata.annotations.ingress\.kubernetes\.io/backends`)
 
-	pathGatewayForwardingRules = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/forwarding-rules`)
-	pathGatewayURLMap          = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/url-map`)
-	pathGatewayTargetProxies   = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-proxies`)
+	pathGatewayForwardingRules    = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/forwarding-rules`)
+	pathGatewayURLMaps            = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/url-maps`)
+	pathGatewayTargetHTTPProxies  = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-http-proxies`)
+	pathGatewayTargetHTTPSProxies = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-https-proxies`)
+	pathGatewayTargetTCPProxies   = structured.CompileFieldPath(`metadata.annotations.networking\.gke\.io/target-tcp-proxies`)
 
-	pathServiceNEGStatus     = structured.CompileFieldPath(`metadata.annotations.cloud\.google\.com/neg-status`)
-	pathMetadataOwnerRefs    = structured.CompileFieldPath("metadata.ownerReferences")
-	pathOwnerRefKind         = structured.CompileFieldPath("kind")
-	pathOwnerRefName         = structured.CompileFieldPath("name")
-	pathSNEGServiceNameLabel = structured.CompileFieldPath(`metadata.labels.networking\.gke\.io/service-name`)
+	pathServiceTCPForwardingRule = structured.CompileFieldPath(`metadata.annotations.service\.kubernetes\.io/tcp-forwarding-rule`)
+	pathServiceNEGStatus         = structured.CompileFieldPath(`metadata.annotations.cloud\.google\.com/neg-status`)
+	pathMetadataOwnerRefs        = structured.CompileFieldPath("metadata.ownerReferences")
+	pathOwnerRefKind             = structured.CompileFieldPath("kind")
+	pathOwnerRefName             = structured.CompileFieldPath("name")
+	pathSNEGServiceNameLabel     = structured.CompileFieldPath(`metadata.labels.networking\.gke\.io/service-name`)
 
-	// k8sAuditForwardingRuleDiscoveryTask extracts forwarding rule to entry mappings from Ingress and Gateway manifests.
+	// k8sAuditForwardingRuleDiscoveryTask extracts forwarding rule to entry mappings from Ingress, Gateway, and L4 Service manifests.
 	k8sAuditForwardingRuleDiscoveryTask = defineK8sAuditDiscoveryTask(
 		cloudlb.K8sAuditForwardingRuleDiscoveryTaskID,
 		cloudlb.TagForwardingRuleToEntryDiscovery,
@@ -55,7 +58,8 @@ var (
 			return discoverEntryAnnotations(
 				resourceLogs,
 				[]structured.FieldPath{pathIngressForwardingRule, pathIngressHTTPSForwardingRule},
-				pathGatewayForwardingRules,
+				[]structured.FieldPath{pathGatewayForwardingRules},
+				[]structured.FieldPath{pathServiceTCPForwardingRule},
 			)
 		},
 	)
@@ -68,7 +72,8 @@ var (
 			return discoverEntryAnnotations(
 				resourceLogs,
 				[]structured.FieldPath{pathIngressURLMap},
-				pathGatewayURLMap,
+				[]structured.FieldPath{pathGatewayURLMaps},
+				nil,
 			)
 		},
 	)
@@ -81,7 +86,8 @@ var (
 			return discoverEntryAnnotations(
 				resourceLogs,
 				[]structured.FieldPath{pathIngressTargetProxy, pathIngressHTTPSTargetProxy},
-				pathGatewayTargetProxies,
+				[]structured.FieldPath{pathGatewayTargetHTTPProxies, pathGatewayTargetHTTPSProxies, pathGatewayTargetTCPProxies},
+				nil,
 			)
 		},
 	)
@@ -130,18 +136,21 @@ func defineK8sAuditDiscoveryTask[T any](
 func discoverEntryAnnotations(
 	resourceLogs k8saudit.ResourceManifestLogGroupMap,
 	ingressPaths []structured.FieldPath,
-	gatewayPath structured.FieldPath,
+	gatewayPaths []structured.FieldPath,
+	servicePaths []structured.FieldPath,
 ) cloudlb.ResourceIdentityMap {
 	result := make(cloudlb.ResourceIdentityMap)
 	for _, group := range resourceLogs {
 		if group.Resource.Type() != k8saudit.Resource {
 			continue
 		}
-		switch group.Resource.Kind {
-		case "ingress":
+		switch {
+		case group.Resource.Kind == "ingress":
 			recordGroupAnnotations(group, ingressPaths, result, recordAnnotationValue)
-		case "gateway":
-			recordGroupAnnotations(group, []structured.FieldPath{gatewayPath}, result, recordMultiAnnotationValues)
+		case group.Resource.Kind == "gateway":
+			recordGroupAnnotations(group, gatewayPaths, result, recordCommaSeparatedResourceNames)
+		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
+			recordGroupAnnotations(group, servicePaths, result, recordAnnotationValue)
 		}
 	}
 	return result
@@ -268,41 +277,30 @@ func recordAnnotationValue(
 	}
 }
 
-func recordMultiAnnotationValues(
+func recordCommaSeparatedResourceNames(
 	reader *structured.NodeReader,
 	fieldPath structured.FieldPath,
 	dst cloudlb.ResourceIdentityMap,
 	resource *k8saudit.ResourceIdentity,
 ) {
 	raw := reader.ReadStringOrDefault(fieldPath, "")
-	for _, val := range parseAnnotationValues(raw) {
-		dst[val] = resource
+	for _, item := range strings.Split(raw, ",") {
+		if name := normalizeComputeResourceName(item); name != "" {
+			dst[name] = resource
+		}
 	}
 }
 
-func parseAnnotationValues(raw string) []string {
+func normalizeComputeResourceName(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return nil
+		return ""
 	}
-	if strings.HasPrefix(trimmed, "[") {
-		var list []string
-		if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
-			return nil
-		}
-		return compactTrimmedStrings(list)
+	if strings.Contains(trimmed, "/") {
+		_, name := extractComputeResourceRef(trimmed)
+		return name
 	}
-	return compactTrimmedStrings(strings.Split(trimmed, ","))
-}
-
-func compactTrimmedStrings(items []string) []string {
-	result := make([]string, 0, len(items))
-	for _, item := range items {
-		if trimmed := strings.TrimSpace(item); trimmed != "" {
-			result = append(result, trimmed)
-		}
-	}
-	return result
+	return trimmed
 }
 
 func collectIngressBackends(reader *structured.NodeReader, dst map[string]struct{}) {
