@@ -14,7 +14,7 @@
 
 id: go_test_quality
 name: Go Unit Testing Standards
-description: Verifies test case explanation comments and logic alignment, Arrange-Act-Assert structure, callback testing practices, whole-struct want and cmp.Diff/scalar assertion conventions, inline-first assertions without trivial helper fragmentation, and clear test identifier naming.
+description: Verifies test case explanation comments and logic alignment, Arrange-Act-Assert structure, callback testing practices, whole-struct want and cmp.Diff/scalar assertion conventions, inline-first assertions without trivial helper fragmentation, clear test identifier naming, and independent expectations without mirror tests.
 enabled: true
 enforcement: advisory
 
@@ -327,6 +327,85 @@ questions:
           calling Test* or t.Run bodies (with separate explicit checks instead of bool polarity
           flags), and reserve t.Helper() for non-trivial fixture builders or reusable structural
           comparison helpers.
+    pass:
+      expected_choice: aligned
+      min_probability: 0.50
+      min_confidence: 0.55
+
+  - id: mirror_tests
+    for_each: changed_go_test_funcs
+    type: choice
+    instructions: |
+      Evaluate whether unit test "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) is a mirror test
+      by checking how it constructs expected values (`want`) and assertions, comparing against the
+      companion production file when present in the input (do NOT guess unseen files).
+
+      Flag ONLY these two failure modes:
+      (1) mirrored_production_logic: computes expected values by copying or re-implementing the
+          production function's formula, conditionals/branches (`if`/`switch`), loop, regex, or
+          string-formatting steps from the same input, so a bug in production is copied into the
+          test and silently passes.
+      (2) tautological_or_constant_echo: makes a trivially self-fulfilling check — for example,
+          calling the same production function/helper on the same input to build `want`, asserting a
+          trivial constant/default getter directly against the exact same constant it returns with
+          no input branching, or asserting a tautology (`got == got`, or reading back a value the
+          test just assigned to a stub without invoking production logic).
+
+      Do NOT flag (MUST mark aligned):
+      - Concrete literal expected values (even for simple functions) or pinning a constant to a
+        literal (e.g. `if DefaultModel != "gemini-decision-2"`).
+      - Environment-dependent values such as `filepath.Join(tmpDir, "a")` or `runtime.NumCPU()`.
+      - Checking sentinel/enum/error constants to verify which branch ran (e.g.
+        `errors.Is(err, ErrNotFound)`, `got.Kind == KindPod`), or verifying fallback precedence
+        across inputs (e.g. empty override selects `DefaultModel`).
+      - Comparing an optimized implementation against a genuinely independent brute-force oracle,
+        or explicit property tests for idempotency (`f(f(x)) == f(x)`) or round-trips
+        (`decode(encode(x)) == x`).
+      - Mock, stub, or spy interaction checks (call counts, arguments, or call order).
+
+      Example BAD (mirrored_production_logic):
+        // Production: func cacheKey(ns, name string) string { return strings.ToLower(ns + "/" + name) }
+        want := strings.ToLower(tc.ns + "/" + tc.name)
+        if got := cacheKey(tc.ns, tc.name); got != want {
+            t.Errorf("cacheKey() = %q, want %q", got, want)
+        }
+
+      Example BAD (tautological_or_constant_echo):
+        // Production: func DefaultTimeout() time.Duration { return defaultTimeout }
+        if got := DefaultTimeout(); got != defaultTimeout {
+            t.Errorf("DefaultTimeout() = %v, want %v", got, defaultTimeout)
+        }
+
+      Example GOOD (aligned — independent literal expected value):
+        if got := cacheKey("Default", "Pod-A"); got != "default/pod-a" {
+            t.Errorf("cacheKey() = %q, want %q", got, "default/pod-a")
+        }
+    options:
+      aligned:
+        description: >-
+          Verifies behavior with independent literal expectations, valid environment-dependent
+          values (such as temp paths), branch-selection/sentinel checks, an independent oracle,
+          explicit round-trip/idempotency properties, or mock interaction checks without mirroring
+          production logic or echoing a tautology.
+      mirrored_production_logic:
+        description: >-
+          Computes expected values in "{{.Name}}" by copying or re-implementing the production
+          code's formula, conditionals, loop, regex, or formatting logic from the same input, so a
+          defect in production would also be mirrored in the expected value.
+        fix_hint: >-
+          Replace the mirrored expectation computation in "{{.Name}}"
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) with concrete, hand-written literal `want`
+          values (or a genuinely independent brute-force oracle when testing an optimized algorithm).
+      tautological_or_constant_echo:
+        description: >-
+          Relies on a trivially self-fulfilling assertion in "{{.Name}}" such as calling the same
+          production function on the same input to compute `want`, asserting a trivial unbranched
+          getter against the exact same production constant it returns, or asserting a tautology
+          without exercising real behavior.
+        fix_hint: >-
+          Update "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) to assert against an
+          independent literal expected value or observable behavioral contract (or remove the
+          redundant constant-echo check if the constant is already verified elsewhere).
     pass:
       expected_choice: aligned
       min_probability: 0.50
