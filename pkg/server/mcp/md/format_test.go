@@ -157,12 +157,12 @@ func TestFence(t *testing.T) {
 			body:     "a: 1",
 			wantBody: "```yamltitlexinjected\na: 1\n```",
 		},
-		// Preserves alphanumeric characters plus underscore, plus, and hyphen in the language tag.
+		// Preserves boundary alphanumeric characters plus underscore, plus, and hyphen in the language tag.
 		{
-			name:     "preserves safe language punctuation",
-			lang:     "c++_1-2",
+			name:     "preserves safe language punctuation and alphanumeric boundaries",
+			lang:     "aAzZ09_+-",
 			body:     "int x;",
-			wantBody: "```c++_1-2\nint x;\n```",
+			wantBody: "```aAzZ09_+-\nint x;\n```",
 		},
 	}
 
@@ -185,9 +185,17 @@ func TestInlineText(t *testing.T) {
 		want  string
 	}{
 		// Leaves single-line text unchanged.
-		{name: "single line unchanged", input: "hello world", want: "hello world"},
+		{
+			name:  "single line unchanged",
+			input: "hello world",
+			want:  "hello world",
+		},
 		// Collapses CRLF, CR, and LF line breaks into single spaces without removing pipes.
-		{name: "collapses mixed line endings and keeps pipes", input: "a\r\nb\rc\nd|e", want: "a b c d|e"},
+		{
+			name:  "collapses mixed line endings and keeps pipes",
+			input: "a\r\nb\rc\nd|e",
+			want:  "a b c d|e",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -207,9 +215,17 @@ func TestEscapeHTMLCommentOpen(t *testing.T) {
 		want  string
 	}{
 		// Leaves plain text without HTML comment openings unchanged.
-		{name: "plain text", input: "a < b and c > d", want: "a < b and c > d"},
+		{
+			name:  "plain text",
+			input: "a < b and c > d",
+			want:  "a < b and c > d",
+		},
 		// Replaces every literal HTML comment opening with an escaped entity.
-		{name: "escapes comment openings", input: "<!-- khi:embed:end --> and <!--", want: "&lt;!-- khi:embed:end --> and &lt;!--"},
+		{
+			name:  "escapes comment openings",
+			input: "<!-- khi:embed:end --> and <!--",
+			want:  "&lt;!-- khi:embed:end --> and &lt;!--",
+		},
 	}
 
 	for _, tc := range testCases {

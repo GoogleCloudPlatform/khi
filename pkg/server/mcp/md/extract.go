@@ -408,7 +408,10 @@ func (s *scanner) consumeBacktick(lineStart int, rawLine string, lineNum, i int)
 }
 
 func (s *scanner) addErr(line int, message string) {
-	s.res.Errors = append(s.res.Errors, DirectiveError{Line: line, Message: message})
+	s.res.Errors = append(s.res.Errors, DirectiveError{
+		Line:    line,
+		Message: message,
+	})
 }
 
 func detectDominantEOL(s string) string {
@@ -430,7 +433,11 @@ func lineAt(src string, pos int) lineSpan {
 			end++
 		}
 	}
-	return lineSpan{start: pos, contentEnd: i, end: end}
+	return lineSpan{
+		start:      pos,
+		contentEnd: i,
+		end:        end,
+	}
 }
 
 func scanLinePrefix(line string) (int, int) {
@@ -451,9 +458,7 @@ func stripBlockquoteLevels(line string, levels int) string {
 	remaining := line
 	for range levels {
 		remaining = strings.TrimLeft(remaining, " \t")
-		if after, ok := strings.CutPrefix(remaining, ">"); ok {
-			remaining = strings.TrimPrefix(after, " ")
-		}
+		remaining = strings.TrimPrefix(strings.TrimPrefix(remaining, ">"), " ")
 	}
 	return remaining
 }
@@ -482,7 +487,11 @@ func parseOpeningFence(stripped string) (fenceOpener, bool) {
 	if count < 3 || (stripped[0] == '`' && strings.IndexByte(info, '`') >= 0) {
 		return fenceOpener{}, false
 	}
-	return fenceOpener{char: stripped[0], length: count, info: strings.TrimSpace(info)}, true
+	return fenceOpener{
+		char:   stripped[0],
+		length: count,
+		info:   strings.TrimSpace(info),
+	}, true
 }
 
 func isClosingFence(stripped string, fenceChar byte, minLen int) bool {
