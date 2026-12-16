@@ -23,7 +23,7 @@ Configure one of the following backends in `~/.config/khi/codequality.mk` (ignor
 
 - **Model override (optional)**: `CODEQUALITY_DECISIONS_MODEL=<model-id>` (defaults to `gemini-decision-2`).
 
-Responses flagged with `prompt_feedback.block_reason` return an error and are not written to the local cache.
+Responses flagged with `prompt_feedback.block_reason` return an error and are not written to the local cache. In pull request CI, Cloud Build (`github-codequality`) runs Decisions via Vertex AI (`CODEQUALITY_DECISIONS_PROJECT`) using the base branch as `--trusted-root` and `--decisions-continue-on-error`, embedding the report in the sticky PR comment envelope.
 
 Then run:
 

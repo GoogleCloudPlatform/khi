@@ -16,6 +16,7 @@ substitutions:
   _MAX_MUTANTS: "0"
   _TIMEOUT: "10m"
   _SIMILARITY: "true"
+  _DECISIONS: "true"
 
 steps:
   - name: "gcr.io/cloud-builders/gcloud"
@@ -45,6 +46,8 @@ steps:
       - "CODEQUALITY_TIMEOUT=${_TIMEOUT}"
       - "CODEQUALITY_SIMILARITY=${_SIMILARITY}"
       - "CODEQUALITY_SIMILARITY_PROJECT=${PROJECT_ID}"
+      - "CODEQUALITY_DECISIONS=${_DECISIONS}"
+      - "CODEQUALITY_DECISIONS_PROJECT=${PROJECT_ID}"
     args:
       - "codequality-ci"
 

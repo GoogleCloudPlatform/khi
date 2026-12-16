@@ -26,7 +26,18 @@ readonly CODEQUALITY_MAX="${CODEQUALITY_MAX:-0}"
 readonly CODEQUALITY_TIMEOUT="${CODEQUALITY_TIMEOUT:-10m}"
 readonly CODEQUALITY_SIMILARITY="${CODEQUALITY_SIMILARITY:-false}"
 readonly CODEQUALITY_SIMILARITY_PROJECT="${CODEQUALITY_SIMILARITY_PROJECT:-}"
+readonly CODEQUALITY_DECISIONS="${CODEQUALITY_DECISIONS:-false}"
+readonly CODEQUALITY_DECISIONS_PROJECT="${CODEQUALITY_DECISIONS_PROJECT:-}"
+readonly CODEQUALITY_DECISIONS_MAX_TARGETS="${CODEQUALITY_DECISIONS_MAX_TARGETS:-20}"
 readonly SKIP_FETCH="${SKIP_FETCH:-false}"
+
+TRUSTED_ROOT_DIR=""
+cleanup_trusted_root() {
+  if [[ -n "${TRUSTED_ROOT_DIR}" ]]; then
+    rm -rf "${TRUSTED_ROOT_DIR}"
+  fi
+}
+trap cleanup_trusted_root EXIT
 
 configure_git_and_fetch_base() {
   if [[ -n "${BUILD_ID:-}" || -n "${BUILDER_OUTPUT:-}" ]]; then
@@ -137,6 +148,19 @@ prepare_workspace_artifacts() {
   fi
 }
 
+prepare_trusted_decisions_root() {
+  local merge_base="$1"
+  TRUSTED_ROOT_DIR="$(mktemp -d)"
+  # Export rules, reference docs, and web manifests from the base branch so a PR cannot relax its own semantic rules.
+  git archive "origin/${BASE_BRANCH}" scripts .agents web | tar -x -C "${TRUSTED_ROOT_DIR}"
+  local changed_files
+  changed_files="$(git diff --name-only "${merge_base}")"
+  if grep -qE '\.ts$' <<< "${changed_files}"; then
+    echo "TypeScript changes detected; installing trusted web dependencies for Decisions AST extraction..."
+    (cd "${TRUSTED_ROOT_DIR}/web" && npm ci --ignore-scripts --no-audit --no-fund)
+  fi
+}
+
 main() {
   configure_git_and_fetch_base
 
@@ -150,7 +174,7 @@ main() {
   echo "=================================================================="
   echo "KHI Cloud Build Code Quality Gate"
   echo "PR: #${PR_NUMBER:-local} | Base: origin/${BASE_BRANCH} (${merge_base:0:12}) -> HEAD (${head_sha}) | CPUs: ${cpu_count}"
-  echo "Max Mutants: ${CODEQUALITY_MAX} | Timeout: ${CODEQUALITY_TIMEOUT} | Similarity: ${CODEQUALITY_SIMILARITY}"
+  echo "Max Mutants: ${CODEQUALITY_MAX} | Timeout: ${CODEQUALITY_TIMEOUT} | Similarity: ${CODEQUALITY_SIMILARITY} | Decisions: ${CODEQUALITY_DECISIONS}"
   echo "=================================================================="
 
   prepare_workspace_artifacts "${merge_base}"
@@ -161,6 +185,20 @@ main() {
   fi
   if [[ -n "${CODEQUALITY_SIMILARITY_PROJECT}" ]]; then
     similarity_args+=("--similarity-project=${CODEQUALITY_SIMILARITY_PROJECT}")
+  fi
+
+  local -a decisions_args=()
+  if [[ "${CODEQUALITY_DECISIONS}" == "true" ]]; then
+    prepare_trusted_decisions_root "${merge_base}"
+    decisions_args+=(
+      "--decisions"
+      "--decisions-max-targets=${CODEQUALITY_DECISIONS_MAX_TARGETS}"
+      "--decisions-continue-on-error"
+      "--trusted-root=${TRUSTED_ROOT_DIR}"
+    )
+    if [[ -n "${CODEQUALITY_DECISIONS_PROJECT}" ]]; then
+      decisions_args+=("--decisions-project=${CODEQUALITY_DECISIONS_PROJECT}")
+    fi
   fi
 
   local emit_envelope="${EMIT_COMMENT_ENVELOPE:-false}"
@@ -180,6 +218,7 @@ main() {
     --max-mutants="${CODEQUALITY_MAX}" \
     --timeout="${CODEQUALITY_TIMEOUT}" \
     ${similarity_args[@]+"${similarity_args[@]}"} \
+    ${decisions_args[@]+"${decisions_args[@]}"} \
     --comment-envelope="${emit_envelope}" \
     --commit-sha="${COMMIT_SHA:-${head_sha}}" \
     --build-url="${build_url}" \

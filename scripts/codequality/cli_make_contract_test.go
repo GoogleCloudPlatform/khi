@@ -31,7 +31,6 @@ var (
 	whitespaceRunPattern     = regexp.MustCompile(`\s+`)
 	jsTokenPattern           = regexp.MustCompile(`(?s)"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + "`(?:\\\\.|[^`\\\\])*`" + `|/\*.*?\*/|//[^\r\n]*`)
 	jsProjectKeyPattern      = regexp.MustCompile(`(?m)\bproject\s*:`)
-	commentRunPattern        = regexp.MustCompile(`khi-codequality"?\s+check\b`)
 	prePushQATargetPattern   = regexp.MustCompile(`\bqa-all(?:-must)?\b`)
 )
 
@@ -87,29 +86,29 @@ func TestContractMakefilesAndScripts(t *testing.T) {
 			},
 			mustNotContain: []string{"--conventions", "--unused-exports"},
 		},
-		// Verifies codequality-comment.yaml invokes check --speed=fast --filter=advisory --decisions without --decisions-only.
+		// Verifies codequality-comment.yaml posts the sticky comment without running Decisions or reading GEMINI_API_KEY.
 		{
-			name:    "codequality-comment.yaml uses check fast advisory with decisions opt-in",
+			name:    "codequality-comment.yaml posts sticky comment without running decisions",
 			relPath: filepath.Join(".github", "workflows", "codequality-comment.yaml"),
 			mustContainNorm: []string{
-				"--speed=fast",
-				"--filter=advisory",
-				"--decisions",
+				"scripts/post-codequality-pr-comment.sh",
 			},
-			mustMatchNorm:  []*regexp.Regexp{commentRunPattern},
-			mustNotContain: []string{"--decisions-only"},
+			mustNotContain: []string{"--decisions-only", "--decisions", "GEMINI_API_KEY", "DECISIONS_SUMMARY_FILE"},
 		},
-		// Verifies run-codequality-ci.sh invokes check --speed=all --filter=all with opt-in --similarity and without --skip-sources workaround.
+		// Verifies run-codequality-ci.sh invokes check --speed=all --filter=all with opt-in --similarity and --decisions without --skip-sources workaround.
 		{
-			name:    "run-codequality-ci.sh uses check all all with opt-in similarity",
+			name:    "run-codequality-ci.sh uses check all all with opt-in similarity and decisions",
 			relPath: filepath.Join("scripts", "run-codequality-ci.sh"),
 			mustContainNorm: []string{
 				"scripts/codequality check",
 				"--speed=all",
 				"--filter=all",
 				"--similarity",
+				"--decisions",
+				"--decisions-continue-on-error",
+				"--trusted-root=",
 			},
-			mustNotContain: []string{"--similarity=", "--skip-sources="},
+			mustNotContain: []string{"--similarity=", "--decisions=", "--skip-sources="},
 		},
 		// Verifies pre-commit.sh delegates to qa-fast-must instead of codequality-fast.
 		{

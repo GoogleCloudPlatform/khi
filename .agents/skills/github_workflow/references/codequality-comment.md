@@ -1,6 +1,6 @@
 # Handling `codequality` and VRT Sticky CI Comments
 
-After `github-codequality` finishes on Cloud Build, `.github/workflows/codequality-comment.yaml` runs Declarative Gemini Decisions and updates a single sticky issue comment marked with `<!-- khi-codequality-report -->`. Because it is a top-level issue comment (not an inline review thread), it cannot be resolved via `resolveReviewThread` — instead, you must triage every item, push fixes when actionable, and post a concise PR triage response comment whenever fixes or retained advisories exist.
+During `github-codequality` on Cloud Build, `scripts/run-codequality-ci.sh` evaluates Declarative Gemini Decisions (via Vertex AI) alongside the Go/TypeScript checks and embeds the combined report in the Check Run log envelope. After `github-codequality` finishes, `.github/workflows/codequality-comment.yaml` extracts that envelope and updates a single sticky issue comment marked with `<!-- khi-codequality-report -->`. Because it is a top-level issue comment (not an inline review thread), it cannot be resolved via `resolveReviewThread` — instead, you must triage every item, push fixes when actionable, and post a concise PR triage response comment whenever fixes or retained advisories exist.
 
 ## Step 1: Wait for Freshness and Fetch the Sticky Comment
 
@@ -30,7 +30,7 @@ Inspect every section of the sticky comment even when the header shows `✅ PASS
 
 1. **Blocking Findings**: Any `MUSTFIX`, `RATCHET_REGRESSION`, `directive`, Go conventions, or unused-export violations.
 2. **Quality Rule Violations (`[Q1]`, `[Q2]`, ...)**: Fast diff advisories (`advisorycheck`) and dynamic coverage, mutation, and redundancy advisories (`func_uncovered_lines`, `func_surviving_mutants`, `test_redundancy`).
-3. **Declarative Semantic Decisions (`[D1]`, ...)**: Semantic findings appended by `codequality-comment.yaml` directly before the commit footer (Go/TS comment-logic alignment, naming, refactor safety, test quality).
+3. **Declarative Semantic Decisions (`[D1]`, ...)**: Semantic findings emitted by `github-codequality` (Go/TS comment-logic alignment, naming, refactor safety, test quality).
 4. **Function Similarity**: `function_similarity` matches flagged against the repository corpus.
 
 **Mandatory Triage Read Gate**: Collect every distinct `{check_id}` appearing in the report and read `.agents/skills/codequality_triage/SKILL.md` plus `.agents/skills/codequality_triage/references/{check_id}.md` before editing code, deciding to retain an advisory, or writing a PR comment.

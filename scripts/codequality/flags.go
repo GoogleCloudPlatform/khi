@@ -71,6 +71,7 @@ type cliFlags struct {
 	decisionsRulesDir         string
 	decisionsMaxTargets       int
 	decisionsFailOnViolations bool
+	decisionsContinueOnError  bool
 	failOnViolations          bool
 	tsFailOnViolations        bool
 	commentEnvelope           bool
@@ -179,6 +180,7 @@ func registerOutputFlags(fs *flag.FlagSet, f *cliFlags, getenv func(string) stri
 	fs.StringVar(&f.decisionsRulesDir, "decisions-rules-dir", "", "optional directory containing decision rule YAML files (defaults to <trusted-root>/scripts/codequality/rules)")
 	fs.IntVar(&f.decisionsMaxTargets, "decisions-max-targets", 0, "maximum target bundles evaluated per decision rule (0 = unlimited)")
 	fs.BoolVar(&f.decisionsFailOnViolations, "decisions-fail-on-violations", parseDecisionsFailEnv(getenv), "promote advisory decision rule findings to blocking violations (also enabled via CODEQUALITY_DECISIONS_FAIL_ON_VIOLATIONS=true)")
+	fs.BoolVar(&f.decisionsContinueOnError, "decisions-continue-on-error", parseDecisionsContinueOnErrorEnv(getenv), "report decision evaluation errors as skipped instead of failing when not fail-on-violations (also enabled via CODEQUALITY_DECISIONS_CONTINUE_ON_ERROR=true)")
 	fs.BoolVar(&f.failOnViolations, "fail-on-violations", true, "exit with code 1 when blocking violations are found")
 	fs.BoolVar(&f.tsFailOnViolations, "ts-fail-on-violations", false, "treat TypeScript findings as blocking errors instead of advisory warnings")
 	fs.BoolVar(&f.commentEnvelope, "comment-envelope", false, "emit Base64 sticky PR comment envelope to stdout for Check Run consumers")
