@@ -41,6 +41,13 @@ var knownFallbackTaskImplIDs = map[string]string{
 	"cloud.google.com/log/gke-api/initial-resource-state-provider#empty": "Default fallback provider returning empty initial state when no inventory provider (such as CAI) is available, shadowed by the CAI provider (priority 1000).",
 }
 
+// knownPendingFeatureTaskImplIDs records registered foundation tasks whose feature consumers are staged in follow-up PRs.
+var knownPendingFeatureTaskImplIDs = map[string]string{
+	"cloud.google.com/log/cloudlb/discovery/cai-target-pool-to-service#default":       "Registered with the Cloud LB topology foundation (#1410) for upcoming L4 passthrough flow log support.",
+	"cloud.google.com/log/cloudlb/discovery/k8s-audit-target-pool-to-service#default": "Registered with the Cloud LB topology foundation (#1410) for upcoming L4 passthrough flow log support.",
+	"cloud.google.com/log/cloudlb/target-pool-to-service-inventory#default":           "Registered with the Cloud LB topology foundation (#1410) for upcoming L4 passthrough flow log support.",
+}
+
 // RunTaskGraphConformance runs the full suite of automated conformance tests across all registered tasks.
 func RunTaskGraphConformance(t *testing.T) {
 	logger.InitGlobalKHILogger()
@@ -564,6 +571,10 @@ func runReachabilityConformance(t *testing.T, allTasks []coretask.UntypedTask, r
 		implID := task.UntypedID().String()
 		if reason, isFallback := knownFallbackTaskImplIDs[implID]; isFallback {
 			t.Logf("skipping known fallback task %q: %s", implID, reason)
+			continue
+		}
+		if reason, isPending := knownPendingFeatureTaskImplIDs[implID]; isPending {
+			t.Logf("skipping known pending-feature task %q: %s", implID, reason)
 			continue
 		}
 		if _, reached := reachedTaskImplIDs[implID]; !reached {

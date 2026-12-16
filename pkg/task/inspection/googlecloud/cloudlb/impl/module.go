@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package cloudlb_impl provides inspection tasks for Cloud Load Balancing topology discovery.
+// Package cloudlb_impl provides inspection tasks for Cloud Load Balancing topology discovery and access log visualization.
 package cloudlb_impl
 
 import (
@@ -22,7 +22,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// Module declares the tasks that discover Cloud Load Balancing inventories for GKE clusters.
+// Module declares the tasks that discover Cloud Load Balancing inventories and visualize access logs for GKE clusters.
 var Module = coreinspection.Module{
 	Name: "googlecloud/cloudlb",
 	Scope: coreinspection.Scope{
@@ -55,5 +55,18 @@ var Module = coreinspection.Module{
 		negToServiceInventoryTask,
 		backendServiceToServiceInventoryTask,
 		targetPoolToServiceInventoryTask,
+		inputL7StatusFilterTask,
+		l7LogIngesterTask,
+		l7LogGrouperTask,
+		l7LogToTimelineMapperTask,
+	},
+	SubModules: []coreinspection.Module{
+		{
+			Name:  "cloud-logging",
+			Scope: coreinspection.Scope{inspectioncore.InspectionTypeLabelKeyLogSource: "cloud_logging"},
+			Tasks: []coretask.UntypedTask{
+				l7ListLogEntriesTask,
+			},
+		},
 	},
 }

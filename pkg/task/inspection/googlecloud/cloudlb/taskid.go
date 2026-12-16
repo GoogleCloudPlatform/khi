@@ -16,7 +16,10 @@
 package cloudlb
 
 import (
+	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/gcpqueryutil"
+	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 )
@@ -75,4 +78,19 @@ var (
 
 	// NEGJoinedBackendServiceToServiceDiscoveryTaskID is the task ID for synthesizing BackendService to Kubernetes Service mappings by joining NEG inventories.
 	NEGJoinedBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/neg-joined-backend-service-to-service")
+
+	// InputL7StatusFilterTaskID is the task ID for the form input specifying HTTP status classes or codes to filter L7 access logs.
+	InputL7StatusFilterTaskID = taskid.NewDefaultImplementationID[*gcpqueryutil.SetFilterParseResult](TaskIDPrefix + "input/l7-status-filter")
+
+	// L7ListLogEntriesTaskID is the task ID for querying Cloud Load Balancing L7 access logs from Cloud Logging.
+	L7ListLogEntriesTaskID = taskid.NewDefaultImplementationID[[]*log.Log](TaskIDPrefix + "l7/list-log-entries")
+
+	// L7LogIngesterTaskID is the task ID for finalizing Cloud Load Balancing L7 access log metadata.
+	L7LogIngesterTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "l7/log-ingester")
+
+	// L7LogGrouperTaskID is the task ID for grouping Cloud Load Balancing L7 access logs for parallel mapping.
+	L7LogGrouperTaskID = taskid.NewDefaultImplementationID[inspectiontaskbase.LogGroupMap](TaskIDPrefix + "l7/grouper")
+
+	// L7LogToTimelineMapperTaskID is the task ID for mapping Cloud Load Balancing L7 access logs onto Kubernetes resource timelines.
+	L7LogToTimelineMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "l7/timeline-mapper")
 )
