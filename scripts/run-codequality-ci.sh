@@ -157,7 +157,7 @@ prepare_trusted_decisions_root() {
   changed_files="$(git diff --name-only "${merge_base}")"
   if grep -qE '\.ts$' <<< "${changed_files}"; then
     echo "TypeScript changes detected; installing trusted web dependencies for Decisions AST extraction..."
-    npm --prefix "${TRUSTED_ROOT_DIR}/web" ci --ignore-scripts --no-audit --no-fund
+    (cd "${TRUSTED_ROOT_DIR}/web" && npm ci --ignore-scripts --no-audit --no-fund)
   fi
 }
 
