@@ -99,7 +99,7 @@ func (r *LogExistenceRule) Description() string {
 
 // NewSession extracts inline code spans from report and prepares reusable state across one or more log sources.
 func (r *LogExistenceRule) NewSession(report string) ValidationSession {
-	rawSpans := md.ExtractInlineCodeSpans(report)
+	rawSpans := md.Scan(report).InlineCodeSpans
 	spans := make([]md.InlineCodeSpan, 0, len(rawSpans))
 	candidates := make([]*spanCandidate, 0, len(rawSpans))
 	byText := make(map[string]*spanCandidate, len(rawSpans))

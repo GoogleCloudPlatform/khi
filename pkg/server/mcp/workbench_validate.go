@@ -71,7 +71,7 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 
 	metadata.SetValidationSummary(ctx, metadata.ValidationSummary{
 		InspectionCount:      len(inspectionIDs),
-		CheckedSpanCount:     len(md.ExtractInlineCodeSpans(reportText)),
+		CheckedSpanCount:     len(md.Scan(reportText).InlineCodeSpans),
 		TotalFindings:        len(res.Findings),
 		LogExistenceFindings: countLogExistenceFindings(res),
 	})
