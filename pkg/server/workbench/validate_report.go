@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 
 	"github.com/RoaringBitmap/roaring/v2"
@@ -29,6 +30,8 @@ import (
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
 )
+
+const coldSampleLimitPerPattern = 16
 
 // ErrInspectionNotReady indicates that an inspection exists in the server but has not produced a readable result yet.
 var ErrInspectionNotReady = errors.New("inspection result is not ready")
@@ -45,12 +48,14 @@ type InspectionValidationError struct {
 type LogSource struct {
 	// InspectionID identifies the inspection represented by this log source.
 	InspectionID string
-	// Logs holds the log entries; densely indexed by 1-based ID-1 when TrigramIndex is non-nil, and sparse/sequential when streamed from a cold archive with TrigramIndex == nil.
+	// Logs holds the log entries; densely indexed by 1-based ID-1 when loaded from a workbench, and sparse/sequential when streamed from a cold archive.
 	Logs []cel.LogData
 	// InternPool resolves log summary strings and structured log bodies.
 	InternPool *khifilev6model.ReadonlyInternPool
 	// TrigramIndex is an optional trigram index; when nil, validation scans logs directly without waiting for index construction.
 	TrigramIndex *cel.TrigramIndex
+	logByID      map[uint32]int
+	loadedIDs    *roaring.Bitmap
 }
 
 // ValidationFinding represents a single issue detected by a ValidationRule.
@@ -71,9 +76,11 @@ type ValidationSession interface {
 	Inspect(ctx context.Context, source *LogSource) error
 	// HasUnresolved reports whether any potential findings could still be resolved by inspecting additional log sources.
 	HasUnresolved() bool
-	// CandidateLogs narrows which 1-based log IDs in a cold inspection need verification using an in-memory trigram index.
-	// When needsFullScan is false and candidates is empty, the cold inspection can be skipped without reading its archive.
-	CandidateLogs(trigram *cel.TrigramIndex) (candidates *roaring.Bitmap, needsFullScan bool)
+	// CandidateLogs narrows which 1-based log IDs in a cold inspection need verification using trigram.
+	// When maxPerPattern > 0, each unresolved pattern contributes at most maxPerPattern candidate log IDs not present in exclude.
+	// When maxPerPattern <= 0, all candidate log IDs not present in exclude are returned.
+	// When needsFullScan is false and candidates is empty, no additional log reads are required for this inspection.
+	CandidateLogs(trigram *cel.TrigramIndex, maxPerPattern int, exclude *roaring.Bitmap) (candidates *roaring.Bitmap, needsFullScan bool)
 	// Finalize returns all findings remaining after all target inspections have been evaluated.
 	Finalize() []ValidationFinding
 }
@@ -119,6 +126,21 @@ type validationLogFilter struct {
 	allowed    *roaring.Bitmap
 }
 
+type coldLoadOptions struct {
+	filter       validationLogFilter
+	trigram      *cel.TrigramIndex
+	existingPool *khifilev6model.ReadonlyInternPool
+}
+
+type coldLogAccumulator struct {
+	pool      *khifilev6model.ReadonlyInternPool
+	filter    validationLogFilter
+	reusePool bool
+	logs      []cel.LogData
+	logByID   map[uint32]int
+	loadedIDs *roaring.Bitmap
+}
+
 // DefaultValidationRules returns the standard set of report validation rules.
 func DefaultValidationRules() []ValidationRule {
 	return []ValidationRule{
@@ -151,6 +173,17 @@ func (e *InspectionValidationError) Unwrap() error {
 	return e.Err
 }
 
+func (s *LogSource) lookupLog(logID uint32) *cel.LogData {
+	if s.logByID != nil {
+		idx, ok := s.logByID[logID]
+		if !ok {
+			return nil
+		}
+		return &s.Logs[idx]
+	}
+	return lookupLogByID(s.Logs, logID)
+}
+
 // InspectLogSource runs every validation rule session against source.
 func (v *ReportValidator) InspectLogSource(ctx context.Context, source *LogSource) error {
 	for i, rule := range v.rules {
@@ -175,13 +208,14 @@ func (v *ReportValidator) HasUnresolved() bool {
 }
 
 // CandidateLogs aggregates the candidate log IDs needed across all unresolved rule sessions for a cold inspection using trigram.
-func (v *ReportValidator) CandidateLogs(trigram *cel.TrigramIndex) (*roaring.Bitmap, bool) {
+// When maxPerPattern > 0, each unresolved pattern contributes at most maxPerPattern candidate log IDs not present in exclude.
+func (v *ReportValidator) CandidateLogs(trigram *cel.TrigramIndex, maxPerPattern int, exclude *roaring.Bitmap) (*roaring.Bitmap, bool) {
 	var combined *roaring.Bitmap
 	for _, session := range v.sessions {
 		if !session.HasUnresolved() {
 			continue
 		}
-		bm, fullScan := session.CandidateLogs(trigram)
+		bm, fullScan := session.CandidateLogs(trigram, maxPerPattern, exclude)
 		if fullScan {
 			return nil, true
 		}
@@ -254,8 +288,8 @@ func (w *Workbench) LogSource() (*LogSource, error) {
 
 // ValidateReport validates report against one or more inspections using a 3-tier strategy:
 // loaded workbenches are inspected first in memory without waiting for trigram construction;
-// any remaining unresolved items check resident trigram indexes for negative pruning and candidate narrowing,
-// and only stream InternPool and Log chunks from cold archives when needed without opening or evicting workbenches.
+// remaining cold inspections are ordered by ascending archive size and reuse in-memory or persisted disk trigram indexes without starting new builds;
+// when a trigram index is available, cold verification uses bounded two-pass candidate sampling while preserving the trigram index on sparse log sources without opening or evicting workbenches.
 func (m *WorkbenchManager) ValidateReport(
 	ctx context.Context,
 	inspectionIDs []string,
@@ -265,7 +299,8 @@ func (m *WorkbenchManager) ValidateReport(
 	if len(inspectionIDs) == 0 {
 		return nil, errors.New("at least one inspection ID is required")
 	}
-	if err := m.verifyInspectionsReady(inspectionIDs); err != nil {
+	archiveSizes, err := m.verifyInspectionsReady(inspectionIDs)
+	if err != nil {
 		return nil, err
 	}
 
@@ -274,6 +309,8 @@ func (m *WorkbenchManager) ValidateReport(
 	if err != nil {
 		return nil, err
 	}
+
+	sortColdInspectionsBySize(coldIDs, archiveSizes)
 
 	for _, id := range coldIDs {
 		if !validator.HasUnresolved() {
@@ -290,23 +327,28 @@ func (m *WorkbenchManager) ValidateReport(
 	return validator.Finalize(inspectionIDs), nil
 }
 
-func (m *WorkbenchManager) verifyInspectionsReady(inspectionIDs []string) error {
+func (m *WorkbenchManager) verifyInspectionsReady(inspectionIDs []string) (map[string]int, error) {
 	if m.inspectionServer == nil {
-		return errors.New("inspection server is not available")
+		return nil, errors.New("inspection server is not available")
 	}
+	archiveSizes := make(map[string]int, len(inspectionIDs))
 	for _, id := range inspectionIDs {
 		task := m.inspectionServer.GetInspection(id)
 		if task == nil {
-			return &InspectionValidationError{InspectionID: id, Err: ErrInspectionNotFound}
+			return nil, &InspectionValidationError{InspectionID: id, Err: ErrInspectionNotFound}
 		}
-		if _, err := task.Result(); err != nil {
-			return &InspectionValidationError{
+		result, err := task.Result()
+		if err != nil {
+			return nil, &InspectionValidationError{
 				InspectionID: id,
 				Err:          fmt.Errorf("%w: %w", ErrInspectionNotReady, err),
 			}
 		}
+		if size, err := result.ResultStore.GetInspectionResultSizeInBytes(); err == nil {
+			archiveSizes[id] = size
+		}
 	}
-	return nil
+	return archiveSizes, nil
 }
 
 func (m *WorkbenchManager) inspectLoadedInspections(ctx context.Context, inspectionIDs []string, validator *ReportValidator) ([]string, error) {
@@ -333,48 +375,190 @@ func (m *WorkbenchManager) inspectLoadedInspections(ctx context.Context, inspect
 }
 
 func (m *WorkbenchManager) inspectColdInspection(ctx context.Context, inspectionID string, validator *ReportValidator) error {
-	var filter validationLogFilter
-	if trigram, ok := m.indexManager.GetCachedTrigramIndex(inspectionID); ok {
-		candidates, needsFullScan := validator.CandidateLogs(trigram)
-		if !needsFullScan {
-			if candidates == nil || candidates.IsEmpty() {
-				return nil
-			}
-			filter = validationLogFilter{restricted: true, allowed: candidates}
-		}
+	var trigram *cel.TrigramIndex
+	if m.indexManager != nil {
+		trigram, _ = m.indexManager.GetTrigramIndex(inspectionID)
+	}
+	if trigram == nil {
+		return m.inspectColdWithOptions(ctx, inspectionID, coldLoadOptions{}, validator)
 	}
 
-	reader, _, err := m.loadInspectionData(inspectionID)
+	sample, needsFullScan := validator.CandidateLogs(trigram, coldSampleLimitPerPattern, nil)
+	if needsFullScan {
+		return m.inspectColdWithOptions(ctx, inspectionID, coldLoadOptions{trigram: trigram}, validator)
+	}
+	if sample == nil || sample.IsEmpty() {
+		return nil
+	}
+
+	pass1Src, err := m.loadColdLogSource(ctx, inspectionID, coldLoadOptions{
+		filter:  validationLogFilter{restricted: true, allowed: sample},
+		trigram: trigram,
+	})
 	if err != nil {
 		return err
 	}
-	defer reader.Close()
+	if err := validator.InspectLogSource(ctx, pass1Src); err != nil {
+		return err
+	}
+	if !validator.HasUnresolved() {
+		return nil
+	}
 
-	src, err := loadLogSourceFromReader(ctx, inspectionID, reader, filter)
+	residual, residualFullScan := validator.CandidateLogs(trigram, 0, sample)
+	if !residualFullScan && (residual == nil || residual.IsEmpty()) {
+		return nil
+	}
+	return m.inspectColdWithOptions(ctx, inspectionID, coldLoadOptions{
+		filter:       validationLogFilter{restricted: !residualFullScan, allowed: residual},
+		trigram:      trigram,
+		existingPool: pass1Src.InternPool,
+	}, validator)
+}
+
+func (m *WorkbenchManager) inspectColdWithOptions(
+	ctx context.Context,
+	inspectionID string,
+	opts coldLoadOptions,
+	validator *ReportValidator,
+) error {
+	src, err := m.loadColdLogSource(ctx, inspectionID, opts)
 	if err != nil {
 		return err
 	}
 	return validator.InspectLogSource(ctx, src)
 }
 
+func (m *WorkbenchManager) loadColdLogSource(
+	ctx context.Context,
+	inspectionID string,
+	opts coldLoadOptions,
+) (*LogSource, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	reader, _, err := m.loadInspectionData(inspectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return loadLogSourceFromReader(ctx, inspectionID, reader, opts)
+}
+
 func (f validationLogFilter) includes(logID uint32) bool {
 	return !f.restricted || f.allowed.Contains(logID)
+}
+
+func sortColdInspectionsBySize(coldIDs []string, archiveSizes map[string]int) {
+	if len(coldIDs) <= 1 {
+		return
+	}
+	slices.SortStableFunc(coldIDs, func(a, b string) int {
+		return cmp.Compare(archiveSizeOrMax(archiveSizes, a), archiveSizeOrMax(archiveSizes, b))
+	})
+}
+
+func archiveSizeOrMax(archiveSizes map[string]int, id string) int {
+	if size, ok := archiveSizes[id]; ok {
+		return size
+	}
+	return math.MaxInt
+}
+func newColdLogAccumulator(opts coldLoadOptions) *coldLogAccumulator {
+	pool := opts.existingPool
+	reusePool := pool != nil
+	if pool == nil {
+		pool = khifilev6model.NewReadonlyInternPool()
+	}
+	var logByID map[uint32]int
+	if opts.trigram != nil || opts.filter.restricted {
+		logByID = make(map[uint32]int)
+	}
+	var loadedIDs *roaring.Bitmap
+	if opts.trigram != nil && opts.filter.restricted {
+		loadedIDs = roaring.New()
+	}
+	return &coldLogAccumulator{
+		pool:      pool,
+		filter:    opts.filter,
+		reusePool: reusePool,
+		logByID:   logByID,
+		loadedIDs: loadedIDs,
+	}
+}
+
+func (a *coldLogAccumulator) isLogFilterSatisfied() bool {
+	return a.filter.restricted && uint64(len(a.logByID)) >= a.filter.allowed.GetCardinality()
+}
+
+func (a *coldLogAccumulator) canStopReading() bool {
+	return a.reusePool && a.isLogFilterSatisfied()
+}
+
+func (a *coldLogAccumulator) ingestChunk(rawChunk *khifilev6model.RawChunk) error {
+	switch rawChunk.Type {
+	case khifilev6model.ChunkTypeInternPool, khifilev6model.ChunkTypeServerInternPool:
+		if a.reusePool {
+			return nil
+		}
+		return rawChunk.DecompressWith(func(uncompressed []byte) error {
+			var poolChunk khifilev6.InterningPoolChunk
+			if err := proto.Unmarshal(uncompressed, &poolChunk); err != nil {
+				return fmt.Errorf("failed to unmarshal intern pool chunk: %w", err)
+			}
+			a.pool.IngestChunk(&poolChunk)
+			return nil
+		})
+	case khifilev6model.ChunkTypeLog:
+		if a.isLogFilterSatisfied() {
+			return nil
+		}
+		return rawChunk.DecompressWith(func(uncompressed []byte) error {
+			var logChunk khifilev6.LogChunk
+			if err := proto.Unmarshal(uncompressed, &logChunk); err != nil {
+				return fmt.Errorf("failed to unmarshal log chunk: %w", err)
+			}
+			a.appendLogs(logChunk.Logs)
+			return nil
+		})
+	default:
+		// Skip Metadata, TimelineStyle, and Timeline chunks without decompressing.
+		return nil
+	}
+}
+
+func (a *coldLogAccumulator) appendLogs(rawLogs []*khifilev6.Log) {
+	for _, l := range rawLogs {
+		logID := l.GetId()
+		if logID == 0 || !a.filter.includes(logID) {
+			continue
+		}
+		if a.logByID != nil {
+			a.logByID[logID] = len(a.logs)
+		}
+		if a.loadedIDs != nil {
+			a.loadedIDs.Add(logID)
+		}
+		a.logs = append(a.logs, cel.LogData{
+			ID:              logID,
+			SummaryStringID: l.GetSummaryStringId(),
+			BodyStructID:    l.GetBodyStructId(),
+		})
+	}
 }
 
 func loadLogSourceFromReader(
 	ctx context.Context,
 	inspectionID string,
 	reader io.Reader,
-	filter validationLogFilter,
+	opts coldLoadOptions,
 ) (*LogSource, error) {
 	khiReader, err := khifilev6model.NewReader(reader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create KHI file reader: %w", err)
 	}
 
-	pool := khifilev6model.NewReadonlyInternPool()
-	var logs []cel.LogData
-
+	acc := newColdLogAccumulator(opts)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -386,59 +570,20 @@ func loadLogSourceFromReader(
 		if err != nil {
 			return nil, fmt.Errorf("failed to read next chunk: %w", err)
 		}
-		if err := ingestValidationChunk(rawChunk, pool, filter, &logs); err != nil {
+		if err := acc.ingestChunk(rawChunk); err != nil {
 			return nil, err
+		}
+		if acc.canStopReading() {
+			break
 		}
 	}
 
 	return &LogSource{
 		InspectionID: inspectionID,
-		Logs:         logs,
-		InternPool:   pool,
+		Logs:         acc.logs,
+		InternPool:   acc.pool,
+		TrigramIndex: opts.trigram,
+		logByID:      acc.logByID,
+		loadedIDs:    acc.loadedIDs,
 	}, nil
-}
-
-func ingestValidationChunk(
-	rawChunk *khifilev6model.RawChunk,
-	pool *khifilev6model.ReadonlyInternPool,
-	filter validationLogFilter,
-	logs *[]cel.LogData,
-) error {
-	switch rawChunk.Type {
-	case khifilev6model.ChunkTypeInternPool, khifilev6model.ChunkTypeServerInternPool:
-		return rawChunk.DecompressWith(func(uncompressed []byte) error {
-			var poolChunk khifilev6.InterningPoolChunk
-			if err := proto.Unmarshal(uncompressed, &poolChunk); err != nil {
-				return fmt.Errorf("failed to unmarshal intern pool chunk: %w", err)
-			}
-			pool.IngestChunk(&poolChunk)
-			return nil
-		})
-	case khifilev6model.ChunkTypeLog:
-		return rawChunk.DecompressWith(func(uncompressed []byte) error {
-			var logChunk khifilev6.LogChunk
-			if err := proto.Unmarshal(uncompressed, &logChunk); err != nil {
-				return fmt.Errorf("failed to unmarshal log chunk: %w", err)
-			}
-			appendValidationLogs(logChunk.Logs, filter, logs)
-			return nil
-		})
-	default:
-		// Skip Metadata, TimelineStyle, and Timeline chunks without decompressing.
-		return nil
-	}
-}
-
-func appendValidationLogs(rawLogs []*khifilev6.Log, filter validationLogFilter, logs *[]cel.LogData) {
-	for _, l := range rawLogs {
-		logID := l.GetId()
-		if logID == 0 || !filter.includes(logID) {
-			continue
-		}
-		*logs = append(*logs, cel.LogData{
-			ID:              logID,
-			SummaryStringID: l.GetSummaryStringId(),
-			BodyStructID:    l.GetBodyStructId(),
-		})
-	}
 }

@@ -268,12 +268,12 @@ func TestWorkbenchHandler_HandleValidateReport_MultipleInspections(t *testing.T)
 		input ValidateReportInput
 		want  *mcpsdk.CallToolResult
 	}{
-		// Passes with zero issues when spans come from both inspections and composite parts span both archives.
+		// Passes with zero issues when spans and same-log slash pairs are grounded across both inspections.
 		{
-			name: "grounds tokens and composite spans across two inspections",
+			name: "grounds tokens and same-log slash pairs across two inspections",
 			input: ValidateReportInput{
 				InspectionIDs: []string{"insp-1", "insp-2"},
-				Report:        "Correlated `pod-alpha` (`alpha111`) with `pod-beta` (`beta222`) and `ns-alpha/pod-beta`.",
+				Report:        "Correlated `pod-alpha` (`alpha111`) with `pod-beta` (`beta222`) and `ns-alpha/pod-alpha`, `ns-beta/pod-beta`.",
 			},
 			want: wantTextResult(strings.Join([]string{
 				"# Report validation",
