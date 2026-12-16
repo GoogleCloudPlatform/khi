@@ -1008,158 +1008,152 @@ func TestWorkbenchManager_ValidateReport_BoundedColdSampling(t *testing.T) {
 	})
 }
 
-// TestWorkbenchManager_ValidateReport_DiskTrigramReuse verifies that cold validation loads persisted .trigram files from disk without building new indexes and handles a nil indexManager gracefully.
+// TestWorkbenchManager_ValidateReport_DiskTrigramReuse loads a persisted .trigram index from disk when RAM cache is empty and prunes absent tokens with zero archive reads.
 func TestWorkbenchManager_ValidateReport_DiskTrigramReuse(t *testing.T) {
-	// Loads a persisted .trigram index from disk when RAM cache is empty and prunes absent tokens with zero archive reads.
-	t.Run("reuses persisted disk trigram index without reading cold archive", func(t *testing.T) {
-		server := inspectionserver.NewServer(t)
-		store := registerValidationArchive(t, server, "insp-disk-tri", "Pod disk-pod-1 started", map[string]string{
-			"pod": "disk-pod-1",
-		})
-		indexDir := t.TempDir()
-
-		builderIndexMgr := NewInspectionIndexManager(server, indexDir)
-		builderIndexMgr.StartAsyncIndexing(context.Background(), "insp-disk-tri")
-		builderIndexMgr.Wait()
-		store.reads.Store(0)
-
-		coldIndexMgr := NewInspectionIndexManager(server, indexDir)
-		t.Cleanup(coldIndexMgr.Wait)
-		if _, cached := coldIndexMgr.GetCachedTrigramIndex("insp-disk-tri"); cached {
-			t.Fatalf("GetCachedTrigramIndex() = true before disk load, want false")
-		}
-		coldMgr := NewWorkbenchManager(server, coldIndexMgr, 64*1024*1024)
-
-		res, err := coldMgr.ValidateReport(context.Background(), []string{"insp-disk-tri"}, "Missing `hallucinated-disk-pod`.")
-		if err != nil {
-			t.Fatalf("ValidateReport() unexpected error = %v", err)
-		}
-		if gotReads := store.reads.Load(); gotReads != 0 {
-			t.Errorf("store reads = %d, want 0 when disk .trigram prunes cold archive", gotReads)
-		}
-		wantFindings := []ValidationFinding{
-			{
-				RuleID:  RuleIDLogExistence,
-				Line:    1,
-				Target:  "hallucinated-disk-pod",
-				Message: "Not found in inspection logs.",
-			},
-		}
-		if diff := cmp.Diff(wantFindings, res.Findings); diff != "" {
-			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
-		}
+	server := inspectionserver.NewServer(t)
+	store := registerValidationArchive(t, server, "insp-disk-tri", "Pod disk-pod-1 started", map[string]string{
+		"pod": "disk-pod-1",
 	})
+	indexDir := t.TempDir()
 
-	// Falls back to cold streaming when WorkbenchManager.indexManager is nil.
-	t.Run("handles nil indexManager gracefully via streaming fallback", func(t *testing.T) {
-		server := inspectionserver.NewServer(t)
-		store := registerValidationArchive(t, server, "insp-nil-idx", "Pod nil-idx-pod started", map[string]string{
-			"pod": "nil-idx-pod",
-		})
-		mgr := &WorkbenchManager{
-			entries:          make(map[string]*entry),
-			inspectionServer: server,
-			now:              time.Now,
-		}
+	builderIndexMgr := NewInspectionIndexManager(server, indexDir)
+	builderIndexMgr.StartAsyncIndexing(context.Background(), "insp-disk-tri")
+	builderIndexMgr.Wait()
+	store.reads.Store(0)
 
-		res, err := mgr.ValidateReport(context.Background(), []string{"insp-nil-idx"}, "Found `nil-idx-pod`.")
-		if err != nil {
-			t.Fatalf("ValidateReport() unexpected error = %v", err)
-		}
-		if gotReads := store.reads.Load(); gotReads != 1 {
-			t.Errorf("store reads = %d, want 1", gotReads)
-		}
-		if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
-			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
-		}
-	})
+	coldIndexMgr := NewInspectionIndexManager(server, indexDir)
+	t.Cleanup(coldIndexMgr.Wait)
+	if _, cached := coldIndexMgr.GetCachedTrigramIndex("insp-disk-tri"); cached {
+		t.Fatalf("GetCachedTrigramIndex() = true before disk load, want false")
+	}
+	coldMgr := NewWorkbenchManager(server, coldIndexMgr, 64*1024*1024)
+
+	res, err := coldMgr.ValidateReport(context.Background(), []string{"insp-disk-tri"}, "Missing `hallucinated-disk-pod`.")
+	if err != nil {
+		t.Fatalf("ValidateReport() unexpected error = %v", err)
+	}
+	if gotReads := store.reads.Load(); gotReads != 0 {
+		t.Errorf("store reads = %d, want 0 when disk .trigram prunes cold archive", gotReads)
+	}
+	wantFindings := []ValidationFinding{
+		{
+			RuleID:  RuleIDLogExistence,
+			Line:    1,
+			Target:  "hallucinated-disk-pod",
+			Message: "Not found in inspection logs.",
+		},
+	}
+	if diff := cmp.Diff(wantFindings, res.Findings); diff != "" {
+		t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+	}
 }
 
-// TestWorkbenchManager_ValidateReport_ColdSizeOrder verifies that cold archives are inspected in ascending size order while preserving caller InspectionIDs order in the result.
+// TestWorkbenchManager_ValidateReport_NilIndexManagerFallback falls back to cold streaming when WorkbenchManager.indexManager is nil.
+func TestWorkbenchManager_ValidateReport_NilIndexManagerFallback(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	store := registerValidationArchive(t, server, "insp-nil-idx", "Pod nil-idx-pod started", map[string]string{
+		"pod": "nil-idx-pod",
+	})
+	mgr := &WorkbenchManager{
+		entries:          make(map[string]*entry),
+		inspectionServer: server,
+		now:              time.Now,
+	}
+
+	res, err := mgr.ValidateReport(context.Background(), []string{"insp-nil-idx"}, "Found `nil-idx-pod`.")
+	if err != nil {
+		t.Fatalf("ValidateReport() unexpected error = %v", err)
+	}
+	if gotReads := store.reads.Load(); gotReads != 1 {
+		t.Errorf("store reads = %d, want 1", gotReads)
+	}
+	if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
+		t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestWorkbenchManager_ValidateReport_ColdSizeOrder reads the smaller cold archive first, preserves caller InspectionIDs order, and skips the larger archive once all spans resolve.
 func TestWorkbenchManager_ValidateReport_ColdSizeOrder(t *testing.T) {
-	// Reads the smaller cold archive first and skips reading the larger archive when all spans resolve.
-	t.Run("scans smaller cold archive before larger archive and skips large archive when resolved", func(t *testing.T) {
-		server := inspectionserver.NewServer(t)
-		largeEntries := make([]testLogEntry, 80)
-		for i := range largeEntries {
-			largeEntries[i] = testLogEntry{
-				summary: fmt.Sprintf("Large archive filler event %03d with payload %s", i, strings.Repeat("x", 120)),
-				fields: map[string]string{
-					"pod":    fmt.Sprintf("large-pod-%03d", i),
-					"detail": strings.Repeat(fmt.Sprintf("chunk-%03d-", i), 10),
-				},
-			}
+	server := inspectionserver.NewServer(t)
+	largeEntries := make([]testLogEntry, 80)
+	for i := range largeEntries {
+		largeEntries[i] = testLogEntry{
+			summary: fmt.Sprintf("Large archive filler event %03d with payload %s", i, strings.Repeat("x", 120)),
+			fields: map[string]string{
+				"pod":    fmt.Sprintf("large-pod-%03d", i),
+				"detail": strings.Repeat(fmt.Sprintf("chunk-%03d-", i), 10),
+			},
 		}
-		largeStore := registerMultiLogValidationArchive(t, server, "insp-large", largeEntries)
-		smallStore := registerValidationArchive(t, server, "insp-small", "Pod small-pod-1 started", map[string]string{
-			"pod": "small-pod-1",
-		})
-
-		largeSize, err := largeStore.GetInspectionResultSizeInBytes()
-		if err != nil {
-			t.Fatalf("largeStore size error = %v", err)
-		}
-		smallSize, err := smallStore.GetInspectionResultSizeInBytes()
-		if err != nil {
-			t.Fatalf("smallStore size error = %v", err)
-		}
-		if smallSize >= largeSize {
-			t.Fatalf("expected smallSize (%d) < largeSize (%d)", smallSize, largeSize)
-		}
-
-		mgr := newTestManager(t, server, 64*1024*1024)
-		requestedIDs := []string{"insp-large", "insp-small"}
-		res, err := mgr.ValidateReport(context.Background(), requestedIDs, "Observed `small-pod-1`.")
-		if err != nil {
-			t.Fatalf("ValidateReport() unexpected error = %v", err)
-		}
-		if diff := cmp.Diff(requestedIDs, res.InspectionIDs); diff != "" {
-			t.Errorf("InspectionIDs mismatch (-want +got):\n%s", diff)
-		}
-		if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
-			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
-		}
-		if gotSmallReads := smallStore.reads.Load(); gotSmallReads != 1 {
-			t.Errorf("smallStore reads = %d, want 1", gotSmallReads)
-		}
-		if gotLargeReads := largeStore.reads.Load(); gotLargeReads != 0 {
-			t.Errorf("largeStore reads = %d, want 0 (large archive should not be read)", gotLargeReads)
-		}
+	}
+	largeStore := registerMultiLogValidationArchive(t, server, "insp-large", largeEntries)
+	smallStore := registerValidationArchive(t, server, "insp-small", "Pod small-pod-1 started", map[string]string{
+		"pod": "small-pod-1",
 	})
 
-	// Orders archives whose size lookup fails after archives with known sizes while preserving stable tie order.
-	t.Run("sorts unavailable sizes after known sizes", func(t *testing.T) {
-		server := inspectionserver.NewServer(t)
-		knownStore := registerValidationArchive(t, server, "insp-known", "Pod known-pod", map[string]string{"pod": "known-pod"})
-		errCountingStore := &countingResultStore{underlying: knownStore.underlying}
-		server.RegisterImportedInspection("insp-err-size", &errorSizeResultStore{Store: errCountingStore}, typedmap.NewTypedMap().AsReadonly())
+	largeSize, err := largeStore.GetInspectionResultSizeInBytes()
+	if err != nil {
+		t.Fatalf("largeStore size error = %v", err)
+	}
+	smallSize, err := smallStore.GetInspectionResultSizeInBytes()
+	if err != nil {
+		t.Fatalf("smallStore size error = %v", err)
+	}
+	if smallSize >= largeSize {
+		t.Fatalf("expected smallSize (%d) < largeSize (%d)", smallSize, largeSize)
+	}
 
-		mgr := newTestManager(t, server, 64*1024*1024)
-		requestedIDs := []string{"insp-err-size", "insp-known"}
-		res, err := mgr.ValidateReport(context.Background(), requestedIDs, "Observed `known-pod`.")
-		if err != nil {
-			t.Fatalf("ValidateReport() unexpected error: %v", err)
-		}
-		if diff := cmp.Diff(requestedIDs, res.InspectionIDs); diff != "" {
-			t.Errorf("InspectionIDs mismatch (-want +got):\n%s", diff)
-		}
-		if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
-			t.Errorf("Findings mismatch (-want +got):\n%s", diff)
-		}
-		if gotKnownReads := knownStore.reads.Load(); gotKnownReads != 1 {
-			t.Errorf("knownStore reads = %d, want 1", gotKnownReads)
-		}
-		if gotErrReads := errCountingStore.reads.Load(); gotErrReads != 0 {
-			t.Errorf("errCountingStore reads = %d, want 0", gotErrReads)
-		}
+	mgr := newTestManager(t, server, 64*1024*1024)
+	requestedIDs := []string{"insp-large", "insp-small"}
+	res, err := mgr.ValidateReport(context.Background(), requestedIDs, "Observed `small-pod-1`.")
+	if err != nil {
+		t.Fatalf("ValidateReport() unexpected error = %v", err)
+	}
+	if diff := cmp.Diff(requestedIDs, res.InspectionIDs); diff != "" {
+		t.Errorf("InspectionIDs mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
+		t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+	}
+	if gotSmallReads := smallStore.reads.Load(); gotSmallReads != 1 {
+		t.Errorf("smallStore reads = %d, want 1", gotSmallReads)
+	}
+	if gotLargeReads := largeStore.reads.Load(); gotLargeReads != 0 {
+		t.Errorf("largeStore reads = %d, want 0 (large archive should not be read)", gotLargeReads)
+	}
+}
 
-		ids := []string{"insp-missing-a", "insp-missing-b", "insp-known"}
-		sortColdInspectionsBySize(ids, map[string]int{"insp-known": 100})
-		want := []string{"insp-known", "insp-missing-a", "insp-missing-b"}
-		if diff := cmp.Diff(want, ids); diff != "" {
-			t.Errorf("sortColdInspectionsBySize() mismatch (-want +got):\n%s", diff)
-		}
-	})
+// TestWorkbenchManager_ValidateReport_UnavailableColdSizeOrderedLast orders archives whose size lookup fails after archives with known sizes while preserving stable tie order.
+func TestWorkbenchManager_ValidateReport_UnavailableColdSizeOrderedLast(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	knownStore := registerValidationArchive(t, server, "insp-known", "Pod known-pod", map[string]string{"pod": "known-pod"})
+	errCountingStore := &countingResultStore{underlying: knownStore.underlying}
+	server.RegisterImportedInspection("insp-err-size", &errorSizeResultStore{Store: errCountingStore}, typedmap.NewTypedMap().AsReadonly())
+
+	mgr := newTestManager(t, server, 64*1024*1024)
+	requestedIDs := []string{"insp-err-size", "insp-known"}
+	res, err := mgr.ValidateReport(context.Background(), requestedIDs, "Observed `known-pod`.")
+	if err != nil {
+		t.Fatalf("ValidateReport() unexpected error: %v", err)
+	}
+	if diff := cmp.Diff(requestedIDs, res.InspectionIDs); diff != "" {
+		t.Errorf("InspectionIDs mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]ValidationFinding(nil), res.Findings); diff != "" {
+		t.Errorf("Findings mismatch (-want +got):\n%s", diff)
+	}
+	if gotKnownReads := knownStore.reads.Load(); gotKnownReads != 1 {
+		t.Errorf("knownStore reads = %d, want 1", gotKnownReads)
+	}
+	if gotErrReads := errCountingStore.reads.Load(); gotErrReads != 0 {
+		t.Errorf("errCountingStore reads = %d, want 0", gotErrReads)
+	}
+
+	ids := []string{"insp-missing-a", "insp-missing-b", "insp-known"}
+	sortColdInspectionsBySize(ids, map[string]int{"insp-known": 100})
+	want := []string{"insp-known", "insp-missing-a", "insp-missing-b"}
+	if diff := cmp.Diff(want, ids); diff != "" {
+		t.Errorf("sortColdInspectionsBySize() mismatch (-want +got):\n%s", diff)
+	}
 }
 
 func BenchmarkValidateReportColdTrigram(b *testing.B) {
