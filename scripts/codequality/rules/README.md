@@ -1,6 +1,6 @@
 # Declarative Gemini Decisions Rules
 
-This directory (`scripts/codequality/rules/`) stores declarative YAML rules evaluated by `scripts/codequality` via the Gemini Decisions API (`gemini-decision-1`).
+This directory (`scripts/codequality/rules/`) stores declarative YAML rules evaluated by `scripts/codequality` via the Gemini Decisions API (`gemini-decision-2`).
 
 Adding a new semantic check requires **no Go code changes**: create a `*.yaml` file in this directory and run `go test ./scripts/codequality/internal/decisioncheck/...` to validate its schema and templates offline.
 
@@ -14,7 +14,18 @@ Adding a new semantic check requires **no Go code changes**: create a `*.yaml` f
 
 ## Running Rules Locally
 
-Set `CODEQUALITY_DECISIONS_API_KEY` in `~/.config/khi/codequality.mk` (or `GEMINI_API_KEY` in your environment) and run:
+Configure one of the following backends in `~/.config/khi/codequality.mk` (ignored in CI environments) or via environment variables / `--decisions-*` flags. When multiple backends are configured, the first match wins:
+
+1. **Command adapter (stdio JSON)**: `CODEQUALITY_DECISIONS_COMMAND=/path/to/decisions-adapter` (pipes `DecisionRequest` JSON to `stdin` and decodes `DecisionResponse` JSON from `stdout`).
+2. **Gemini API key**: `CODEQUALITY_DECISIONS_API_KEY=<api-key>` (or `GEMINI_API_KEY` / `GOOGLE_API_KEY`).
+3. **Vertex AI (ADC)**: `CODEQUALITY_DECISIONS_PROJECT=<gcp-project-id>` (targets `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/decisions` using `cloud-platform` ADC; sends `x-goog-user-project` only for `authorized_user` credentials so service accounts and workload identity need only `roles/aiplatform.user`).
+4. **Custom HTTP endpoint**: `CODEQUALITY_DECISIONS_ENDPOINT=http://127.0.0.1:8080/v1beta/decisions` (also usable alongside an API key or `CODEQUALITY_DECISIONS_PROJECT` to target regional endpoints such as `us`/`eu`; auth headers are omitted when targeting a non-default endpoint without credentials or a project).
+
+- **Model override (optional)**: `CODEQUALITY_DECISIONS_MODEL=<model-id>` (defaults to `gemini-decision-2`).
+
+Responses flagged with `prompt_feedback.block_reason` return an error and are not written to the local cache.
+
+Then run:
 
 ```bash
 # Run all enabled Gemini Decisions rules on current VCS diff
@@ -38,7 +49,7 @@ Responses are cached in `~/.cache/khi/decisions/decisions_v1.db` keyed by the SH
 
 ### 2. `target` (Bundle Grouping)
 
-Each resolved target bundle is sent once as shared `input` in a single `POST /v1beta/decisions` call:
+Each resolved target bundle is sent once as shared `input` in a single Gemini Decisions API call:
 
 - `kind` (required):
   - `go_logical_package`: Groups a Go package root together with its `impl/` and `internal/` subdirectories.

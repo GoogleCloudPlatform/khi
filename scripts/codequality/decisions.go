@@ -68,6 +68,18 @@ func parseDecisionsProjectEnv(getenv func(string) string) string {
 	return parseTrimmedEnv(getenv, "CODEQUALITY_DECISIONS_PROJECT")
 }
 
+func parseDecisionsModelEnv(getenv func(string) string) string {
+	return parseTrimmedEnv(getenv, "CODEQUALITY_DECISIONS_MODEL")
+}
+
+func parseDecisionsEndpointEnv(getenv func(string) string) string {
+	return parseTrimmedEnv(getenv, "CODEQUALITY_DECISIONS_ENDPOINT")
+}
+
+func parseDecisionsCommandEnv(getenv func(string) string) string {
+	return parseTrimmedEnv(getenv, "CODEQUALITY_DECISIONS_COMMAND")
+}
+
 func parseDecisionsFailEnv(getenv func(string) string) bool {
 	return parseBoolEnv(getenv, "CODEQUALITY_DECISIONS_FAIL_ON_VIOLATIONS")
 }
@@ -88,6 +100,8 @@ func newDecisionsSession(ctx context.Context, flags cliFlags, factory deciderFac
 			return resolvedDecider{skipReason: "decision client not configured"}, nil
 		}
 		decider, reason, err := factory(ctx, decisioncheck.DeciderOptions{
+			Endpoint:  flags.decisionsEndpoint,
+			Command:   flags.decisionsCommand,
 			ProjectID: flags.decisionsProject,
 			Getenv:    getenv,
 		})
@@ -167,6 +181,7 @@ func (s *decisionsSession) buildDecisionOptions(ctx context.Context, in decision
 	return decisioncheck.Options{
 		Rules:         in.specs,
 		RuleFilter:    parseCSVSet(s.flags.decisionsRules),
+		Model:         decisioncheck.ResolveModel(s.flags.decisionsModel, s.getenv, ""),
 		ForceBlocking: s.flags.decisionsFailOnViolations,
 		Workers:       s.flags.workers,
 		TargetOpts: decisioncheck.ResolveOptions{
