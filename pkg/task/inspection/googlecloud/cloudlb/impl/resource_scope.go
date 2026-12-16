@@ -59,16 +59,16 @@ type computeResourceRef struct {
 func parseComputeResourceRef(rawURL string) computeResourceRef {
 	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
 	parts := strings.Split(trimmed, "/")
-	if len(parts) < 2 {
+	if len(parts) < 3 {
 		return computeResourceRef{}
 	}
 	resType, name := parts[len(parts)-2], parts[len(parts)-1]
-	if resType == "" || name == "" {
+	if resType == "" {
 		return computeResourceRef{}
 	}
 	scope := ""
 	switch {
-	case len(parts) >= 3 && parts[len(parts)-3] == cloudlb.GlobalResourceScope:
+	case parts[len(parts)-3] == cloudlb.GlobalResourceScope:
 		scope = cloudlb.GlobalResourceScope
 	case len(parts) >= 4 && parts[len(parts)-4] == "regions":
 		scope = parts[len(parts)-3]
@@ -124,23 +124,12 @@ func clusterK8sAssetPrefixes(cluster k8scommon.GoogleCloudClusterIdentity) []str
 }
 
 func parseK8sAssetNamespaceAndName(assetName string) (string, string) {
-	_, suffix, hasK8s := strings.Cut(assetName, "/k8s/")
-	if !hasK8s {
-		suffix = assetName
+	_, suffix, _ := strings.Cut(assetName, "/k8s/namespaces/")
+	ns, rest, _ := strings.Cut(strings.TrimRight(suffix, "/"), "/")
+	if idx := strings.LastIndex(rest, "/"); idx > 0 {
+		return ns, rest[idx+1:]
 	}
-	segments := strings.Split(strings.Trim(suffix, "/"), "/")
-	if len(segments) == 0 || segments[0] == "" {
-		return "", ""
-	}
-	last := segments[len(segments)-1]
-	nsIdx := slices.Index(segments, "namespaces")
-	if nsIdx == -1 || nsIdx+1 >= len(segments) {
-		return "", last
-	}
-	if nsIdx+1 == len(segments)-1 {
-		return "", segments[nsIdx+1]
-	}
-	return segments[nsIdx+1], last
+	return "", ""
 }
 
 func parseNEGStatusJSON(raw string) []string {

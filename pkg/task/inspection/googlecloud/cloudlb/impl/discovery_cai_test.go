@@ -214,24 +214,33 @@ func TestCAIProjectionTasks(t *testing.T) {
 		})
 	}
 
-	// Projects negToBackendService and vipLeases from the shared CAI graph.
-	t.Run("neg to backend service and vip leases", func(t *testing.T) {
+	// Projects negToBackendService from the shared CAI graph.
+	t.Run("neg to backend service", func(t *testing.T) {
 		ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+
 		gotNEGBS, _, err := inspectiontest.Run(t, ctx, caiNEGToBackendServiceDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
 			tasktest.Given(caiLBGraphTaskID.Ref(), graph),
 		)
 		if err != nil {
 			t.Fatalf("caiNEGToBackendServiceDiscoveryTask failed: %v", err)
 		}
+
 		if diff := cmp.Diff(k8scommon.NEGToBackendServiceMap{"neg-1": {"bs-1"}}, gotNEGBS); diff != "" {
 			t.Errorf("negToBackendService diff (-want +got):\n%s", diff)
 		}
+	})
+
+	// Projects vipLeases from the shared CAI graph.
+	t.Run("vip leases", func(t *testing.T) {
+		ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+
 		gotVIP, _, err := inspectiontest.Run(t, ctx, caiLBVIPDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
 			tasktest.Given(caiLBGraphTaskID.Ref(), graph),
 		)
 		if err != nil {
 			t.Fatalf("caiLBVIPDiscoveryTask failed: %v", err)
 		}
+
 		lease, err := gotVIP.GetResourceLeaseHolderAt("203.0.113.10", leaseTime)
 		if err != nil {
 			t.Fatalf("GetResourceLeaseHolderAt() failed: %v", err)
@@ -242,8 +251,8 @@ func TestCAIProjectionTasks(t *testing.T) {
 	})
 }
 
+// TestDiscoverCAILBGraph_ListAssetsError verifies that a ListAssets error discards partial streamed assets and returns an empty resolved graph.
 func TestDiscoverCAILBGraph_ListAssetsError(t *testing.T) {
-	// ListAssets error discards partial streamed assets and returns an empty resolved graph without panicking.
 	startTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
 	fetcher := &fakeCAIFetcher{
@@ -309,19 +318,14 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 				return []*assetpb.Asset{
 					nil,
 					{Name: "//compute.googleapis.com/projects/test-project/global/forwardingRules/no-data", AssetType: caiAssetTypeGlobalForwardingRule},
-					// Compute FR yielded before Ingress to verify arrival-order independence and earlier updateTime coalescing.
-					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
-						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gkegw1-fr",
-						map[string]any{
-							"IPAddress": "198.51.100.10",
-							"target":    "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpProxies/gkegw1-tp",
-						}, &earlierPast),
+					// Compute Ingress FR yielded before Ingress to verify arrival-order independence when FR.IPAddress is missing.
 					newTestCAIAsset(t, caiAssetTypeForwardingRule,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/k8s-fr-int",
 						map[string]any{
 							// IPAddress intentionally omitted; must come from Ingress.status.loadBalancer.ingress[].ip.
 							"target": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpProxies/k8s-tp-int",
 						}, nil),
+					// Gateway (later updateTime) yielded before its FR (earlier updateTime) to verify out-of-order lease coalescing.
 					newTestCAIAsset(t, caiAssetTypeK8sGateway,
 						k8sBase+"/namespaces/app-ns/apis/gateway.networking.k8s.io/gateways/gw-global",
 						map[string]any{
@@ -347,6 +351,12 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 								},
 							},
 						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gkegw1-fr",
+						map[string]any{
+							"IPAddress": "198.51.100.10",
+							"target":    "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpProxies/gkegw1-tp",
+						}, &earlierPast),
 					newTestCAIAsset(t, caiAssetTypeK8sGateway,
 						k8sBase+"/namespaces/app-ns/apis/gateway.networking.k8s.io/gateways/gw-reg",
 						map[string]any{
@@ -413,8 +423,13 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 						map[string]any{
 							"backends": []any{
 								map[string]any{"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-neg-backend"},
+								map[string]any{"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-unallowed"},
 							},
 						}, nil),
+					// Existing Service neg-status mapping must not be overwritten by a conflicting NEG description.
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/k8s1-neg-backend",
+						map[string]any{"description": `{"namespace":"app-ns","service-name":"svc-should-not-overwrite"}`}, nil),
 					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/k8s1-neg-backend",
 						map[string]any{
@@ -468,7 +483,7 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 			},
 			wantNoVIPs: []string{"gw.example.com"},
 		},
-		// Standalone NEG resolved via kube-system UID attaches to both global and regional BackendServices, including regional TargetTcpProxy -> FR without usedBy, and global/regional same-short-name BackendServices coexist.
+		// Standalone NEG resolved via kube-system UID links through global and regional BackendServices (via usedBy to TargetTcpProxy and FR.target without usedBy on TargetTcpProxy), while same-short-name BackendServices coexist across scopes.
 		{
 			desc: "standalone NEG reverse lookup and same-short-name global/regional BackendService coexistence",
 			buildAssets: func(t *testing.T) []*assetpb.Asset {
@@ -603,14 +618,33 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
 						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-other",
 						map[string]any{"description": `{"cluster-uid":"uid-sibling","namespace":"app-ns","service-name":"svc-other"}`}, nil),
-					// Unowned Compute FR with no k8sCluster and same VIP 10.100.0.9 must be ignored.
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-missing-svc",
+						map[string]any{"description": `{"cluster-uid":"uid-target","namespace":"app-ns"}`}, nil),
+					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
+						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-missing-ns",
+						map[string]any{"description": `{"cluster-uid":"uid-target","service-name":"svc-orphan"}`}, nil),
+					// Unowned Compute FRs referencing unowned BackendService, TargetPool, or TargetProxy with descriptions and same VIP 10.100.0.9 must be ignored.
 					newTestCAIAsset(t, caiAssetTypeForwardingRule,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-unowned",
 						map[string]any{
-							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-sibling"}`,
-							"IPAddress":   "10.100.0.9",
+							"description":    `{"kubernetes.io/ingress-name":"app-ns/ing-sibling"}`,
+							"backendService": "/projects/test-project/regions/us-central1/backendServices/bs-unowned",
+							"IPAddress":      "10.100.0.9",
 						}, &pastTime),
-					// Unowned Compute TargetPool and URLMap must be ignored.
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-unowned-pool",
+						map[string]any{
+							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-sibling"}`,
+							"target":      "/projects/test-project/regions/us-central1/targetPools/pool-unowned",
+						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-unowned-tp",
+						map[string]any{
+							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-sibling"}`,
+							"target":      "/projects/test-project/global/targetHttpProxies/tp-unowned",
+						}, &pastTime),
+					// Unowned Compute TargetPool, URLMap, BackendServices (with unallowed NEG and empty backends), and TargetProxy must be ignored.
 					newTestCAIAsset(t, caiAssetTypeTargetPool,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/pool-unowned",
 						map[string]any{"description": `{"kubernetes.io/service-name":"app-ns/svc-other"}`}, nil),
@@ -620,25 +654,49 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 							"description":    `{"k8sResource":"/namespaces/app-ns/gateways/gw-other","k8sCluster":"/projects/999/locations/us-central1/clusters/other-cluster"}`,
 							"defaultService": "/projects/test-project/global/backendServices/bs-unowned",
 						}, nil),
-					newTestCAIAsset(t, caiAssetTypeBackendService,
-						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-unowned",
+					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-unowned",
 						map[string]any{
-							"description": `{invalid-json`,
+							"description": `{"kubernetes.io/service-name":"app-ns/svc-other"}`,
 							"backends":    []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-other"}},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-unowned-empty",
+						map[string]any{
+							"description": `{"kubernetes.io/service-name":"app-ns/svc-other"}`,
 						}, nil),
 					newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
 						"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-unowned",
 						map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-unowned"}, nil),
-					// Malformed Compute asset names (empty and zonal non-NEG) and nameless K8s assets are skipped safely.
+					// Malformed Compute asset names (empty, empty resource type segment, and zonal non-NEG) and incomplete K8s assets are skipped safely even when annotations are present.
 					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule, "", map[string]any{"IPAddress": "10.100.0.12"}, nil),
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule, "//compute.googleapis.com/projects/test-project/global//fr-empty-type", map[string]any{"IPAddress": "10.100.0.13"}, nil),
 					newTestCAIAsset(t, caiAssetTypeForwardingRule, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/forwardingRules/fr-zonal-invalid", map[string]any{}, nil),
-					newTestCAIAsset(t, caiAssetTypeK8sService, k8sBase+"/", map[string]any{}, nil),
-					newTestCAIAsset(t, caiAssetTypeK8sIngress, k8sBase+"/", map[string]any{}, nil),
-					newTestCAIAsset(t, caiAssetTypeK8sGateway, k8sBase+"/", map[string]any{}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sService, k8sBase+"/namespaces/app-ns/services", map[string]any{
+						"metadata": map[string]any{"annotations": map[string]any{annServiceTCPForwardingRule: "fr-no-svc-name"}},
+					}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sService, k8sBase+"/namespaces//services/svc-empty-ns", map[string]any{
+						"metadata": map[string]any{"annotations": map[string]any{annServiceTCPForwardingRule: "fr-empty-ns-path"}},
+					}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sService, k8sBase+"/namespaces/app-ns//svc-empty-kind", map[string]any{
+						"metadata": map[string]any{"annotations": map[string]any{annServiceTCPForwardingRule: "fr-empty-kind-path"}},
+					}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sIngress, k8sBase+"/", map[string]any{
+						"metadata": map[string]any{
+							"namespace":   "app-ns",
+							"annotations": map[string]any{annIngressForwardingRule: "fr-no-ing-name"},
+						},
+					}, nil),
+					newTestCAIAsset(t, caiAssetTypeK8sGateway, k8sBase+"/", map[string]any{
+						"metadata": map[string]any{
+							"name":        "gw-no-ns",
+							"annotations": map[string]any{annGatewayForwardingRules: "fr-no-gw-ns"},
+						},
+					}, nil),
 				}
 			},
 			wantMaps:   emptyResolvedMaps(),
-			wantNoVIPs: []string{"10.100.0.8", "10.100.0.9", "10.100.0.12"},
+			wantNoVIPs: []string{"10.100.0.8", "10.100.0.9", "10.100.0.12", "10.100.0.13"},
 		},
 		// Compute description k8sCluster fallback seeds TargetProxy -> URLMap -> BackendService (weighted route rules) when K8s Gateway asset is absent.
 		{
@@ -679,15 +737,26 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
 						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gw-frs",
 						map[string]any{
-							"target":    "/projects/test-project/global/targetHttpsProxies/gw-tps",
+							"target":    "global/targetHttpsProxies/gw-tps",
 							"IPAddress": "198.51.100.77",
 						}, &pastTime),
+					// Cluster-matched TargetHttpProxy with neither urlMap nor service still allows its referencing FR.
+					newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
+						"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/gw-tp-cluster-only",
+						map[string]any{
+							"description": `{"k8sResource":"/namespaces/app-ns/gateways/gw-global","k8sCluster":"/projects/123456/zones/us-central1-a/clusters/test-cluster"}`,
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/gw-fr-cluster-only",
+						map[string]any{
+							"target": "/projects/test-project/global/targetHttpProxies/gw-tp-cluster-only",
+						}, nil),
 				}
 			},
 			wantMaps: wantCAIResolvedMaps{
-				forwardingRuleToEntry:   cloudlb.ResourceIdentityMap{"global/gw-frs": gwID},
+				forwardingRuleToEntry:   cloudlb.ResourceIdentityMap{"global/gw-frs": gwID, "global/gw-fr-cluster-only": gwID},
 				urlMapToEntry:           cloudlb.ResourceIdentityMap{"global/gw-um": gwID},
-				targetProxyToEntry:      cloudlb.ResourceIdentityMap{"global/gw-tps": gwID},
+				targetProxyToEntry:      cloudlb.ResourceIdentityMap{"global/gw-tps": gwID, "global/gw-tp-cluster-only": gwID},
 				negToService:            cloudlb.ResourceIdentityMap{},
 				negToBackendService:     k8scommon.NEGToBackendServiceMap{},
 				backendServiceToService: cloudlb.ResourceIdentityMap{"global/gw-bs-weighted": svcBackendID},
@@ -708,11 +777,12 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 					newTestCAIAsset(t, caiAssetTypeNetworkEndpointGroup,
 						"//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-direct",
 						map[string]any{"description": `{"cluster-uid":"uid-target","namespace":"app-ns","service-name":"svc-l4"}`}, nil),
-					// Regional BackendService without usedBy feeds a direct FR and a TargetTcpProxy resolved via backendServiceKey.
+					// Regional BackendService with one usedBy-only proxy (no TargetTcpProxy asset) feeds a direct FR, a usedBy-only FR, and a TargetTcpProxy resolved via backendServiceKey.
 					newTestCAIAsset(t, caiAssetTypeRegionBackendService,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/rbs-direct",
 						map[string]any{
 							"backends": []any{map[string]any{"group": "/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-direct"}},
+							"usedBy":   []any{map[string]any{"reference": "/projects/test-project/regions/us-central1/targetTcpProxies/tp-only-in-usedby"}},
 						}, nil),
 					newTestCAIAsset(t, caiAssetTypeForwardingRule,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-direct-svc",
@@ -720,38 +790,69 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 							"backendService": "/projects/test-project/regions/us-central1/backendServices/rbs-direct",
 							"IPAddress":      "10.100.0.50",
 						}, &pastTime),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-usedby-only-tp",
+						map[string]any{
+							"target": "/projects/test-project/regions/us-central1/targetTcpProxies/tp-only-in-usedby",
+						}, nil),
 					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetTcpProxies/tp-no-usedby-svc",
 						map[string]any{
 							"service": "/projects/test-project/regions/us-central1/backendServices/rbs-direct",
 						}, nil),
-					// URLMap seeded via k8sCluster ingresses path propagates to an unannotated TargetHttpProxy and a usedBy-linked BackendService.
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-no-usedby-tp",
+						map[string]any{
+							"target": "/projects/test-project/regions/us-central1/targetTcpProxies/tp-no-usedby-svc",
+						}, nil),
+					// URLMap seeded via k8sCluster ingresses path ignores non-backendServices pathRule targets and propagates to proxies.
 					newTestCAIAsset(t, caiAssetTypeURLMap,
 						"//compute.googleapis.com/projects/test-project/global/urlMaps/um-ing-desc",
 						map[string]any{
 							"description":    `{"k8sResource":"/namespaces/app-ns/ingresses/ing-int","k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
 							"defaultService": "/projects/test-project/global/backendServices/bs-entry-only",
+							"pathMatchers": []any{
+								map[string]any{
+									"pathRules": []any{
+										map[string]any{"service": "/projects/test-project/global/backendBuckets/bs-bucket-collision"},
+									},
+								},
+							},
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-bucket-collision",
+						map[string]any{
+							"description": `{"kubernetes.io/service-name":"app-ns/svc-should-stay-unallowed"}`,
 						}, nil),
 					newTestCAIAsset(t, caiAssetTypeBackendService,
 						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-entry-only",
 						map[string]any{
-							"description": `{"k8sResource":"/namespaces/app-ns/unknownkind/ignored"}`,
+							"description": `{"k8sResource":"/namespaces/app-ns/unknownkind/ignored","kubernetes.io/service-name":"/svc-empty-ns"}`,
 							"usedBy": []any{
 								map[string]any{"reference": "/projects/test-project/global/urlMaps/um-ing-desc"},
 							},
 						}, nil),
 					newTestCAIAsset(t, caiAssetTypeBackendService,
-						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-ownerless",
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-via-um-usedby",
 						map[string]any{
-							"description": `{"k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+							"description": `{"k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster","k8sResource":"/cluster/app-ns/services/svc-wrong-prefix"}`,
 							"usedBy": []any{
 								map[string]any{"reference": "/projects/test-project/global/urlMaps/um-ing-desc"},
 								map[string]any{"reference": "/projects/test-project/global/targetHttpProxies/tp-from-um-usedby"},
 							},
 						}, nil),
+					// Allowed BackendService with no resolved owner exits linkBackendServiceUsedBy without adding usedBy proxies.
+					newTestCAIAsset(t, caiAssetTypeBackendService,
+						"//compute.googleapis.com/projects/test-project/global/backendServices/bs-truly-ownerless",
+						map[string]any{
+							"description": `{"k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+							"usedBy": []any{
+								map[string]any{"reference": "/projects/test-project/global/targetHttpProxies/tp-should-stay-ownerless"},
+							},
+						}, nil),
 					newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
 						"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-from-um",
-						map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-ing-desc"}, nil),
+						map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-ing-desc", "description": `{invalid-json`}, nil),
 					newTestCAIAsset(t, caiAssetTypeTargetTCPProxy,
 						"//compute.googleapis.com/projects/test-project/global/targetTcpProxies/tp-from-bs-entry",
 						map[string]any{"service": "/projects/test-project/global/backendServices/bs-entry-only"}, nil),
@@ -759,7 +860,7 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 						"//compute.googleapis.com/projects/test-project/global/targetTcpProxies/tp-from-ing-desc",
 						map[string]any{
 							"service":     "/projects/test-project/global/backendServices/bs-entry-only",
-							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-int"}`,
+							"description": `{"kubernetes.io/ingress-name":"app-ns/ing-from-desc"}`,
 						}, nil),
 					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
 						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-entry-bs",
@@ -769,16 +870,22 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 						map[string]any{
 							"description": `{"k8sResource":"/namespaces/app-ns/gateways/gw-global","k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
 						}, nil),
-					// Allowed FR with neither description nor resolved target stays out of forwardingRuleToEntry.
+					// Allowed FR pointing to a non-proxy resource sharing a name with a known TargetProxy must not match targetProxyToEntry.
 					newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
-						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-empty-desc",
+						"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-non-proxy-target",
 						map[string]any{
 							"description": `{"k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+							"target":      "/projects/test-project/global/urlMaps/tp-from-um",
 						}, nil),
 					newTestCAIAsset(t, caiAssetTypeTargetPool,
 						"//compute.googleapis.com/projects/test-project/regions/us-central1/targetPools/pool-desc",
 						map[string]any{
 							"description": `{"k8sResource":"/namespaces/app-ns/services/svc-pool","k8sCluster":"/projects/123456/locations/us-central1-a/clusters/test-cluster"}`,
+						}, nil),
+					newTestCAIAsset(t, caiAssetTypeForwardingRule,
+						"//compute.googleapis.com/projects/test-project/regions/us-central1/forwardingRules/fr-pool-desc",
+						map[string]any{
+							"target": "/projects/test-project/regions/us-central1/targetPools/pool-desc",
 						}, nil),
 					// Gateway without resource.data.json wrapper uses top-level fields directly.
 					newTestCAIAsset(t, caiAssetTypeK8sGateway,
@@ -795,20 +902,24 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 			},
 			wantMaps: wantCAIResolvedMaps{
 				forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
-					"us-central1/fr-direct-svc": svcL4ID,
-					"global/fr-entry-bs":        ingIntID,
-					"global/fr-desc-direct":     gwID,
+					"us-central1/fr-direct-svc":     svcL4ID,
+					"us-central1/fr-usedby-only-tp": svcL4ID,
+					"us-central1/fr-no-usedby-tp":   svcL4ID,
+					"us-central1/fr-pool-desc":      svcPoolID,
+					"global/fr-entry-bs":            ingIntID,
+					"global/fr-desc-direct":         gwID,
 				},
 				urlMapToEntry: cloudlb.ResourceIdentityMap{
 					"global/um-ing-desc":     ingIntID,
 					"us-central1/um-flat-gw": gwRegID,
 				},
 				targetProxyToEntry: cloudlb.ResourceIdentityMap{
-					"us-central1/tp-no-usedby-svc": svcL4ID,
-					"global/tp-from-um-usedby":     ingIntID,
-					"global/tp-from-um":            ingIntID,
-					"global/tp-from-bs-entry":      ingIntID,
-					"global/tp-from-ing-desc":      ingIntID,
+					"us-central1/tp-only-in-usedby": svcL4ID,
+					"us-central1/tp-no-usedby-svc":  svcL4ID,
+					"global/tp-from-um-usedby":      ingIntID,
+					"global/tp-from-um":             ingIntID,
+					"global/tp-from-bs-entry":       ingIntID,
+					"global/tp-from-ing-desc":       newIngressIdentity("app-ns", "ing-from-desc"),
 				},
 				negToService: cloudlb.ResourceIdentityMap{
 					"neg-direct": svcL4ID,

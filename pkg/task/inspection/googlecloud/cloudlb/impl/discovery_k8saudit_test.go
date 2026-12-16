@@ -413,6 +413,10 @@ metadata:
 `),
 					"ns-scope": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "default"}, `apiVersion: networking.k8s.io/v1
 kind: Ingress
+metadata:
+  annotations:
+    ingress.kubernetes.io/backends: '{"k8s1-sneg":"HEALTHY"}'
+    kubernetes.io/ingress.class: gce-internal
 `),
 				}
 			},

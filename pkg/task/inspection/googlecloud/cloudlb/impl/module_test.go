@@ -109,8 +109,8 @@ func newTestSharedInventoryTasks() []coretask.UntypedTask {
 	return []coretask.UntypedTask{negToBSInventory, ipLeaseInventory}
 }
 
+// TestModuleRegistersIntoInspectionServer verifies that adding Module to a fresh InspectionTaskServer succeeds.
 func TestModuleRegistersIntoInspectionServer(t *testing.T) {
-	// Adding Module to a fresh InspectionTaskServer succeeds and keeps the server healthy.
 	ioConfig, err := inspectioncore.NewIOConfigForTest()
 	if err != nil {
 		t.Fatalf("NewIOConfigForTest() failed: %v", err)
@@ -209,8 +209,8 @@ func TestModuleDAGResolutionAndFeatureGates(t *testing.T) {
 	}
 }
 
+// TestModuleDAGExecutionEndToEnd verifies end-to-end execution combining K8s audit discovery, CAI graph projections, cross-inventory NEG synthesis, and shared inventories.
 func TestModuleDAGExecutionEndToEnd(t *testing.T) {
-	// End-to-end execution combines K8s audit discovery, CAI graph projections, cross-inventory NEG synthesis, and shared k8scommon/k8saudit inventories.
 	leaseTime := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
 	ingID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "default", Name: "my-ingress"}
 	gwID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "my-gateway"}

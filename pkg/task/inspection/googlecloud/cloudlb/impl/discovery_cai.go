@@ -15,12 +15,10 @@
 package cloudlb_impl
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 
@@ -239,12 +237,6 @@ type caiForwardingRuleRecord struct {
 	targetRef         computeResourceRef
 }
 
-type pendingVIPLease struct {
-	ip         string
-	observedAt time.Time
-	holder     *k8saudit.ResourceIdentity
-}
-
 type caiTopologyGraph struct {
 	cluster               k8scommon.GoogleCloudClusterIdentity
 	clusterRegion         string
@@ -257,7 +249,6 @@ type caiTopologyGraph struct {
 	targetPools           []caiTargetPoolRecord
 	targetProxies         []caiTargetProxyRecord
 	forwardingRules       []caiForwardingRuleRecord
-	pendingVIPLeases      []pendingVIPLease
 	backendServiceToEntry cloudlb.ResourceIdentityMap
 	allowedFRs            map[string]bool
 	allowedUMs            map[string]bool
@@ -357,13 +348,27 @@ func (g *caiTopologyGraph) resolve() {
 	g.resolveTargetPools()
 	g.resolveTargetProxies()
 	g.resolveForwardingRules()
-	g.flushVIPLeases()
 }
 
 func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, observedAt time.Time) {
-	switch asset.GetAssetType() {
+	assetType := asset.GetAssetType()
+	switch assetType {
 	case caiAssetTypeK8sNamespace, caiAssetTypeK8sService, caiAssetTypeK8sIngress, caiAssetTypeK8sGateway:
-		g.collectK8sAsset(asset, observedAt)
+		assetName := asset.GetName()
+		if !g.matchesClusterK8sAsset(assetName) {
+			return
+		}
+		data := asset.GetResource().GetData()
+		switch assetType {
+		case caiAssetTypeK8sNamespace:
+			g.collectK8sNamespace(assetName, data)
+		case caiAssetTypeK8sService:
+			g.collectK8sService(assetName, data, observedAt)
+		case caiAssetTypeK8sIngress:
+			g.collectK8sIngress(assetName, data, observedAt)
+		case caiAssetTypeK8sGateway:
+			g.collectK8sGateway(assetName, data, observedAt)
+		}
 	default:
 		g.collectComputeAsset(asset, observedAt)
 	}
@@ -449,7 +454,6 @@ func (g *caiTopologyGraph) seedFromTargetProxies() {
 		if !g.allowedTProxies[tp.key] && !matchesCAICluster(tp.desc, g.cluster) {
 			continue
 		}
-		g.allowedTProxies[tp.key] = true
 		allowNonEmpty(g.allowedUMs, tp.urlMapKey)
 		allowNonEmpty(g.allowedBSs, tp.backendServiceKey)
 		entryID := g.resolved.targetProxyToEntry[tp.key]
@@ -598,7 +602,6 @@ func (g *caiTopologyGraph) resolveForwardingRules() {
 		if !g.isForwardingRuleAllowed(fr) {
 			continue
 		}
-		g.allowedFRs[fr.key] = true
 		entryID := g.resolved.forwardingRuleToEntry[fr.key]
 		if entryID == nil {
 			entryID = g.resolveForwardingRuleTarget(fr)
@@ -611,10 +614,7 @@ func (g *caiTopologyGraph) resolveForwardingRules() {
 }
 
 func (g *caiTopologyGraph) isForwardingRuleAllowed(fr caiForwardingRuleRecord) bool {
-	if g.allowedFRs[fr.key] || matchesCAICluster(fr.desc, g.cluster) {
-		return true
-	}
-	if fr.backendServiceKey != "" && g.allowedBSs[fr.backendServiceKey] {
+	if g.allowedFRs[fr.key] || matchesCAICluster(fr.desc, g.cluster) || g.allowedBSs[fr.backendServiceKey] {
 		return true
 	}
 	if fr.targetRef.resourceType == "targetPools" && g.allowedTPools[fr.targetRef.key] {
@@ -644,26 +644,10 @@ func (g *caiTopologyGraph) resolveForwardingRuleTarget(fr caiForwardingRuleRecor
 
 func (g *caiTopologyGraph) recordVIPLease(ip string, observedAt time.Time, holder *k8saudit.ResourceIdentity) {
 	trimmed := strings.TrimSpace(ip)
-	if trimmed == "" || holder == nil {
+	if trimmed == "" {
 		return
 	}
-	g.pendingVIPLeases = append(g.pendingVIPLeases, pendingVIPLease{
-		ip:         trimmed,
-		observedAt: observedAt,
-		holder:     holder,
-	})
-}
-
-func (g *caiTopologyGraph) flushVIPLeases() {
-	slices.SortStableFunc(g.pendingVIPLeases, func(a, b pendingVIPLease) int {
-		if c := a.observedAt.Compare(b.observedAt); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.ip, b.ip)
-	})
-	for _, lease := range g.pendingVIPLeases {
-		g.resolved.vipLeases.TouchResourceLease(lease.ip, lease.observedAt, lease.holder)
-	}
+	g.resolved.vipLeases.TouchResourceLease(trimmed, observedAt, holder)
 }
 
 func allowNonEmpty(set map[string]bool, key string) {
@@ -741,8 +725,8 @@ func parseK8sResourcePath(rawPath string) *k8saudit.ResourceIdentity {
 }
 
 func parseNamespacedName(raw, apiVersion, kind string) *k8saudit.ResourceIdentity {
-	ns, name, ok := strings.Cut(raw, "/")
-	if !ok || ns == "" || name == "" || strings.Contains(name, "/") {
+	ns, name, _ := strings.Cut(raw, "/")
+	if ns == "" || name == "" || strings.Contains(name, "/") {
 		return nil
 	}
 	return &k8saudit.ResourceIdentity{
@@ -770,12 +754,12 @@ func extractURLMapBackendServices(data *structpb.Struct) []string {
 	return result
 }
 
-func collectRuleBackendServices(pm *structpb.Struct, field string, addURL func(string)) {
-	for _, rule := range structListStructs(pm, field) {
+func collectRuleBackendServices(pathMatcher *structpb.Struct, field string, addURL func(string)) {
+	for _, rule := range structListStructs(pathMatcher, field) {
 		addURL(structStringField(rule, "service"))
 		routeAction := structStructField(rule, "routeAction")
-		for _, wbs := range structListStructs(routeAction, "weightedBackendServices") {
-			addURL(structStringField(wbs, "backendService"))
+		for _, weightedBackend := range structListStructs(routeAction, "weightedBackendServices") {
+			addURL(structStringField(weightedBackend, "backendService"))
 		}
 	}
 }
@@ -784,7 +768,7 @@ func extractBackendServiceNEGs(data *structpb.Struct) []string {
 	var negs []string
 	for _, backend := range structListStructs(data, "backends") {
 		ref := parseComputeResourceRef(structStringField(backend, "group"))
-		if ref.resourceType == "networkEndpointGroups" && ref.name != "" {
+		if ref.resourceType == "networkEndpointGroups" {
 			negs = append(negs, ref.name)
 		}
 	}
@@ -795,7 +779,7 @@ func extractBackendServiceUsedBy(data *structpb.Struct) []computeResourceRef {
 	var refs []computeResourceRef
 	for _, entry := range structListStructs(data, "usedBy") {
 		ref := parseComputeResourceRef(structStringField(entry, "reference"))
-		if ref.resourceType != "" && ref.key != "" {
+		if ref.key != "" {
 			refs = append(refs, ref)
 		}
 	}

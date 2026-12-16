@@ -31,6 +31,7 @@ func TestResourceMapInventoryTasks(t *testing.T) {
 	gwID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "my-gateway"}
 	ingID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "default", Name: "my-ingress"}
 	svcID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "default", Name: "my-service"}
+	svcBID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "default", Name: "other-service"}
 
 	testCases := []struct {
 		desc    string
@@ -97,9 +98,11 @@ func TestResourceMapInventoryTasks(t *testing.T) {
 			tag:  cloudlb.TagNEGToServiceDiscovery,
 			results: []cloudlb.ResourceIdentityMap{
 				{"neg-1": svcID},
+				{"neg-2": svcBID},
 			},
 			want: cloudlb.ResourceIdentityMap{
 				"neg-1": svcID,
+				"neg-2": svcBID,
 			},
 		},
 		// BackendServiceToService inventory merges maps produced under TagBackendServiceToServiceDiscovery.
@@ -109,9 +112,11 @@ func TestResourceMapInventoryTasks(t *testing.T) {
 			tag:  cloudlb.TagBackendServiceToServiceDiscovery,
 			results: []cloudlb.ResourceIdentityMap{
 				{"us-central1/bs-1": svcID},
+				{"global/bs-2": svcBID},
 			},
 			want: cloudlb.ResourceIdentityMap{
 				"us-central1/bs-1": svcID,
+				"global/bs-2":      svcBID,
 			},
 		},
 		// TargetPoolToService inventory merges maps produced under TagTargetPoolToServiceDiscovery.
@@ -121,9 +126,11 @@ func TestResourceMapInventoryTasks(t *testing.T) {
 			tag:  cloudlb.TagTargetPoolToServiceDiscovery,
 			results: []cloudlb.ResourceIdentityMap{
 				{"us-central1/tp-1": svcID},
+				{"us-central1/tp-2": svcBID},
 			},
 			want: cloudlb.ResourceIdentityMap{
 				"us-central1/tp-1": svcID,
+				"us-central1/tp-2": svcBID,
 			},
 		},
 	}

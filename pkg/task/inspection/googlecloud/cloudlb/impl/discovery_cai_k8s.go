@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	assetpb "cloud.google.com/go/asset/apiv1/assetpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
@@ -28,24 +27,6 @@ import (
 type scopedSeedTarget struct {
 	allowed map[string]bool
 	dst     cloudlb.ResourceIdentityMap
-}
-
-func (g *caiTopologyGraph) collectK8sAsset(asset *assetpb.Asset, observedAt time.Time) {
-	assetName := asset.GetName()
-	if !g.matchesClusterK8sAsset(assetName) {
-		return
-	}
-	data := asset.GetResource().GetData()
-	switch asset.GetAssetType() {
-	case caiAssetTypeK8sNamespace:
-		g.collectK8sNamespace(assetName, data)
-	case caiAssetTypeK8sService:
-		g.collectK8sService(assetName, data, observedAt)
-	case caiAssetTypeK8sIngress:
-		g.collectK8sIngress(assetName, data, observedAt)
-	case caiAssetTypeK8sGateway:
-		g.collectK8sGateway(assetName, data, observedAt)
-	}
 }
 
 func (g *caiTopologyGraph) matchesClusterK8sAsset(assetName string) bool {
@@ -58,8 +39,7 @@ func (g *caiTopologyGraph) matchesClusterK8sAsset(assetName string) bool {
 }
 
 func (g *caiTopologyGraph) collectK8sNamespace(assetName string, data *structpb.Struct) {
-	ns, name := parseK8sAssetNamespaceAndName(assetName)
-	if ns != "" || name != "kube-system" {
+	if !strings.HasSuffix(assetName, "/k8s/namespaces/kube-system") {
 		return
 	}
 	if uid := strings.TrimSpace(structStringField(structStructField(data, "metadata"), "uid")); uid != "" {
@@ -70,7 +50,7 @@ func (g *caiTopologyGraph) collectK8sNamespace(assetName string, data *structpb.
 func (g *caiTopologyGraph) collectK8sService(assetName string, data *structpb.Struct, observedAt time.Time) {
 	meta := structStructField(data, "metadata")
 	ns, name := k8sObjectNamespaceAndName(assetName, meta)
-	if ns == "" || name == "" {
+	if name == "" {
 		return
 	}
 	svcID := newServiceIdentity(ns, name)
@@ -97,7 +77,7 @@ func (g *caiTopologyGraph) collectK8sService(assetName string, data *structpb.St
 func (g *caiTopologyGraph) collectK8sIngress(assetName string, data *structpb.Struct, observedAt time.Time) {
 	meta := structStructField(data, "metadata")
 	ns, name := k8sObjectNamespaceAndName(assetName, meta)
-	if ns == "" || name == "" {
+	if name == "" {
 		return
 	}
 	ingID := newIngressIdentity(ns, name)
@@ -132,7 +112,7 @@ func (g *caiTopologyGraph) collectK8sGateway(assetName string, data *structpb.St
 		meta = structStructField(data, "metadata")
 	}
 	ns, name := k8sObjectNamespaceAndName(assetName, meta)
-	if ns == "" || name == "" {
+	if name == "" {
 		return
 	}
 	gwID := newGatewayIdentity(ns, name)
@@ -184,15 +164,15 @@ func unwrapK8sCRDData(data *structpb.Struct) *structpb.Struct {
 func k8sObjectNamespaceAndName(assetName string, metadata *structpb.Struct) (string, string) {
 	ns := strings.TrimSpace(structStringField(metadata, "namespace"))
 	name := strings.TrimSpace(structStringField(metadata, "name"))
-	if ns != "" && name != "" {
-		return ns, name
-	}
 	parsedNS, parsedName := parseK8sAssetNamespaceAndName(assetName)
 	if ns == "" {
 		ns = parsedNS
 	}
 	if name == "" {
 		name = parsedName
+	}
+	if ns == "" || name == "" {
+		return "", ""
 	}
 	return ns, name
 }
