@@ -145,9 +145,11 @@ func discoverEntryAnnotations(
 			continue
 		}
 		switch {
-		case group.Resource.Kind == "ingress":
+		case group.Resource.APIVersion == "networking.k8s.io/v1" && group.Resource.Kind == "ingress":
 			recordGroupAnnotations(group, ingressPaths, result, recordAnnotationValue)
-		case group.Resource.Kind == "gateway":
+		case group.Resource.APIVersion == "gateway.networking.k8s.io/v1" && group.Resource.Kind == "gateway":
+			recordGroupAnnotations(group, gatewayPaths, result, recordCommaSeparatedResourceNames)
+		case group.Resource.APIVersion == "gateway.networking.k8s.io/v1beta1" && group.Resource.Kind == "gateway":
 			recordGroupAnnotations(group, gatewayPaths, result, recordCommaSeparatedResourceNames)
 		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
 			recordGroupAnnotations(group, servicePaths, result, recordAnnotationValue)
@@ -181,7 +183,7 @@ func discoverK8sAuditNEGToService(resourceLogs k8saudit.ResourceManifestLogGroup
 		switch {
 		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
 			processServiceNEGStatus(group, result)
-		case group.Resource.Kind == "servicenetworkendpointgroup":
+		case group.Resource.APIVersion == "networking.gke.io/v1beta1" && group.Resource.Kind == "servicenetworkendpointgroup":
 			processSNEGToService(group, result)
 		}
 	}
@@ -196,11 +198,11 @@ func discoverK8sAuditNEGToBackendService(resourceLogs k8saudit.ResourceManifestL
 			continue
 		}
 		switch {
-		case group.Resource.Kind == "ingress":
+		case group.Resource.APIVersion == "networking.k8s.io/v1" && group.Resource.Kind == "ingress":
 			collectGroupIngressBackends(group, ingressBackends)
 		case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
 			collectGroupServiceNEGs(group, knownNEGs)
-		case group.Resource.Kind == "servicenetworkendpointgroup":
+		case group.Resource.APIVersion == "networking.gke.io/v1beta1" && group.Resource.Kind == "servicenetworkendpointgroup":
 			if group.Resource.Name != "" {
 				knownNEGs[group.Resource.Name] = struct{}{}
 			}

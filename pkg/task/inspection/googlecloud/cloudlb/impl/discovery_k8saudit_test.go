@@ -106,6 +106,7 @@ func TestK8sAuditDiscoveryTasks_DryRun(t *testing.T) {
 func TestK8sAuditEntryDiscoveryTasks(t *testing.T) {
 	ingressID := &k8saudit.ResourceIdentity{APIVersion: "networking.k8s.io/v1", Kind: "ingress", Namespace: "default", Name: "my-ingress"}
 	gatewayID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "app-ns", Name: "my-gateway"}
+	gatewayBetaID := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1beta1", Kind: "gateway", Namespace: "app-ns", Name: "my-gateway-beta"}
 	l4ServiceID := &k8saudit.ResourceIdentity{APIVersion: "core/v1", Kind: "service", Namespace: "app-ns", Name: "my-l4-service"}
 
 	manifests := k8saudit.ResourceManifestLogGroupMap{
@@ -139,6 +140,36 @@ metadata:
     networking.gke.io/target-http-proxies: "/projects/123456/global/targetHttpProxies/gkegw1-tp-http"
     networking.gke.io/target-https-proxies: "gkegw1-tp-https"
     networking.gke.io/target-tcp-proxies: "/projects/123456/global/targetTcpProxies/gkegw1-tp-tcp"
+`),
+		"gateway-beta": buildManifestLogGroup(t, gatewayBetaID, `apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: my-gateway-beta
+  namespace: app-ns
+  annotations:
+    networking.gke.io/forwarding-rules: "/projects/123456/regions/us-central1/forwardingRules/gkegw1-beta-fr"
+`),
+		"custom-ingress": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+			APIVersion: "custom.example.com/v1",
+			Kind:       "ingress",
+			Namespace:  "default",
+			Name:       "custom-ingress",
+		}, `apiVersion: custom.example.com/v1
+kind: Ingress
+metadata:
+  annotations:
+    ingress.kubernetes.io/forwarding-rule: should-ignore-ingress
+`),
+		"custom-gateway": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+			APIVersion: "custom.example.com/v1",
+			Kind:       "gateway",
+			Namespace:  "app-ns",
+			Name:       "custom-gateway",
+		}, `apiVersion: custom.example.com/v1
+kind: Gateway
+metadata:
+  annotations:
+    networking.gke.io/forwarding-rules: "/projects/123456/global/forwardingRules/should-ignore-gateway"
 `),
 		"l4-service": buildManifestLogGroup(t, l4ServiceID, `apiVersion: v1
 kind: Service
@@ -189,6 +220,7 @@ metadata:
 				"k8s-fws-default-my-ingress":          ingressID,
 				"gkegw1-xxxx-app-ns-my-gateway-http":  gatewayID,
 				"gkegw1-xxxx-app-ns-my-gateway-https": gatewayID,
+				"gkegw1-beta-fr":                      gatewayBetaID,
 				"k8s2-tcp-xxxx-app-ns-my-l4-service":  l4ServiceID,
 			},
 		},
@@ -317,6 +349,17 @@ metadata:
   annotations:
     cloud.google.com/neg-status: '{"network_endpoint_groups":{"80":"should-ignore"}}'
 `),
+					"custom-sneg": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+						APIVersion: "custom.example.com/v1beta1",
+						Kind:       "servicenetworkendpointgroup",
+						Namespace:  "default",
+						Name:       "custom-sneg",
+					}, `apiVersion: custom.example.com/v1beta1
+kind: ServiceNetworkEndpointGroup
+metadata:
+  labels:
+    networking.gke.io/service-name: should-ignore
+`),
 					"malformed-service": buildManifestLogGroup(t, serviceID, `apiVersion: v1
 kind: Service
 metadata:
@@ -413,6 +456,59 @@ metadata:
 						Namespace:  "default",
 					}, `apiVersion: networking.k8s.io/v1
 kind: Ingress
+`),
+					"custom-ingress": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+						APIVersion: "custom.example.com/v1",
+						Kind:       "ingress",
+						Namespace:  "default",
+						Name:       "custom-ingress",
+					}, `apiVersion: custom.example.com/v1
+kind: Ingress
+metadata:
+  annotations:
+    ingress.kubernetes.io/backends: '{"k8s1-custom-only":"HEALTHY"}'
+`),
+					"custom-sneg": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+						APIVersion: "custom.example.com/v1beta1",
+						Kind:       "servicenetworkendpointgroup",
+						Namespace:  "default",
+						Name:       "k8s1-custom-only",
+					}, `apiVersion: custom.example.com/v1beta1
+kind: ServiceNetworkEndpointGroup
+metadata:
+  name: k8s1-custom-only
+`),
+					"service-for-custom-ingress": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+						APIVersion: "core/v1",
+						Kind:       "service",
+						Namespace:  "default",
+						Name:       "svc-custom-ingress",
+					}, `apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    cloud.google.com/neg-status: '{"network_endpoint_groups":{"80":"k8s1-custom-only"}}'
+`),
+					"ingress-for-custom-sneg": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+						APIVersion: "networking.k8s.io/v1",
+						Kind:       "ingress",
+						Namespace:  "default",
+						Name:       "ing-custom-sneg",
+					}, `apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    ingress.kubernetes.io/backends: '{"k8s1-sneg-wrong-ver":"HEALTHY"}'
+`),
+					"wrong-ver-sneg": buildManifestLogGroup(t, &k8saudit.ResourceIdentity{
+						APIVersion: "custom.example.com/v1beta1",
+						Kind:       "servicenetworkendpointgroup",
+						Namespace:  "default",
+						Name:       "k8s1-sneg-wrong-ver",
+					}, `apiVersion: custom.example.com/v1beta1
+kind: ServiceNetworkEndpointGroup
+metadata:
+  name: k8s1-sneg-wrong-ver
 `),
 					"malformed-ingress": buildManifestLogGroup(t, ingressID, `apiVersion: networking.k8s.io/v1
 kind: Ingress

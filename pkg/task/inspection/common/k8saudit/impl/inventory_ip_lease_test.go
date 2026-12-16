@@ -224,82 +224,6 @@ endpoints:
 	}
 }
 
-type ipLeaseDiscoveryTestCase struct {
-	desc             string
-	inputResource    *k8saudit.ResourceIdentity
-	inputManifest    string
-	extraManifests   []string
-	nilBodyReader    bool
-	wantLeasedIPs    []string
-	wantNotLeasedIPs []string
-}
-
-func assertIPLeaseDiscoveryCase(t *testing.T, testTime time.Time, tc ipLeaseDiscoveryTestCase) {
-	t.Helper()
-	var logs []*k8saudit.ResourceManifestLog
-	for _, rawYAML := range tc.extraManifests {
-		yamlNode, err := structured.FromYAML(rawYAML)
-		if err != nil {
-			t.Fatalf("structured.FromYAML() failed: %v", err)
-		}
-		logs = append(logs, &k8saudit.ResourceManifestLog{
-			Log:                testlog.NewMockLog(testTime),
-			ResourceBodyReader: structured.NewNodeReader(yamlNode),
-		})
-	}
-	var bodyReader *structured.NodeReader
-	if !tc.nilBodyReader {
-		yamlNode, err := structured.FromYAML(tc.inputManifest)
-		if err != nil {
-			t.Fatalf("structured.FromYAML() failed: %v", err)
-		}
-		bodyReader = structured.NewNodeReader(yamlNode)
-	}
-	logs = append(logs, &k8saudit.ResourceManifestLog{
-		Log:                testlog.NewMockLog(testTime),
-		ResourceBodyReader: bodyReader,
-	})
-
-	input := k8saudit.ResourceManifestLogGroupMap{
-		"resource": {
-			Resource: tc.inputResource,
-			Logs:     logs,
-		},
-	}
-
-	ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
-	got, _, err := inspectiontest.Run(t, ctx, ipLeaseHistoryDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
-		tasktest.Given(k8saudit.ManifestGeneratorTaskID.Ref(), input),
-	)
-	if err != nil {
-		t.Fatalf("inspectiontest.Run() failed: %v", err)
-	}
-
-	if diff := cmp.Diff(
-		tc.wantLeasedIPs,
-		got.GetAllIdentifiers(),
-		cmpopts.SortSlices(func(a, b string) bool { return a < b }),
-		cmpopts.EquateEmpty(),
-	); diff != "" {
-		t.Errorf("GetAllIdentifiers() diff (-want +got):\n%s", diff)
-	}
-
-	for _, ip := range tc.wantLeasedIPs {
-		lease, err := got.GetResourceLeaseHolderAt(ip, testTime)
-		if err != nil {
-			t.Fatalf("GetResourceLeaseHolderAt(%q) unexpected error: %v", ip, err)
-		}
-		if diff := cmp.Diff(tc.inputResource, lease.Holder); diff != "" {
-			t.Errorf("GetResourceLeaseHolderAt(%q) holder diff (-want +got):\n%s", ip, diff)
-		}
-	}
-	for _, ip := range tc.wantNotLeasedIPs {
-		if lease, err := got.GetResourceLeaseHolderAt(ip, testTime); err == nil {
-			t.Errorf("GetResourceLeaseHolderAt(%q) = %+v, want error (not leased)", ip, lease)
-		}
-	}
-}
-
 func TestIPLeaseHistoryDiscoveryTask_Node(t *testing.T) {
 	testTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	nodeResource := &k8saudit.ResourceIdentity{
@@ -308,12 +232,17 @@ func TestIPLeaseHistoryDiscoveryTask_Node(t *testing.T) {
 		Name:       "test-node-1",
 	}
 
-	testCases := []ipLeaseDiscoveryTestCase{
+	testCases := []struct {
+		desc          string
+		inputResource *k8saudit.ResourceIdentity
+		manifests     []string
+		wantLeasedIPs []string
+	}{
 		// Single IPv4 InternalIP on a core/v1 Node records a lease for that IP.
 		{
 			desc:          "single IPv4 InternalIP node manifest",
 			inputResource: nodeResource,
-			inputManifest: `apiVersion: v1
+			manifests: []string{`apiVersion: v1
 kind: Node
 metadata:
   name: test-node-1
@@ -321,14 +250,14 @@ status:
   addresses:
     - type: InternalIP
       address: 10.0.0.1
-`,
+`},
 			wantLeasedIPs: []string{"10.0.0.1"},
 		},
 		// Dual-stack IPv4 and IPv6 InternalIP entries on a Node record leases for both addresses.
 		{
 			desc:          "dual-stack IPv4 and IPv6 InternalIP node manifest",
 			inputResource: nodeResource,
-			inputManifest: `apiVersion: v1
+			manifests: []string{`apiVersion: v1
 kind: Node
 metadata:
   name: test-node-1
@@ -338,20 +267,21 @@ status:
       address: 10.0.0.1
     - type: InternalIP
       address: fd00::1
-`,
+`},
 			wantLeasedIPs: []string{"10.0.0.1", "fd00::1"},
 		},
 		// Node skips an earlier manifest without status.addresses and ignores Hostname, ExternalIP, and empty InternalIP entries while leasing valid InternalIP.
 		{
 			desc:          "ignores Hostname, ExternalIP, and empty InternalIP entries",
 			inputResource: nodeResource,
-			extraManifests: []string{`apiVersion: v1
+			manifests: []string{
+				`apiVersion: v1
 kind: Node
 metadata:
   name: test-node-1
 status: {}
-`},
-			inputManifest: `apiVersion: v1
+`,
+				`apiVersion: v1
 kind: Node
 metadata:
   name: test-node-1
@@ -366,15 +296,14 @@ status:
     - type: InternalIP
       address: 10.10.0.5
 `,
-			wantLeasedIPs:    []string{"10.10.0.5"},
-			wantNotLeasedIPs: []string{"test-node-1", "203.0.113.10", ""},
+			},
+			wantLeasedIPs: []string{"10.10.0.5"},
 		},
 		// Node manifest log with a nil ResourceBodyReader is skipped gracefully without error.
 		{
-			desc:             "nil ResourceBodyReader",
-			inputResource:    nodeResource,
-			nilBodyReader:    true,
-			wantNotLeasedIPs: []string{"10.0.0.1"},
+			desc:          "nil ResourceBodyReader",
+			inputResource: nodeResource,
+			manifests:     []string{""},
 		},
 		// Non-core/v1 resource with kind node is ignored and records no leases.
 		{
@@ -384,7 +313,7 @@ status:
 				Kind:       "node",
 				Name:       "test-node-1",
 			},
-			inputManifest: `apiVersion: custom.example.com/v1
+			manifests: []string{`apiVersion: custom.example.com/v1
 kind: Node
 metadata:
   name: test-node-1
@@ -392,14 +321,55 @@ status:
   addresses:
     - type: InternalIP
       address: 10.0.0.99
-`,
-			wantNotLeasedIPs: []string{"10.0.0.99"},
+`},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			assertIPLeaseDiscoveryCase(t, testTime, tc)
+			logs := make([]*k8saudit.ResourceManifestLog, 0, len(tc.manifests))
+			for _, rawYAML := range tc.manifests {
+				var bodyReader *structured.NodeReader
+				if rawYAML != "" {
+					yamlNode, err := structured.FromYAML(rawYAML)
+					if err != nil {
+						t.Fatalf("structured.FromYAML() failed: %v", err)
+					}
+					bodyReader = structured.NewNodeReader(yamlNode)
+				}
+				logs = append(logs, &k8saudit.ResourceManifestLog{
+					Log:                testlog.NewMockLog(testTime),
+					ResourceBodyReader: bodyReader,
+				})
+			}
+			input := k8saudit.ResourceManifestLogGroupMap{
+				"resource": {Resource: tc.inputResource, Logs: logs},
+			}
+
+			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+			got, _, err := inspectiontest.Run(t, ctx, ipLeaseHistoryDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
+				tasktest.Given(k8saudit.ManifestGeneratorTaskID.Ref(), input),
+			)
+			if err != nil {
+				t.Fatalf("inspectiontest.Run() failed: %v", err)
+			}
+			if diff := cmp.Diff(
+				tc.wantLeasedIPs,
+				got.GetAllIdentifiers(),
+				cmpopts.SortSlices(func(a, b string) bool { return a < b }),
+				cmpopts.EquateEmpty(),
+			); diff != "" {
+				t.Errorf("GetAllIdentifiers() diff (-want +got):\n%s", diff)
+			}
+			for _, ip := range tc.wantLeasedIPs {
+				lease, err := got.GetResourceLeaseHolderAt(ip, testTime)
+				if err != nil {
+					t.Fatalf("GetResourceLeaseHolderAt(%q) unexpected error: %v", ip, err)
+				}
+				if diff := cmp.Diff(tc.inputResource, lease.Holder); diff != "" {
+					t.Errorf("GetResourceLeaseHolderAt(%q) holder diff (-want +got):\n%s", ip, diff)
+				}
+			}
 		})
 	}
 }
@@ -418,26 +388,39 @@ func TestIPLeaseHistoryDiscoveryTask_LoadBalancerVIP(t *testing.T) {
 		Namespace:  "default",
 		Name:       "my-ingress",
 	}
-	gatewayResource := &k8saudit.ResourceIdentity{
+	gatewayV1Resource := &k8saudit.ResourceIdentity{
 		APIVersion: "gateway.networking.k8s.io/v1",
 		Kind:       "gateway",
 		Namespace:  "app-ns",
 		Name:       "my-gateway",
 	}
+	gatewayV1Beta1Resource := &k8saudit.ResourceIdentity{
+		APIVersion: "gateway.networking.k8s.io/v1beta1",
+		Kind:       "gateway",
+		Namespace:  "app-ns",
+		Name:       "my-gateway-beta",
+	}
 
-	testCases := []ipLeaseDiscoveryTestCase{
-		// Core v1 Service skips an earlier manifest without loadBalancer status and leases non-empty trimmed IPs while ignoring blank or hostname-only entries.
+	testCases := []struct {
+		desc          string
+		inputResource *k8saudit.ResourceIdentity
+		manifests     []string
+		wantLeasedIPs []string
+	}{
+		// Core v1 Service skips a nil body and an earlier manifest without loadBalancer status, leasing non-empty trimmed IPs while ignoring blank or hostname-only entries.
 		{
 			desc:          "core/v1 service loadBalancer ingress IPs",
 			inputResource: serviceResource,
-			extraManifests: []string{`apiVersion: v1
+			manifests: []string{
+				"",
+				`apiVersion: v1
 kind: Service
 metadata:
   name: my-service
   namespace: default
 status: {}
-`},
-			inputManifest: `apiVersion: v1
+`,
+				`apiVersion: v1
 kind: Service
 metadata:
   name: my-service
@@ -451,8 +434,8 @@ status:
       - ip: "   "
       - hostname: lb.example.com
 `,
-			wantLeasedIPs:    []string{"198.51.100.1", "203.0.113.5"},
-			wantNotLeasedIPs: []string{"", "   ", "lb.example.com"},
+			},
+			wantLeasedIPs: []string{"198.51.100.1", "203.0.113.5"},
 		},
 		// Non-core/v1 resource with kind service is ignored and records no VIP leases.
 		{
@@ -463,7 +446,7 @@ status:
 				Namespace:  "default",
 				Name:       "custom-service",
 			},
-			inputManifest: `apiVersion: custom.example.com/v1
+			manifests: []string{`apiVersion: custom.example.com/v1
 kind: Service
 metadata:
   name: custom-service
@@ -472,21 +455,13 @@ status:
   loadBalancer:
     ingress:
       - ip: 198.51.100.9
-`,
-			wantNotLeasedIPs: []string{"198.51.100.9"},
-		},
-		// Service manifest with nil ResourceBodyReader is skipped gracefully without error.
-		{
-			desc:             "service with nil ResourceBodyReader",
-			inputResource:    serviceResource,
-			nilBodyReader:    true,
-			wantNotLeasedIPs: []string{"198.51.100.1"},
+`},
 		},
 		// Ingress status.loadBalancer.ingress entries lease valid IPs and ignore empty or whitespace-only values.
 		{
-			desc:          "ingress loadBalancer ingress IPs",
+			desc:          "networking.k8s.io/v1 ingress loadBalancer ingress IPs",
 			inputResource: ingressResource,
-			inputManifest: `apiVersion: networking.k8s.io/v1
+			manifests: []string{`apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: my-ingress
@@ -497,15 +472,36 @@ status:
       - ip: 203.0.113.10
       - ip: "  "
       - ip: ""
-`,
-			wantLeasedIPs:    []string{"203.0.113.10"},
-			wantNotLeasedIPs: []string{"", "  "},
+`},
+			wantLeasedIPs: []string{"203.0.113.10"},
 		},
-		// Gateway status.addresses leases IPAddress and empty-type entries while ignoring Hostname and blank values.
+		// Non-networking.k8s.io/v1 resource with kind ingress is ignored and records no VIP leases.
 		{
-			desc:          "gateway IPAddress and empty-type status addresses",
-			inputResource: gatewayResource,
-			inputManifest: `apiVersion: gateway.networking.k8s.io/v1
+			desc: "non-networking.k8s.io/v1 ingress is ignored",
+			inputResource: &k8saudit.ResourceIdentity{
+				APIVersion: "custom.example.com/v1",
+				Kind:       "ingress",
+				Namespace:  "default",
+				Name:       "custom-ingress",
+			},
+			manifests: []string{`apiVersion: custom.example.com/v1
+kind: Ingress
+metadata:
+  name: custom-ingress
+  namespace: default
+status:
+  loadBalancer:
+    ingress:
+      - ip: 203.0.113.19
+`},
+		},
+		// Gateway v1 status.addresses leases IPAddress and empty-type entries while ignoring Hostname, blank values, and nil bodies.
+		{
+			desc:          "gateway.networking.k8s.io/v1 IPAddress and empty-type status addresses",
+			inputResource: gatewayV1Resource,
+			manifests: []string{
+				"",
+				`apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: my-gateway
@@ -522,21 +518,92 @@ status:
     - type: IPAddress
       value: "   "
 `,
-			wantLeasedIPs:    []string{"203.0.113.20", "198.51.100.20"},
-			wantNotLeasedIPs: []string{"gateway.example.com", "", "   "},
+			},
+			wantLeasedIPs: []string{"203.0.113.20", "198.51.100.20"},
 		},
-		// Gateway manifest with nil ResourceBodyReader is skipped gracefully without error.
+		// Gateway v1beta1 status.addresses is also accepted because GKE Gateway controller writes status updates via v1beta1.
 		{
-			desc:             "gateway with nil ResourceBodyReader",
-			inputResource:    gatewayResource,
-			nilBodyReader:    true,
-			wantNotLeasedIPs: []string{"203.0.113.20"},
+			desc:          "gateway.networking.k8s.io/v1beta1 status address",
+			inputResource: gatewayV1Beta1Resource,
+			manifests: []string{`apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: my-gateway-beta
+  namespace: app-ns
+status:
+  addresses:
+    - type: IPAddress
+      value: 203.0.113.21
+`},
+			wantLeasedIPs: []string{"203.0.113.21"},
+		},
+		// Non-gateway.networking.k8s.io resource with kind gateway is ignored and records no VIP leases.
+		{
+			desc: "unsupported gateway APIVersion is ignored",
+			inputResource: &k8saudit.ResourceIdentity{
+				APIVersion: "custom.example.com/v1",
+				Kind:       "gateway",
+				Namespace:  "app-ns",
+				Name:       "custom-gateway",
+			},
+			manifests: []string{`apiVersion: custom.example.com/v1
+kind: Gateway
+metadata:
+  name: custom-gateway
+  namespace: app-ns
+status:
+  addresses:
+    - type: IPAddress
+      value: 203.0.113.29
+`},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			assertIPLeaseDiscoveryCase(t, testTime, tc)
+			logs := make([]*k8saudit.ResourceManifestLog, 0, len(tc.manifests))
+			for _, rawYAML := range tc.manifests {
+				var bodyReader *structured.NodeReader
+				if rawYAML != "" {
+					yamlNode, err := structured.FromYAML(rawYAML)
+					if err != nil {
+						t.Fatalf("structured.FromYAML() failed: %v", err)
+					}
+					bodyReader = structured.NewNodeReader(yamlNode)
+				}
+				logs = append(logs, &k8saudit.ResourceManifestLog{
+					Log:                testlog.NewMockLog(testTime),
+					ResourceBodyReader: bodyReader,
+				})
+			}
+			input := k8saudit.ResourceManifestLogGroupMap{
+				"resource": {Resource: tc.inputResource, Logs: logs},
+			}
+
+			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+			got, _, err := inspectiontest.Run(t, ctx, ipLeaseHistoryDiscoveryTask, inspectioncore.TaskModeRun, map[string]any{},
+				tasktest.Given(k8saudit.ManifestGeneratorTaskID.Ref(), input),
+			)
+			if err != nil {
+				t.Fatalf("inspectiontest.Run() failed: %v", err)
+			}
+			if diff := cmp.Diff(
+				tc.wantLeasedIPs,
+				got.GetAllIdentifiers(),
+				cmpopts.SortSlices(func(a, b string) bool { return a < b }),
+				cmpopts.EquateEmpty(),
+			); diff != "" {
+				t.Errorf("GetAllIdentifiers() diff (-want +got):\n%s", diff)
+			}
+			for _, ip := range tc.wantLeasedIPs {
+				lease, err := got.GetResourceLeaseHolderAt(ip, testTime)
+				if err != nil {
+					t.Fatalf("GetResourceLeaseHolderAt(%q) unexpected error: %v", ip, err)
+				}
+				if diff := cmp.Diff(tc.inputResource, lease.Holder); diff != "" {
+					t.Errorf("GetResourceLeaseHolderAt(%q) holder diff (-want +got):\n%s", ip, diff)
+				}
+			}
 		})
 	}
 }

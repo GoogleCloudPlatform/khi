@@ -76,9 +76,13 @@ var ipLeaseHistoryDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 					processEndpointSliceResource(ctx, group, leaseHistory)
 				case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "node":
 					processNodeResource(group, leaseHistory)
-				case (group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service") || group.Resource.Kind == "ingress":
+				case group.Resource.APIVersion == "core/v1" && group.Resource.Kind == "service":
 					processLoadBalancerIngressIPs(group, leaseHistory)
-				case group.Resource.Kind == "gateway":
+				case group.Resource.APIVersion == "networking.k8s.io/v1" && group.Resource.Kind == "ingress":
+					processLoadBalancerIngressIPs(group, leaseHistory)
+				case group.Resource.APIVersion == "gateway.networking.k8s.io/v1" && group.Resource.Kind == "gateway":
+					processGatewayAddresses(group, leaseHistory)
+				case group.Resource.APIVersion == "gateway.networking.k8s.io/v1beta1" && group.Resource.Kind == "gateway":
 					processGatewayAddresses(group, leaseHistory)
 				}
 			}
