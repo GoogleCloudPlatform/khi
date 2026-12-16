@@ -40,13 +40,19 @@ func TestEventLogNEGDiscoveryTask(t *testing.T) {
 			name: "valid event log",
 			logs: []*log.Log{
 				testlog.NewMockLog(time.Now(), k8sevent.KubernetesEventFieldSet{
-					Message: `Pod has become Healthy in NEG "Key{\"k8s1-event\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-event\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`,
+					Message: `Pod has become Healthy in NEG "Key{\"k8s1-event\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-event-b\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`,
+				}),
+				testlog.NewMockLog(time.Now(), k8sevent.KubernetesEventFieldSet{
+					Message: `Pod has become Healthy in NEG "Key{\"k8s1-event\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-event-a\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`,
+				}),
+				testlog.NewMockLog(time.Now(), k8sevent.KubernetesEventFieldSet{
+					Message: `Pod has become Healthy in NEG "Key{\"k8s1-event\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-event-a\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`,
 				}),
 				testlog.NewMockLog(time.Now()), // no fieldset
 			},
 			taskMode: inspectioncore.TaskModeRun,
 			want: k8scommon.NEGToBackendServiceMap{
-				"k8s1-event": "bs-event",
+				"k8s1-event": {"bs-event-a", "bs-event-b"},
 			},
 		},
 		{

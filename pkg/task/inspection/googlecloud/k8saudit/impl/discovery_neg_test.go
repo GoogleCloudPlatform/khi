@@ -59,14 +59,20 @@ func TestAuditLogNEGDiscoveryTask(t *testing.T) {
 					},
 					Logs: []*commonk8saudit.ResourceManifestLog{
 						{
-							ResourceBodyReader: createNode(t, `Pod has become Healthy in NEG "Key{\"k8s1-audit\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-audit\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`),
+							ResourceBodyReader: createNode(t, `Pod has become Healthy in NEG "Key{\"k8s1-audit\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-audit-b\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`),
+						},
+						{
+							ResourceBodyReader: createNode(t, `Pod has become Healthy in NEG "Key{\"k8s1-audit\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-audit-a\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`),
+						},
+						{
+							ResourceBodyReader: createNode(t, `Pod has become Healthy in NEG "Key{\"k8s1-audit\", zone: \"asia-northeast1-b\"}" attached to BackendService "Key{\"bs-audit-a\"}". Marking condition "cloud.google.com/load-balancer-neg-ready" to True.`),
 						},
 					},
 				},
 			},
 			taskMode: inspectioncore.TaskModeRun,
 			want: k8scommon.NEGToBackendServiceMap{
-				"k8s1-audit": "bs-audit",
+				"k8s1-audit": {"bs-audit-a", "bs-audit-b"},
 			},
 		},
 		{

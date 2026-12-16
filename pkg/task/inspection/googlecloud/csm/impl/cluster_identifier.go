@@ -43,11 +43,13 @@ var csmClusterIdentifierTask = inspectiontaskbase.DefineInspectionTask(
 
 			uniqueIds := make(map[string]struct{})
 
-			for _, bsName := range inventory {
-				if strings.HasPrefix(bsName, "gsmrsvd-") {
+			for _, bsNames := range inventory {
+				for _, bsName := range bsNames {
+					if !strings.HasPrefix(bsName, "gsmrsvd-") {
+						continue
+					}
 					// gsmrsvd-<cluster-id>-<neg-id>
-					parts := strings.Split(bsName, "-")
-					if len(parts) >= 3 {
+					if parts := strings.Split(bsName, "-"); len(parts) >= 3 {
 						uniqueIds[parts[1]] = struct{}{}
 					}
 				}

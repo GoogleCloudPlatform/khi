@@ -58,9 +58,7 @@ var auditLogNEGDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 						conditionsReader.Children()(func(_ structured.NodeChildrenKey, conditionReader structured.NodeReader) bool {
 							message := conditionReader.ReadStringOrDefault(pathMessage, "")
 							neg, bs := k8scommon.ExtractNEGToBackendService(message)
-							if neg != "" && bs != "" {
-								result[neg] = bs
-							}
+							k8scommon.AddNEGToBackendService(result, neg, bs)
 							return true
 						})
 					}
