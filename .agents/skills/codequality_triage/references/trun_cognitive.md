@@ -26,7 +26,7 @@ if diff := cmp.Diff(tc.want, got); diff != "" {
 
 Keep each subtest's setup -> act -> assert story linear and readable inside `t.Run` using plain `if err != nil { t.Fatalf(...) }` and `if diff := cmp.Diff(...); diff != "" { t.Errorf(...) }` guards. Do **not** fragment a single test into single-caller stateful `*Harness` / `*Builder` structs or `must*` wrappers solely to satisfy `trun_cognitive` (Goodharting).
 
-Reserve `t.Helper()` functions for stateless setup or assertion helpers shared across multiple tests, or move genuinely reusable fixtures to `pkg/testutil/...`.
+Reserve `t.Helper()` functions for non-trivial fixture setup (such as servers, workbenches, archives, or fakes) or reusable structural comparison helpers shared across multiple tests, or move genuinely reusable fixtures to `pkg/testutil/...`. Keep short `for` + `if ... { t.Errorf(...) }` assertion loops, thin `cmp.Diff` wrappers, and `bool`-flag polarity-switching `assert*` helpers inline inside `t.Run` even when repeated across multiple tests.
 
 ### External harness or protocol requirement
 
