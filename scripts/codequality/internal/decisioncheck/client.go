@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,12 +37,17 @@ const (
 	// DefaultDecisionsEndpoint is the Gemini API v1beta endpoint for structured Decisions evaluation.
 	DefaultDecisionsEndpoint = "https://generativelanguage.googleapis.com/v1beta/decisions"
 	// DefaultDecisionsModel is the default Gemini Decision model identifier.
-	DefaultDecisionsModel = "gemini-decision-1"
+	DefaultDecisionsModel = "gemini-decision-2"
+)
 
-	defaultHTTPTimeout    = 60 * time.Second
-	maxErrorBodyBytes     = 2048
-	generativeLangScope   = "https://www.googleapis.com/auth/generative-language.retriever"
-	cloudPlatformScopeURL = "https://www.googleapis.com/auth/cloud-platform"
+const (
+	defaultHTTPTimeout     = 60 * time.Second
+	defaultCommandTimeout  = 5 * time.Minute
+	maxErrorBodyBytes      = 2048
+	cloudPlatformScopeURL  = "https://www.googleapis.com/auth/cloud-platform"
+	authorizedUserCredType = "authorized_user"
+	unconfiguredSkipReason = "no CODEQUALITY_DECISIONS_API_KEY, GEMINI_API_KEY, CODEQUALITY_DECISIONS_PROJECT, CODEQUALITY_DECISIONS_ENDPOINT, or CODEQUALITY_DECISIONS_COMMAND configured"
+	missingADCSkipReason   = "CODEQUALITY_DECISIONS_PROJECT is configured, but no usable GCP ADC credentials were found"
 )
 
 var _ Decider = (*HTTPClient)(nil)
@@ -56,9 +62,9 @@ type Decider interface {
 type ClientConfig struct {
 	// Endpoint overrides DefaultDecisionsEndpoint when non-empty.
 	Endpoint string
-	// APIKey authenticates via the x-goog-api-key header when non-empty.
+	// APIKey authenticates via the x-goog-api-key header when non-empty (optional for custom endpoints).
 	APIKey string
-	// TokenProvider authenticates via Authorization: Bearer when APIKey is empty.
+	// TokenProvider authenticates via Authorization: Bearer when APIKey is empty (optional for custom endpoints).
 	TokenProvider auth.TokenProvider
 	// QuotaProject sets the x-goog-user-project header when using TokenProvider.
 	QuotaProject string
@@ -66,17 +72,21 @@ type ClientConfig struct {
 	HTTPClient *http.Client
 }
 
-// DeciderOptions configures credential discovery for TryNewDefaultDecider.
+// DeciderOptions configures credential and transport discovery for TryNewDefaultDecider.
 type DeciderOptions struct {
-	// ProjectID specifies the optional GCP billing project for scoped OAuth credentials.
+	// Endpoint overrides DefaultDecisionsEndpoint (or VertexDecisionsEndpoint) for HTTP requests when non-empty.
+	Endpoint string
+	// Command specifies a shell command invoked via stdin/stdout JSON instead of HTTP when non-empty.
+	Command string
+	// ProjectID specifies the GCP project ID for Vertex AI Decisions requests via ADC.
 	ProjectID string
-	// Getenv reads environment variables for API key and project lookup.
+	// Getenv reads environment variables for backend and configuration lookup; a nil callback skips env lookup and falls back to os.Getenv("HOME") for local config path resolution.
 	Getenv func(string) string
-	// ConfigMkPath optionally overrides ~/.config/khi/codequality.mk for local developer API key lookup.
+	// ConfigMkPath optionally overrides ~/.config/khi/codequality.mk for local developer configuration lookup.
 	ConfigMkPath string
 }
 
-// HTTPClient implements Decider over REST JSON against POST /v1beta/decisions.
+// HTTPClient implements Decider over REST JSON against a Gemini Decisions API endpoint.
 type HTTPClient struct {
 	endpoint      string
 	apiKey        string
@@ -85,18 +95,30 @@ type HTTPClient struct {
 	httpClient    *http.Client
 }
 
+type adcCredentials struct {
+	tokenProvider    auth.TokenProvider
+	sendQuotaProject bool
+}
+
+// VertexDecisionsEndpoint returns the Vertex AI global Decisions API endpoint URL for projectID.
+func VertexDecisionsEndpoint(projectID string) string {
+	return fmt.Sprintf("https://aiplatform.googleapis.com/v1/projects/%s/locations/global/decisions", url.PathEscape(strings.TrimSpace(projectID)))
+}
+
 // NewHTTPClient validates cfg and constructs an HTTPClient for the Gemini Decisions API.
 func NewHTTPClient(cfg ClientConfig) (*HTTPClient, error) {
-	if strings.TrimSpace(cfg.APIKey) == "" && cfg.TokenProvider == nil {
-		return nil, fmt.Errorf("either APIKey or TokenProvider is required")
+	endpoint := cmp.Or(strings.TrimSpace(cfg.Endpoint), DefaultDecisionsEndpoint)
+	apiKey := strings.TrimSpace(cfg.APIKey)
+	if endpoint == DefaultDecisionsEndpoint && apiKey == "" && cfg.TokenProvider == nil {
+		return nil, fmt.Errorf("either APIKey, TokenProvider, or a custom Endpoint is required")
 	}
 	hc := cfg.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: defaultHTTPTimeout}
 	}
 	return &HTTPClient{
-		endpoint:      cmp.Or(strings.TrimSpace(cfg.Endpoint), DefaultDecisionsEndpoint),
-		apiKey:        strings.TrimSpace(cfg.APIKey),
+		endpoint:      endpoint,
+		apiKey:        apiKey,
 		tokenProvider: cfg.TokenProvider,
 		quotaProject:  strings.TrimSpace(cfg.QuotaProject),
 		httpClient:    hc,
@@ -129,21 +151,30 @@ func (c *HTTPClient) Decide(ctx context.Context, req DecisionRequest) (DecisionR
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 		return DecisionResponse{}, fmt.Errorf("decisions API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
 	}
-	var out DecisionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return DecisionResponse{}, fmt.Errorf("failed decoding decisions API response: %w", err)
+	rawBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return DecisionResponse{}, fmt.Errorf("failed reading decisions API response: %w", err)
 	}
-	return out, nil
+	return decodeDecisionResponse(rawBody, "decisions API")
 }
 
-// TryNewDefaultDecider resolves an API key or scoped GCP OAuth credential, returning (nil, reason, nil) when unconfigured.
+// TryNewDefaultDecider resolves a command, API key, Vertex AI ADC, or custom HTTP endpoint backend, returning (nil, reason, nil) when unconfigured.
 func TryNewDefaultDecider(ctx context.Context, opts DeciderOptions) (Decider, string, error) {
-	return tryNewDefaultDecider(ctx, opts, tryNewScopedADCClient)
+	return tryNewDefaultDecider(ctx, opts, detectScopedADCTokenProvider)
+}
+
+// ResolveModel resolves the Gemini Decision model from explicit override, environment, or local config, defaulting to DefaultDecisionsModel.
+func ResolveModel(explicit string, getenv func(string) string, configMkPath string) string {
+	mkVals := loadNonCIConfigMk(DeciderOptions{Getenv: getenv, ConfigMkPath: configMkPath})
+	return cmp.Or(resolveConfigValue(explicit, getenv, mkVals, "CODEQUALITY_DECISIONS_MODEL"), DefaultDecisionsModel)
 }
 
 func (c *HTTPClient) applyAuthHeaders(ctx context.Context, req *http.Request) error {
 	if c.apiKey != "" {
 		req.Header.Set("x-goog-api-key", c.apiKey)
+		return nil
+	}
+	if c.tokenProvider == nil {
 		return nil
 	}
 	tok, err := c.tokenProvider.Token(ctx)
@@ -157,72 +188,146 @@ func (c *HTTPClient) applyAuthHeaders(ctx context.Context, req *http.Request) er
 	return nil
 }
 
-func tryNewDefaultDecider(ctx context.Context, opts DeciderOptions, tryADC func(context.Context, string) (*HTTPClient, bool)) (Decider, string, error) {
-	if key := resolveAPIKey(opts); key != "" {
-		client, err := NewHTTPClient(ClientConfig{APIKey: key})
+func decodeDecisionResponse(raw []byte, source string) (DecisionResponse, error) {
+	var out DecisionResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return DecisionResponse{}, fmt.Errorf("failed decoding %s response: %w", source, err)
+	}
+	if out.PromptFeedback != nil {
+		if reason := strings.TrimSpace(out.PromptFeedback.BlockReason); reason != "" {
+			if msg := strings.TrimSpace(out.PromptFeedback.BlockReasonMessage); msg != "" {
+				return DecisionResponse{}, fmt.Errorf("decisions API blocked request (reason=%s): %s", reason, msg)
+			}
+			return DecisionResponse{}, fmt.Errorf("decisions API blocked request (reason=%s)", reason)
+		}
+	}
+	return out, nil
+}
+
+func tryNewDefaultDecider(
+	ctx context.Context,
+	opts DeciderOptions,
+	detectADC func(context.Context) (adcCredentials, bool),
+) (Decider, string, error) {
+	mkVals := loadNonCIConfigMk(opts)
+	if cmd := resolveConfigValue(opts.Command, opts.Getenv, mkVals, "CODEQUALITY_DECISIONS_COMMAND"); cmd != "" {
+		client, err := NewCommandClient(CommandConfig{Command: cmd})
 		if err != nil {
 			return nil, "", err
 		}
 		return client, "", nil
 	}
-	if proj := resolveDecisionsProject(opts); proj != "" {
-		if client, ok := tryADC(ctx, proj); ok {
-			return client, "", nil
-		}
+	return resolveHTTPDecider(ctx, opts, mkVals, detectADC)
+}
+
+func resolveHTTPDecider(
+	ctx context.Context,
+	opts DeciderOptions,
+	mkVals map[string]string,
+	detectADC func(context.Context) (adcCredentials, bool),
+) (Decider, string, error) {
+	endpoint := resolveConfigValue(opts.Endpoint, opts.Getenv, mkVals, "CODEQUALITY_DECISIONS_ENDPOINT")
+	if key := resolveConfigValue("", opts.Getenv, mkVals, "CODEQUALITY_DECISIONS_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"); key != "" {
+		return buildHTTPDecider(ClientConfig{Endpoint: endpoint, APIKey: key})
 	}
-	return nil, "no CODEQUALITY_DECISIONS_API_KEY or GEMINI_API_KEY configured", nil
+	if proj := resolveConfigValue(opts.ProjectID, opts.Getenv, mkVals, "CODEQUALITY_DECISIONS_PROJECT"); proj != "" {
+		return resolveVertexADCDecider(ctx, proj, endpoint, detectADC)
+	}
+	if endpoint != "" && endpoint != DefaultDecisionsEndpoint {
+		return buildHTTPDecider(ClientConfig{Endpoint: endpoint})
+	}
+	return nil, unconfiguredSkipReason, nil
+}
+
+func resolveVertexADCDecider(
+	ctx context.Context,
+	projectID string,
+	endpoint string,
+	detectADC func(context.Context) (adcCredentials, bool),
+) (Decider, string, error) {
+	adc, ok := detectADC(ctx)
+	if !ok {
+		return nil, missingADCSkipReason, nil
+	}
+	quotaProject := ""
+	if adc.sendQuotaProject {
+		quotaProject = projectID
+	}
+	return buildHTTPDecider(ClientConfig{
+		Endpoint:      cmp.Or(endpoint, VertexDecisionsEndpoint(projectID)),
+		TokenProvider: adc.tokenProvider,
+		QuotaProject:  quotaProject,
+	})
+}
+
+func buildHTTPDecider(cfg ClientConfig) (Decider, string, error) {
+	client, err := NewHTTPClient(cfg)
+	if err != nil {
+		return nil, "", err
+	}
+	return client, "", nil
 }
 
 // CODEQUALITY_ALLOW(func_uncovered_lines, external): Ambient GCP service-account ADC detection depends on host environment.
 // CODEQUALITY_ALLOW(func_surviving_mutants, external): Ambient GCP service-account ADC detection depends on host environment.
-func tryNewScopedADCClient(ctx context.Context, projectID string) (*HTTPClient, bool) {
+func detectScopedADCTokenProvider(ctx context.Context) (adcCredentials, bool) {
 	creds, err := credentials.DetectDefault(&credentials.DetectOptions{
-		Scopes: []string{generativeLangScope, cloudPlatformScopeURL},
+		Scopes: []string{cloudPlatformScopeURL},
 	})
 	if err != nil {
-		return nil, false
+		return adcCredentials{}, false
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if _, err := creds.Token(probeCtx); err != nil {
-		return nil, false
+		return adcCredentials{}, false
 	}
-	client, err := NewHTTPClient(ClientConfig{
-		TokenProvider: creds,
-		QuotaProject:  projectID,
-	})
-	return client, err == nil
+	// Only user credentials require x-goog-user-project; service accounts, WIF, and metadata credentials
+	// bill the resource project embedded in the Vertex AI URL directly without serviceUsageConsumer.
+	return adcCredentials{
+		tokenProvider:    creds,
+		sendQuotaProject: isUserCredentialJSON(creds.JSON()),
+	}, true
 }
 
-func resolveAPIKey(opts DeciderOptions) string {
-	envKeys := []string{"CODEQUALITY_DECISIONS_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"}
-	if opts.Getenv != nil {
-		for _, k := range envKeys {
-			if val := strings.TrimSpace(opts.Getenv(k)); val != "" {
+func isUserCredentialJSON(raw []byte) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var header struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return false
+	}
+	return strings.TrimSpace(header.Type) == authorizedUserCredType
+}
+
+func loadNonCIConfigMk(opts DeciderOptions) map[string]string {
+	if opts.Getenv != nil && isCIEnvironment(opts.Getenv) {
+		return nil
+	}
+	return parseLocalConfigMk(resolveConfigMkPath(opts.ConfigMkPath, opts.Getenv))
+}
+
+// resolveConfigValue returns the first non-empty trimmed value across explicit, getenv (skipped when nil), and mkVals.
+func resolveConfigValue(explicit string, getenv func(string) string, mkVals map[string]string, keys ...string) string {
+	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
+		return trimmed
+	}
+	if getenv != nil {
+		for _, k := range keys {
+			if val := strings.TrimSpace(getenv(k)); val != "" {
 				return val
 			}
 		}
-		if isCIEnvironment(opts.Getenv) {
-			return ""
-		}
 	}
-	mkVals := parseLocalConfigMk(resolveConfigMkPath(opts.ConfigMkPath))
-	for _, k := range envKeys {
+	for _, k := range keys {
 		if val := mkVals[k]; val != "" {
 			return val
 		}
 	}
 	return ""
-}
-
-func resolveDecisionsProject(opts DeciderOptions) string {
-	if strings.TrimSpace(opts.ProjectID) != "" {
-		return strings.TrimSpace(opts.ProjectID)
-	}
-	if opts.Getenv == nil {
-		return ""
-	}
-	return strings.TrimSpace(opts.Getenv("CODEQUALITY_DECISIONS_PROJECT"))
 }
 
 func isCIEnvironment(getenv func(string) string) bool {
@@ -231,12 +336,17 @@ func isCIEnvironment(getenv func(string) string) bool {
 		strings.TrimSpace(getenv("BUILDER_OUTPUT")) != ""
 }
 
-func resolveConfigMkPath(override string) string {
-	if override != "" {
-		return override
+// resolveConfigMkPath returns override when non-empty, or <HOME>/.config/khi/codequality.mk using getenv (falling back to os.Getenv when nil).
+func resolveConfigMkPath(override string, getenv func(string) string) string {
+	if trimmed := strings.TrimSpace(override); trimmed != "" {
+		return trimmed
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	readEnv := getenv
+	if readEnv == nil {
+		readEnv = os.Getenv
+	}
+	home := strings.TrimSpace(readEnv("HOME"))
+	if home == "" {
 		return ""
 	}
 	return filepath.Join(home, ".config", "khi", "codequality.mk")

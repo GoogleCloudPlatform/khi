@@ -68,6 +68,15 @@ func TestDecisionCacheRoundTripAndKeyInvalidation(t *testing.T) {
 	if keyV1 == keyV2 {
 		t.Errorf("ComputeBatchCacheKey() produced identical keys for distinct question instructions")
 	}
+	reqModelV2 := reqV1
+	reqModelV2.Model = "gemini-decision-2"
+	keyModelV2, err := ComputeBatchCacheKey(reqModelV2)
+	if err != nil {
+		t.Fatalf("ComputeBatchCacheKey(reqModelV2) unexpected error: %v", err)
+	}
+	if keyV1 == keyModelV2 {
+		t.Errorf("ComputeBatchCacheKey() produced identical keys for gemini-decision-1 and gemini-decision-2")
+	}
 	if missErr != nil || missHit {
 		t.Errorf("Lookup(before Store) = (hit=%v, err=%v), want (false, nil)", missHit, missErr)
 	}

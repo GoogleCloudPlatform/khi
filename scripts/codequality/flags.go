@@ -63,6 +63,9 @@ type cliFlags struct {
 	similarity                bool
 	similarityProject         string
 	decisions                 bool
+	decisionsModel            string
+	decisionsEndpoint         string
+	decisionsCommand          string
 	decisionsProject          string
 	decisionsRules            string
 	decisionsRulesDir         string
@@ -168,7 +171,10 @@ func registerOutputFlags(fs *flag.FlagSet, f *cliFlags, getenv func(string) stri
 	fs.BoolVar(&f.similarity, "similarity", parseBoolEnv(getenv, "CODEQUALITY_SIMILARITY"), "enable AST-normalized function similarity advisories via Vertex AI (opt-in; also enabled via CODEQUALITY_SIMILARITY=true)")
 	fs.StringVar(&f.similarityProject, "similarity-project", parseSimilarityProjectEnv(getenv), "GCP project ID for Vertex AI similarity embeddings (also set via CODEQUALITY_SIMILARITY_PROJECT)")
 	fs.BoolVar(&f.decisions, "decisions", parseBoolEnv(getenv, "CODEQUALITY_DECISIONS"), "enable declarative YAML semantic rules via the Gemini Decisions API (opt-in; also enabled via CODEQUALITY_DECISIONS=true)")
-	fs.StringVar(&f.decisionsProject, "decisions-project", parseDecisionsProjectEnv(getenv), "optional GCP project ID for scoped OAuth Gemini Decisions requests (also set via CODEQUALITY_DECISIONS_PROJECT)")
+	fs.StringVar(&f.decisionsModel, "decisions-model", parseDecisionsModelEnv(getenv), "override Gemini Decision model ID (also set via CODEQUALITY_DECISIONS_MODEL)")
+	fs.StringVar(&f.decisionsEndpoint, "decisions-endpoint", parseDecisionsEndpointEnv(getenv), "custom HTTP endpoint URL for Gemini Decisions requests (also set via CODEQUALITY_DECISIONS_ENDPOINT)")
+	fs.StringVar(&f.decisionsCommand, "decisions-command", parseDecisionsCommandEnv(getenv), "shell command evaluating Decisions JSON via stdin/stdout instead of HTTP (also set via CODEQUALITY_DECISIONS_COMMAND)")
+	fs.StringVar(&f.decisionsProject, "decisions-project", parseDecisionsProjectEnv(getenv), "GCP project ID for Vertex AI Gemini Decisions requests via ADC (also set via CODEQUALITY_DECISIONS_PROJECT)")
 	fs.StringVar(&f.decisionsRules, "decisions-rules", "", "optional comma-separated decision rule IDs to evaluate (default: all enabled YAML rules)")
 	fs.StringVar(&f.decisionsRulesDir, "decisions-rules-dir", "", "optional directory containing decision rule YAML files (defaults to <trusted-root>/scripts/codequality/rules)")
 	fs.IntVar(&f.decisionsMaxTargets, "decisions-max-targets", 0, "maximum target bundles evaluated per decision rule (0 = unlimited)")

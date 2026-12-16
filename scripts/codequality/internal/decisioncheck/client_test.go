@@ -17,6 +17,7 @@ package decisioncheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,6 +34,10 @@ type staticTokenProvider struct {
 	token string
 }
 
+type failingTokenProvider struct {
+	err error
+}
+
 type capturedHTTPRequest struct {
 	APIKey       string
 	AuthHeader   string
@@ -40,8 +45,56 @@ type capturedHTTPRequest struct {
 	Model        string
 }
 
+type deciderConfigSnapshot struct {
+	HasDecider       bool
+	SkipReason       string
+	HTTPURL          string
+	HTTPAPIKey       string
+	HTTPQuotaProject string
+	HasTokenProvider bool
+	CommandText      string
+}
+
 func (s staticTokenProvider) Token(context.Context) (*auth.Token, error) {
 	return &auth.Token{Value: s.token}, nil
+}
+
+func (f failingTokenProvider) Token(context.Context) (*auth.Token, error) {
+	return nil, f.err
+}
+
+// TestDefaultDecisionsModelAndVertexEndpoint verifies the default V2 model ID and Vertex AI endpoint formatting with trimming and escaping.
+func TestDefaultDecisionsModelAndVertexEndpoint(t *testing.T) {
+	if DefaultDecisionsModel != "gemini-decision-2" {
+		t.Errorf("DefaultDecisionsModel = %q, want %q", DefaultDecisionsModel, "gemini-decision-2")
+	}
+	testCases := []struct {
+		name      string
+		projectID string
+		want      string
+	}{
+		// Formats a standard GCP project ID into the Vertex AI global Decisions URL.
+		{
+			name:      "standard project ID",
+			projectID: "kubernetes-history-inspector",
+			want:      "https://aiplatform.googleapis.com/v1/projects/kubernetes-history-inspector/locations/global/decisions",
+		},
+		// Trims whitespace and path-escapes reserved characters in the project ID.
+		{
+			name:      "trims and escapes project ID",
+			projectID: "  proj/with space  ",
+			want:      "https://aiplatform.googleapis.com/v1/projects/proj%2Fwith%20space/locations/global/decisions",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := VertexDecisionsEndpoint(tc.projectID)
+			if got != tc.want {
+				t.Errorf("VertexDecisionsEndpoint(%q) = %q, want %q", tc.projectID, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestHTTPClientDecide(t *testing.T) {
@@ -60,7 +113,7 @@ func TestHTTPClientDecide(t *testing.T) {
 		wantCallErr  string
 		wantResponse DecisionResponse
 	}{
-		// Sends x-goog-api-key header, defaults model to gemini-decision-1, and decodes calibrated answers.
+		// Sends x-goog-api-key header, defaults model to gemini-decision-2, and decodes calibrated answers.
 		{
 			name: "API key authentication and default model",
 			cfg:  ClientConfig{APIKey: "test-api-key"},
@@ -71,7 +124,7 @@ func TestHTTPClientDecide(t *testing.T) {
 			},
 			wantResponse: stubResp,
 		},
-		// Sends Authorization Bearer token and x-goog-user-project headers when configured with OAuth TokenProvider.
+		// Sends Authorization Bearer token and x-goog-user-project headers when configured with OAuth TokenProvider and QuotaProject.
 		{
 			name: "OAuth token provider with quota project header",
 			cfg:  ClientConfig{TokenProvider: staticTokenProvider{token: "tok-xyz"}, QuotaProject: "proj-123"},
@@ -83,6 +136,34 @@ func TestHTTPClientDecide(t *testing.T) {
 			},
 			wantResponse: stubResp,
 		},
+		// Omits x-goog-user-project when QuotaProject is empty (for service accounts and workload identity).
+		{
+			name: "OAuth token provider without quota project omits header",
+			cfg:  ClientConfig{TokenProvider: staticTokenProvider{token: "tok-sa"}},
+			req:  DecisionRequest{Input: "ctx"},
+			wantCaptured: capturedHTTPRequest{
+				AuthHeader: "Bearer tok-sa",
+				Model:      DefaultDecisionsModel,
+			},
+			wantResponse: stubResp,
+		},
+		// Omits authentication headers when targeting a custom endpoint without APIKey or TokenProvider.
+		{
+			name: "custom endpoint without credentials omits auth headers",
+			cfg:  ClientConfig{},
+			req:  DecisionRequest{Input: "ctx"},
+			wantCaptured: capturedHTTPRequest{
+				Model: DefaultDecisionsModel,
+			},
+			wantResponse: stubResp,
+		},
+		// Returns a descriptive error when the OAuth TokenProvider fails to supply a token.
+		{
+			name:        "OAuth token provider error fails request",
+			cfg:         ClientConfig{TokenProvider: failingTokenProvider{err: errors.New("token boom")}},
+			req:         DecisionRequest{Input: "ctx"},
+			wantCallErr: "failed acquiring OAuth token",
+		},
 		// Returns a descriptive error containing the HTTP status code when the server responds with 500.
 		{
 			name: "non-200 HTTP status propagates descriptive error",
@@ -93,6 +174,39 @@ func TestHTTPClientDecide(t *testing.T) {
 				Model:  DefaultDecisionsModel,
 			},
 			wantCallErr: "HTTP 500",
+		},
+		// Returns a decode error when the HTTP 200 body is not valid JSON.
+		{
+			name: "invalid JSON response propagates decode error",
+			cfg:  ClientConfig{APIKey: "test-api-key"},
+			req:  DecisionRequest{Input: "trigger-invalid-json"},
+			wantCaptured: capturedHTTPRequest{
+				APIKey: "test-api-key",
+				Model:  DefaultDecisionsModel,
+			},
+			wantCallErr: "failed decoding decisions API response",
+		},
+		// Returns a descriptive error including block_reason and block_reason_message when HTTP 200 carries prompt_feedback.
+		{
+			name: "prompt_feedback block with message fails request",
+			cfg:  ClientConfig{APIKey: "test-api-key"},
+			req:  DecisionRequest{Input: "trigger-blocked-msg"},
+			wantCaptured: capturedHTTPRequest{
+				APIKey: "test-api-key",
+				Model:  DefaultDecisionsModel,
+			},
+			wantCallErr: "decisions API blocked request (reason=safety): policy triggered",
+		},
+		// Returns a descriptive error without trailing colon when prompt_feedback omits block_reason_message.
+		{
+			name: "prompt_feedback block without message fails request",
+			cfg:  ClientConfig{APIKey: "test-api-key"},
+			req:  DecisionRequest{Input: "trigger-blocked-nomsg"},
+			wantCaptured: capturedHTTPRequest{
+				APIKey: "test-api-key",
+				Model:  DefaultDecisionsModel,
+			},
+			wantCallErr: "decisions API blocked request (reason=prohibited_content)",
 		},
 	}
 
@@ -118,7 +232,7 @@ func TestHTTPClientDecide(t *testing.T) {
 	}
 }
 
-// TestNewHTTPClientRejectsMissingCredentials verifies that constructing an HTTPClient with neither APIKey nor TokenProvider fails.
+// TestNewHTTPClientRejectsMissingCredentials verifies that constructing an HTTPClient with DefaultDecisionsEndpoint and no credentials fails.
 func TestNewHTTPClientRejectsMissingCredentials(t *testing.T) {
 	_, err := NewHTTPClient(ClientConfig{})
 
@@ -150,6 +264,24 @@ func TestNewHTTPClientConfig(t *testing.T) {
 				APIKey:         "test-key",
 				Timeout:        defaultHTTPTimeout,
 				UsesCustomHTTP: false,
+			},
+		},
+		// Accepts TokenProvider alone when targeting DefaultDecisionsEndpoint without an APIKey.
+		{
+			name: "default endpoint with OAuth token provider",
+			cfg:  ClientConfig{TokenProvider: staticTokenProvider{token: "tok"}},
+			want: clientConfigSnapshot{
+				Endpoint: DefaultDecisionsEndpoint,
+				Timeout:  defaultHTTPTimeout,
+			},
+		},
+		// Accepts a custom non-default endpoint without APIKey or TokenProvider for local proxy use.
+		{
+			name: "custom endpoint without credentials",
+			cfg:  ClientConfig{Endpoint: "http://127.0.0.1:8080/v1beta/decisions"},
+			want: clientConfigSnapshot{
+				Endpoint: "http://127.0.0.1:8080/v1beta/decisions",
+				Timeout:  defaultHTTPTimeout,
 			},
 		},
 		// Preserves custom HTTPClient, endpoint, and trimmed quota project when explicitly configured.
@@ -200,58 +332,114 @@ func TestTryNewDefaultDecider(t *testing.T) {
 	if err := os.WriteFile(tmpMk, []byte(mkContent), 0o600); err != nil {
 		t.Fatalf("WriteFile error: %v", err)
 	}
+	missingMk := filepath.Join(t.TempDir(), "missing.mk")
 
 	testCases := []struct {
-		name        string
-		getenv      func(string) string
-		wantDecider bool
-		wantSkipped bool
+		name   string
+		opts   DeciderOptions
+		getenv func(string) string
+		want   deciderConfigSnapshot
 	}{
 		// Reads CODEQUALITY_DECISIONS_API_KEY from local codequality.mk when running outside CI.
 		{
-			name:        "local run resolves key from codequality.mk",
-			getenv:      func(string) string { return "" },
-			wantDecider: true,
+			name:   "local run resolves key from codequality.mk",
+			opts:   DeciderOptions{ConfigMkPath: tmpMk},
+			getenv: func(string) string { return "" },
+			want: deciderConfigSnapshot{
+				HasDecider: true,
+				HTTPURL:    DefaultDecisionsEndpoint,
+				HTTPAPIKey: "mk-key-123",
+			},
 		},
 		// Ignores local codequality.mk in CI and returns a graceful skip reason when env keys are unset.
 		{
-			name: "CI run ignores local mk file and skips cleanly without env key",
-			getenv: func(key string) string {
-				if key == "GITHUB_ACTIONS" {
-					return "true"
-				}
-				return ""
+			name:   "CI run ignores local mk file and skips cleanly without env key",
+			opts:   DeciderOptions{ConfigMkPath: tmpMk},
+			getenv: mapTestGetenv(map[string]string{"GITHUB_ACTIONS": "true"}),
+			want: deciderConfigSnapshot{
+				HasDecider: false,
+				SkipReason: unconfiguredSkipReason,
 			},
-			wantSkipped: true,
 		},
-		// Resolves GEMINI_API_KEY from environment variables in both local and CI runs.
+		// Resolves GEMINI_API_KEY from environment variables before local codequality.mk and project settings.
 		{
-			name: "environment variable key takes precedence",
-			getenv: func(key string) string {
-				if key == "GEMINI_API_KEY" {
-					return "env-key-456"
-				}
-				return ""
+			name: "environment variable key takes precedence over mk and project",
+			opts: DeciderOptions{ProjectID: "proj-ignored", ConfigMkPath: tmpMk},
+			getenv: mapTestGetenv(map[string]string{
+				"GEMINI_API_KEY": "env-key-456",
+			}),
+			want: deciderConfigSnapshot{
+				HasDecider: true,
+				HTTPURL:    DefaultDecisionsEndpoint,
+				HTTPAPIKey: "env-key-456",
 			},
-			wantDecider: true,
+		},
+		// Prefers CODEQUALITY_DECISIONS_COMMAND over GEMINI_API_KEY and project settings.
+		{
+			name: "command transport takes precedence over API key and project",
+			opts: DeciderOptions{ProjectID: "proj-ignored", ConfigMkPath: tmpMk},
+			getenv: mapTestGetenv(map[string]string{
+				"CODEQUALITY_DECISIONS_COMMAND": "/usr/local/bin/adapter --stdio",
+				"GEMINI_API_KEY":                "env-key-456",
+			}),
+			want: deciderConfigSnapshot{
+				HasDecider:  true,
+				CommandText: "/usr/local/bin/adapter --stdio",
+			},
+		},
+		// Constructs an unauthenticated HTTPClient when CODEQUALITY_DECISIONS_ENDPOINT points to a custom URL.
+		{
+			name: "custom endpoint without API key succeeds",
+			opts: DeciderOptions{ConfigMkPath: missingMk},
+			getenv: mapTestGetenv(map[string]string{
+				"CODEQUALITY_DECISIONS_ENDPOINT": "http://127.0.0.1:8080/v1beta/decisions",
+			}),
+			want: deciderConfigSnapshot{
+				HasDecider: true,
+				HTTPURL:    "http://127.0.0.1:8080/v1beta/decisions",
+			},
+		},
+		// Skips cleanly when CODEQUALITY_DECISIONS_ENDPOINT matches DefaultDecisionsEndpoint without credentials.
+		{
+			name: "default endpoint without credentials skips cleanly",
+			opts: DeciderOptions{ConfigMkPath: missingMk},
+			getenv: mapTestGetenv(map[string]string{
+				"CODEQUALITY_DECISIONS_ENDPOINT": DefaultDecisionsEndpoint,
+			}),
+			want: deciderConfigSnapshot{
+				HasDecider: false,
+				SkipReason: unconfiguredSkipReason,
+			},
+		},
+		// Forwards both explicit Endpoint and APIKey when both are configured.
+		{
+			name: "custom endpoint with API key forwards both",
+			opts: DeciderOptions{
+				Endpoint:     "https://proxy.example.test/v1beta/decisions",
+				ConfigMkPath: tmpMk,
+			},
+			getenv: func(string) string { return "" },
+			want: deciderConfigSnapshot{
+				HasDecider: true,
+				HTTPURL:    "https://proxy.example.test/v1beta/decisions",
+				HTTPAPIKey: "mk-key-123",
+			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			dec, skipReason, err := TryNewDefaultDecider(context.Background(), DeciderOptions{
-				Getenv:       tc.getenv,
-				ConfigMkPath: tmpMk,
-			})
+			opts := tc.opts
+			opts.Getenv = tc.getenv
+
+			dec, skipReason, err := TryNewDefaultDecider(context.Background(), opts)
 
 			if err != nil {
 				t.Fatalf("TryNewDefaultDecider() unexpected error: %v", err)
 			}
-			if (dec != nil) != tc.wantDecider {
-				t.Errorf("dec != nil is %v, want %v", dec != nil, tc.wantDecider)
-			}
-			if (skipReason != "") != tc.wantSkipped {
-				t.Errorf("skipReason = %q, wantSkipped = %v", skipReason, tc.wantSkipped)
+			got := snapshotDecider(dec, skipReason)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("TryNewDefaultDecider() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -259,83 +447,163 @@ func TestTryNewDefaultDecider(t *testing.T) {
 
 func TestTryNewDefaultDeciderProjectADC(t *testing.T) {
 	missingMk := filepath.Join(t.TempDir(), "missing.mk")
-	stubADCClient := &HTTPClient{endpoint: DefaultDecisionsEndpoint, quotaProject: "proj-adc"}
 	testCases := []struct {
-		name         string
-		projectID    string
-		adcOK        bool
-		wantDecider  Decider
-		wantADCCalls int
-		wantADCProj  string
-		wantReason   string
+		name             string
+		endpoint         string
+		projectID        string
+		adcOK            bool
+		sendQuotaProject bool
+		wantADCCalls     int
+		want             deciderConfigSnapshot
 	}{
-		// Uses the scoped ADC client when a project ID is configured and ADC probing succeeds.
+		// Routes project-configured ADC to VertexDecisionsEndpoint and attaches QuotaProject for user credentials.
 		{
-			name:         "scoped ADC succeeds when project configured",
-			projectID:    "proj-adc",
-			adcOK:        true,
-			wantDecider:  stubADCClient,
-			wantADCCalls: 1,
-			wantADCProj:  "proj-adc",
+			name:             "user credential ADC defaults to Vertex endpoint with quota project",
+			projectID:        "proj-adc",
+			adcOK:            true,
+			sendQuotaProject: true,
+			wantADCCalls:     1,
+			want: deciderConfigSnapshot{
+				HasDecider:       true,
+				HTTPURL:          "https://aiplatform.googleapis.com/v1/projects/proj-adc/locations/global/decisions",
+				HTTPQuotaProject: "proj-adc",
+				HasTokenProvider: true,
+			},
 		},
-		// Returns the skip reason when a project is configured but scoped ADC probing fails.
+		// Omits QuotaProject for non-user ADC credentials such as service accounts, WIF, and GCE metadata.
 		{
-			name:         "scoped ADC failure returns skip reason",
+			name:             "non-user ADC defaults to Vertex endpoint without quota project",
+			projectID:        "proj-adc",
+			adcOK:            true,
+			sendQuotaProject: false,
+			wantADCCalls:     1,
+			want: deciderConfigSnapshot{
+				HasDecider:       true,
+				HTTPURL:          "https://aiplatform.googleapis.com/v1/projects/proj-adc/locations/global/decisions",
+				HTTPQuotaProject: "",
+				HasTokenProvider: true,
+			},
+		},
+		// Preserves an explicit regional or proxy endpoint when paired with project ADC.
+		{
+			name:             "explicit endpoint overrides default Vertex URL",
+			endpoint:         "https://aiplatform.us.rep.googleapis.com/v1/projects/proj-adc/locations/us/decisions",
+			projectID:        "proj-adc",
+			adcOK:            true,
+			sendQuotaProject: true,
+			wantADCCalls:     1,
+			want: deciderConfigSnapshot{
+				HasDecider:       true,
+				HTTPURL:          "https://aiplatform.us.rep.googleapis.com/v1/projects/proj-adc/locations/us/decisions",
+				HTTPQuotaProject: "proj-adc",
+				HasTokenProvider: true,
+			},
+		},
+		// Returns an explicit ADC skip reason when a project is configured without usable ADC.
+		{
+			name:         "ADC failure returns missing-ADC skip reason",
 			projectID:    "proj-missing-adc",
 			adcOK:        false,
-			wantDecider:  nil,
 			wantADCCalls: 1,
-			wantADCProj:  "proj-missing-adc",
-			wantReason:   "no CODEQUALITY_DECISIONS_API_KEY or GEMINI_API_KEY configured",
+			want: deciderConfigSnapshot{
+				HasDecider: false,
+				SkipReason: missingADCSkipReason,
+			},
+		},
+		// Does not fall through to an unauthenticated custom endpoint when project ADC probing fails.
+		{
+			name:         "ADC failure with custom endpoint still skips instead of sending unauthenticated traffic",
+			endpoint:     "https://aiplatform.eu.rep.googleapis.com/v1/projects/proj-adc/locations/eu/decisions",
+			projectID:    "proj-adc",
+			adcOK:        false,
+			wantADCCalls: 1,
+			want: deciderConfigSnapshot{
+				HasDecider: false,
+				SkipReason: missingADCSkipReason,
+			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var adcCalls int
-			var gotADCProj string
-			stubTryADC := func(_ context.Context, proj string) (*HTTPClient, bool) {
+			stubDetectADC := func(context.Context) (adcCredentials, bool) {
 				adcCalls++
-				gotADCProj = proj
 				if !tc.adcOK {
-					return nil, false
+					return adcCredentials{}, false
 				}
-				return stubADCClient, true
+				return adcCredentials{
+					tokenProvider:    staticTokenProvider{token: "adc-tok"},
+					sendQuotaProject: tc.sendQuotaProject,
+				}, true
 			}
 
 			dec, skipReason, err := tryNewDefaultDecider(context.Background(), DeciderOptions{
+				Endpoint:     tc.endpoint,
 				ProjectID:    tc.projectID,
 				Getenv:       func(string) string { return "" },
 				ConfigMkPath: missingMk,
-			}, stubTryADC)
+			}, stubDetectADC)
 
 			if err != nil {
 				t.Fatalf("tryNewDefaultDecider() unexpected error: %v", err)
 			}
-			if adcCalls != tc.wantADCCalls || gotADCProj != tc.wantADCProj {
-				t.Errorf("tryADC calls = (%d, %q), want (%d, %q)", adcCalls, gotADCProj, tc.wantADCCalls, tc.wantADCProj)
+			if adcCalls != tc.wantADCCalls {
+				t.Errorf("detectADC calls = %d, want %d", adcCalls, tc.wantADCCalls)
 			}
-			if dec != tc.wantDecider {
-				t.Errorf("decider = %v, want %v", dec, tc.wantDecider)
-			}
-			if skipReason != tc.wantReason {
-				t.Errorf("skipReason = %q, want %q", skipReason, tc.wantReason)
+			got := snapshotDecider(dec, skipReason)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("tryNewDefaultDecider() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-// TestResolveAPIKeyReturnsEmptyWhenUnconfigured verifies that resolveAPIKey returns empty string when neither env vars nor codequality.mk define a key.
+func TestIsUserCredentialJSON(t *testing.T) {
+	testCases := []struct {
+		name string
+		raw  []byte
+		want bool
+	}{
+		// Identifies authorized_user ADC JSON as user credentials requiring x-goog-user-project.
+		{name: "authorized_user", raw: []byte(`{"type":"authorized_user"}`), want: true},
+		// Trims surrounding whitespace around the authorized_user type value.
+		{name: "authorized_user with whitespace", raw: []byte(`{"type":"  authorized_user  "}`), want: true},
+		// Returns false for service account key JSON.
+		{name: "service_account", raw: []byte(`{"type":"service_account"}`), want: false},
+		// Returns false for Workload Identity Federation external_account JSON.
+		{name: "external_account", raw: []byte(`{"type":"external_account"}`), want: false},
+		// Returns false for impersonated service account JSON.
+		{name: "impersonated_service_account", raw: []byte(`{"type":"impersonated_service_account"}`), want: false},
+		// Returns false when ADC came from GCE/Cloud Build metadata (nil JSON bytes).
+		{name: "nil metadata bytes", raw: nil, want: false},
+		// Returns false for empty bytes.
+		{name: "empty bytes", raw: []byte{}, want: false},
+		// Returns false for malformed JSON payloads.
+		{name: "invalid JSON", raw: []byte(`{not-json`), want: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isUserCredentialJSON(tc.raw); got != tc.want {
+				t.Errorf("isUserCredentialJSON(%q) = %v, want %v", string(tc.raw), got, tc.want)
+			}
+		})
+	}
+}
+
+// TestResolveAPIKeyReturnsEmptyWhenUnconfigured verifies that API key resolution returns empty string when neither env vars nor codequality.mk define a key.
 func TestResolveAPIKeyReturnsEmptyWhenUnconfigured(t *testing.T) {
 	emptyMk := filepath.Join(t.TempDir(), "empty.mk")
 	if err := os.WriteFile(emptyMk, []byte("# no keys configured\nOTHER_VAR=value\n"), 0o600); err != nil {
 		t.Fatalf("WriteFile error: %v", err)
 	}
 
-	got := resolveAPIKey(DeciderOptions{ConfigMkPath: emptyMk})
+	mkVals := loadNonCIConfigMk(DeciderOptions{ConfigMkPath: emptyMk})
+	got := resolveConfigValue("", nil, mkVals, "CODEQUALITY_DECISIONS_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY")
 
 	if got != "" {
-		t.Errorf("resolveAPIKey() = %q, want empty string", got)
+		t.Errorf("resolveConfigValue() = %q, want empty string", got)
 	}
 }
 
@@ -350,12 +618,7 @@ func TestResolveDecisionsProject(t *testing.T) {
 			name: "explicit ProjectID takes precedence",
 			opts: DeciderOptions{
 				ProjectID: "  explicit-proj  ",
-				Getenv: func(key string) string {
-					if key == "CODEQUALITY_DECISIONS_PROJECT" {
-						return "env-proj"
-					}
-					return ""
-				},
+				Getenv:    mapTestGetenv(map[string]string{"CODEQUALITY_DECISIONS_PROJECT": "env-proj"}),
 			},
 			want: "explicit-proj",
 		},
@@ -369,12 +632,7 @@ func TestResolveDecisionsProject(t *testing.T) {
 		{
 			name: "env CODEQUALITY_DECISIONS_PROJECT fallback",
 			opts: DeciderOptions{
-				Getenv: func(key string) string {
-					if key == "CODEQUALITY_DECISIONS_PROJECT" {
-						return "  env-proj  "
-					}
-					return ""
-				},
+				Getenv: mapTestGetenv(map[string]string{"CODEQUALITY_DECISIONS_PROJECT": "  env-proj  "}),
 			},
 			want: "env-proj",
 		},
@@ -382,10 +640,60 @@ func TestResolveDecisionsProject(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := resolveDecisionsProject(tc.opts)
+			got := resolveConfigValue(tc.opts.ProjectID, tc.opts.Getenv, nil, "CODEQUALITY_DECISIONS_PROJECT")
 
 			if got != tc.want {
-				t.Errorf("resolveDecisionsProject() = %q, want %q", got, tc.want)
+				t.Errorf("resolveConfigValue(project) = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveModel(t *testing.T) {
+	tmpMk := filepath.Join(t.TempDir(), "codequality.mk")
+	if err := os.WriteFile(tmpMk, []byte("CODEQUALITY_DECISIONS_MODEL=mk-model\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile error: %v", err)
+	}
+
+	testCases := []struct {
+		name     string
+		explicit string
+		getenv   func(string) string
+		want     string
+	}{
+		// Prefers an explicit trimmed model override over environment variables and local config.
+		{
+			name:     "explicit override takes precedence",
+			explicit: "  explicit-model  ",
+			getenv:   mapTestGetenv(map[string]string{"CODEQUALITY_DECISIONS_MODEL": "env-model"}),
+			want:     "explicit-model",
+		},
+		// Uses CODEQUALITY_DECISIONS_MODEL from the environment before falling back to local config.
+		{
+			name:   "environment override takes precedence over local config",
+			getenv: mapTestGetenv(map[string]string{"CODEQUALITY_DECISIONS_MODEL": "  env-model  "}),
+			want:   "env-model",
+		},
+		// Reads CODEQUALITY_DECISIONS_MODEL from local codequality.mk outside CI when unset in env.
+		{
+			name:   "local config fallback outside CI",
+			getenv: func(string) string { return "" },
+			want:   "mk-model",
+		},
+		// Ignores local codequality.mk in CI and defaults to DefaultDecisionsModel when env is unset.
+		{
+			name:   "CI ignores local config and uses default model",
+			getenv: mapTestGetenv(map[string]string{"GITHUB_ACTIONS": "true"}),
+			want:   DefaultDecisionsModel,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ResolveModel(tc.explicit, tc.getenv, tmpMk)
+
+			if got != tc.want {
+				t.Errorf("ResolveModel() = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -397,21 +705,35 @@ func TestResolveConfigMkPath(t *testing.T) {
 		name     string
 		override string
 		homeDir  string
+		getenv   func(string) string
 		want     string
 	}{
-		// Returns the explicit override path unchanged when provided.
+		// Returns the explicit trimmed override path unchanged when provided.
 		{
 			name:     "explicit override path",
-			override: "/tmp/custom-codequality.mk",
+			override: "  /tmp/custom-codequality.mk  ",
 			homeDir:  fakeHome,
 			want:     "/tmp/custom-codequality.mk",
 		},
-		// Resolves ~/.config/khi/codequality.mk under HOME when override is empty.
+		// Falls back to os.Getenv("HOME") when getenv callback is nil.
 		{
-			name:     "default path under HOME",
-			override: "",
-			homeDir:  fakeHome,
-			want:     filepath.Join(fakeHome, ".config", "khi", "codequality.mk"),
+			name:    "default path under HOME with nil getenv",
+			homeDir: fakeHome,
+			want:    filepath.Join(fakeHome, ".config", "khi", "codequality.mk"),
+		},
+		// Resolves HOME from the injected getenv callback without reading process environment.
+		{
+			name:    "default path under HOME from injected getenv",
+			homeDir: fakeHome,
+			getenv:  mapTestGetenv(map[string]string{"HOME": "/injected/home"}),
+			want:    filepath.Join("/injected/home", ".config", "khi", "codequality.mk"),
+		},
+		// Returns empty string when injected getenv reports blank HOME.
+		{
+			name:    "blank HOME returns empty path",
+			homeDir: fakeHome,
+			getenv:  func(string) string { return "" },
+			want:    "",
 		},
 	}
 
@@ -419,7 +741,7 @@ func TestResolveConfigMkPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", tc.homeDir)
 
-			got := resolveConfigMkPath(tc.override)
+			got := resolveConfigMkPath(tc.override, tc.getenv)
 
 			if got != tc.want {
 				t.Errorf("resolveConfigMkPath(%q) = %q, want %q", tc.override, got, tc.want)
@@ -474,6 +796,29 @@ GOOGLE_API_KEY = plain-key
 	}
 }
 
+func snapshotDecider(dec Decider, skipReason string) deciderConfigSnapshot {
+	snap := deciderConfigSnapshot{
+		HasDecider: dec != nil,
+		SkipReason: skipReason,
+	}
+	switch typed := dec.(type) {
+	case *HTTPClient:
+		snap.HTTPURL = typed.endpoint
+		snap.HTTPAPIKey = typed.apiKey
+		snap.HTTPQuotaProject = typed.quotaProject
+		snap.HasTokenProvider = typed.tokenProvider != nil
+	case *CommandClient:
+		snap.CommandText = typed.command
+	}
+	return snap
+}
+
+func mapTestGetenv(env map[string]string) func(string) string {
+	return func(key string) string {
+		return env[key]
+	}
+}
+
 func newStubDecisionServer(t *testing.T, stubResp DecisionResponse) (*httptest.Server, *capturedHTTPRequest) {
 	t.Helper()
 	captured := &capturedHTTPRequest{}
@@ -487,11 +832,26 @@ func newStubDecisionServer(t *testing.T, stubResp DecisionResponse) (*httptest.S
 			return
 		}
 		captured.Model = req.Model
-		if req.Input == "trigger-500" {
+		respBody := stubResp
+		switch req.Input {
+		case "trigger-500":
 			http.Error(w, "upstream failure", http.StatusInternalServerError)
 			return
+		case "trigger-invalid-json":
+			_, _ = w.Write([]byte("{not-json"))
+			return
+		case "trigger-blocked-msg":
+			respBody = DecisionResponse{
+				PromptFeedback: &PromptFeedback{BlockReason: "safety", BlockReasonMessage: "policy triggered"},
+			}
+		case "trigger-blocked-nomsg":
+			respBody = DecisionResponse{
+				PromptFeedback: &PromptFeedback{BlockReason: "prohibited_content"},
+			}
 		}
-		_ = json.NewEncoder(w).Encode(stubResp)
+		if err := json.NewEncoder(w).Encode(respBody); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 	}))
 	return srv, captured
 }

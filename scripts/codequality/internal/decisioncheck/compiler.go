@@ -33,9 +33,9 @@ import (
 // MaxQuestionsPerRequest is the maximum number of structured questions per Gemini Decisions API request.
 const MaxQuestionsPerRequest = 1000
 
-// DecisionRequest is the wire request body sent to POST /v1beta/decisions.
+// DecisionRequest is the wire request body sent to the Gemini Decisions API.
 type DecisionRequest struct {
-	// Model identifies the Gemini Decision model (for example "gemini-decision-1").
+	// Model identifies the Gemini Decision model (for example "gemini-decision-2").
 	Model string `json:"model"`
 	// Input holds the shared text context evaluated across all Questions.
 	Input string `json:"input"`
@@ -53,15 +53,25 @@ type WireQuestion struct {
 	Criteria any `json:"criteria,omitempty"`
 }
 
-// DecisionResponse is the wire response body returned by POST /v1beta/decisions.
+// PromptFeedback holds safety or policy block metadata returned when a Decisions request is blocked.
+type PromptFeedback struct {
+	// BlockReason identifies why the Decisions API blocked the request (for example "safety").
+	BlockReason string `json:"block_reason,omitempty"`
+	// BlockReasonMessage provides optional human-readable detail for BlockReason.
+	BlockReasonMessage string `json:"block_reason_message,omitempty"`
+}
+
+// DecisionResponse is the wire response body returned by the Gemini Decisions API.
 type DecisionResponse struct {
 	// Answers maps requested question keys to calibrated model WireAnswers.
 	Answers map[string]WireAnswer `json:"answers"`
+	// PromptFeedback reports safety or policy blocking details when the request was blocked.
+	PromptFeedback *PromptFeedback `json:"prompt_feedback,omitempty"`
 }
 
 // WireAnswer holds the calibrated outcome probabilities and score for a single question.
 type WireAnswer struct {
-	// Noul holds calibrated P(true) in [0.01, 0.99] for noul questions.
+	// Noul holds calibrated P(true) in [0, 1] for noul questions.
 	Noul *float64 `json:"noul,omitempty"`
 	// Choice holds the top-selected option key for choice questions.
 	Choice string `json:"choice,omitempty"`

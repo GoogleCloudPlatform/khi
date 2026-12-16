@@ -30,10 +30,14 @@ import (
 type fakeDecider struct {
 	calls int
 	resp  DecisionResponse
+	err   error
 }
 
 func (f *fakeDecider) Decide(_ context.Context, _ DecisionRequest) (DecisionResponse, error) {
 	f.calls++
+	if f.err != nil {
+		return DecisionResponse{}, f.err
+	}
 	return f.resp, nil
 }
 
@@ -357,6 +361,35 @@ func TestEvaluateErrorPropagation(t *testing.T) {
 				t.Errorf("ResolveDecider calls = %d, want %d", resolverCalls, tc.wantResolverCalls)
 			}
 		})
+	}
+}
+
+// TestEvaluateDoesNotCacheDeciderError verifies that a Decider error such as a prompt_feedback block is propagated and not stored in the cache.
+func TestEvaluateDoesNotCacheDeciderError(t *testing.T) {
+	ctx := context.Background()
+	repo, spec := setupAlphaRuleFixture(t)
+	cache := openTestMemoryCache(t, ctx)
+	dec := &fakeDecider{err: errors.New("decisions API blocked request (reason=safety)")}
+	opts := Options{
+		Rules: []RuleSpec{spec},
+		TargetOpts: ResolveOptions{
+			RepoRoot:     repo,
+			ChangedFiles: []string{"pkg/alpha/alpha.go"},
+		},
+		Cache: cache,
+		ResolveDecider: func(context.Context) (Decider, string, error) {
+			return dec, "", nil
+		},
+	}
+
+	_, firstErr := Evaluate(ctx, opts)
+	_, secondErr := Evaluate(ctx, opts)
+
+	if firstErr == nil || !strings.Contains(firstErr.Error(), "reason=safety") {
+		t.Fatalf("first Evaluate() error = %v, want substring %q", firstErr, "reason=safety")
+	}
+	if secondErr == nil || dec.calls != 2 {
+		t.Errorf("second Evaluate() = (err=%v, decCalls=%d), want retry on uncached error with 2 calls", secondErr, dec.calls)
 	}
 }
 

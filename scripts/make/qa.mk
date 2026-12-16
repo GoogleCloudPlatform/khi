@@ -32,6 +32,9 @@ CODEQUALITY_TIMEOUT ?=
 CODEQUALITY_SIMILARITY ?=
 CODEQUALITY_SIMILARITY_PROJECT ?=
 CODEQUALITY_DECISIONS ?=
+CODEQUALITY_DECISIONS_MODEL ?=
+CODEQUALITY_DECISIONS_ENDPOINT ?=
+CODEQUALITY_DECISIONS_COMMAND ?=
 CODEQUALITY_DECISIONS_PROJECT ?=
 
 QA_COMMON_FLAGS = \
@@ -50,6 +53,9 @@ QA_COMMON_FLAGS = \
 	$(if $(filter true 1,$(CODEQUALITY_SIMILARITY)),--similarity=true,$(if $(filter false 0,$(CODEQUALITY_SIMILARITY)),--similarity=false,)) \
 	$(if $(CODEQUALITY_SIMILARITY_PROJECT),--similarity-project="$(CODEQUALITY_SIMILARITY_PROJECT)",) \
 	$(if $(filter true 1,$(CODEQUALITY_DECISIONS)),--decisions=true,$(if $(filter false 0,$(CODEQUALITY_DECISIONS)),--decisions=false,)) \
+	$(if $(CODEQUALITY_DECISIONS_MODEL),--decisions-model="$(CODEQUALITY_DECISIONS_MODEL)",) \
+	$(if $(CODEQUALITY_DECISIONS_ENDPOINT),--decisions-endpoint="$(CODEQUALITY_DECISIONS_ENDPOINT)",) \
+	$(if $(CODEQUALITY_DECISIONS_COMMAND),--decisions-command="$(CODEQUALITY_DECISIONS_COMMAND)",) \
 	$(if $(CODEQUALITY_DECISIONS_PROJECT),--decisions-project="$(CODEQUALITY_DECISIONS_PROJECT)",)
 
 .PHONY: qa-fast qa-fast-must qa-fast-advisory qa-slow qa-slow-must qa-slow-advisory qa-all qa-all-must qa-all-advisory

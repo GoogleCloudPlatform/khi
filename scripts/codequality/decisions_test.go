@@ -31,10 +31,14 @@ import (
 )
 
 type stubDecider struct {
-	resp decisioncheck.DecisionResponse
+	resp    decisioncheck.DecisionResponse
+	lastReq *decisioncheck.DecisionRequest
 }
 
-func (s stubDecider) Decide(context.Context, decisioncheck.DecisionRequest) (decisioncheck.DecisionResponse, error) {
+func (s stubDecider) Decide(_ context.Context, req decisioncheck.DecisionRequest) (decisioncheck.DecisionResponse, error) {
+	if s.lastReq != nil {
+		*s.lastReq = req
+	}
 	return s.resp, nil
 }
 
@@ -127,7 +131,7 @@ func TestDecisionsOnlyCLIMode(t *testing.T) {
 	}
 }
 
-// TestDecisionsEnvVarConfiguration verifies that environment variables enable decisions, forward the GCP project ID, and promote advisory findings to blocking failures.
+// TestDecisionsEnvVarConfiguration verifies that environment variables enable decisions, forward endpoint/command/model/project settings, and promote advisory findings to blocking failures.
 func TestDecisionsEnvVarConfiguration(t *testing.T) {
 	repoDir := initDecisionsTestGitRepo(t)
 	rulesDir := filepath.Join(t.TempDir(), "rules")
@@ -137,6 +141,7 @@ func TestDecisionsEnvVarConfiguration(t *testing.T) {
 	pFail := 0.08
 	pPass := 0.95
 	var gotOpts decisioncheck.DeciderOptions
+	var gotReq decisioncheck.DecisionRequest
 	factory := func(_ context.Context, opts decisioncheck.DeciderOptions) (decisioncheck.Decider, string, error) {
 		gotOpts = opts
 		return stubDecider{
@@ -146,10 +151,14 @@ func TestDecisionsEnvVarConfiguration(t *testing.T) {
 					"unit_1": {Noul: &pPass, Confidence: 0.95},
 				},
 			},
+			lastReq: &gotReq,
 		}, "", nil
 	}
 	getenv := mapGetenv(map[string]string{
 		"CODEQUALITY_DECISIONS":                    "true",
+		"CODEQUALITY_DECISIONS_MODEL":              " custom-decision-model ",
+		"CODEQUALITY_DECISIONS_ENDPOINT":           " http://127.0.0.1:8080/v1beta/decisions ",
+		"CODEQUALITY_DECISIONS_COMMAND":            " /usr/local/bin/decisions-adapter ",
 		"CODEQUALITY_DECISIONS_PROJECT":            " env-dec-proj ",
 		"CODEQUALITY_DECISIONS_FAIL_ON_VIOLATIONS": "true",
 		"CODEQUALITY_DECISIONS_CACHE_DIR":          cacheDir,
@@ -180,11 +189,68 @@ func TestDecisionsEnvVarConfiguration(t *testing.T) {
 	if exitCode != 1 {
 		t.Errorf("runCLI() code = %d, want 1\nstdout:\n%s", exitCode, stdoutBuf.String())
 	}
-	if gotOpts.ProjectID != "env-dec-proj" {
-		t.Errorf("DeciderOptions.ProjectID = %q, want %q", gotOpts.ProjectID, "env-dec-proj")
+	type deciderWiring struct {
+		ProjectID string
+		Endpoint  string
+		Command   string
+		Model     string
+	}
+	wantWiring := deciderWiring{
+		ProjectID: "env-dec-proj",
+		Endpoint:  "http://127.0.0.1:8080/v1beta/decisions",
+		Command:   "/usr/local/bin/decisions-adapter",
+		Model:     "custom-decision-model",
+	}
+	gotWiring := deciderWiring{
+		ProjectID: gotOpts.ProjectID,
+		Endpoint:  gotOpts.Endpoint,
+		Command:   gotOpts.Command,
+		Model:     gotReq.Model,
+	}
+	if diff := cmp.Diff(wantWiring, gotWiring); diff != "" {
+		t.Errorf("decider wiring mismatch (-want +got):\n%s", diff)
 	}
 	if !strings.Contains(stdoutBuf.String(), "FAIL (1 blocking, 0 advisory)") {
 		t.Errorf("stdout missing blocking failure verdict:\n%s", stdoutBuf.String())
+	}
+}
+
+// TestDecisionsFlagOverrides verifies that explicit --decisions-model, --decisions-endpoint, and --decisions-command CLI flags override environment variable defaults.
+func TestDecisionsFlagOverrides(t *testing.T) {
+	var errBuf bytes.Buffer
+	getenv := mapGetenv(map[string]string{
+		"CODEQUALITY_DECISIONS_MODEL":    "env-model",
+		"CODEQUALITY_DECISIONS_ENDPOINT": "http://env.example/decisions",
+		"CODEQUALITY_DECISIONS_COMMAND":  "env-cmd",
+	})
+
+	got, err := parseFlags([]string{
+		"check",
+		"--decisions-model=flag-model",
+		"--decisions-endpoint=http://127.0.0.1:9999/v1beta/decisions",
+		"--decisions-command=/opt/bin/flag-cmd",
+	}, &errBuf, getenv)
+
+	if err != nil {
+		t.Fatalf("parseFlags() unexpected error: %v", err)
+	}
+	type decisionFlagOverrides struct {
+		Model    string
+		Endpoint string
+		Command  string
+	}
+	wantOverrides := decisionFlagOverrides{
+		Model:    "flag-model",
+		Endpoint: "http://127.0.0.1:9999/v1beta/decisions",
+		Command:  "/opt/bin/flag-cmd",
+	}
+	gotOverrides := decisionFlagOverrides{
+		Model:    got.decisionsModel,
+		Endpoint: got.decisionsEndpoint,
+		Command:  got.decisionsCommand,
+	}
+	if diff := cmp.Diff(wantOverrides, gotOverrides); diff != "" {
+		t.Errorf("decision CLI flag overrides mismatch (-want +got):\n%s", diff)
 	}
 }
 
