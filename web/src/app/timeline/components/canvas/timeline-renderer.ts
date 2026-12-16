@@ -33,12 +33,17 @@ import {
   TimelineEventsSharedResources,
 } from './timeline-events-renderer';
 import { TimelineChartViewModel } from '../timeline-chart.viewmodel';
+import { TimelineRulerViewModel } from '../timeline-ruler.viewmodel';
+import { TimelineHighlight } from '../interaction-model';
 import {
   TimelineChartStyle,
+  TimelineRulerStyle,
   BASE_ROW_HEIGHT,
 } from 'src/app/timeline/components/style-model';
 import { SharedTmpBuffer } from './glutil';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
+import { TimelineBackgroundRenderer } from './timeline-background-renderer';
+import { buildTimelineBackgroundRects } from './timeline-background-layout';
 
 /**
  * Interface for renderers that can be disposed.
@@ -69,7 +74,7 @@ export interface TimelineRendererRenderArgs {
 
 /**
  * The main renderer for the timeline chart.
- * It manages the WebGL rendering of timeline revisions and events, handling hit testing and resource management.
+ * It manages the WebGL rendering of the timeline background, revisions, and events, handling hit testing and resource management.
  */
 export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> {
   /**
@@ -83,6 +88,9 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
 
   chartViewModel: TimelineChartViewModel | null = null;
   chartStyle: TimelineChartStyle | null = null;
+  private rulerViewModel: TimelineRulerViewModel | null = null;
+  private rulerStyle: TimelineRulerStyle | null = null;
+  private timelineHighlights: TimelineHighlight = {};
 
   private tmpBuffer = new SharedTmpBuffer();
 
@@ -109,6 +117,12 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
    */
   private hittestSharedResource: TimelineHitTestSharedResource =
     new TimelineHitTestSharedResource();
+
+  /**
+   * Renderer for the background drawn beneath revisions and events.
+   */
+  private backgroundRenderer: TimelineBackgroundRenderer =
+    new TimelineBackgroundRenderer(this.timelineSharedResource);
 
   /**
    * LRU chache for revision renderers allowing efficient reuse of VAOs/VBOs for timelines.
@@ -169,6 +183,7 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
     await this.timelineSharedResource.setup(gl, this.tmpBuffer);
     await this.revisionSharedResource.setup(gl);
     await this.eventSharedResource.setup(gl);
+    await this.backgroundRenderer.setup(gl);
     this.hittestSharedResource.setup(gl);
     this.revisionRenderers = new LRUCache(
       this.MAX_RENDERER_ROW_COUNT,
@@ -181,14 +196,21 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
   }
 
   /**
-   * Renders the timeline chart including revisions and events.
+   * Renders the timeline chart including the background, revisions, and events.
    * Also processes pending hit test requests.
    *
    * @param gl The WebGL2 rendering context.
    * @param args Rendering arguments including time range and zoom level.
    */
   render(gl: WebGL2RenderingContext, args: TimelineRendererRenderArgs): void {
-    if (!this.chartViewModel || !this.chartStyle) return;
+    if (
+      !this.chartViewModel ||
+      !this.chartStyle ||
+      !this.rulerViewModel ||
+      !this.rulerStyle
+    ) {
+      return;
+    }
     this.timelineSharedResource.updateIconAtlas(
       gl,
       this.chartViewModel.styleStore,
@@ -245,6 +267,22 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
       visibleViewportLeftPx,
       visibleViewportRightPx,
     });
+    this.backgroundRenderer.render(
+      gl,
+      buildTimelineBackgroundRects({
+        width: this.width,
+        height: this.height,
+        leftEdgeTime: args.leftEdgeTime,
+        pixelsPerNs: args.pixelsPerNs,
+        chartViewModel: this.chartViewModel,
+        chartStyle: this.chartStyle,
+        rulerViewModel: this.rulerViewModel,
+        rulerStyle: this.rulerStyle,
+        timelineHighlights: this.timelineHighlights,
+      }),
+      this.tmpBuffer,
+      { width: this.width, height: this.height, dpr: this.dpr },
+    );
     this.revisionSharedResource.beforeRender(
       gl,
       this.tmpBuffer,
@@ -280,10 +318,13 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
   }
 
   /**
-   * Updates the chart view model and style, triggering a re-render/highlight update.
+   * Updates the view models, styles, and highlight state, triggering a re-render/highlight update.
    *
    * @param chartViewModel The new view model to render.
    * @param chartStyle The visual style configuration.
+   * @param rulerViewModel The ruler view model providing the grid line ticks.
+   * @param rulerStyle The ruler style providing grid line colors and thicknesses.
+   * @param timelineHighlights The highlight states of timeline rows.
    * @param selectedLogIndex The index of the selected log, or 0xFFFFFFFF if none.
    * @param highlightedLogIndices The bitset of highlighted log indices.
    * @param filteredLogIds The bitset of filtered log IDs.
@@ -292,6 +333,9 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
   update(
     chartViewModel: TimelineChartViewModel,
     chartStyle: TimelineChartStyle,
+    rulerViewModel: TimelineRulerViewModel,
+    rulerStyle: TimelineRulerStyle,
+    timelineHighlights: TimelineHighlight,
     selectedLogIndex: number,
     highlightedLogIndices: IdBitset,
     filteredLogIds: IdBitset,
@@ -299,6 +343,9 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
   ) {
     this.chartViewModel = chartViewModel;
     this.chartStyle = chartStyle;
+    this.rulerViewModel = rulerViewModel;
+    this.rulerStyle = rulerStyle;
+    this.timelineHighlights = timelineHighlights;
     this.revisionSharedResource.updateChartStyle(chartStyle);
     this.eventSharedResource.updateChartStyle(chartStyle);
     this.selectedLogIndex = selectedLogIndex;

@@ -47,6 +47,10 @@ import {
 } from 'src/app/timeline/components/timeline-ruler.viewmodel';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
 import { TimelineChartViewModel } from 'src/app/timeline/components/timeline-chart.viewmodel';
+import {
+  TimelineHighlight,
+  TimelineHighlightType,
+} from 'src/app/timeline/components/interaction-model';
 
 interface TimelineChartStoryViewModelNotReady {
   readonly ready: false;
@@ -61,7 +65,25 @@ interface TimelineChartStoryViewModelReady {
   readonly pixelsPerNs: number;
   readonly rulerStyle: TimelineRulerStyle;
   readonly chartStyle: TimelineChartStyle;
+  readonly timelineHighlights: TimelineHighlight;
 }
+
+/**
+ * Highlight states applied by the WithTimelineHighlights story, keyed by the row index in the mock timeline list.
+ * The Namespace row at index 6 is selected; its nested Resource rows are children of the selection, and the
+ * SubResource row between them is hovered to exercise subtree continuity. The worker row at index 2 is hovered
+ * outside of any selection to show a standalone hover frame.
+ */
+const STORY_HIGHLIGHT_TYPE_BY_ROW_INDEX: ReadonlyMap<
+  number,
+  TimelineHighlightType
+> = new Map([
+  [2, TimelineHighlightType.Hovered],
+  [6, TimelineHighlightType.Selected],
+  [7, TimelineHighlightType.ChildrenOfSelected],
+  [8, TimelineHighlightType.Hovered],
+  [9, TimelineHighlightType.ChildrenOfSelected],
+]);
 
 type TimelineChartStoryViewModel =
   TimelineChartStoryViewModelNotReady | TimelineChartStoryViewModelReady;
@@ -81,7 +103,9 @@ class RenderingLoopStarter implements OnInit {
   }
 }
 
+// Storybook binds story args to inputs only when the component has a selector.
 @Component({
+  selector: 'khi-timeline-chart-stories',
   template: `
     @let vm = viewModel();
     @if (vm.ready) {
@@ -94,6 +118,7 @@ class RenderingLoopStarter implements OnInit {
           [pixelsPerNs]="vm.pixelsPerNs"
           [rulerStyle]="vm.rulerStyle"
           [chartStyle]="vm.chartStyle"
+          [timelineHighlights]="vm.timelineHighlights"
           [forceNotReadyToRender]="forceNotReadyToRender()"
         ></khi-timeline-chart>
       </div>
@@ -103,6 +128,8 @@ class RenderingLoopStarter implements OnInit {
 })
 class TimelineChartStoriesComponent {
   readonly forceNotReadyToRender = input(false);
+
+  readonly showTimelineHighlights = input(false);
 
   readonly khiInspectionData = resource({
     loader: async () => {
@@ -164,6 +191,13 @@ class TimelineChartStoriesComponent {
 
     const filteredLogIds = IdBitset.fromAll(logsList.map((log) => log.id));
 
+    const timelineHighlights: TimelineHighlight = {};
+    if (this.showTimelineHighlights()) {
+      for (const [rowIndex, type] of STORY_HIGHLIGHT_TYPE_BY_ROW_INDEX) {
+        timelineHighlights[timelines[rowIndex].id] = type;
+      }
+    }
+
     return {
       ready: true,
       chartViewModel,
@@ -173,6 +207,7 @@ class TimelineChartStoriesComponent {
       pixelsPerNs: window.innerWidth / (Number(durationNs) + 10_000_000_000),
       rulerStyle: generateDefaultRulerStyle(mockData.styleStore),
       chartStyle: generateDefaultChartStyle(),
+      timelineHighlights,
     };
   });
 }
@@ -199,6 +234,9 @@ const meta: Meta<TimelineChartStoriesComponent> = {
     forceNotReadyToRender: {
       control: 'boolean',
     },
+    showTimelineHighlights: {
+      control: 'boolean',
+    },
   },
 };
 
@@ -207,6 +245,18 @@ type Story = StoryObj<TimelineChartStoriesComponent>;
 
 export const Default: Story = {
   args: {},
+  parameters: {
+    vrt: {
+      readySelector: 'khi-timeline-chart canvas.gl-canvas',
+      waitForHiddenSelector: 'khi-timeline-chart .overlay',
+    },
+  },
+};
+
+export const WithTimelineHighlights: Story = {
+  args: {
+    showTimelineHighlights: true,
+  },
   parameters: {
     vrt: {
       readySelector: 'khi-timeline-chart canvas.gl-canvas',
