@@ -355,6 +355,7 @@ func buildLBGraphFromCAIAssets(
 	}
 
 	g.resolveURLMaps()
+	g.excludeOtherClusterTargetProxies()
 	g.resolveTargetProxyDescriptions()
 	g.resolveExclusions()
 	g.resolveNEGs()
@@ -458,7 +459,7 @@ func (g *caiTopologyGraph) resolveURLMaps() {
 	}
 }
 
-func (g *caiTopologyGraph) resolveTargetProxyDescriptions() {
+func (g *caiTopologyGraph) excludeOtherClusterTargetProxies() {
 	for _, tp := range g.targetProxies {
 		if matchCAICluster(tp.desc, g.cluster) != clusterMatchOther {
 			continue
@@ -471,6 +472,9 @@ func (g *caiTopologyGraph) resolveTargetProxyDescriptions() {
 			g.excludedBackendServices[tp.backendService] = true
 		}
 	}
+}
+
+func (g *caiTopologyGraph) resolveTargetProxyDescriptions() {
 	for _, tp := range g.targetProxies {
 		if g.excludedTargetProxies[tp.name] || g.excludedURLMaps[tp.urlMap] {
 			g.excludedTargetProxies[tp.name] = true

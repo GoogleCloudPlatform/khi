@@ -555,6 +555,9 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 							map[string]any{
 								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/global/targetHttpProxies/tp-other-cluster",
 							},
+							map[string]any{
+								"reference": "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/targetHttpProxies/tp-linked-to-excluded-um",
+							},
 						},
 					}, false),
 					newTestTemporalAsset(t, caiAssetTypeBackendService, "//compute.googleapis.com/projects/test-project/regions/us-central1/backendServices/bs-via-usedby", map[string]any{
