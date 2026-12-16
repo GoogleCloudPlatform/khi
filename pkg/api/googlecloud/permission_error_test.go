@@ -53,6 +53,7 @@ func mustRESTAPIError(t *testing.T, code int, msg, body string) error {
 	return ae
 }
 
+// TestWrapPermissionDenied verifies permission extraction, role recommendations, passthrough cases, and idempotency.
 func TestWrapPermissionDenied(t *testing.T) {
 	t.Parallel()
 
@@ -84,6 +85,8 @@ func TestWrapPermissionDenied(t *testing.T) {
 		},
 	)
 
+	const quotaProjectDeniedMessage = "Caller does not have required permission to use project my-quota-project. Grant the caller the roles/serviceusage.serviceUsageConsumer role, or a custom role with the serviceusage.services.use permission, by visiting https://console.developers.google.com/iam-admin/iam/project?project=my-quota-project then retry."
+
 	quotaProjectDenied := mustStatusWithDetails(
 		t,
 		codes.PermissionDenied,
@@ -94,6 +97,37 @@ func TestWrapPermissionDenied(t *testing.T) {
 			Metadata: map[string]string{
 				"permission": "serviceusage.services.use",
 				"consumer":   "projects/my-quota-project",
+			},
+		},
+	)
+
+	quotaProjectDeniedWithoutPermission := mustStatusWithDetails(
+		t,
+		codes.PermissionDenied,
+		quotaProjectDeniedMessage,
+		&errdetails.ErrorInfo{
+			Reason: "USER_PROJECT_DENIED",
+			Domain: "googleapis.com",
+			Metadata: map[string]string{
+				"consumer":      "projects/my-quota-project",
+				"service":       "logging.googleapis.com",
+				"consoleUrl":    "https://console.developers.google.com/iam-admin/iam/project?project=my-quota-project",
+				"containerInfo": "my-quota-project",
+			},
+		},
+	)
+
+	quotaProjectInvalid := mustStatusWithDetails(
+		t,
+		codes.PermissionDenied,
+		"User project my-invalid-project is invalid or cannot be used.",
+		&errdetails.ErrorInfo{
+			Reason: "USER_PROJECT_DENIED",
+			Domain: "googleapis.com",
+			Metadata: map[string]string{
+				"consumer":      "projects/my-invalid-project",
+				"service":       "logging.googleapis.com",
+				"containerInfo": "my-invalid-project",
 			},
 		},
 	)
@@ -147,6 +181,13 @@ func TestWrapPermissionDenied(t *testing.T) {
 		http.StatusForbidden,
 		"Caller does not have required permission to use project my-quota-project.",
 		`{"error":{"code":403,"message":"Caller does not have required permission to use project my-quota-project.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"USER_PROJECT_DENIED","domain":"googleapis.com","metadata":{"consumer":"projects/my-quota-project","permission":"serviceusage.services.use"}}]}}`,
+	)
+
+	restQuotaDeniedWithoutPermissionAPIError := mustRESTAPIError(
+		t,
+		http.StatusForbidden,
+		quotaProjectDeniedMessage,
+		`{"error":{"code":403,"message":"Caller does not have required permission to use project my-quota-project. Grant the caller the roles/serviceusage.serviceUsageConsumer role, or a custom role with the serviceusage.services.use permission, by visiting https://console.developers.google.com/iam-admin/iam/project?project=my-quota-project then retry.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"USER_PROJECT_DENIED","domain":"googleapis.com","metadata":{"consoleUrl":"https://console.developers.google.com/iam-admin/iam/project?project=my-quota-project","consumer":"projects/my-quota-project","containerInfo":"my-quota-project","service":"compute.googleapis.com"}}]}}`,
 	)
 
 	unknownPermWithDetails := mustStatusWithDetails(
@@ -319,6 +360,36 @@ func TestWrapPermissionDenied(t *testing.T) {
 				msg: "missing permission serviceusage.services.use on projects/my-quota-project; grant roles/serviceusage.serviceUsageConsumer to the active credentials: " + quotaProjectDenied.Error(),
 				err: quotaProjectDenied,
 			},
+		},
+		// Extracts unquoted serviceusage.services.use from gRPC USER_PROJECT_DENIED without metadata["permission"] instead of falling back to the LogView defaultPermission.
+		{
+			name:              "Quota project gRPC USER_PROJECT_DENIED without metadata permission uses unquoted message permission",
+			err:               quotaProjectDeniedWithoutPermission,
+			defaultResource:   "projects/my-target-project/locations/global/buckets/my-bucket/views/my-view",
+			defaultPermission: "logging.views.access",
+			want: &permissionDeniedError{
+				msg: "missing permission serviceusage.services.use on projects/my-quota-project; grant roles/serviceusage.serviceUsageConsumer to the active credentials: " + quotaProjectDeniedWithoutPermission.Error(),
+				err: quotaProjectDeniedWithoutPermission,
+			},
+		},
+		// Extracts unquoted serviceusage.services.use from REST APIError USER_PROJECT_DENIED without metadata["permission"].
+		{
+			name:              "GAPIC REST USER_PROJECT_DENIED without metadata permission uses unquoted message permission",
+			err:               restQuotaDeniedWithoutPermissionAPIError,
+			defaultResource:   "projects/my-target-project",
+			defaultPermission: "compute.regions.list",
+			want: &permissionDeniedError{
+				msg: "missing permission serviceusage.services.use on projects/my-quota-project; grant roles/serviceusage.serviceUsageConsumer to the active credentials: " + restQuotaDeniedWithoutPermissionAPIError.Error(),
+				err: restQuotaDeniedWithoutPermissionAPIError,
+			},
+		},
+		// Returns USER_PROJECT_DENIED unchanged when neither metadata["permission"] nor serviceusage.services.use is present in the message.
+		{
+			name:              "Quota project USER_PROJECT_DENIED without permission metadata or message is returned unchanged",
+			err:               quotaProjectInvalid,
+			defaultResource:   "projects/my-target-project/locations/global/buckets/my-bucket/views/my-view",
+			defaultPermission: "logging.views.access",
+			want:              quotaProjectInvalid,
 		},
 		{
 			name:              "Unknown permission in ErrorInfo omits specific role guess",

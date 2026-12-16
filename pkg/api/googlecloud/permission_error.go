@@ -26,6 +26,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// serviceUsageUsePermission is the IAM permission required on a quota project
+// when Google Cloud reports USER_PROJECT_DENIED without metadata["permission"].
+const serviceUsageUsePermission = "serviceusage.services.use"
+
 // deniedPermissionPattern extracts a quoted IAM permission name from Google Cloud gRPC and REST error messages
 // when structured google.rpc.ErrorInfo metadata is absent.
 var deniedPermissionPattern = regexp.MustCompile(`(?:[Pp]ermission|[Rr]equired) ['"]([a-z][a-z0-9]*\.[a-zA-Z0-9_.]+\.[a-zA-Z0-9_]+)['"]`)
@@ -36,7 +40,9 @@ type permissionDeniedError struct {
 }
 
 // WrapPermissionDenied annotates Google Cloud permission errors with missing permissions and recommended IAM roles.
-// It preserves the underlying error chain and returns non-permission or SERVICE_DISABLED errors unchanged.
+// It preserves the underlying error chain and returns non-permission and non-IAM errors
+// (such as SERVICE_DISABLED, BILLING_DISABLED, ACCESS_TOKEN_SCOPE_INSUFFICIENT, or USER_PROJECT_DENIED
+// without an identifiable missing permission) unchanged.
 func WrapPermissionDenied(err error, defaultResource, defaultPermission string) error {
 	if err == nil {
 		return nil
@@ -57,15 +63,21 @@ func WrapPermissionDenied(err error, defaultResource, defaultPermission string) 
 	if status.Code(err) != codes.PermissionDenied && ae.HTTPCode() != http.StatusForbidden {
 		return err
 	}
-	// Non-IAM 403/PermissionDenied reasons (disabled API, disabled billing, or insufficient OAuth scopes)
-	// are not resolved by granting IAM roles.
+	meta := ae.Metadata()
+	var permission string
 	switch ae.Reason() {
 	case "SERVICE_DISABLED", "BILLING_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT":
+		// Non-IAM 403/PermissionDenied reasons (disabled API, disabled billing, or insufficient OAuth scopes)
+		// are not resolved by granting IAM roles.
 		return err
+	case "USER_PROJECT_DENIED":
+		permission = extractUserProjectDeniedPermission(meta, err.Error())
+		if permission == "" {
+			return err
+		}
+	default:
+		permission = extractDeniedPermission(meta, err.Error(), defaultPermission)
 	}
-
-	meta := ae.Metadata()
-	permission := extractDeniedPermission(meta, err.Error(), defaultPermission)
 	resource := extractDeniedResource(meta, defaultResource)
 	roles := recommendedRolesForPermission(permission)
 
@@ -94,6 +106,19 @@ func extractDeniedPermission(meta map[string]string, message, fallback string) s
 		return m[1]
 	}
 	return fallback
+}
+
+// extractUserProjectDeniedPermission returns the missing permission from a USER_PROJECT_DENIED error.
+// It never falls back to the caller's target-resource permission because USER_PROJECT_DENIED also covers
+// non-IAM failures such as an invalid user project or an unauthenticated request.
+func extractUserProjectDeniedPermission(meta map[string]string, message string) string {
+	if p := meta["permission"]; p != "" {
+		return p
+	}
+	if strings.Contains(message, serviceUsageUsePermission) {
+		return serviceUsageUsePermission
+	}
+	return ""
 }
 
 func extractDeniedResource(meta map[string]string, fallback string) string {
