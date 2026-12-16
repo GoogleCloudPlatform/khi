@@ -119,6 +119,7 @@ func B() {}
 		checkTestSkipAdded,
 		checkTestSleepAdded,
 		checkTestStressReduced,
+		checkTestTRunShellWrapper,
 		checkTestTRunUnwrapped,
 	}
 	if diff := cmp.Diff(wantChecks, AllCheckNames()); diff != "" {

@@ -484,3 +484,207 @@ func assertCheckEvidence(t *testing.T, items []rule.QAItem, check string, want m
 	}
 	t.Errorf("missing expected advisory check %q in %+v", check, items)
 }
+
+// TestAnalyzeGoTestTRunShellWrapper verifies test_trun_shell_wrapper flags newly added or converted shell Test* functions while ignoring shared-setup, table-driven, helper, and legacy shell tests.
+func TestAnalyzeGoTestTRunShellWrapper(t *testing.T) {
+	testCases := []struct {
+		name         string
+		targetFiles  map[string]string
+		baseFiles    map[string]string
+		changedFiles []string
+		changedLines map[string]map[int]struct{}
+		want         []advisoryCheckSnapshot
+	}{
+		// Flags a newly added Test* function whose body contains only standalone t.Run calls without shared setup or a table loop.
+		{
+			name: "multiple standalone t.Run blocks without shared setup trigger",
+			targetFiles: map[string]string{
+				"pkg/svc/cache.go": "package svc\n",
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+func TestCache(t *testing.T) {
+	t.Run("first", func(t *testing.T) {
+		_ = 1
+	})
+	t.Run("second", func(t *testing.T) {
+		_ = 2
+	})
+}
+`,
+			},
+			baseFiles:    map[string]string{"pkg/svc/cache_test.go": "package svc\n"},
+			changedFiles: []string{"pkg/svc/cache_test.go"},
+			changedLines: map[string]map[int]struct{}{"pkg/svc/cache_test.go": {5: {}}},
+			want: []advisoryCheckSnapshot{
+				{Check: checkTestTRunShellWrapper, File: "pkg/svc/cache_test.go", Symbol: "TestCache"},
+			},
+		},
+		// Flags a shell Test* function that starts with t.Parallel() followed only by a standalone t.Run call.
+		{
+			name: "leading t.Parallel with single standalone t.Run triggers",
+			targetFiles: map[string]string{
+				"pkg/svc/cache.go": "package svc\n",
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+func TestCacheParallel(t *testing.T) {
+	t.Parallel()
+	t.Run("only", func(t *testing.T) {
+		_ = 1
+	})
+}
+`,
+			},
+			baseFiles:    map[string]string{"pkg/svc/cache_test.go": "package svc\n"},
+			changedFiles: []string{"pkg/svc/cache_test.go"},
+			changedLines: map[string]map[int]struct{}{"pkg/svc/cache_test.go": {5: {}}},
+			want: []advisoryCheckSnapshot{
+				{Check: checkTestTRunShellWrapper, File: "pkg/svc/cache_test.go", Symbol: "TestCacheParallel"},
+			},
+		},
+		// Flags an existing Test* function when removing its shared setup turns it into a shell wrapper.
+		{
+			name: "removing shared setup converts test into shell wrapper",
+			baseFiles: map[string]string{
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+func TestCache(t *testing.T) {
+	dir := t.TempDir()
+	t.Run("first", func(t *testing.T) {
+		if dir == "" {
+			t.Fatal("empty dir")
+		}
+	})
+}
+`,
+			},
+			targetFiles: map[string]string{
+				"pkg/svc/cache.go": "package svc\n",
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+func TestCache(t *testing.T) {
+	t.Run("first", func(t *testing.T) {
+		if t.TempDir() == "" {
+			t.Fatal("empty dir")
+		}
+	})
+}
+`,
+			},
+			changedFiles: []string{"pkg/svc/cache_test.go"},
+			changedLines: map[string]map[int]struct{}{"pkg/svc/cache_test.go": {7: {}}},
+			want: []advisoryCheckSnapshot{
+				{Check: checkTestTRunShellWrapper, File: "pkg/svc/cache_test.go", Symbol: "TestCache"},
+			},
+		},
+		// Does not flag a pre-existing legacy shell wrapper when an edit occurs inside one of its subtests.
+		{
+			name: "pre-existing legacy shell wrapper is credited",
+			baseFiles: map[string]string{
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+func TestLegacyShell(t *testing.T) {
+	t.Run("first", func(t *testing.T) {
+		_ = 1
+	})
+}
+`,
+			},
+			targetFiles: map[string]string{
+				"pkg/svc/cache.go": "package svc\n",
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+func TestLegacyShell(t *testing.T) {
+	t.Run("first", func(t *testing.T) {
+		_ = 2
+	})
+}
+`,
+			},
+			changedFiles: []string{"pkg/svc/cache_test.go"},
+			changedLines: map[string]map[int]struct{}{"pkg/svc/cache_test.go": {7: {}}},
+		},
+		// Allows shared-setup tests, table-driven tests, empty or t.Parallel-only tests, helper functions, and non-literal t.Run dispatchers.
+		{
+			name: "valid test shapes and helpers do not trigger",
+			targetFiles: map[string]string{
+				"pkg/svc/cache.go": "package svc\n",
+				"pkg/svc/cache_test.go": `package svc
+
+import "testing"
+
+type runner struct{}
+
+func (runner) Run(_ string, _ func()) {}
+
+func runShared(t *testing.T) {
+	t.Run("inside-helper", func(t *testing.T) {})
+}
+
+func TestWithSharedSetup(t *testing.T) {
+	dir := t.TempDir()
+	t.Run("a", func(t *testing.T) { _ = dir })
+	t.Run("b", func(t *testing.T) { _ = dir })
+}
+
+func TestTableDriven(t *testing.T) {
+	for _, name := range []string{"a", "b"} {
+		t.Run(name, func(t *testing.T) {})
+	}
+}
+
+func TestEmpty(t *testing.T) {}
+
+func TestParallelOnly(t *testing.T) {
+	t.Parallel()
+}
+
+func TestNonLiteralDispatch(t *testing.T) {
+	t.Run("shared", runShared)
+}
+
+func TestNonTestingRun(t *testing.T) {
+	(runner{}).Run("a", func() {})
+}
+`,
+			},
+			baseFiles:    map[string]string{"pkg/svc/cache_test.go": "package svc\n"},
+			changedFiles: []string{"pkg/svc/cache_test.go"},
+			changedLines: map[string]map[int]struct{}{"pkg/svc/cache_test.go": {13: {}, 19: {}, 25: {}, 27: {}, 31: {}, 35: {}}},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			repoRoot := t.TempDir()
+			writeRepoFiles(t, repoRoot, tc.targetFiles)
+			req := rule.AdvisoryRequest{
+				RepoRoot:     repoRoot,
+				ChangedFiles: tc.changedFiles,
+				ChangedLines: tc.changedLines,
+				ReadBaseFile: func(rel string) ([]byte, bool, error) {
+					s, ok := tc.baseFiles[rel]
+					return []byte(s), ok, nil
+				},
+			}
+
+			items, _, err := NewProvider().Evaluate(context.Background(), req)
+
+			if err != nil {
+				t.Fatalf("Evaluate() unexpected error: %v", err)
+			}
+			assertAdvisorySnapshots(t, items, tc.want)
+		})
+	}
+}

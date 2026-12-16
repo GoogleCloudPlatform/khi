@@ -201,6 +201,7 @@ func analyzeChangedGoFile(in goFileInput) []rule.QAItem {
 	items = append(items, detectGoTestSleeps(targetFset, targetFile, baseFset, baseFile, in)...)
 	items = append(items, detectGoTestDiscardCalls(targetFset, targetFile, baseFset, baseFile, in)...)
 	items = append(items, detectGoCompoundTestAsserts(targetFset, targetFile, baseFile, in)...)
+	items = append(items, detectGoTestTRunShellWrappers(targetFset, targetFile, baseFile, in)...)
 	return items
 }
 

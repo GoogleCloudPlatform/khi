@@ -19,6 +19,7 @@ import (
 	"go/ast"
 	"go/token"
 
+	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/gotestutil"
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/rule"
 )
 
@@ -110,12 +111,86 @@ func compareGoTestTRunUnwrapped(
 		"before_entry_cognitive": baseFn.entryCognitive,
 		"after_entry_cognitive":  targetFn.entryCognitive,
 	}
-	item.ReviewPrompt = "Verify whether t.Run subtests were unwrapped inline into the Test* body to bypass trun_cognitive; keep focused t.Run subtests or split into separate Test* functions."
+	item.ReviewPrompt = "Verify whether t.Run subtests were unwrapped inline into the Test* body to bypass trun_cognitive; keep focused table or shared-fixture t.Run subtests, or split independent t.Run blocks into separate top-level Test* functions."
 	return item, true
 }
 
 func isTableSubtestConsolidation(baseFn goTestFuncSummary, targetFn goTestFuncSummary) bool {
 	return targetFn.tableElems > baseFn.tableElems && targetFn.totalRuns > 0
+}
+
+func detectGoTestTRunShellWrappers(
+	targetFset *token.FileSet,
+	targetFile *ast.File,
+	baseFile *ast.File,
+	in goFileInput,
+) []rule.QAItem {
+	return detectCountedGoLineSignals(targetFset, targetFile, baseFile, in, countedLineSignalSpec{
+		check:        checkTestTRunShellWrapper,
+		summary:      "Test* function contains only standalone t.Run subtests with no shared setup or table loop",
+		reviewPrompt: "Split each independent t.Run subtest into its own top-level Test<Subject>_<Behavior>(t *testing.T) function, or introduce genuine shared setup or a declarative testCases table when the subtests share a fixture or contract.",
+		collectFunc:  collectFuncTRunShellWrapper,
+	})
+}
+
+// collectFuncTRunShellWrapper reports fd when it contains only standalone t.Run calls; fset may be nil during baseline credit counting (defaulting the reported line to 1).
+func collectFuncTRunShellWrapper(fset *token.FileSet, fd *ast.FuncDecl) []lineSubject {
+	if !gotestutil.IsGoUnitTestFunc(fd) || !isTRunShellWrapperBody(fd) {
+		return nil
+	}
+	ln := 1
+	if fset != nil {
+		ln = fset.Position(fd.Pos()).Line
+	}
+	return []lineSubject{{line: ln, subject: fd.Name.Name, funcKey: funcDeclKey(fd)}}
+}
+
+func isTRunShellWrapperBody(fd *ast.FuncDecl) bool {
+	stmts := fd.Body.List
+	if len(stmts) == 0 {
+		return false
+	}
+	testingParams := make(map[string]bool)
+	addTestingFieldParams(fd.Type.Params, testingParams)
+	start := 0
+	if isTestingParallelStmt(stmts[0], testingParams) {
+		start = 1
+	}
+	if start >= len(stmts) {
+		return false
+	}
+	for _, stmt := range stmts[start:] {
+		if !isStandaloneTRunStmt(stmt, testingParams) {
+			return false
+		}
+	}
+	return true
+}
+
+func isTestingParallelStmt(stmt ast.Stmt, testingParams map[string]bool) bool {
+	exprStmt, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := exprStmt.X.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	sel, ok := unwrapCallFun(call.Fun).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Parallel" {
+		return false
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	return ok && testingParams[id.Name]
+}
+
+func isStandaloneTRunStmt(stmt ast.Stmt, testingParams map[string]bool) bool {
+	exprStmt, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := exprStmt.X.(*ast.CallExpr)
+	return ok && isRunSubtestCall(call) && isTestingRunCall(call, testingParams)
 }
 
 func countAllTestingRuns(fd *ast.FuncDecl) int {
