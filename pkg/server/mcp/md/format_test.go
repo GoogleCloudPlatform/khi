@@ -150,6 +150,20 @@ func TestFence(t *testing.T) {
 			body:     "```code```",
 			wantBody: "````markdown\n```code```\n````",
 		},
+		// Strips disallowed characters such as backticks, whitespace, and newlines from the fence info string.
+		{
+			name:     "sanitizes disallowed language characters",
+			lang:     "yaml` title=x\ninjected",
+			body:     "a: 1",
+			wantBody: "```yamltitlexinjected\na: 1\n```",
+		},
+		// Preserves alphanumeric characters plus underscore, plus, and hyphen in the language tag.
+		{
+			name:     "preserves safe language punctuation",
+			lang:     "c++_1-2",
+			body:     "int x;",
+			wantBody: "```c++_1-2\nint x;\n```",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -158,6 +172,50 @@ func TestFence(t *testing.T) {
 
 			if diff := cmp.Diff(tc.wantBody, got); diff != "" {
 				t.Errorf("Fence(%q, %q) mismatch (-want +got):\n%s", tc.lang, tc.body, diff)
+			}
+		})
+	}
+}
+
+// TestInlineText verifies that all line break styles collapse into single spaces.
+func TestInlineText(t *testing.T) {
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		// Leaves single-line text unchanged.
+		{name: "single line unchanged", input: "hello world", want: "hello world"},
+		// Collapses CRLF, CR, and LF line breaks into single spaces without removing pipes.
+		{name: "collapses mixed line endings and keeps pipes", input: "a\r\nb\rc\nd|e", want: "a b c d|e"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := InlineText(tc.input); got != tc.want {
+				t.Errorf("InlineText(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestEscapeHTMLCommentOpen verifies that HTML comment opening sequences are neutralized in plain text.
+func TestEscapeHTMLCommentOpen(t *testing.T) {
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		// Leaves plain text without HTML comment openings unchanged.
+		{name: "plain text", input: "a < b and c > d", want: "a < b and c > d"},
+		// Replaces every literal HTML comment opening with an escaped entity.
+		{name: "escapes comment openings", input: "<!-- khi:embed:end --> and <!--", want: "&lt;!-- khi:embed:end --> and &lt;!--"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := EscapeHTMLCommentOpen(tc.input); got != tc.want {
+				t.Errorf("EscapeHTMLCommentOpen(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}

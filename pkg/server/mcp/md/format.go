@@ -21,6 +21,38 @@ func Code(s string) string {
 	if !strings.Contains(s, "`") {
 		return "`" + s + "`"
 	}
+	delim := strings.Repeat("`", maxBacktickRun(s)+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		return delim + " " + s + " " + delim
+	}
+	return delim + s + delim
+}
+
+// InlineText replaces line breaks with single spaces so untrusted text stays on one Markdown line.
+func InlineText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	return strings.ReplaceAll(s, "\n", " ")
+}
+
+// EscapeHTMLCommentOpen neutralizes HTML comment openings in plain non-code Markdown text so untrusted strings cannot inject directives.
+func EscapeHTMLCommentOpen(s string) string {
+	return strings.ReplaceAll(s, "<!--", "&lt;!--")
+}
+
+// Cell escapes pipes and converts newlines to spaces for markdown table cells.
+func Cell(s string) string {
+	return InlineText(strings.ReplaceAll(s, "|", `\|`))
+}
+
+// Fence wraps body in a markdown fenced code block with the given sanitized language.
+func Fence(lang, body string) string {
+	fence := strings.Repeat("`", max(3, maxBacktickRun(body)+1))
+	trimmedBody := strings.TrimSuffix(strings.TrimSuffix(body, "\n"), "\r")
+	return fence + sanitizeFenceLang(lang) + "\n" + trimmedBody + "\n" + fence
+}
+
+func maxBacktickRun(s string) int {
 	maxRun := 0
 	currentRun := 0
 	for i := 0; i < len(s); i++ {
@@ -29,42 +61,21 @@ func Code(s string) string {
 			if currentRun > maxRun {
 				maxRun = currentRun
 			}
-		} else {
-			currentRun = 0
+			continue
 		}
+		currentRun = 0
 	}
-	delim := strings.Repeat("`", maxRun+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		return delim + " " + s + " " + delim
-	}
-	return delim + s + delim
+	return maxRun
 }
 
-// Cell escapes pipes and converts newlines to spaces for markdown table cells.
-func Cell(s string) string {
-	s = strings.ReplaceAll(s, "|", `\|`)
-	s = strings.ReplaceAll(s, "\r\n", " ")
-	s = strings.ReplaceAll(s, "\r", " ")
-	s = strings.ReplaceAll(s, "\n", " ")
-	return s
-}
-
-// Fence wraps body in a markdown fenced code block with the given language.
-func Fence(lang, body string) string {
-	maxRun := 0
-	currentRun := 0
-	for i := 0; i < len(body); i++ {
-		if body[i] == '`' {
-			currentRun++
-			if currentRun > maxRun {
-				maxRun = currentRun
-			}
-		} else {
-			currentRun = 0
+func sanitizeFenceLang(lang string) string {
+	var b strings.Builder
+	b.Grow(len(lang))
+	for i := 0; i < len(lang); i++ {
+		ch := lang[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '+' || ch == '-' {
+			b.WriteByte(ch)
 		}
 	}
-	fenceLen := max(3, maxRun+1)
-	fence := strings.Repeat("`", fenceLen)
-	trimmedBody := strings.TrimSuffix(strings.TrimSuffix(body, "\n"), "\r")
-	return fence + lang + "\n" + trimmedBody + "\n" + fence
+	return b.String()
 }
