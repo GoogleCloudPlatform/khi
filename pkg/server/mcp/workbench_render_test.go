@@ -46,7 +46,7 @@ func TestRenderTimelines_Golden(t *testing.T) {
 		ViewStartTime:   startTime,
 		ViewEndTime:     endTime,
 		OverlaySummary:  "1 marker [1], 1 deck excerpt [E1]",
-		Evidence: []resolvedEvidenceRow{
+		Evidence: []scene.ResolvedEvidenceRow{
 			{
 				Badge:      "1",
 				Kind:       "marker",

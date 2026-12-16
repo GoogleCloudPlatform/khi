@@ -289,7 +289,10 @@ func TestMCPServerInitializer(t *testing.T) {
 			}
 
 			if hasAssetStore {
-				grant := assetStore.Issue(pngBytes, "image/png", ".png")
+				grant, err := assetStore.Issue(pngBytes, "image/png", ".png", "")
+				if err != nil {
+					t.Fatalf("assetStore.Issue() unexpected error = %v", err)
+				}
 
 				getReq := httptest.NewRequest(http.MethodGet, grant.URL, nil)
 				getRec := httptest.NewRecorder()

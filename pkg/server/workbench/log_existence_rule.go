@@ -46,6 +46,13 @@ type LogExistenceRule struct {
 	rules []spanPatternRule
 }
 
+// LogTermMatcher checks whether literal strings or regex patterns occur in a trigram-indexed LogSource while caching serialized YAML bodies.
+type LogTermMatcher struct {
+	source     *LogSource
+	serializer *khifilev6model.DirectYAMLSerializer
+	yamlCache  map[uint32]string
+}
+
 type spanCandidate struct {
 	text     string
 	grounded bool
@@ -68,12 +75,6 @@ type candidateSampleOptions struct {
 	combined      *roaring.Bitmap
 }
 
-type logTermMatcher struct {
-	source     *LogSource
-	serializer *khifilev6model.DirectYAMLSerializer
-	yamlCache  map[uint32]string
-}
-
 type parallelBodyMatcher struct {
 	targets      []*spanCandidate
 	candGrounded []atomic.Bool
@@ -85,6 +86,34 @@ func NewLogExistenceRule() *LogExistenceRule {
 	return &LogExistenceRule{
 		rules: defaultSpanPatternRules(),
 	}
+}
+
+// NewLogTermMatcher creates a LogTermMatcher for source. Callers must ensure source.TrigramIndex is non-nil before calling match methods.
+func NewLogTermMatcher(source *LogSource) *LogTermMatcher {
+	return &LogTermMatcher{
+		source:     source,
+		serializer: khifilev6model.NewDirectYAMLSerializer(),
+		yamlCache:  make(map[uint32]string),
+	}
+}
+
+// SamplePatternCandidates collects candidate 1-based log IDs matching any deduplicated regex pattern in trigram,
+// capping each pattern to maxPerPattern IDs when maxPerPattern > 0 and skipping IDs in exclude.
+// Returns nil when no candidate log IDs match.
+func SamplePatternCandidates(trigram *cel.TrigramIndex, patterns []string, maxPerPattern int, exclude *roaring.Bitmap) *roaring.Bitmap {
+	opts := &candidateSampleOptions{
+		maxPerPattern: maxPerPattern,
+		exclude:       exclude,
+		seenPatterns:  make(map[string]struct{}, len(patterns)),
+		combined:      roaring.New(),
+	}
+	for _, pattern := range patterns {
+		collectPatternCandidates(trigram, pattern, opts)
+	}
+	if opts.combined.IsEmpty() {
+		return nil
+	}
+	return opts.combined
 }
 
 // ID returns the rule identifier.
@@ -124,6 +153,69 @@ func (r *LogExistenceRule) NewSession(report string) ValidationSession {
 	}
 }
 
+// MatchesLiteral reports whether any candidate log in the source contains text as a substring in its summary or YAML body.
+func (m *LogTermMatcher) MatchesLiteral(text string) bool {
+	return m.MatchesPattern(regexp.QuoteMeta(text), func(candidate string) bool {
+		return strings.Contains(candidate, text)
+	})
+}
+
+// MatchesPattern reports whether any trigram candidate log matching pattern satisfies match on its summary or YAML body.
+func (m *LogTermMatcher) MatchesPattern(pattern string, match func(string) bool) bool {
+	candidates := m.candidateBitmap(pattern)
+	it := candidates.Iterator()
+	for it.HasNext() {
+		if m.logMatches(it.Next(), match) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *LogTermMatcher) matchesCandidate(cand *spanCandidate) bool {
+	if m.MatchesLiteral(cand.text) {
+		return true
+	}
+	return cand.re != nil && m.MatchesPattern(cand.pattern, cand.re.MatchString)
+}
+
+func (m *LogTermMatcher) candidateBitmap(pattern string) *roaring.Bitmap {
+	candidates := m.source.TrigramIndex.FindCandidateLogs(pattern)
+	if candidates.IsEmpty() || m.source.loadedIDs == nil {
+		return candidates
+	}
+	return roaring.And(candidates, m.source.loadedIDs)
+}
+
+func (m *LogTermMatcher) logMatches(logID uint32, match func(string) bool) bool {
+	l := m.source.LookupLog(logID)
+	if l == nil || l.ID == 0 {
+		return false
+	}
+	if l.SummaryStringID != 0 && match(m.source.InternPool.ResolveStringFromID(l.SummaryStringID)) {
+		return true
+	}
+	if l.BodyStructID != 0 {
+		if yamlStr, ok := m.resolveStructYAML(l.BodyStructID); ok && match(yamlStr) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *LogTermMatcher) resolveStructYAML(structID uint32) (string, bool) {
+	if cached, ok := m.yamlCache[structID]; ok {
+		return cached, cached != ""
+	}
+	yamlStr, err := m.serializer.SerializeFlatStruct(structID, m.source.InternPool)
+	if err != nil {
+		m.yamlCache[structID] = ""
+		return "", false
+	}
+	m.yamlCache[structID] = yamlStr
+	return yamlStr, true
+}
+
 func (s *logExistenceSession) Inspect(ctx context.Context, source *LogSource) error {
 	if s.unresolvedCount == 0 {
 		return nil
@@ -142,25 +234,17 @@ func (s *logExistenceSession) CandidateLogs(trigram *cel.TrigramIndex, maxPerPat
 	if s.unresolvedCount == 0 {
 		return nil, false
 	}
-	opts := &candidateSampleOptions{
-		maxPerPattern: maxPerPattern,
-		exclude:       exclude,
-		seenPatterns:  make(map[string]struct{}),
-		combined:      roaring.New(),
-	}
+	patterns := make([]string, 0, s.unresolvedCount*2)
 	for _, cand := range s.candidates {
 		if cand.grounded {
 			continue
 		}
-		collectPatternCandidates(trigram, regexp.QuoteMeta(cand.text), opts)
+		patterns = append(patterns, regexp.QuoteMeta(cand.text))
 		if cand.re != nil {
-			collectPatternCandidates(trigram, cand.pattern, opts)
+			patterns = append(patterns, cand.pattern)
 		}
 	}
-	if opts.combined.IsEmpty() {
-		return nil, false
-	}
-	return opts.combined, false
+	return SamplePatternCandidates(trigram, patterns, maxPerPattern, exclude), false
 }
 
 func (s *logExistenceSession) Finalize() []ValidationFinding {
@@ -183,7 +267,7 @@ func (s *logExistenceSession) Finalize() []ValidationFinding {
 }
 
 func (s *logExistenceSession) inspectWithTrigram(ctx context.Context, source *LogSource) error {
-	matcher := newLogTermMatcher(source)
+	matcher := NewLogTermMatcher(source)
 	for _, cand := range s.candidates {
 		if cand.grounded {
 			continue
@@ -306,71 +390,6 @@ func newSpanCandidate(text string, rules []spanPatternRule) *spanCandidate {
 		cand.re = compiled.re
 	}
 	return cand
-}
-
-func newLogTermMatcher(source *LogSource) *logTermMatcher {
-	return &logTermMatcher{
-		source:     source,
-		serializer: khifilev6model.NewDirectYAMLSerializer(),
-		yamlCache:  make(map[uint32]string),
-	}
-}
-
-func (m *logTermMatcher) matchesCandidate(cand *spanCandidate) bool {
-	if m.matchesPattern(regexp.QuoteMeta(cand.text), func(text string) bool {
-		return strings.Contains(text, cand.text)
-	}) {
-		return true
-	}
-	return cand.re != nil && m.matchesPattern(cand.pattern, cand.re.MatchString)
-}
-
-func (m *logTermMatcher) matchesPattern(pattern string, match func(string) bool) bool {
-	candidates := m.candidateBitmap(pattern)
-	it := candidates.Iterator()
-	for it.HasNext() {
-		if m.logMatches(it.Next(), match) {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *logTermMatcher) candidateBitmap(pattern string) *roaring.Bitmap {
-	candidates := m.source.TrigramIndex.FindCandidateLogs(pattern)
-	if candidates.IsEmpty() || m.source.loadedIDs == nil {
-		return candidates
-	}
-	return roaring.And(candidates, m.source.loadedIDs)
-}
-
-func (m *logTermMatcher) logMatches(logID uint32, match func(string) bool) bool {
-	l := m.source.lookupLog(logID)
-	if l == nil || l.ID == 0 {
-		return false
-	}
-	if l.SummaryStringID != 0 && match(m.source.InternPool.ResolveStringFromID(l.SummaryStringID)) {
-		return true
-	}
-	if l.BodyStructID != 0 {
-		if yamlStr, ok := m.resolveStructYAML(l.BodyStructID); ok && match(yamlStr) {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *logTermMatcher) resolveStructYAML(structID uint32) (string, bool) {
-	if cached, ok := m.yamlCache[structID]; ok {
-		return cached, cached != ""
-	}
-	yamlStr, err := m.serializer.SerializeFlatStruct(structID, m.source.InternPool)
-	if err != nil {
-		m.yamlCache[structID] = ""
-		return "", false
-	}
-	m.yamlCache[structID] = yamlStr
-	return yamlStr, true
 }
 
 func newParallelBodyMatcher(targets []*spanCandidate) *parallelBodyMatcher {

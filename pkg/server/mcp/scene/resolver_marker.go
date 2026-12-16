@@ -81,9 +81,9 @@ func (rc *sceneContext) resolveMarker(ctx context.Context, index int, m MarkerAn
 			resourcePath = compactResourcePath(segments)
 		}
 	}
-	var insertID string
+	var logMeta resolvedLogMetadata
 	if pt.logID != 0 {
-		_, insertID = resolveCloudLoggingMetadata(rc.wb, pt.logID, pt.time)
+		logMeta = resolveLogMetadata(rc.wb, pt.logID, pt.time)
 	}
 	return pendingMarker{
 		itemIndex:     index,
@@ -99,7 +99,9 @@ func (rc *sceneContext) resolveMarker(ctx context.Context, index int, m MarkerAn
 			ResourcePath:  resourcePath,
 			Principal:     pt.principal,
 			LogID:         pt.logID,
-			InsertID:      insertID,
+			LogTimestamp:  logMeta.logTimestamp,
+			InsertID:      logMeta.insertID,
+			AuditID:       logMeta.auditID,
 			RevisionIndex: pt.revisionIndex,
 		},
 	}, nil, nil

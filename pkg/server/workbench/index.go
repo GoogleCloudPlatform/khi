@@ -287,38 +287,7 @@ func (w *Workbench) BuildAsyncIndexesWithProgress(ctx context.Context, targetInd
 }
 
 func (w *Workbench) buildStyleMaps() *styleMaps {
-	s := &styleMaps{
-		severityOrderMap:           make(map[uint32]uint32),
-		logTypeLabelMap:            make(map[uint32]string),
-		timelineTypeLabelMap:       make(map[uint32]string),
-		verbLabelMap:               make(map[uint32]string),
-		stateLabelMap:              make(map[uint32]string),
-		severityMap:                make(map[uint32]*pbv6.Severity),
-		timelineTypeDescriptionMap: maps.Clone(defaultTimelineTypeDescriptions()),
-	}
-	if w.styleChunk != nil {
-		for _, sev := range w.styleChunk.Severities {
-			s.severityOrderMap[sev.GetId()] = uint32(sev.GetOrder())
-			s.severityMap[sev.GetId()] = sev
-		}
-		for _, lt := range w.styleChunk.LogTypes {
-			s.logTypeLabelMap[lt.GetId()] = lt.GetLabel()
-		}
-		for _, tt := range w.styleChunk.TimelineTypes {
-			s.timelineTypeLabelMap[tt.GetId()] = tt.GetLabel()
-			if tt.GetLabel() != "" && tt.GetDescription() != "" {
-				s.timelineTypeDescriptionMap[tt.GetLabel()] = tt.GetDescription()
-			}
-		}
-		for _, v := range w.styleChunk.Verbs {
-			s.verbLabelMap[v.GetId()] = v.GetLabel()
-		}
-		for _, rs := range w.styleChunk.RevisionStates {
-			s.stateLabelMap[rs.GetId()] = rs.GetLabel()
-		}
-	}
-
-	return s
+	return buildStyleMaps(w.styleChunk)
 }
 
 func (w *Workbench) indexLogsParallel() ([]cel.LogData, error) {
@@ -547,4 +516,40 @@ func lookupLogByID(logs []cel.LogData, id uint32) *cel.LogData {
 		return nil
 	}
 	return &logs[id-1]
+}
+
+// buildStyleMaps builds lookup maps from styleChunk; a nil styleChunk yields empty maps with default timeline type descriptions.
+func buildStyleMaps(styleChunk *pbv6.TimelineStyleChunk) *styleMaps {
+	s := &styleMaps{
+		severityOrderMap:           make(map[uint32]uint32),
+		logTypeLabelMap:            make(map[uint32]string),
+		timelineTypeLabelMap:       make(map[uint32]string),
+		verbLabelMap:               make(map[uint32]string),
+		stateLabelMap:              make(map[uint32]string),
+		severityMap:                make(map[uint32]*pbv6.Severity),
+		timelineTypeDescriptionMap: maps.Clone(defaultTimelineTypeDescriptions()),
+	}
+	if styleChunk != nil {
+		for _, sev := range styleChunk.Severities {
+			s.severityOrderMap[sev.GetId()] = uint32(sev.GetOrder())
+			s.severityMap[sev.GetId()] = sev
+		}
+		for _, lt := range styleChunk.LogTypes {
+			s.logTypeLabelMap[lt.GetId()] = lt.GetLabel()
+		}
+		for _, tt := range styleChunk.TimelineTypes {
+			s.timelineTypeLabelMap[tt.GetId()] = tt.GetLabel()
+			if tt.GetLabel() != "" && tt.GetDescription() != "" {
+				s.timelineTypeDescriptionMap[tt.GetLabel()] = tt.GetDescription()
+			}
+		}
+		for _, v := range styleChunk.Verbs {
+			s.verbLabelMap[v.GetId()] = v.GetLabel()
+		}
+		for _, rs := range styleChunk.RevisionStates {
+			s.stateLabelMap[rs.GetId()] = rs.GetLabel()
+		}
+	}
+
+	return s
 }

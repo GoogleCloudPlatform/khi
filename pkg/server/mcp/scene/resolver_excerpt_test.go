@@ -126,6 +126,7 @@ func TestResolve_Excerpts(t *testing.T) {
 							Note:          maxNote,
 							LogTimestamp:  "2026-10-01T09:12:00Z",
 							InsertID:      "audit-pod-web-1",
+							AuditID:       "k8s-audit-pod-1",
 							LogID:         podBounds.Revision.LogID,
 							RevisionIndex: &revZero,
 						},
@@ -726,6 +727,49 @@ func TestFormatManifestExcerptTitle_AndLogExcerptTitle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := formatLogExcerptTitle(tc.logType, tc.severity); got != tc.want {
 				t.Errorf("formatLogExcerptTitle(%q, %+v) = %q, want %q", tc.logType, tc.severity, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestResolveLogMetadata verifies fallback timestamp handling and log metadata override behavior in resolveLogMetadata.
+func TestResolveLogMetadata(t *testing.T) {
+	fx := setupResolverFixture(t)
+	fallback := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+
+	testCases := []struct {
+		name     string
+		logID    uint32
+		fallback time.Time
+		want     resolvedLogMetadata
+	}{
+		// Uses fallbackTime formatted as RFC3339Nano when the log ID is not found in the workbench.
+		{
+			name:     "missing log uses fallback timestamp",
+			logID:    999999,
+			fallback: fallback,
+			want: resolvedLogMetadata{
+				logTimestamp: "2026-10-01T08:00:00Z",
+			},
+		},
+		// Overrides fallbackTime with the log's own timestamp and populates insertId when found.
+		{
+			name:     "found log overrides fallback timestamp and populates insertId",
+			logID:    fx.oomEventLogID,
+			fallback: fallback,
+			want: resolvedLogMetadata{
+				logTimestamp: "2026-10-01T09:25:00Z",
+				insertID:     "evt-oom",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := resolveLogMetadata(fx.wb, tc.logID, tc.fallback)
+
+			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(resolvedLogMetadata{})); diff != "" {
+				t.Errorf("resolveLogMetadata(%d) mismatch (-want +got):\n%s", tc.logID, diff)
 			}
 		})
 	}

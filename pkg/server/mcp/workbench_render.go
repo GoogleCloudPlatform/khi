@@ -15,11 +15,9 @@
 package mcp
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,19 +54,6 @@ type RenderTimelinesInput struct {
 	Annotations *scene.Annotations `json:"annotations,omitempty" jsonschema:"Optional named palette, visual overlays (markers, spans, rowHighlights, connectors, callouts), and bottom-deck evidence cards (diffExcerpts, manifestExcerpts, logExcerpts), plus clearLayers and removeIds patch directives."`
 }
 
-type resolvedEvidenceRow struct {
-	Badge      string
-	Kind       string
-	UTCTime    string
-	Resource   string
-	Principal  string
-	KHIPointer string
-	InsertID   string
-	Label      string
-	timeMs     int64
-	isExcerpt  bool
-}
-
 type renderTimelinesTemplateData struct {
 	RenderedCount   int
 	TotalMatched    int
@@ -77,7 +62,7 @@ type renderTimelinesTemplateData struct {
 	ViewStartTime   time.Time
 	ViewEndTime     time.Time
 	OverlaySummary  string
-	Evidence        []resolvedEvidenceRow
+	Evidence        []scene.ResolvedEvidenceRow
 	SceneID         string
 	ParentSceneID   string
 	ImageURL        string
@@ -155,7 +140,10 @@ func (h *WorkbenchHandler) issueRenderedTimelineResult(
 	renderReq TimelineRenderRequest,
 	renderRes *TimelineRenderResult,
 ) (*mcpsdk.CallToolResult, any, error) {
-	grant := h.assetStore.Issue(renderRes.PNGBytes, "image/png", ".png")
+	grant, err := h.assetStore.Issue(renderRes.PNGBytes, "image/png", ".png", "")
+	if err != nil {
+		return mdtemplate.ErrorResult(ctx, "INTERNAL_ERROR", fmt.Sprintf("Failed to issue timeline image asset: %s.", err.Error()))
+	}
 	storedScene, err := h.sceneStore.Issue(renderReq.ParentSceneID, mergedSpec, toSceneDocument(renderReq))
 	if err != nil {
 		return mdtemplate.ErrorResult(ctx, "INTERNAL_ERROR", fmt.Sprintf("Failed to issue timeline scene: %s.", err.Error()))
@@ -178,7 +166,7 @@ func (h *WorkbenchHandler) issueRenderedTimelineResult(
 		ViewStartTime:   time.UnixMilli(renderRes.ViewStartTimeMs).UTC(),
 		ViewEndTime:     time.UnixMilli(renderRes.ViewEndTimeMs).UTC(),
 		OverlaySummary:  formatOverlaySummary(renderReq.Overlay),
-		Evidence:        buildResolvedEvidenceRows(renderReq.Overlay),
+		Evidence:        scene.BuildResolvedEvidenceRows(renderReq.Overlay),
 		SceneID:         storedScene.SceneID,
 		ParentSceneID:   storedScene.ParentSceneID,
 		ImageURL:        grant.URL,
@@ -331,179 +319,4 @@ func pluralize(n int, singular, plural string) string {
 		return "1 " + singular
 	}
 	return fmt.Sprintf("%d %s", n, plural)
-}
-
-func buildResolvedEvidenceRows(overlay *scene.Overlay) []resolvedEvidenceRow {
-	if overlay == nil {
-		return nil
-	}
-	mergedExcerpts := make([]resolvedEvidenceRow, len(overlay.Excerpts))
-	for i, ex := range overlay.Excerpts {
-		mergedExcerpts[i] = resolvedEvidenceRow{
-			Badge:      ex.Badge,
-			Kind:       string(ex.Kind),
-			UTCTime:    formatExcerptUTCTime(ex),
-			Resource:   defaultDash(ex.ResourcePath),
-			Principal:  defaultDash(ex.Principal),
-			KHIPointer: formatKHIPointer(ex.TimelineID, ex.LogID, ex.RevisionIndex),
-			InsertID:   ex.InsertID,
-			Label:      formatExcerptManifestLabel(ex),
-			timeMs:     ex.TimeMs,
-			isExcerpt:  true,
-		}
-	}
-
-	rows := make([]resolvedEvidenceRow, 0, len(overlay.Markers)+len(overlay.Excerpts))
-	for _, m := range overlay.Markers {
-		if exIdx := findCoAnchoredExcerptIndex(m, overlay.Excerpts); exIdx >= 0 {
-			mergedExcerpts[exIdx] = mergeMarkerIntoExcerptRow(m, overlay.Excerpts[exIdx], mergedExcerpts[exIdx])
-			continue
-		}
-		kind := "marker"
-		if m.Style == scene.MarkerStyleReference {
-			kind = "reference"
-		}
-		rows = append(rows, resolvedEvidenceRow{
-			Badge:      m.Badge,
-			Kind:       kind,
-			UTCTime:    mdtemplate.FormatTime(time.UnixMilli(m.TimeMs).UTC()),
-			Resource:   defaultDash(m.ResourcePath),
-			Principal:  defaultDash(m.Principal),
-			KHIPointer: formatKHIPointer(m.TimelineID, m.LogID, m.RevisionIndex),
-			InsertID:   m.InsertID,
-			Label:      defaultDash(m.Label),
-			timeMs:     m.TimeMs,
-			isExcerpt:  false,
-		})
-	}
-	rows = append(rows, mergedExcerpts...)
-	if len(rows) == 0 {
-		return nil
-	}
-	slices.SortStableFunc(rows, compareResolvedEvidenceRows)
-	return rows
-}
-
-func compareResolvedEvidenceRows(a, b resolvedEvidenceRow) int {
-	if c := cmp.Compare(a.timeMs, b.timeMs); c != 0 {
-		return c
-	}
-	if a.isExcerpt == b.isExcerpt {
-		return 0
-	}
-	if !a.isExcerpt {
-		return -1
-	}
-	return 1
-}
-
-func findCoAnchoredExcerptIndex(m scene.ResolvedMarker, excerpts []scene.ResolvedExcerptCard) int {
-	if m.Badge == "" {
-		return -1
-	}
-	for i, ex := range excerpts {
-		if ex.Badge == m.Badge && sharesEvidenceAnchor(m, ex) {
-			return i
-		}
-	}
-	return -1
-}
-
-func sharesEvidenceAnchor(m scene.ResolvedMarker, ex scene.ResolvedExcerptCard) bool {
-	if m.LogID != 0 && ex.LogID != 0 {
-		return m.LogID == ex.LogID
-	}
-	if m.TimelineID != 0 && m.TimelineID == ex.TimelineID {
-		if m.RevisionIndex != nil && ex.RevisionIndex != nil {
-			return *m.RevisionIndex == *ex.RevisionIndex
-		}
-		if m.LogID == 0 && ex.LogID == 0 && m.RevisionIndex == nil && ex.RevisionIndex == nil {
-			return m.TimeMs == ex.TimeMs
-		}
-	}
-	return false
-}
-
-func mergeMarkerIntoExcerptRow(m scene.ResolvedMarker, ex scene.ResolvedExcerptCard, row resolvedEvidenceRow) resolvedEvidenceRow {
-	timelineID := ex.TimelineID
-	if timelineID == 0 {
-		timelineID = m.TimelineID
-	}
-	logID := ex.LogID
-	if logID == 0 {
-		logID = m.LogID
-	}
-	revIdx := ex.RevisionIndex
-	if revIdx == nil {
-		revIdx = m.RevisionIndex
-	}
-	row.KHIPointer = formatKHIPointer(timelineID, logID, revIdx)
-	if row.Resource == "-" && strings.TrimSpace(m.ResourcePath) != "" {
-		row.Resource = strings.TrimSpace(m.ResourcePath)
-	}
-	if row.Principal == "-" && strings.TrimSpace(m.Principal) != "" {
-		row.Principal = strings.TrimSpace(m.Principal)
-	}
-	if row.InsertID == "" && m.InsertID != "" {
-		row.InsertID = m.InsertID
-	}
-	if strings.TrimSpace(ex.Note) == "" && strings.TrimSpace(m.Label) != "" {
-		title := strings.TrimSpace(ex.Title)
-		label := strings.TrimSpace(m.Label)
-		if title != "" && title != label {
-			row.Label = title + " — " + label
-		} else {
-			row.Label = label
-		}
-	}
-	return row
-}
-
-func formatExcerptUTCTime(ex scene.ResolvedExcerptCard) string {
-	if ex.LogTimestamp != "" {
-		if parsed, err := time.Parse(time.RFC3339Nano, ex.LogTimestamp); err == nil {
-			return mdtemplate.FormatTime(parsed)
-		}
-	}
-	return mdtemplate.FormatTime(time.UnixMilli(ex.TimeMs).UTC())
-}
-
-func formatKHIPointer(timelineID, logID uint32, revisionIndex *int) string {
-	var parts []string
-	if timelineID != 0 {
-		parts = append(parts, fmt.Sprintf("timelineId=%d", timelineID))
-	}
-	if logID != 0 {
-		parts = append(parts, fmt.Sprintf("logId=%d", logID))
-	}
-	if revisionIndex != nil {
-		parts = append(parts, fmt.Sprintf("revisionIndex=%d", *revisionIndex))
-	}
-	if len(parts) == 0 {
-		return "-"
-	}
-	return strings.Join(parts, " / ")
-}
-
-func formatExcerptManifestLabel(ex scene.ResolvedExcerptCard) string {
-	title := strings.TrimSpace(ex.Title)
-	note := strings.TrimSpace(ex.Note)
-	switch {
-	case title != "" && note != "":
-		return title + " — " + note
-	case note != "":
-		return note
-	case title != "":
-		return title
-	default:
-		return "-"
-	}
-}
-
-func defaultDash(val string) string {
-	trimmed := strings.TrimSpace(val)
-	if trimmed == "" {
-		return "-"
-	}
-	return trimmed
 }

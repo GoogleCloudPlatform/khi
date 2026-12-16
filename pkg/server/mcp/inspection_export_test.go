@@ -145,6 +145,56 @@ func TestSanitizeExportFileName(t *testing.T) {
 	}
 }
 
+// TestSanitizeFileName verifies extension-parameterized filename sanitization and fallback handling.
+func TestSanitizeFileName(t *testing.T) {
+	testCases := []struct {
+		name              string
+		suggestedFileName string
+		fallbackID        string
+		fallbackStem      string
+		ext               string
+		want              string
+	}{
+		// Normalizes uppercase .MD extension to lowercase .md.
+		{
+			name:              "normalizes uppercase markdown extension",
+			suggestedFileName: "incident-summary.MD",
+			fallbackID:        "",
+			fallbackStem:      "report",
+			ext:               ".md",
+			want:              "incident-summary.md",
+		},
+		// Appends .md when the suggested name omits the extension.
+		{
+			name:              "appends markdown extension",
+			suggestedFileName: "incident-summary",
+			fallbackID:        "",
+			fallbackStem:      "report",
+			ext:               ".md",
+			want:              "incident-summary.md",
+		},
+		// Falls back to fallbackStem when both suggested name and fallbackID are empty.
+		{
+			name:              "falls back to report stem",
+			suggestedFileName: "   ",
+			fallbackID:        "",
+			fallbackStem:      "report",
+			ext:               ".md",
+			want:              "report.md",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := sanitizeFileName(tc.suggestedFileName, tc.fallbackID, tc.fallbackStem, tc.ext)
+
+			if got != tc.want {
+				t.Errorf("sanitizeFileName(%q, %q, %q, %q) = %q, want %q", tc.suggestedFileName, tc.fallbackID, tc.fallbackStem, tc.ext, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestShellSingleQuote verifies POSIX single-quote escaping for shell command snippets.
 func TestShellSingleQuote(t *testing.T) {
 	testCases := []struct {

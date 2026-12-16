@@ -31,14 +31,21 @@ import (
 	"time"
 )
 
-// DefaultAssetTTL defines how long an issued MCP asset URL remains valid.
-const DefaultAssetTTL = 30 * time.Minute
+const (
+	// DefaultAssetTTL defines how long an issued MCP asset URL remains valid.
+	DefaultAssetTTL = 30 * time.Minute
+
+	defaultMaxAssetEntries          = 256
+	defaultMaxAssetStoreBytes int64 = 128 * 1024 * 1024
+)
 
 var (
 	// ErrUnknownAsset indicates that an asset token was never issued or has already been removed.
 	ErrUnknownAsset = errors.New("unknown asset URL")
 	// ErrExpiredAsset indicates that an asset token was accessed after its expiration time.
 	ErrExpiredAsset = errors.New("asset URL has expired")
+	// ErrAssetTooLarge indicates that a single in-memory asset exceeds the store's total byte limit.
+	ErrAssetTooLarge = errors.New("asset exceeds store byte limit")
 
 	_ io.ReadSeekCloser = (*streamReadSeeker)(nil)
 )
@@ -63,20 +70,27 @@ type AssetGrant struct {
 // AssetStore manages short-lived MCP asset URLs backed by in-memory payloads or on-demand streams
 // and serves them over HTTP GET and HEAD.
 type AssetStore struct {
-	baseURL string
-	ttl     time.Duration
+	baseURL       string
+	ttl           time.Duration
+	maxEntries    int
+	maxTotalBytes int64
+	now           func() time.Time
 
 	mu             sync.Mutex
-	entriesByToken map[string]assetEntry
+	nextSeq        uint64
+	totalBytes     int64
+	entriesByToken map[string]*assetEntry
 }
 
 type assetEntry struct {
+	token            string
 	data             []byte
 	stream           StreamableAsset
 	contentType      string
 	extension        string
 	downloadFileName string
 	expiresAt        time.Time
+	lastAccessSeq    uint64
 }
 
 type assetErrorResponse struct {
@@ -98,16 +112,25 @@ func NewAssetStore(baseURL string, ttl time.Duration) *AssetStore {
 	return &AssetStore{
 		baseURL:        baseURL,
 		ttl:            ttl,
-		entriesByToken: make(map[string]assetEntry),
+		maxEntries:     defaultMaxAssetEntries,
+		maxTotalBytes:  defaultMaxAssetStoreBytes,
+		now:            time.Now,
+		entriesByToken: make(map[string]*assetEntry),
 	}
 }
 
-// Issue stores data with its MIME contentType and file extension until the configured TTL elapses and returns its HTTP GET URL.
-func (s *AssetStore) Issue(data []byte, contentType string, extension string) AssetGrant {
-	return s.issueEntry(assetEntry{
-		data:        bytes.Clone(data),
-		contentType: contentType,
-	}, extension)
+// Issue stores data with its MIME contentType, URL file extension, and optional downloadFileName
+// (emitted as Content-Disposition: attachment when non-empty) until the configured TTL elapses.
+// Returns ErrAssetTooLarge without evicting existing entries when len(data) exceeds the store byte limit.
+func (s *AssetStore) Issue(data []byte, contentType string, extension string, downloadFileName string) (AssetGrant, error) {
+	if int64(len(data)) > s.maxTotalBytes {
+		return AssetGrant{}, ErrAssetTooLarge
+	}
+	return s.issueEntry(&assetEntry{
+		data:             bytes.Clone(data),
+		contentType:      contentType,
+		downloadFileName: downloadFileName,
+	}, extension), nil
 }
 
 // IssueStream registers a stream-backed asset with its MIME contentType, URL file extension,
@@ -117,7 +140,7 @@ func (s *AssetStore) IssueStream(source StreamableAsset, contentType string, ext
 	if source == nil {
 		panic("mcp: IssueStream requires a non-nil StreamableAsset")
 	}
-	return s.issueEntry(assetEntry{
+	return s.issueEntry(&assetEntry{
 		stream:           source,
 		contentType:      contentType,
 		downloadFileName: downloadFileName,
@@ -141,9 +164,8 @@ func (s *AssetStore) ServeAsset(w http.ResponseWriter, r *http.Request, fileName
 		return
 	}
 
-	w.Header().Set("Content-Type", entry.contentType)
+	setAssetResponseHeaders(w, entry)
 	w.Header().Set("Content-Length", strconv.Itoa(len(entry.data)))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
 		return
@@ -153,26 +175,34 @@ func (s *AssetStore) ServeAsset(w http.ResponseWriter, r *http.Request, fileName
 	}
 }
 
-// issueEntry normalizes extension, sweeps expired tokens, records entry under a new random token, and returns its AssetGrant.
-func (s *AssetStore) issueEntry(entry assetEntry, extension string) AssetGrant {
+// issueEntry normalizes extension, sweeps expired tokens, enforces entry and in-memory byte LRU limits, and returns its AssetGrant.
+// Callers must verify len(entry.data) <= s.maxTotalBytes before calling.
+func (s *AssetStore) issueEntry(entry *assetEntry, extension string) AssetGrant {
 	if extension != "" && !strings.HasPrefix(extension, ".") {
 		extension = "." + extension
 	}
 	token := rand.Text()
-	now := time.Now()
+	now := s.now().UTC()
 	expiresAt := now.Add(s.ttl)
+	sizeBytes := int64(len(entry.data))
+	entry.token = token
 	entry.extension = extension
 	entry.expiresAt = expiresAt
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Sweeping expired entries on issue bounds memory growth without a background goroutine.
-	for issuedToken, existing := range s.entriesByToken {
-		if !now.Before(existing.expiresAt) {
-			delete(s.entriesByToken, issuedToken)
-		}
+	s.sweepExpiredLocked(now)
+	for len(s.entriesByToken) >= s.maxEntries {
+		s.evictOldestLocked(false)
 	}
+	for s.totalBytes+sizeBytes > s.maxTotalBytes {
+		s.evictOldestLocked(true)
+	}
+	s.nextSeq++
+	entry.lastAccessSeq = s.nextSeq
 	s.entriesByToken[token] = entry
+	s.totalBytes += sizeBytes
 
 	return AssetGrant{
 		URL:       s.baseURL + token + extension,
@@ -208,15 +238,7 @@ func (s *AssetStore) serveStreamAsset(w http.ResponseWriter, r *http.Request, en
 		}
 	}
 
-	w.Header().Set("Content-Type", entry.contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if entry.downloadFileName != "" {
-		if disposition := mime.FormatMediaType("attachment", map[string]string{
-			"filename": entry.downloadFileName,
-		}); disposition != "" {
-			w.Header().Set("Content-Disposition", disposition)
-		}
-	}
+	setAssetResponseHeaders(w, entry)
 
 	if r.Method == http.MethodHead {
 		w.Header().Set("Accept-Ranges", "bytes")
@@ -238,17 +260,48 @@ func (s *AssetStore) lookup(fileName string) (assetEntry, error) {
 		ext = "." + ext
 	}
 
+	now := s.now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, found := s.entriesByToken[token]
 	if !found || entry.extension != ext {
 		return assetEntry{}, ErrUnknownAsset
 	}
-	if !time.Now().Before(entry.expiresAt) {
-		delete(s.entriesByToken, token)
+	if !now.Before(entry.expiresAt) {
+		s.deleteEntryLocked(entry)
 		return assetEntry{}, ErrExpiredAsset
 	}
-	return entry, nil
+	s.nextSeq++
+	entry.lastAccessSeq = s.nextSeq
+	return *entry, nil
+}
+
+func (s *AssetStore) sweepExpiredLocked(now time.Time) {
+	for _, entry := range s.entriesByToken {
+		if !now.Before(entry.expiresAt) {
+			s.deleteEntryLocked(entry)
+		}
+	}
+}
+
+// evictOldestLocked removes the least-recently-used entry, optionally restricting to entries holding in-memory bytes.
+// Callers must ensure at least one matching entry exists before calling.
+func (s *AssetStore) evictOldestLocked(requireBufferedBytes bool) {
+	var victim *assetEntry
+	for _, entry := range s.entriesByToken {
+		if requireBufferedBytes && len(entry.data) == 0 {
+			continue
+		}
+		if victim == nil || entry.lastAccessSeq < victim.lastAccessSeq {
+			victim = entry
+		}
+	}
+	s.deleteEntryLocked(victim)
+}
+
+func (s *AssetStore) deleteEntryLocked(entry *assetEntry) {
+	delete(s.entriesByToken, entry.token)
+	s.totalBytes -= int64(len(entry.data))
 }
 
 func newStreamReadSeeker(source StreamableAsset, size int64) *streamReadSeeker {
@@ -312,6 +365,20 @@ func (r *streamReadSeeker) openAt(offset int64) error {
 	r.rc = rc
 	r.rcOffset = offset
 	return nil
+}
+
+func setAssetResponseHeaders(w http.ResponseWriter, entry assetEntry) {
+	w.Header().Set("Content-Type", entry.contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	if entry.downloadFileName != "" {
+		if disposition := mime.FormatMediaType("attachment", map[string]string{
+			"filename": entry.downloadFileName,
+		}); disposition != "" {
+			w.Header().Set("Content-Disposition", disposition)
+		}
+	}
 }
 
 func writeAssetError(ctx context.Context, w http.ResponseWriter, status int, msg string) {

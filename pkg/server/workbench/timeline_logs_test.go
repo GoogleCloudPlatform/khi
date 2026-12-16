@@ -447,3 +447,35 @@ func TestGetLogQueryMetadata(t *testing.T) {
 		})
 	}
 }
+
+// TestGetLogQueryMetadata_ExtendedFields verifies auditID, raw timestamp, stageTimestamp, and logName extraction alongside insertId.
+func TestGetLogQueryMetadata_ExtendedFields(t *testing.T) {
+	wb := setupSearchLogsTestWorkbench()
+	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
+	wb.searchIndex.Logs[0].BodyStructID = internTestYAML(t, pool, `insertId: ins-ext-1
+auditID: aud-ext-1
+timestamp: "2026-10-01T10:00:00.123456789Z"
+stageTimestamp: "2026-10-01T10:00:00.200000Z"
+logName: projects/demo/logs/cloudaudit.googleapis.com%2Factivity
+`)
+	wb.internPool = khifilev6model.NewReadonlyInternPool()
+	wb.searchIndex.InternPool = wb.internPool
+	ingestTestPool(wb, pool)
+	want := LogQueryMetadata{
+		InsertID:       "ins-ext-1",
+		AuditID:        "aud-ext-1",
+		RawTimestamp:   "2026-10-01T10:00:00.123456789Z",
+		StageTimestamp: "2026-10-01T10:00:00.200000Z",
+		LogName:        "projects/demo/logs/cloudaudit.googleapis.com%2Factivity",
+		Time:           time.Unix(0, 1000).UTC(),
+	}
+
+	got, ok := wb.GetLogQueryMetadata(1)
+
+	if !ok {
+		t.Fatalf("GetLogQueryMetadata(1) ok = false, want true")
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("GetLogQueryMetadata(1) mismatch (-want +got):\n%s", diff)
+	}
+}

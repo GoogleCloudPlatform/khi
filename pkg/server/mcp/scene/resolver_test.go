@@ -167,6 +167,7 @@ status:
   reason: KubeletReady
 `
 	const podAudit0 = `insertId: audit-pod-web-1
+auditID: k8s-audit-pod-1
 protoPayload:
   methodName: io.k8s.core.v1.pods.create
 `
@@ -436,6 +437,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				TimelineID:   fx.appTimelineID,
 				ResourcePath: "web-1/app · container",
 				LogID:        fx.oomEventLogID,
+				LogTimestamp: "2026-10-01T09:25:00Z",
 				InsertID:     "evt-oom",
 			},
 		},
@@ -615,6 +617,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 							TimelineID:   fx.appTimelineID,
 							ResourcePath: "web-1/app · container",
 							LogID:        fx.oomEventLogID,
+							LogTimestamp: "2026-10-01T09:25:00Z",
 							InsertID:     "evt-oom",
 						},
 					},

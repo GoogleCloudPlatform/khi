@@ -56,6 +56,7 @@ type LogSource struct {
 	TrigramIndex *cel.TrigramIndex
 	logByID      map[uint32]int
 	loadedIDs    *roaring.Bitmap
+	styles       *styleMaps
 }
 
 // ValidationFinding represents a single issue detected by a ValidationRule.
@@ -127,18 +128,21 @@ type validationLogFilter struct {
 }
 
 type coldLoadOptions struct {
-	filter       validationLogFilter
-	trigram      *cel.TrigramIndex
-	existingPool *khifilev6model.ReadonlyInternPool
+	filter        validationLogFilter
+	trigram       *cel.TrigramIndex
+	existingPool  *khifilev6model.ReadonlyInternPool
+	includeStyles bool
 }
 
 type coldLogAccumulator struct {
-	pool      *khifilev6model.ReadonlyInternPool
-	filter    validationLogFilter
-	reusePool bool
-	logs      []cel.LogData
-	logByID   map[uint32]int
-	loadedIDs *roaring.Bitmap
+	pool          *khifilev6model.ReadonlyInternPool
+	filter        validationLogFilter
+	reusePool     bool
+	includeStyles bool
+	styleChunk    *khifilev6.TimelineStyleChunk
+	logs          []cel.LogData
+	logByID       map[uint32]int
+	loadedIDs     *roaring.Bitmap
 }
 
 // DefaultValidationRules returns the standard set of report validation rules.
@@ -173,7 +177,8 @@ func (e *InspectionValidationError) Unwrap() error {
 	return e.Err
 }
 
-func (s *LogSource) lookupLog(logID uint32) *cel.LogData {
+// LookupLog returns the log entry matching the 1-based logID, or nil when absent from this source.
+func (s *LogSource) LookupLog(logID uint32) *cel.LogData {
 	if s.logByID != nil {
 		idx, ok := s.logByID[logID]
 		if !ok {
@@ -182,6 +187,57 @@ func (s *LogSource) lookupLog(logID uint32) *cel.LogData {
 		return &s.Logs[idx]
 	}
 	return lookupLogByID(s.Logs, logID)
+}
+
+// LoadedIDs returns the bitmap of 1-based log IDs loaded into a sparse trigram-backed source, or nil when unrestricted.
+func (s *LogSource) LoadedIDs() *roaring.Bitmap {
+	return s.loadedIDs
+}
+
+// LogQueryMetadata returns zero-YAML identifiers and timestamp metadata for logID without serializing its YAML body.
+func (s *LogSource) LogQueryMetadata(logID uint32) (LogQueryMetadata, bool) {
+	l := s.LookupLog(logID)
+	if l == nil || l.ID == 0 {
+		return LogQueryMetadata{}, false
+	}
+	return resolveLogQueryMetadata(s.InternPool, l), true
+}
+
+// RawLogDetail resolves metadata and the untruncated YAML body for logID.
+// LinkedTimelines is omitted because batch and cold loads skip timeline chunks.
+// Returns ErrLogNotFound when logID is absent from this source.
+func (s *LogSource) RawLogDetail(logID uint32) (*RawLogDetail, error) {
+	l := s.LookupLog(logID)
+	if l == nil || l.ID == 0 {
+		return nil, fmt.Errorf("%w: %d", ErrLogNotFound, logID)
+	}
+	var severity *khifilev6.Severity
+	var logType string
+	if s.styles != nil {
+		severity = s.styles.severityMap[l.SeverityTypeID]
+		logType = s.styles.ResolveLogType(l.LogTypeID)
+	}
+	var summary string
+	var yamlBody string
+	if s.InternPool != nil {
+		summary = s.InternPool.ResolveStringFromID(l.SummaryStringID)
+		if l.BodyStructID != 0 {
+			serializer := khifilev6model.NewDirectYAMLSerializer()
+			var err error
+			yamlBody, err = serializer.SerializeFlatStruct(l.BodyStructID, s.InternPool)
+			if err != nil {
+				return nil, fmt.Errorf("failed to serialize log %d body: %w", logID, err)
+			}
+		}
+	}
+	return &RawLogDetail{
+		LogID:    l.ID,
+		Time:     logTime(l),
+		Severity: severity,
+		LogType:  logType,
+		Summary:  summary,
+		YAMLBody: yamlBody,
+	}, nil
 }
 
 // InspectLogSource runs every validation rule session against source.
@@ -265,7 +321,7 @@ func (v *ReportValidator) Finalize(inspectionIDs []string) *ReportValidationResu
 
 // LogSource returns a read-only LogSource backed by this workbench's SearchIndex without blocking on async trigram indexing.
 func (w *Workbench) LogSource() (*LogSource, error) {
-	index, _, err := w.readyIndex()
+	index, styles, err := w.readyIndex()
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +339,39 @@ func (w *Workbench) LogSource() (*LogSource, error) {
 		Logs:         index.Logs,
 		InternPool:   index.InternPool,
 		TrigramIndex: trigram,
+		styles:       styles,
 	}, nil
+}
+
+// LoadLogs returns a LogSource holding the requested 1-based log IDs for inspectionID without opening or
+// evicting workbenches or waiting for async trigram indexing. Callers must pass a non-nil logIDs bitmap;
+// an empty bitmap returns an empty LogSource without reading a cold archive, and missing log IDs are omitted
+// so callers can report all unresolved IDs together.
+func (m *WorkbenchManager) LoadLogs(ctx context.Context, inspectionID string, logIDs *roaring.Bitmap) (*LogSource, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if wb, err := m.Get(inspectionID, AccessorMCP); err == nil {
+		if src, srcErr := wb.LogSource(); srcErr == nil {
+			return src, nil
+		}
+	}
+	if _, err := m.verifyInspectionsReady([]string{inspectionID}); err != nil {
+		return nil, err
+	}
+	if logIDs.IsEmpty() {
+		return &LogSource{
+			InspectionID: inspectionID,
+			logByID:      make(map[uint32]int),
+		}, nil
+	}
+	return m.loadColdLogSource(ctx, inspectionID, coldLoadOptions{
+		filter: validationLogFilter{
+			restricted: true,
+			allowed:    logIDs,
+		},
+		includeStyles: true,
+	})
 }
 
 // ValidateReport validates report against one or more inspections using a 3-tier strategy:
@@ -479,11 +567,12 @@ func newColdLogAccumulator(opts coldLoadOptions) *coldLogAccumulator {
 		loadedIDs = roaring.New()
 	}
 	return &coldLogAccumulator{
-		pool:      pool,
-		filter:    opts.filter,
-		reusePool: reusePool,
-		logByID:   logByID,
-		loadedIDs: loadedIDs,
+		pool:          pool,
+		filter:        opts.filter,
+		reusePool:     reusePool,
+		includeStyles: opts.includeStyles,
+		logByID:       logByID,
+		loadedIDs:     loadedIDs,
 	}
 }
 
@@ -521,8 +610,23 @@ func (a *coldLogAccumulator) ingestChunk(rawChunk *khifilev6model.RawChunk) erro
 			a.appendLogs(logChunk.Logs)
 			return nil
 		})
+	case khifilev6model.ChunkTypeTimelineStyle:
+		if !a.includeStyles {
+			return nil
+		}
+		return rawChunk.DecompressWith(func(uncompressed []byte) error {
+			// TimelineStyleChunk embeds raw bytes in IconAtlas; copy to avoid aliasing the recycled decompression buffer.
+			styleBytes := make([]byte, len(uncompressed))
+			copy(styleBytes, uncompressed)
+			var style khifilev6.TimelineStyleChunk
+			if err := proto.Unmarshal(styleBytes, &style); err != nil {
+				return fmt.Errorf("failed to unmarshal timeline style chunk: %w", err)
+			}
+			a.styleChunk = &style
+			return nil
+		})
 	default:
-		// Skip Metadata, TimelineStyle, and Timeline chunks without decompressing.
+		// Skip Metadata and Timeline chunks without decompressing.
 		return nil
 	}
 }
@@ -539,8 +643,15 @@ func (a *coldLogAccumulator) appendLogs(rawLogs []*khifilev6.Log) {
 		if a.loadedIDs != nil {
 			a.loadedIDs.Add(logID)
 		}
+		var ts int64
+		if l.GetTs() != nil {
+			ts = l.GetTs().AsTime().UnixNano()
+		}
 		a.logs = append(a.logs, cel.LogData{
 			ID:              logID,
+			Timestamp:       ts,
+			LogTypeID:       l.GetLogTypeId(),
+			SeverityTypeID:  l.GetSeverityTypeId(),
 			SummaryStringID: l.GetSummaryStringId(),
 			BodyStructID:    l.GetBodyStructId(),
 		})
@@ -578,6 +689,11 @@ func loadLogSourceFromReader(
 		}
 	}
 
+	var styles *styleMaps
+	if acc.styleChunk != nil {
+		styles = buildStyleMaps(acc.styleChunk)
+	}
+
 	return &LogSource{
 		InspectionID: inspectionID,
 		Logs:         acc.logs,
@@ -585,5 +701,6 @@ func loadLogSourceFromReader(
 		TrigramIndex: opts.trigram,
 		logByID:      acc.logByID,
 		loadedIDs:    acc.loadedIDs,
+		styles:       styles,
 	}, nil
 }

@@ -451,8 +451,12 @@ type ResolvedMarker struct {
 	Principal string `json:"principal,omitempty"`
 	// LogID is the anchored log ID, if any.
 	LogID uint32 `json:"logId,omitempty"`
+	// LogTimestamp is the RFC3339Nano timestamp of the anchored log, if any.
+	LogTimestamp string `json:"logTimestamp,omitempty"`
 	// InsertID is the Cloud Logging insertId of the anchored log, if any.
 	InsertID string `json:"insertId,omitempty"`
+	// AuditID is the Kubernetes audit log auditID of the anchored log, if any.
+	AuditID string `json:"auditId,omitempty"`
 	// RevisionIndex is the anchored 0-based revision index, if any.
 	RevisionIndex *int `json:"revisionIndex,omitempty"`
 }
@@ -525,6 +529,8 @@ type ResolvedExcerptCard struct {
 	LogTimestamp string `json:"logTimestamp,omitempty"`
 	// InsertID is the Cloud Logging insertId used for deep links.
 	InsertID string `json:"insertId,omitempty"`
+	// AuditID is the Kubernetes audit log auditID of the anchored log, if any.
+	AuditID string `json:"auditId,omitempty"`
 	// LogID is the associated log ID, if any.
 	LogID uint32 `json:"logId,omitempty"`
 	// RevisionIndex is the anchored 0-based revision index, if any.

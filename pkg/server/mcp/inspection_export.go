@@ -161,23 +161,29 @@ func inspectionDataUnavailableResult(ctx context.Context, id string, cause error
 // sanitizeExportFileName produces a safe single-segment .khi filename from suggestedFileName,
 // falling back to inspectionID or a default stem when no safe characters remain.
 func sanitizeExportFileName(suggestedFileName string, inspectionID string) string {
-	stem := sanitizeExportStem(suggestedFileName)
-	if stem == "" {
-		stem = sanitizeExportStem(inspectionID)
-	}
-	if stem == "" {
-		stem = fallbackExportStem
-	}
-	return stem + khiArchiveExtension
+	return sanitizeFileName(suggestedFileName, inspectionID, fallbackExportStem, khiArchiveExtension)
 }
 
-func sanitizeExportStem(raw string) string {
+// sanitizeFileName produces a safe single-segment filename ending with the lowercase extension ext
+// from suggestedFileName, falling back to fallbackID or fallbackStem when no safe characters remain.
+func sanitizeFileName(suggestedFileName string, fallbackID string, fallbackStem string, ext string) string {
+	stem := sanitizeFileNameStem(suggestedFileName, ext)
+	if stem == "" {
+		stem = sanitizeFileNameStem(fallbackID, ext)
+	}
+	if stem == "" {
+		stem = fallbackStem
+	}
+	return stem + ext
+}
+
+func sanitizeFileNameStem(raw string, ext string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
-	if strings.HasSuffix(strings.ToLower(trimmed), khiArchiveExtension) {
-		trimmed = trimmed[:len(trimmed)-len(khiArchiveExtension)]
+	if strings.HasSuffix(strings.ToLower(trimmed), ext) {
+		trimmed = trimmed[:len(trimmed)-len(ext)]
 	}
 	sanitized := strings.Map(func(r rune) rune {
 		if isUnsafeFileNameRune(r) {
