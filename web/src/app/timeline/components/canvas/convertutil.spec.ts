@@ -14,7 +14,47 @@
  * limitations under the License.
  */
 
-import { RendererConvertUtil } from './convertutil';
+import { HDRColor4, RendererConvertUtil } from './convertutil';
+
+/**
+ * Paints one CSS color per pixel on a single-row Display-P3 canvas and returns the stored RGB bytes of every pixel.
+ */
+function paintOnDisplayP3Canvas(cssColors: readonly string[]): number[] {
+  const canvas = document.createElement('canvas');
+  canvas.width = cssColors.length;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d', { colorSpace: 'display-p3' });
+  if (!ctx) {
+    throw new Error('Failed to get a 2D context');
+  }
+  cssColors.forEach((cssColor, x) => {
+    ctx.fillStyle = cssColor;
+    ctx.fillRect(x, 0, 1, 1);
+  });
+  const rgba = ctx.getImageData(0, 0, cssColors.length, 1, {
+    colorSpace: 'display-p3',
+  }).data;
+  return Array.from(rgba).filter((_, i) => i % 4 !== 3);
+}
+
+/**
+ * Returns the RGB channels of a color as the 8-bit values a canvas stores.
+ */
+function toRGBBytes(color: HDRColor4): number[] {
+  return [color[0], color[1], color[2]].map((channel) =>
+    Math.round(channel * 255),
+  );
+}
+
+/**
+ * Returns the largest absolute difference between two equally long channel lists.
+ */
+function maxChannelDifference(
+  actual: readonly number[],
+  expected: readonly number[],
+): number {
+  return Math.max(...actual.map((value, i) => Math.abs(value - expected[i])));
+}
 
 describe('RendererConvertUtil', () => {
   describe('hexSRGBToHDRColor', () => {
@@ -54,35 +94,32 @@ describe('RendererConvertUtil', () => {
       expect(result[3]).toBe(0.85);
     });
 
-    // Matches what the browser paints for the same CSS sRGB color on a Display-P3 canvas.
+    // Converts a near-black color whose channels all fall on the linear segment of the sRGB transfer function.
+    it('converts dark colors through the linear transfer segment', () => {
+      const result = RendererConvertUtil.srgbToDisplayP3(5, 8, 3, 1);
+
+      expect(result[0]).toBeCloseTo(0.0217, 4);
+      expect(result[1]).toBeCloseTo(0.03098, 4);
+      expect(result[2]).toBeCloseTo(0.01332, 4);
+    });
+
+    // Matches what the browser paints for the same CSS sRGB colors on a Display-P3 canvas, within one 8-bit level.
     it('matches the browser conversion of CSS sRGB colors to Display-P3', () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = 1;
-      const ctx = canvas.getContext('2d', { colorSpace: 'display-p3' });
-      if (!ctx) {
-        throw new Error('Failed to get a 2D context');
-      }
-      const samples: [number, number, number][] = [
-        [67, 160, 71],
-        [15, 23, 42],
-        [200, 30, 120],
+      const painted = paintOnDisplayP3Canvas([
+        'rgb(67, 160, 71)',
+        'rgb(15, 23, 42)',
+        'rgb(200, 30, 120)',
+      ]);
+
+      const converted = [
+        ...toRGBBytes(RendererConvertUtil.srgbToDisplayP3(67, 160, 71, 1)),
+        ...toRGBBytes(RendererConvertUtil.srgbToDisplayP3(15, 23, 42, 1)),
+        ...toRGBBytes(RendererConvertUtil.srgbToDisplayP3(200, 30, 120, 1)),
       ];
 
-      for (const [r, g, b] of samples) {
-        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-        ctx.fillRect(0, 0, 1, 1);
-        const painted = ctx.getImageData(0, 0, 1, 1, {
-          colorSpace: 'display-p3',
-        }).data;
-        const converted = RendererConvertUtil.srgbToDisplayP3(r, g, b, 1);
-
-        for (let i = 0; i < 3; i++) {
-          expect(Math.abs(painted[i] - converted[i] * 255))
-            .withContext(`rgb(${r}, ${g}, ${b}) channel ${i}`)
-            .toBeLessThanOrEqual(1);
-        }
-      }
+      expect(maxChannelDifference(converted, painted))
+        .withContext(`converted=${converted} painted=${painted}`)
+        .toBeLessThanOrEqual(1);
     });
   });
 

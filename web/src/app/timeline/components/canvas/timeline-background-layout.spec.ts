@@ -193,6 +193,10 @@ function geometry(rect: BackgroundRect): number[] {
   return [rect.x, rect.y, rect.width, rect.height];
 }
 
+function roundTo6(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
 describe('timeline-background-layout', () => {
   describe('buildBackgroundRowLayouts', () => {
     // Accumulates row tops from timeline type heights, preferring the style store's timeline type over the timeline's own.
@@ -212,6 +216,23 @@ describe('timeline-background-layout', () => {
         [0, 50, 50, 0],
         [50, 25, 75, 1],
         [75, 50, 125, 1],
+      ]);
+    });
+
+    // Reports None for rows without a highlight entry and marks only the selected row as part of the subtree.
+    it('defaults rows without a highlight entry to None', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 0),
+        fakeTimeline(2, 0),
+      ]);
+
+      const rows = buildBackgroundRowLayouts(viewModel, {
+        2: TimelineHighlightType.Selected,
+      });
+
+      expect(rows.map((r) => [r.highlight, r.inSelectedSubtree])).toEqual([
+        [TimelineHighlightType.None, false],
+        [TimelineHighlightType.Selected, true],
       ]);
     });
 
@@ -274,6 +295,142 @@ describe('timeline-background-layout', () => {
 
       expect(rows.map((r) => r.inSelectedSubtree)).toEqual([true, false]);
     });
+
+    // Attaches a hovered descendant that follows a deeper row and precedes an unrelated row, relying only on the
+    // visible selected ancestor.
+    it('keeps a hovered descendant inside the subtree of a visible selected ancestor', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 1),
+        fakeTimeline(2, 2),
+        fakeTimeline(3, 3),
+        fakeTimeline(4, 2),
+        fakeTimeline(5, 1),
+      ]);
+      const highlights: TimelineHighlight = {
+        1: TimelineHighlightType.Selected,
+        2: TimelineHighlightType.ChildrenOfSelected,
+        3: TimelineHighlightType.ChildrenOfSelected,
+        4: TimelineHighlightType.Hovered,
+      };
+
+      const rows = buildBackgroundRowLayouts(viewModel, highlights);
+
+      expect(rows.map((r) => r.inSelectedSubtree)).toEqual([
+        true,
+        true,
+        true,
+        true,
+        false,
+      ]);
+    });
+
+    // Stops treating rows as descendants once a row at the selected row's own depth ends the selected subtree.
+    it('does not attach a hovered row under a sibling of the selected row', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 1),
+        fakeTimeline(2, 2),
+        fakeTimeline(3, 1),
+        fakeTimeline(4, 2),
+        fakeTimeline(5, 1),
+      ]);
+      const highlights: TimelineHighlight = {
+        1: TimelineHighlightType.Selected,
+        2: TimelineHighlightType.ChildrenOfSelected,
+        4: TimelineHighlightType.Hovered,
+      };
+
+      const rows = buildBackgroundRowLayouts(viewModel, highlights);
+
+      expect(rows.map((r) => r.inSelectedSubtree)).toEqual([
+        true,
+        true,
+        false,
+        false,
+        false,
+      ]);
+    });
+
+    // Attaches a hovered row that sits between two subtree rows even when the selected row is off screen and the
+    // hovered row is shallower than the row before it.
+    it('keeps a hovered row between subtree rows inside the subtree without a visible parent', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 3),
+        fakeTimeline(2, 2),
+        fakeTimeline(3, 3),
+        fakeTimeline(4, 0),
+      ]);
+      const highlights: TimelineHighlight = {
+        1: TimelineHighlightType.ChildrenOfSelected,
+        2: TimelineHighlightType.Hovered,
+        3: TimelineHighlightType.ChildrenOfSelected,
+      };
+
+      const rows = buildBackgroundRowLayouts(viewModel, highlights);
+
+      expect(rows.map((r) => r.inSelectedSubtree)).toEqual([
+        true,
+        true,
+        true,
+        false,
+      ]);
+    });
+
+    // Leaves a shallower hovered row outside the subtree when only the row before it belongs to the subtree.
+    it('does not attach a shallower hovered row that follows the last visible descendant', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 2),
+        fakeTimeline(2, 1),
+        fakeTimeline(3, 1),
+      ]);
+      const highlights: TimelineHighlight = {
+        1: TimelineHighlightType.ChildrenOfSelected,
+        2: TimelineHighlightType.Hovered,
+      };
+
+      const rows = buildBackgroundRowLayouts(viewModel, highlights);
+
+      expect(rows.map((r) => r.inSelectedSubtree)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    // Leaves a hovered first row outside the subtree because no row precedes it.
+    it('does not attach a hovered first row above the selected subtree', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 0),
+        fakeTimeline(2, 0),
+        fakeTimeline(3, 1),
+      ]);
+      const highlights: TimelineHighlight = {
+        1: TimelineHighlightType.Hovered,
+        2: TimelineHighlightType.Selected,
+        3: TimelineHighlightType.ChildrenOfSelected,
+      };
+
+      const rows = buildBackgroundRowLayouts(viewModel, highlights);
+
+      expect(rows.map((r) => r.inSelectedSubtree)).toEqual([false, true, true]);
+    });
+
+    // Attaches a hovered descendant that is the last visible row, where no following row exists.
+    it('keeps a hovered last row inside the selected subtree', () => {
+      const viewModel = fakeChartViewModel([
+        fakeTimeline(1, 0),
+        fakeTimeline(2, 1),
+        fakeTimeline(3, 1),
+      ]);
+      const highlights: TimelineHighlight = {
+        1: TimelineHighlightType.Selected,
+        2: TimelineHighlightType.ChildrenOfSelected,
+        3: TimelineHighlightType.Hovered,
+      };
+
+      const rows = buildBackgroundRowLayouts(viewModel, highlights);
+
+      expect(rows.map((r) => r.inSelectedSubtree)).toEqual([true, true, true]);
+    });
   });
 
   describe('buildRowBackgroundRects', () => {
@@ -290,13 +447,20 @@ describe('timeline-background-layout', () => {
       expect(rects[0].bottomColor).toEqual(rects[0].topColor);
     });
 
-    // Applies the selected tint at 52% of its alpha over the timeline type color.
-    it('applies the selected tint', () => {
+    // Blends the selected tint over the timeline type color using 52% of the tint's own alpha.
+    it('applies the selected tint scaled by its alpha', () => {
+      const style: TimelineChartStyle = {
+        ...CHART_STYLE,
+        timelineTintColorByHighlightType: {
+          ...CHART_STYLE.timelineTintColorByHighlightType,
+          [TimelineHighlightType.Selected]: [1, 0.5, 0, 0.5],
+        },
+      };
       const rows = [fakeRow(0, 25, 0, TimelineHighlightType.Selected, true)];
 
-      const rects = buildRowBackgroundRects(rows, CHART_STYLE, 200);
+      const rects = buildRowBackgroundRects(rows, style, 200);
 
-      expectColorCloseTo(rects[0].topColor, [0.52, 0.52, 0.52, 1]);
+      expectColorCloseTo(rects[0].topColor, [0.26, 0.13, 0, 1]);
     });
 
     // Applies the 8% sRGB green subtree tint, converted to Display-P3, to non-selected rows in the subtree.
@@ -315,31 +479,44 @@ describe('timeline-background-layout', () => {
       ]);
     });
 
-    // Applies the hovered tint at 45% of its alpha on top of the subtree tint for a hovered subtree row.
+    // Blends the hovered tint, using 45% of the tint's own alpha, on top of the subtree tint for a hovered subtree row.
     it('applies the hovered tint above the subtree tint', () => {
+      const style: TimelineChartStyle = {
+        ...CHART_STYLE,
+        timelineTintColorByHighlightType: {
+          ...CHART_STYLE.timelineTintColorByHighlightType,
+          [TimelineHighlightType.Hovered]: [0, 0.5, 1, 0.5],
+        },
+      };
       const rows = [fakeRow(0, 25, 1, TimelineHighlightType.Hovered, true)];
 
-      const rects = buildRowBackgroundRects(rows, CHART_STYLE, 200);
+      const rects = buildRowBackgroundRects(rows, style, 200);
 
       expectColorCloseTo(rects[0].topColor, [
-        SUBTREE_GREEN_P3[0] * 0.08 * 0.55 + 0.45,
-        SUBTREE_GREEN_P3[1] * 0.08 * 0.55 + 0.45,
-        SUBTREE_GREEN_P3[2] * 0.08 * 0.55 + 0.45,
+        SUBTREE_GREEN_P3[0] * 0.08 * 0.775,
+        SUBTREE_GREEN_P3[1] * 0.08 * 0.775 + 0.5 * 0.225,
+        SUBTREE_GREEN_P3[2] * 0.08 * 0.775 + 0.225,
         1,
       ]);
     });
   });
 
   describe('buildDepthCueRects', () => {
-    // Adds a top-down shadow where nesting deepens and a bottom crease before nesting returns.
-    it('adds entry shadows and exit creases at depth changes', () => {
-      const rows = [fakeRow(0, 25, 0), fakeRow(25, 25, 1), fakeRow(50, 5, 0)];
+    // Adds a top-down shadow where nesting deepens and a bottom crease before nesting returns, and adds neither
+    // between siblings at the same depth.
+    it('adds entry shadows and exit creases only at depth changes', () => {
+      const rows = [
+        fakeRow(0, 25, 0),
+        fakeRow(25, 25, 1),
+        fakeRow(50, 25, 1),
+        fakeRow(75, 5, 0),
+      ];
 
       const rects = buildDepthCueRects(rows, 200);
 
       expect(rects.map(geometry)).toEqual([
         [0, 25, 200, 5],
-        [0, 47, 200, 3],
+        [0, 72, 200, 3],
       ]);
       expect(rects[0].topColor[3]).toBeCloseTo(0.16, 6);
       expect(rects[0].bottomColor[3]).toBe(0);
@@ -382,6 +559,30 @@ describe('timeline-background-layout', () => {
 
       expect(rects).toEqual([]);
     });
+
+    // Clamps the leading rectangle to the canvas when the log begins far beyond the right edge.
+    it('dims exactly the canvas when the log begins beyond the right edge', () => {
+      const params = layoutParams({
+        leftEdgeTime: -1_000_000_000n,
+        pixelsPerNs: 0.1,
+      });
+
+      const rects = buildOutsideLogPeriodRects(params);
+
+      expect(rects.map(geometry)).toEqual([[0, 0, 200, 100]]);
+    });
+
+    // Clamps the trailing rectangle to the canvas when the log ended far before the left edge.
+    it('dims exactly the canvas when the log ended before the left edge', () => {
+      const params = layoutParams({
+        leftEdgeTime: 1_000_000_000n,
+        pixelsPerNs: 0.1,
+      });
+
+      const rects = buildOutsideLogPeriodRects(params);
+
+      expect(rects.map(geometry)).toEqual([[0, 0, 200, 100]]);
+    });
   });
 
   describe('buildRulerRects', () => {
@@ -399,14 +600,17 @@ describe('timeline-background-layout', () => {
   });
 
   describe('buildSeparatorRects', () => {
-    // Centers separators on row tops and varies thickness and opacity with the nesting change.
+    // Centers separators on row tops. Thickness and opacity grow with the depth drop when nesting returns, stay
+    // quiet between nested siblings, and are capped for large drops.
     it('derives thickness and alpha from nesting changes', () => {
       const rows = [
         fakeRow(0, 25, 0),
         fakeRow(25, 25, 1),
         fakeRow(50, 25, 1),
-        fakeRow(75, 25, 4),
-        fakeRow(100, 25, 0),
+        fakeRow(75, 25, 3),
+        fakeRow(100, 25, 1),
+        fakeRow(125, 25, 5),
+        fakeRow(150, 25, 0),
       ];
 
       const rects = buildSeparatorRects(rows, CHART_STYLE, 200);
@@ -416,12 +620,13 @@ describe('timeline-background-layout', () => {
         [0, 24.5, 200, 1],
         [0, 49.75, 200, 0.5],
         [0, 74.5, 200, 1],
-        [0, 99, 200, 2],
+        [0, 99.25, 200, 1.5],
+        [0, 124.5, 200, 1],
+        [0, 149, 200, 2],
       ]);
-      const alphas = rects.map((r) => r.topColor[3]);
-      [0.4, 0.34, 0.2, 0.34, 0.85].forEach((alpha, i) =>
-        expect(alphas[i]).toBeCloseTo(alpha, 6),
-      );
+      expect(rects.map((r) => roundTo6(r.topColor[3]))).toEqual([
+        0.4, 0.34, 0.2, 0.34, 0.69, 0.34, 0.85,
+      ]);
     });
   });
 

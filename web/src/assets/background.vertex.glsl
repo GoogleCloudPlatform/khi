@@ -23,7 +23,8 @@ void main(){
 
   devicePx = logicalPos * vs.devicePixelRatio;
   deviceRect = vec4(rect.xy, rect.xy + rect.zw) * vs.devicePixelRatio;
-  // Interpolate gradients in premultiplied space, matching Canvas2D gradient interpolation.
+  // Interpolate gradients in premultiplied space. The background only uses gradients whose two ends share the same RGB,
+  // for which this gives the same result as the non-premultiplied interpolation Canvas2D performs.
   topColorPremultiplied = vec4(topColor.rgb * topColor.a, topColor.a);
   bottomColorPremultiplied = vec4(bottomColor.rgb * bottomColor.a, bottomColor.a);
 

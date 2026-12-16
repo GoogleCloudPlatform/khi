@@ -232,17 +232,17 @@ export function buildRowBackgroundRects(
   const hoveredTint =
     style.timelineTintColorByHighlightType[TimelineHighlightType.Hovered];
   return rows.map((row) => {
-    let color = compositeSourceOver(ROW_BASE_COLOR, row.backgroundColor);
+    let color = compositeOverOpaque(ROW_BASE_COLOR, row.backgroundColor);
     if (row.highlight === TimelineHighlightType.Selected) {
-      color = compositeSourceOver(
+      color = compositeOverOpaque(
         color,
         scaleAlpha(selectedTint, SELECTED_TINT_ALPHA_SCALE),
       );
     } else if (row.inSelectedSubtree) {
-      color = compositeSourceOver(color, SUBTREE_CHILD_TINT_COLOR);
+      color = compositeOverOpaque(color, SUBTREE_CHILD_TINT_COLOR);
     }
     if (row.highlight === TimelineHighlightType.Hovered) {
-      color = compositeSourceOver(
+      color = compositeOverOpaque(
         color,
         scaleAlpha(hoveredTint, HOVERED_TINT_ALPHA_SCALE),
       );
@@ -292,6 +292,8 @@ export function buildDepthCueRects(
 
 /**
  * Builds full-height dimming rectangles for the parts of the canvas before the log begins and after it ends.
+ * Both rectangles are clamped to the canvas: the instance buffer stores float32 coordinates, which lose sub-pixel
+ * precision once a log boundary lies millions of pixels off screen.
  */
 export function buildOutsideLogPeriodRects(
   params: TimelineBackgroundLayoutParams,
@@ -302,11 +304,16 @@ export function buildOutsideLogPeriodRects(
   if (leftEdgeTime < chartViewModel.logBeginTime) {
     const beginX =
       Number(chartViewModel.logBeginTime - leftEdgeTime) * pixelsPerNs;
-    rects.push(solidRect(0, 0, beginX, params.height, color));
+    rects.push(
+      solidRect(0, 0, Math.min(beginX, params.width), params.height, color),
+    );
   }
   const endX = Number(chartViewModel.logEndTime - leftEdgeTime) * pixelsPerNs;
   if (endX < params.width) {
-    rects.push(solidRect(endX, 0, params.width - endX, params.height, color));
+    const dimLeft = Math.max(endX, 0);
+    rects.push(
+      solidRect(dimLeft, 0, params.width - dimLeft, params.height, color),
+    );
   }
   return rects;
 }
@@ -449,14 +456,11 @@ function scaleAlpha(color: HDRColor4, factor: number): HDRColor4 {
 }
 
 /**
- * Composites a straight-alpha source color over a straight-alpha destination color (Porter-Duff source-over).
+ * Composites a straight-alpha source color over an opaque destination color (Porter-Duff source-over).
+ * The destination alpha is ignored because every row background starts from the opaque white base, so the result
+ * is always opaque.
  */
-function compositeSourceOver(dst: HDRColor4, src: HDRColor4): HDRColor4 {
-  const outAlpha = src[3] + dst[3] * (1 - src[3]);
-  if (outAlpha <= 0) {
-    return [0, 0, 0, 0];
-  }
-  const channel = (i: number) =>
-    (src[i] * src[3] + dst[i] * dst[3] * (1 - src[3])) / outAlpha;
-  return [channel(0), channel(1), channel(2), outAlpha];
+function compositeOverOpaque(dst: HDRColor4, src: HDRColor4): HDRColor4 {
+  const channel = (i: number) => src[i] * src[3] + dst[i] * (1 - src[3]);
+  return [channel(0), channel(1), channel(2), 1];
 }

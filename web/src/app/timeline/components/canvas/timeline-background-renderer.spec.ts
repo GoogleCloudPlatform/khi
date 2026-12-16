@@ -77,17 +77,35 @@ describe('TimelineBackgroundRenderer', () => {
 
   // Reads the premultiplied RGBA bytes of the pixel at (x, y) with a top-left origin.
   function readPixel(x: number, y: number): number[] {
-    const pixel = new Uint8Array(4);
+    return Array.from(readRegion(x, y, 1, 1));
+  }
+
+  // Reads the premultiplied RGBA bytes of a rectangular region given with a top-left origin.
+  function readRegion(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): Uint8Array {
+    const pixels = new Uint8Array(width * height * 4);
     gl.readPixels(
       x,
-      CANVAS_HEIGHT - 1 - y,
-      1,
-      1,
+      CANVAS_HEIGHT - y - height,
+      width,
+      height,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
-      pixel,
+      pixels,
     );
-    return Array.from(pixel);
+    return pixels;
+  }
+
+  // Returns the largest per-channel distance between any pixel in the region and the expected RGBA bytes.
+  function maxDeviation(pixels: Uint8Array, expected: number[]): number {
+    return pixels.reduce(
+      (max, value, i) => Math.max(max, Math.abs(value - expected[i % 4])),
+      0,
+    );
   }
 
   function expectPixelNear(actual: number[], expected: number[]) {
@@ -99,7 +117,7 @@ describe('TimelineBackgroundRenderer', () => {
   }
 
   // Fills every pixel inside an opaque pixel-aligned rectangle with its color.
-  it('draws an opaque row with its exact color', () => {
+  it('fills an opaque rectangle with its color', () => {
     render([
       {
         x: 0,
@@ -111,8 +129,10 @@ describe('TimelineBackgroundRenderer', () => {
       },
     ]);
 
-    expectPixelNear(readPixel(0, 2), [255, 128, 0, 255]);
-    expectPixelNear(readPixel(15, 4), [255, 128, 0, 255]);
+    const rowPixels = readRegion(0, 2, CANVAS_WIDTH, 3);
+    expect(maxDeviation(rowPixels, [255, 128, 0, 255])).toBeLessThanOrEqual(
+      CHANNEL_TOLERANCE,
+    );
   });
 
   // Leaves pixels outside every rectangle fully transparent so the canvas stays transparent where no row exists.
@@ -207,6 +227,15 @@ describe('TimelineBackgroundRenderer', () => {
     ]);
 
     expectPixelNear(readPixel(8, 4), [128, 0, 128, 255]);
+  });
+
+  // Skips the draw call entirely when the frame has no background rectangles.
+  it('issues no draw call for an empty rectangle list', () => {
+    const drawSpy = spyOn(gl, 'drawArraysInstanced').and.callThrough();
+
+    render([]);
+
+    expect(drawSpy).not.toHaveBeenCalled();
   });
 
   // Leaves no program or VAO bound and the depth test disabled so the row renderers can set their own state.
