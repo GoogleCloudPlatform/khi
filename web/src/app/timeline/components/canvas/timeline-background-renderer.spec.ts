@@ -238,8 +238,11 @@ describe('TimelineBackgroundRenderer', () => {
     expect(drawSpy).not.toHaveBeenCalled();
   });
 
-  // Leaves no program or VAO bound and the depth test disabled so the row renderers can set their own state.
-  it('restores GL bindings after drawing', () => {
+  // Unbinds its program and VAO and turns off a previously enabled depth test, so the row renderers start from a
+  // known state.
+  it('leaves no program or VAO bound and disables the depth test', () => {
+    gl.enable(gl.DEPTH_TEST);
+
     render([
       {
         x: 0,
