@@ -27,15 +27,7 @@ type patternCompileWant struct {
 	OK       bool
 }
 
-func assertCompiledRegexMatches(t *testing.T, re *regexp.Regexp, samples []string, wantMatch bool) {
-	t.Helper()
-	for _, sample := range samples {
-		if got := re.MatchString(sample); got != wantMatch {
-			t.Errorf("pattern %q MatchString(%q) = %v, want %v", re.String(), sample, got, wantMatch)
-		}
-	}
-}
-
+// TestCompileSpanPattern verifies default rewrite rules, precedence order, capture escaping, and rejection of unconstrained spans.
 func TestCompileSpanPattern(t *testing.T) {
 	rules := defaultSpanPatternRules()
 	testCases := []struct {
@@ -56,6 +48,18 @@ func TestCompileSpanPattern(t *testing.T) {
 			},
 			matches: []string{"Pod frontend-pod-7f8b9c started"},
 			misses:  []string{"Pod backend-pod-7f8b9c started"},
+		},
+		// Rewrites a leading-asterisk wildcard glob without dropping the leading class or appending a trailing class after the final literal segment.
+		{
+			name: "wildcard glob suffix",
+			span: "*-pool-1",
+			want: patternCompileWant{
+				RuleName: "wildcard-glob",
+				Pattern:  `[A-Za-z0-9-_./:]*-pool-1`,
+				OK:       true,
+			},
+			matches: []string{"node-pool-1"},
+			misses:  []string{"node-pool-2"},
 		},
 		// Collapses consecutive asterisks while keeping a single token character class.
 		{
@@ -238,6 +242,11 @@ spec:`},
 			name: "slash-path with short segment rejected",
 			span: "apps/v/Deployment",
 		},
+		// Rejects slash paths containing whitespace.
+		{
+			name: "slash-path with whitespace rejected",
+			span: "apps/v1/Deployment name",
+		},
 		// Rejects trailing-slash spans with fewer than three non-empty segments.
 		{
 			name: "trailing-slash two-segment path rejected",
@@ -286,14 +295,24 @@ spec:`},
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Fatalf("compileSpanPattern(%q) mismatch (-want +got):\n%s", tc.span, diff)
 			}
-			if ok {
-				assertCompiledRegexMatches(t, compiled.re, tc.matches, true)
-				assertCompiledRegexMatches(t, compiled.re, tc.misses, false)
+			if !ok {
+				return
+			}
+			for _, sample := range tc.matches {
+				if !compiled.re.MatchString(sample) {
+					t.Errorf("pattern %q MatchString(%q) = false, want true", compiled.pattern, sample)
+				}
+			}
+			for _, sample := range tc.misses {
+				if compiled.re.MatchString(sample) {
+					t.Errorf("pattern %q MatchString(%q) = true, want false", compiled.pattern, sample)
+				}
 			}
 		})
 	}
 }
 
+// TestCompileSpanPattern_CustomRules verifies custom rule registration and rejection of invalid or unconstrained generated regexes.
 func TestCompileSpanPattern_CustomRules(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -347,14 +366,24 @@ func TestCompileSpanPattern_CustomRules(t *testing.T) {
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Fatalf("compileSpanPattern(%q) mismatch (-want +got):\n%s", tc.span, diff)
 			}
-			if ok {
-				assertCompiledRegexMatches(t, compiled.re, tc.matches, true)
-				assertCompiledRegexMatches(t, compiled.re, tc.misses, false)
+			if !ok {
+				return
+			}
+			for _, sample := range tc.matches {
+				if !compiled.re.MatchString(sample) {
+					t.Errorf("pattern %q MatchString(%q) = false, want true", compiled.pattern, sample)
+				}
+			}
+			for _, sample := range tc.misses {
+				if compiled.re.MatchString(sample) {
+					t.Errorf("pattern %q MatchString(%q) = true, want false", compiled.pattern, sample)
+				}
 			}
 		})
 	}
 }
 
+// TestIsTrigramConstrained verifies that universal or unparseable regexes are rejected while trigram-constrained patterns pass.
 func TestIsTrigramConstrained(t *testing.T) {
 	testCases := []struct {
 		name    string

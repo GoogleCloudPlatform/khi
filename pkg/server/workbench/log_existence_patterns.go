@@ -147,8 +147,9 @@ func isGlobChar(c byte) bool {
 		c == '-' || c == '_' || c == '.' || c == '/' || c == ':' || c == '*'
 }
 
+// rewriteSlashPath converts a 3+ segment slash-delimited path without whitespace into an ordered multiline regex.
 func rewriteSlashPath(span string) (string, bool) {
-	if strings.ContainsAny(span, " \t\r\n") || !strings.Contains(span, "/") {
+	if strings.ContainsAny(span, " \t\r\n") {
 		return "", false
 	}
 	parts := splitNonEmpty(span, "/")
@@ -166,9 +167,6 @@ func rewriteSlashPath(span string) (string, bool) {
 }
 
 func rewriteDottedFieldPath(span string) (string, bool) {
-	if strings.ContainsAny(span, " \t\r\n") || !strings.Contains(span, ".") {
-		return "", false
-	}
 	keys, ok := parseDottedFieldPath(span)
 	if !ok {
 		return "", false
