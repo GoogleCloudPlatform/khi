@@ -35,37 +35,37 @@ func TestCSMClusterIdentifierTask(t *testing.T) {
 		{
 			name: "single backend",
 			inventory: k8scommon.NEGToBackendServiceMap{
-				"neg1": "gsmrsvd-cluster1-neg1",
+				"neg1": {"gsmrsvd-cluster1-neg1"},
 			},
 			want: []string{"cluster1"},
 		},
 		{
 			name: "multiple backends same cluster",
 			inventory: k8scommon.NEGToBackendServiceMap{
-				"neg1": "gsmrsvd-cluster1-neg1",
-				"neg2": "gsmrsvd-cluster1-neg2",
+				"neg1": {"gsmrsvd-cluster1-neg1"},
+				"neg2": {"gsmrsvd-cluster1-neg2"},
 			},
 			want: []string{"cluster1"},
 		},
 		{
 			name: "multiple clusters",
 			inventory: k8scommon.NEGToBackendServiceMap{
-				"neg1": "gsmrsvd-cluster1-neg1",
-				"neg2": "gsmrsvd-cluster2-neg2",
+				"neg1": {"gsmrsvd-cluster1-neg1", "gsmrsvd-cluster2-neg1"},
+				"neg2": {"gsmrsvd-cluster2-neg2"},
 			},
 			want: []string{"cluster1", "cluster2"},
 		},
 		{
 			name: "no gsmrsvd backends",
 			inventory: k8scommon.NEGToBackendServiceMap{
-				"neg1": "other-backend",
+				"neg1": {"other-backend"},
 			},
 			want: []string{},
 		},
 		{
 			name: "malformed name",
 			inventory: k8scommon.NEGToBackendServiceMap{
-				"neg1": "gsmrsvd-clusteronly",
+				"neg1": {"gsmrsvd-clusteronly"},
 			},
 			want: []string{},
 		},

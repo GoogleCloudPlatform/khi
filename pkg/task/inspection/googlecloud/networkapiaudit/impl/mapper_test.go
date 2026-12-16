@@ -172,7 +172,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					Name:      "test-pod",
 				})
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs", "test-bs-2"},
 				}
 				inputs.negs = negs
 				inputs.ipLeases = ipLeases
@@ -204,16 +204,18 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointAttaching,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
-				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-pod")
+				for _, bsName := range []string{"test-bs", "test-bs-2"} {
+					bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", bsName)
+					wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-pod")
 
-				testchangeset.AssertTimeline(t, cs).
-					HasRevision(wantBSNEGPath, &khifilev6.StagingRevision{
-						ChangedTime: testTime,
-						Principal:   "test-user@google.com",
-						VerbType:    k8saudit.VerbCreate,
-						StateType:   networkapiaudit.RevisionStateNEGEndpointAttaching,
-					}, testutil.CompareStructuredNode())
+					testchangeset.AssertTimeline(t, cs).
+						HasRevision(wantBSNEGPath, &khifilev6.StagingRevision{
+							ChangedTime: testTime,
+							Principal:   "test-user@google.com",
+							VerbType:    k8saudit.VerbCreate,
+							StateType:   networkapiaudit.RevisionStateNEGEndpointAttaching,
+						}, testutil.CompareStructuredNode())
+				}
 			},
 		},
 		{
@@ -264,7 +266,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					Name:      "test-pod",
 				})
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.ipLeases = ipLeases
@@ -348,7 +350,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS
@@ -431,7 +433,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS
@@ -513,7 +515,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS
@@ -608,7 +610,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS
@@ -697,7 +699,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					Name:      "test-pod",
 				})
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.ipLeases = ipLeases
@@ -801,7 +803,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					Name:      "test-pod",
 				})
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.ipLeases = ipLeases
@@ -908,7 +910,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS
@@ -1014,7 +1016,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS
@@ -1087,7 +1089,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					},
 				}
 				negToBS := k8scommon.NEGToBackendServiceMap{
-					"test-neg": "test-bs",
+					"test-neg": {"test-bs"},
 				}
 				inputs.negs = negs
 				inputs.negToBackendService = negToBS

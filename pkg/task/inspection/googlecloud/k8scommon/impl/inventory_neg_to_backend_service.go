@@ -27,11 +27,5 @@ var negToBackendServiceInventoryTask = inspectiontaskbase.DefineInventoryTask(
 )
 
 func mergeNEGToBackendService(maps []k8scommon.NEGToBackendServiceMap) (k8scommon.NEGToBackendServiceMap, error) {
-	result := make(k8scommon.NEGToBackendServiceMap)
-	for _, m := range maps {
-		for k, v := range m {
-			result[k] = v
-		}
-	}
-	return result, nil
+	return k8scommon.MergeNEGToBackendServiceMaps(maps...), nil
 }

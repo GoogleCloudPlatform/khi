@@ -16,6 +16,7 @@ package k8scommon
 
 import (
 	"regexp"
+	"slices"
 
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
@@ -38,8 +39,34 @@ var negToBackendServiceRegex = regexp.MustCompile(`NEG "Key\{\\"([^"]+)\\"[^}]*\
 // NEGNameToResourceIdentityMap maps NEG names to their Kubernetes ServiceNetworkEndpointGroup resource identities.
 type NEGNameToResourceIdentityMap = map[string]k8saudit.ResourceIdentity
 
-// NEGToBackendServiceMap is a map from NEG name to BackendService name.
-type NEGToBackendServiceMap = map[string]string
+// NEGToBackendServiceMap maps a NEG name to the deduplicated, lexicographically sorted list of BackendService names attached to it.
+type NEGToBackendServiceMap = map[string][]string
+
+// AddNEGToBackendService records a NEG to BackendService association in m while keeping each NEG's slice deduplicated and sorted.
+func AddNEGToBackendService(m NEGToBackendServiceMap, negName, backendServiceName string) {
+	if negName == "" || backendServiceName == "" {
+		return
+	}
+	existing := m[negName]
+	idx, found := slices.BinarySearch(existing, backendServiceName)
+	if found {
+		return
+	}
+	m[negName] = slices.Insert(existing, idx, backendServiceName)
+}
+
+// MergeNEGToBackendServiceMaps merges multiple NEGToBackendServiceMap instances into a newly allocated map with deduplicated, sorted BackendService slices.
+func MergeNEGToBackendServiceMaps(maps ...NEGToBackendServiceMap) NEGToBackendServiceMap {
+	merged := make(NEGToBackendServiceMap)
+	for _, m := range maps {
+		for negName, bsNames := range m {
+			for _, bsName := range bsNames {
+				AddNEGToBackendService(merged, negName, bsName)
+			}
+		}
+	}
+	return merged
+}
 
 // ExtractNEGToBackendService extracts the NEG name and BackendService name from a given message.
 func ExtractNEGToBackendService(message string) (negName string, backendServiceName string) {

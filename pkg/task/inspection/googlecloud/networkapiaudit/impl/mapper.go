@@ -294,8 +294,8 @@ func processEndpointRevisions(
 		isKnown := prevGroupData.KnownEndpoints[endpointKey]
 		addEndpointRevisions(cs, negSubresourcePath, shortMethodName, isKnown, l.Timestamp, verb, state, auditFieldSet.PrincipalEmail)
 
-		// Add revisions to the BackendService-level NEG subresource timeline if associated.
-		if bsName, found := negToBS[negName]; found {
+		// Add revisions to each associated BackendService's NEG subresource timeline.
+		for _, bsName := range negToBS[negName] {
 			// BackendService is usually global in the context of gsmrsvd backends.
 			bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, inputs.clusterIdentity.ProjectID, "backendServices", bsName)
 			bsNegSubresourcePath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, bsSubresourceName)

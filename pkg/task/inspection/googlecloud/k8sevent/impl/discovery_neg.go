@@ -41,9 +41,7 @@ var eventLogNEGDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
 				fs, err := k8sevent.ExtractKubernetesEvent(l.NodeReader)
 				if err == nil {
 					neg, bs := k8scommon.ExtractNEGToBackendService(fs.Message)
-					if neg != "" && bs != "" {
-						result[neg] = bs
-					}
+					k8scommon.AddNEGToBackendService(result, neg, bs)
 				}
 			}
 			return result, nil
