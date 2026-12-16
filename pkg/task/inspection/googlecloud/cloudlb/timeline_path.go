@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// DefaultLBAccessTimelineName is the default name of a Cloud Load Balancing access log sub-timeline.
-	DefaultLBAccessTimelineName = "lb-access"
+	// DefaultLBAccessTimelineName is the fallback name of a Cloud Load Balancing access log sub-timeline when no source name is provided.
+	DefaultLBAccessTimelineName = "unknown"
 )
 
 // MustLBAccessTimeline returns the timeline path for Cloud Load Balancing access logs nested under a Kubernetes resource timeline.
@@ -49,7 +49,7 @@ func MustLBAccessTimeline(ctx context.Context, resourceTimeline *khifilev6.Timel
 func MustLBAccessZoneTimeline(ctx context.Context, serviceTimeline *khifilev6.TimelinePath, zone string) *khifilev6.TimelinePath {
 	timelineName := DefaultLBAccessTimelineName
 	if zone != "" {
-		timelineName = DefaultLBAccessTimelineName + ":" + zone
+		timelineName = "lb-access:" + zone
 	}
 	return MustLBAccessTimeline(ctx, serviceTimeline, timelineName)
 }

@@ -43,7 +43,7 @@ func TestMustLBAccessTimeline(t *testing.T) {
 		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
 	)
 	wantDefaultPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: DefaultLBAccessTimelineName,
+		Name: "unknown",
 		Type: TimelineTypeLBAccess,
 	})
 	wantCustomPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
@@ -67,7 +67,7 @@ func TestMustLBAccessTimeline(t *testing.T) {
 		},
 		// Empty timelineName defaults to DefaultLBAccessTimelineName.
 		{
-			desc:         "empty timeline name defaults to lb-access",
+			desc:         "empty timeline name defaults to unknown",
 			parent:       servicePath,
 			timelineName: "",
 			want:         wantDefaultPath,
@@ -132,7 +132,7 @@ func TestMustLBAccessZoneTimeline(t *testing.T) {
 		Type: TimelineTypeLBAccess,
 	})
 	wantDefaultPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: DefaultLBAccessTimelineName,
+		Name: "unknown",
 		Type: TimelineTypeLBAccess,
 	})
 
@@ -150,7 +150,7 @@ func TestMustLBAccessZoneTimeline(t *testing.T) {
 			zone:   "us-central1-a",
 			want:   wantZonePath,
 		},
-		// Empty zone falls back to the default "lb-access" segment name.
+		// Empty zone falls back to the default "unknown" segment name.
 		{
 			desc:   "empty zone uses default timeline name",
 			parent: servicePath,
