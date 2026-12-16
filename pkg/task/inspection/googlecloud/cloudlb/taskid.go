@@ -1,0 +1,78 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package cloudlb defines the contract of the tasks that discover Cloud Load Balancing topology and visualize Cloud Load Balancing access and flow logs.
+package cloudlb
+
+import (
+	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
+)
+
+// TaskIDPrefix is the prefix for all task IDs in this package.
+const TaskIDPrefix = "cloud.google.com/log/cloudlb/"
+
+var (
+	// ClusterIdentityTaskID is the task ID for aliasing the cluster identity.
+	ClusterIdentityTaskID = taskid.NewDefaultImplementationID[k8scommon.GoogleCloudClusterIdentity](TaskIDPrefix + "cluster-identity")
+
+	// K8sAuditForwardingRuleDiscoveryTaskID is the task ID for discovering forwarding rule to Kubernetes entry mappings from Kubernetes audit manifests.
+	K8sAuditForwardingRuleDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-forwarding-rule")
+
+	// K8sAuditURLMapDiscoveryTaskID is the task ID for discovering URL map to Kubernetes entry mappings from Kubernetes audit manifests.
+	K8sAuditURLMapDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-url-map")
+
+	// K8sAuditTargetProxyDiscoveryTaskID is the task ID for discovering target proxy to Kubernetes entry mappings from Kubernetes audit manifests.
+	K8sAuditTargetProxyDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-target-proxy")
+
+	// K8sAuditNEGToServiceDiscoveryTaskID is the task ID for discovering NEG to core/v1 Kubernetes Service mappings from Kubernetes audit manifests.
+	K8sAuditNEGToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-neg-to-service")
+
+	// K8sAuditNEGToBackendServiceDiscoveryTaskID is the task ID for discovering container-native Ingress NEG to BackendService mappings from Kubernetes audit manifests.
+	K8sAuditNEGToBackendServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.NEGToBackendServiceMap](TaskIDPrefix + "discovery/k8s-audit-neg-to-backend-service")
+
+	// K8sAuditBackendServiceToServiceDiscoveryTaskID is the task ID for discovering scoped BackendService to Kubernetes Service mappings from Kubernetes audit manifests.
+	K8sAuditBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-backend-service-to-service")
+
+	// K8sAuditTargetPoolToServiceDiscoveryTaskID is the task ID for discovering scoped TargetPool to Kubernetes Service mappings from Kubernetes audit manifests.
+	K8sAuditTargetPoolToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/k8s-audit-target-pool-to-service")
+
+	// CAIForwardingRuleDiscoveryTaskID is the task ID for discovering forwarding rule to Kubernetes entry mappings from Cloud Asset Inventory.
+	CAIForwardingRuleDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-forwarding-rule")
+
+	// CAIURLMapDiscoveryTaskID is the task ID for discovering URL map to Kubernetes entry mappings from Cloud Asset Inventory.
+	CAIURLMapDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-url-map")
+
+	// CAITargetProxyDiscoveryTaskID is the task ID for discovering target proxy to Kubernetes entry mappings from Cloud Asset Inventory.
+	CAITargetProxyDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-target-proxy")
+
+	// CAINEGToServiceDiscoveryTaskID is the task ID for discovering NEG to core/v1 Kubernetes Service mappings from Cloud Asset Inventory.
+	CAINEGToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-neg-to-service")
+
+	// CAINEGToBackendServiceDiscoveryTaskID is the task ID for discovering NEG to BackendService mappings from Cloud Asset Inventory.
+	CAINEGToBackendServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.NEGToBackendServiceMap](TaskIDPrefix + "discovery/cai-neg-to-backend-service")
+
+	// CAIBackendServiceToServiceDiscoveryTaskID is the task ID for discovering scoped BackendService to Kubernetes Service mappings from Cloud Asset Inventory.
+	CAIBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-backend-service-to-service")
+
+	// CAITargetPoolToServiceDiscoveryTaskID is the task ID for discovering scoped TargetPool to Kubernetes Service mappings from Cloud Asset Inventory.
+	CAITargetPoolToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/cai-target-pool-to-service")
+
+	// CAILBVIPDiscoveryTaskID is the task ID for discovering load balancer VIP lease histories from Cloud Asset Inventory forwarding rules.
+	CAILBVIPDiscoveryTaskID = taskid.NewDefaultImplementationID[k8saudit.IPLeaseHistory](TaskIDPrefix + "discovery/cai-lb-vip")
+
+	// NEGJoinedBackendServiceToServiceDiscoveryTaskID is the task ID for synthesizing BackendService to Kubernetes Service mappings by joining NEG inventories.
+	NEGJoinedBackendServiceToServiceDiscoveryTaskID = taskid.NewDefaultImplementationID[ResourceIdentityMap](TaskIDPrefix + "discovery/neg-joined-backend-service-to-service")
+)

@@ -26,6 +26,8 @@ import (
 // from the automatic registration process.
 var DoNotRegisterPackagePaths = map[string]struct{}{
 	"pkg/task/inspection/inspectioncore": {},
+	// Excluded until Cloud Load Balancing access log feature tasks are added to consume the cloudlb discovery inventories.
+	"pkg/task/inspection/googlecloud/cloudlb": {},
 }
 
 // InspectionTaskPackage represents a Go package that defines an inspection task.
