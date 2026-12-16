@@ -128,6 +128,7 @@ Local `make qa-*` text and JSON outputs print the exact `Manual` path alongside 
 | `go_test_quality/callback_testing` | [callback_testing.md](references/go_test_quality/callback_testing.md) | Recording Go callbacks outside Assert |
 | `go_test_quality/want_and_assertions` | [want_and_assertions.md](references/go_test_quality/want_and_assertions.md) | Whole-struct `want` with `cmp.Diff` and scalar checks |
 | `go_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/go_test_quality/test_identifier_naming.md) | Go test, table-field, and helper naming |
+| `go_test_quality/trivial_assertion_helpers` | [trivial_assertion_helpers.md](references/go_test_quality/trivial_assertion_helpers.md) | Inline-first Go test assertions vs. trivial `assert*` helpers |
 | `ts_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/ts_code_quality/comment_logic_alignment.md) | TypeScript comment accuracy against implementation |
 | `ts_code_quality/identifier_naming` | [identifier_naming.md](references/ts_code_quality/identifier_naming.md) | TypeScript identifier clarity, units, and polarity |
 | `ts_test_quality/spec_explanation` | [spec_explanation.md](references/ts_test_quality/spec_explanation.md) | Jasmine spec comments and `expect` alignment |

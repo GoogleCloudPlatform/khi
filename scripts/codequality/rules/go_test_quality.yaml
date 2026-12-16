@@ -14,7 +14,7 @@
 
 id: go_test_quality
 name: Go Unit Testing Standards
-description: Verifies test case explanation comments and logic alignment, Arrange-Act-Assert structure, callback testing practices, whole-struct want and cmp.Diff/scalar assertion conventions, and clear test identifier naming.
+description: Verifies test case explanation comments and logic alignment, Arrange-Act-Assert structure, callback testing practices, whole-struct want and cmp.Diff/scalar assertion conventions, inline-first assertions without trivial helper fragmentation, and clear test identifier naming.
 enabled: true
 enforcement: advisory
 
@@ -31,6 +31,7 @@ target:
 
 context:
   include_companion_go: true
+  include_diff: true
   line_numbers: true
   include_go_ast_summary: true
 
@@ -273,6 +274,59 @@ questions:
         fix_hint: >-
           Rename misleading variables, fields, or helpers in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
           to match their actual test data or behavior.
+    pass:
+      expected_choice: aligned
+      min_probability: 0.50
+      min_confidence: 0.55
+
+  - id: trivial_assertion_helpers
+    for_each: bundle
+    type: choice
+    instructions: |
+      Inspect ONLY helper functions (non-Test*/Benchmark*/Fuzz*/Example* functions) newly added or
+      modified in the diff hunks for "{{.File}}". Ignore untouched pre-existing helpers.
+      Verify that assertions stay inline inside t.Run / Test* bodies (DAMP over DRY) instead of being
+      extracted into trivial t.Helper() wrappers such as:
+      - a short for + if ... { t.Errorf(...) } loop (even when called from 2+ tests),
+      - a bool-flag polarity-switching assert* helper (e.g. wantMatch bool),
+      - a thin wrapper around cmp.Diff, errors.Is, or a single scalar equality check.
+      Note: non-trivial fixture setup builders (constructing servers, workbenches, archives, temp
+      files, or fakes), shared concurrency runners, and structural normalization/comparison helpers
+      that perform substantive decoding or sorting ARE valid helpers and MUST be marked aligned.
+
+      Example BAD (trivial_assertion_helper):
+        func assertRegexMatches(t *testing.T, re *regexp.Regexp, samples []string, wantMatch bool) {
+            t.Helper()
+            for _, s := range samples {
+                if got := re.MatchString(s); got != wantMatch {
+                    t.Errorf("MatchString(%q) = %v, want %v", s, got, wantMatch)
+                }
+            }
+        }
+
+      Example GOOD (aligned — inline loops inside t.Run):
+        for _, s := range tc.matches {
+            if !re.MatchString(s) {
+                t.Errorf("MatchString(%q) = false, want true", s)
+            }
+        }
+    options:
+      aligned:
+        description: >-
+          No trivial assertion helpers were added or modified in the diff of "{{.File}}"; every
+          new or edited helper performs non-trivial fixture setup, concurrency orchestration, or
+          substantive structural normalization/comparison.
+      trivial_assertion_helper:
+        description: >-
+          The diff of "{{.File}}" introduces or modifies a trivial assertion helper (such as a short
+          for/if t.Errorf loop, a bool-flag polarity-switching assert* wrapper, or a thin wrapper
+          around cmp.Diff or scalar equality) that obscures the test body without meaningful
+          fixture setup or structural comparison logic.
+        fix_hint: >-
+          Inline the trivial assertion helper(s) added or modified in "{{.File}}" directly into the
+          calling Test* or t.Run bodies (with separate explicit checks instead of bool polarity
+          flags), and reserve t.Helper() for non-trivial fixture builders or reusable structural
+          comparison helpers.
     pass:
       expected_choice: aligned
       min_probability: 0.50
