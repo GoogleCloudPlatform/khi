@@ -43,6 +43,9 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
+// setupTestInspectionServer starts an HTTP test server that serves InspectionService backed by an inspection server
+// with every inspection task registered.
+// It cancels and waits for the inspections started during the test before the test ends.
 func setupTestInspectionServer(
 	t *testing.T,
 	cycleDuration time.Duration,
@@ -63,6 +66,18 @@ func setupTestInspectionServer(
 	if err != nil {
 		t.Fatalf("NewServer failed: %v", err)
 	}
+	// A run goroutine that outlives its test registers task loggers while the next test replaces the process-global
+	// logger in InitGlobalKHILogger, which is a data race.
+	t.Cleanup(func() {
+		for _, runner := range server.GetAllRunners() {
+			if !runner.Started() {
+				continue
+			}
+			// Cancel fails for a run that already finished, which only needs the wait below.
+			_ = runner.Cancel()
+			<-runner.Wait()
+		}
+	})
 	err = generated.RegisterAllInspectionTasks(server)
 	if err != nil {
 		t.Fatalf("RegisterAllInspectionTasks failed: %v", err)
@@ -542,6 +557,8 @@ func TestInspectionServiceServer_DryRunInspection(t *testing.T) {
 	}
 }
 
+// TestInspectionServiceServer_CancelInspection verifies that CancelInspection rejects an inspection that was never
+// started and accepts an inspection whose run is still in flight.
 func TestInspectionServiceServer_CancelInspection(t *testing.T) {
 	testCases := []struct {
 		name         string
@@ -568,8 +585,14 @@ func TestInspectionServiceServer_CancelInspection(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ts, client, _ := setupTestInspectionServer(t, 30*time.Second, 1*time.Second)
+			ts, client, server := setupTestInspectionServer(t, 30*time.Second, 1*time.Second)
 			defer ts.Close()
+			// Holds a run until it is cancelled. Without it, the run with empty parameters fails validation on its own
+			// and can finish before CancelInspection arrives, which turns the request into an already-finished error.
+			server.AddInspectionInterceptor(func(ctx context.Context, _ *inspectioncore.InspectionRequest, next func(context.Context) error) error {
+				<-ctx.Done()
+				return next(ctx)
+			})
 
 			createRes, err := client.CreateInspection(context.Background(), connect.NewRequest(&apiv1.CreateInspectionRequest{
 				InspectionTypeId: proto.String(tc.typeId),
