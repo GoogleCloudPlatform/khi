@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"time"
 
+	assetpb "cloud.google.com/go/asset/apiv1/assetpb"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
@@ -37,17 +38,24 @@ import (
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*caiTimelineMapper[any])(nil)
 
-// CAIAssetSearchTarget defines the search scope and discovery function for querying Cloud Asset Inventory.
-type CAIAssetSearchTarget struct {
-	// Scope is the CAI search scope and history parent, e.g., "projects/my-project".
-	Scope string
-	// Discover returns the full CAI asset names whose history should be fetched.
-	Discover func(ctx context.Context, fetcher CAIFetcher) ([]string, error)
+// CAIAssetListTarget defines the project, parent, asset types, and streaming matcher for listing Cloud Asset Inventory assets.
+type CAIAssetListTarget struct {
+	// ProjectID is the default Google Cloud project ID used for client container routing and fallback quota attribution.
+	ProjectID string
+	// Parent is the CAI list parent scope, such as "projects/my-project".
+	Parent string
+	// AssetTypes restricts the CAI ListAssets query to these asset types.
+	AssetTypes []string
+	// ProgressLabel is the human-readable description shown while streaming ListAssets results.
+	ProgressLabel string
+	// Match reports whether a streamed asset belongs to this inspection target.
+	// When nil, all non-nil assets returned by CAI are accepted.
+	Match func(asset *assetpb.Asset) bool
 }
 
-// CAISearchTargetResolver resolves the CAI project ID, search scope, and asset discovery callback for the current inspection.
+// CAIListTargetResolver resolves the CAI list target for the current inspection.
 // If skip is true, the fetcher immediately returns an empty snapshot slice without calling CAI.
-type CAISearchTargetResolver func(ctx context.Context) (projectID string, target CAIAssetSearchTarget, skip bool, err error)
+type CAIListTargetResolver func(ctx context.Context) (target CAIAssetListTarget, skip bool, err error)
 
 // CAIInitialRevisionMapper builds the staging spec for an asset snapshot that was active at queryStartTime.
 // If skip is true, no timeline revision is staged for this log.
@@ -58,9 +66,9 @@ type CAITaskSuiteConfig[Identity any] struct {
 	// TaskIDs contains the 5 task IDs for the CAI pipeline.
 	TaskIDs CAITaskIDSet
 
-	// BindSearchTargetResolver declares the task inputs required to resolve the CAI search target
+	// BindListTargetResolver declares the task inputs required to resolve the CAI list target
 	// and returns the resolver invoked by the fetcher task in Run mode.
-	BindSearchTargetResolver func(b *coretask.Binder) CAISearchTargetResolver
+	BindListTargetResolver func(b *coretask.Binder) CAIListTargetResolver
 
 	// PreprocessRawMap is an optional hook called on the unmarshaled JSON map of a TemporalAsset
 	// before converting it into a structured.Node.
@@ -238,23 +246,29 @@ func defineCAIFetcherTask[Identity any](cfg CAITaskSuiteConfig[Identity]) coreta
 			factory := coretask.Use(b, APIClientFactoryTaskID.Ref())
 			injector := coretask.Use(b, APIClientCallOptionsInjectorTaskID.Ref())
 			startTime := coretask.Use(b, InputStartTimeTaskID.Ref())
-			endTime := coretask.Use(b, InputEndTimeTaskID.Ref())
-			resolveSearchTarget := cfg.BindSearchTargetResolver(b)
+			resolveListTarget := cfg.BindListTargetResolver(b)
 
 			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) ([]*CAIAssetSnapshot, error) {
 				if taskMode == inspectioncore.TaskModeDryRun {
 					return []*CAIAssetSnapshot{}, nil
 				}
-				projectID, target, skip, err := resolveSearchTarget(ctx)
+				target, skip, err := resolveListTarget(ctx)
 				if err != nil {
 					return nil, err
 				}
-				if skip {
+				// Guard against empty AssetTypes because CAI ListAssets enumerates every asset type in the parent when omitted.
+				if skip || len(target.AssetTypes) == 0 {
 					return []*CAIAssetSnapshot{}, nil
 				}
 
-				fetcher := NewCAIFetcher(factory.Get(ctx), injector.Get(ctx), projectID)
-				snapshots, fetchErr := FetchCAIAssetSnapshots(ctx, fetcher, target.Scope, startTime.Get(ctx), endTime.Get(ctx), target.Discover)
+				fetcher := NewCAIFetcher(factory.Get(ctx), injector.Get(ctx), target.ProjectID)
+				req := CAIListAssetsRequest{
+					Parent:      target.Parent,
+					ReadTime:    startTime.Get(ctx),
+					AssetTypes:  target.AssetTypes,
+					ContentType: assetpb.ContentType_RESOURCE,
+				}
+				snapshots, fetchErr := ListCAIAssetSnapshots(ctx, fetcher, req, target.ProgressLabel, target.Match)
 				if fetchErr != nil {
 					slog.WarnContext(ctx, "failed to fetch resource snapshots from CAI", "error", fetchErr)
 					return []*CAIAssetSnapshot{}, nil

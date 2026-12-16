@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -42,36 +43,23 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 )
 
-var defaultCAISearchResults = []*assetpb.ResourceSearchResult{
-	{Name: "res-1", AssetType: "k8s.io/Pod"},
-	{Name: "res-2", AssetType: "k8s.io/Pod"},
-}
-
 type mockCAIAssetServer struct {
 	assetpb.UnimplementedAssetServiceServer
 
-	searchResultsByQuery map[string][]*assetpb.ResourceSearchResult
-	searchErr            error
-	batchAssets          []*assetpb.TemporalAsset
-	batchErr             error
+	listPages     map[string]*assetpb.ListAssetsResponse
+	listAssets    []*assetpb.Asset
+	listErr       error
+	onListRequest func(req *assetpb.ListAssetsRequest)
 
 	mu               sync.Mutex
-	batchRequests    []*assetpb.BatchGetAssetsHistoryRequest
+	listRequests     []*assetpb.ListAssetsRequest
 	incomingMetadata []metadata.MD
-	searchRequests   []*assetpb.SearchAllResourcesRequest
-	onBatchRequest   func(req *assetpb.BatchGetAssetsHistoryRequest)
 }
 
-func (m *mockCAIAssetServer) recordedBatchRequests() []*assetpb.BatchGetAssetsHistoryRequest {
+func (m *mockCAIAssetServer) recordedListRequests() []*assetpb.ListAssetsRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.batchRequests)
-}
-
-func (m *mockCAIAssetServer) recordedSearchRequests() []*assetpb.SearchAllResourcesRequest {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.Clone(m.searchRequests)
+	return slices.Clone(m.listRequests)
 }
 
 func (m *mockCAIAssetServer) recordedMetadata() []metadata.MD {
@@ -80,52 +68,29 @@ func (m *mockCAIAssetServer) recordedMetadata() []metadata.MD {
 	return slices.Clone(m.incomingMetadata)
 }
 
-func (m *mockCAIAssetServer) BatchGetAssetsHistory(ctx context.Context, req *assetpb.BatchGetAssetsHistoryRequest) (*assetpb.BatchGetAssetsHistoryResponse, error) {
+func (m *mockCAIAssetServer) ListAssets(ctx context.Context, req *assetpb.ListAssetsRequest) (*assetpb.ListAssetsResponse, error) {
 	m.mu.Lock()
-	m.batchRequests = append(m.batchRequests, req)
+	m.listRequests = append(m.listRequests, req)
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
 		m.incomingMetadata = append(m.incomingMetadata, md)
 	}
-	callback := m.onBatchRequest
+	callback := m.onListRequest
 	m.mu.Unlock()
 
 	if callback != nil {
 		callback(req)
 	}
-
-	if m.batchErr != nil {
-		return nil, m.batchErr
+	if m.listErr != nil {
+		return nil, m.listErr
 	}
-	if m.batchAssets != nil {
-		return &assetpb.BatchGetAssetsHistoryResponse{Assets: m.batchAssets}, nil
+	if m.listPages != nil {
+		resp, ok := m.listPages[req.PageToken]
+		if !ok {
+			return &assetpb.ListAssetsResponse{}, nil
+		}
+		return resp, nil
 	}
-
-	resp := &assetpb.BatchGetAssetsHistoryResponse{}
-	for _, name := range req.AssetNames {
-		resp.Assets = append(resp.Assets, &assetpb.TemporalAsset{
-			Asset: &assetpb.Asset{
-				Name: name,
-			},
-		})
-	}
-	return resp, nil
-}
-
-func (m *mockCAIAssetServer) SearchAllResources(ctx context.Context, req *assetpb.SearchAllResourcesRequest) (*assetpb.SearchAllResourcesResponse, error) {
-	m.mu.Lock()
-	m.searchRequests = append(m.searchRequests, req)
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		m.incomingMetadata = append(m.incomingMetadata, md)
-	}
-	m.mu.Unlock()
-
-	if m.searchErr != nil {
-		return nil, m.searchErr
-	}
-	if m.searchResultsByQuery != nil {
-		return &assetpb.SearchAllResourcesResponse{Results: m.searchResultsByQuery[req.Query]}, nil
-	}
-	return &assetpb.SearchAllResourcesResponse{Results: defaultCAISearchResults}, nil
+	return &assetpb.ListAssetsResponse{Assets: m.listAssets}, nil
 }
 
 func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer) *googlecloud.ClientFactory {
@@ -146,7 +111,7 @@ func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer) *googlecloud.Clie
 	})
 
 	factory, err := googlecloud.NewClientFactory(func(f *googlecloud.ClientFactory) error {
-		f.ClientOptions = append(f.ClientOptions, func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+		f.ClientOptions = append(f.ClientOptions, func(opts []option.ClientOption, _ googlecloud.ResourceContainer) ([]option.ClientOption, error) {
 			return append(opts,
 				option.WithEndpoint(listener.Addr().String()),
 				option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "dummy"})),
@@ -165,103 +130,120 @@ func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer) *googlecloud.Clie
 	return factory
 }
 
-func generateTestCAIAssetNames(count int) []string {
-	names := make([]string, count)
-	for i := 0; i < count; i++ {
-		names[i] = fmt.Sprintf("//container.googleapis.com/projects/p/zones/z/clusters/c/k8s/namespaces/default/pods/pod-%d", i)
-	}
-	return names
+type metadataInjectOption struct {
+	key   string
+	value string
 }
 
-func TestCAIFetcher_BatchGetAssetsHistory_Chunking(t *testing.T) {
+var _ googlecloud.CallOptionInjectorOption = (*metadataInjectOption)(nil)
+
+func (m *metadataInjectOption) ApplyToCallContext(ctx context.Context, _ googlecloud.ResourceContainer) context.Context {
+	return metadata.AppendToOutgoingContext(ctx, m.key, m.value)
+}
+
+func (m *metadataInjectOption) ApplyToRawHTTPHeader(_ http.Header, _ googlecloud.ResourceContainer) {}
+
+func TestCAIFetcher_ListAssets(t *testing.T) {
+	readTime := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+
 	testCases := []struct {
-		name              string
-		assetCount        int
-		wantRequestsCount int
-		wantChunkSizes    []int
+		name           string
+		pages          map[string]*assetpb.ListAssetsResponse
+		req            CAIListAssetsRequest
+		nilHandler     bool
+		wantNames      []string
+		wantPageTokens []string
+		wantReadTime   *time.Time
 	}{
+		// Streams assets across multiple pages and forwards all request fields including ReadTime and PageSize.
 		{
-			name:              "0 assets produces no requests",
-			assetCount:        0,
-			wantRequestsCount: 0,
-			wantChunkSizes:    nil,
+			name: "paginates across multiple pages with read time",
+			pages: map[string]*assetpb.ListAssetsResponse{
+				"": {
+					Assets:        []*assetpb.Asset{{Name: "asset-1"}, {Name: "asset-2"}},
+					NextPageToken: "page-2",
+				},
+				"page-2": {
+					Assets: []*assetpb.Asset{{Name: "asset-3"}},
+				},
+			},
+			req: CAIListAssetsRequest{
+				Parent:      "projects/test-project",
+				ReadTime:    readTime,
+				AssetTypes:  []string{"k8s.io/Pod", "k8s.io/Node"},
+				ContentType: assetpb.ContentType_RESOURCE,
+			},
+			wantNames:      []string{"asset-1", "asset-2", "asset-3"},
+			wantPageTokens: []string{"", "page-2"},
+			wantReadTime:   &readTime,
 		},
+		// Omits ReadTime from the RPC request when ReadTime is zero and completes cleanly with a nil handler.
 		{
-			name:              "50 assets produces single request",
-			assetCount:        50,
-			wantRequestsCount: 1,
-			wantChunkSizes:    []int{50},
-		},
-		{
-			name:              "100 assets produces single request",
-			assetCount:        100,
-			wantRequestsCount: 1,
-			wantChunkSizes:    []int{100},
-		},
-		{
-			name:              "101 assets chunks into 100 and 1",
-			assetCount:        101,
-			wantRequestsCount: 2,
-			wantChunkSizes:    []int{100, 1},
-		},
-		{
-			name:              "250 assets chunks into 100, 100, and 50",
-			assetCount:        250,
-			wantRequestsCount: 3,
-			wantChunkSizes:    []int{100, 100, 50},
+			name: "omits zero read time and allows nil handler",
+			pages: map[string]*assetpb.ListAssetsResponse{
+				"": {
+					Assets: []*assetpb.Asset{{Name: "asset-1"}},
+				},
+			},
+			req: CAIListAssetsRequest{
+				Parent:      "projects/test-project",
+				AssetTypes:  []string{"k8s.io/Pod"},
+				ContentType: assetpb.ContentType_CONTENT_TYPE_UNSPECIFIED,
+			},
+			nilHandler:     true,
+			wantNames:      nil,
+			wantPageTokens: []string{""},
+			wantReadTime:   nil,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			mockServer := &mockCAIAssetServer{}
+			mockServer := &mockCAIAssetServer{listPages: tc.pages}
 			factory := setupMockCAIServer(t, mockServer)
-
 			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
-			inputNames := generateTestCAIAssetNames(tc.assetCount)
 
-			tp := inspectionmetadata.NewTaskProgressMetadata("test-task")
-			ctx := progress.WithContext(t.Context(), tp)
-
-			assets, err := fetcher.BatchGetAssetsHistory(ctx, "projects/test-project", inputNames, assetpb.ContentType_RESOURCE, nil)
-			if err != nil {
-				t.Fatalf("BatchGetAssetsHistory() unexpected error: %v", err)
-			}
-
-			gotBatchRequests := mockServer.recordedBatchRequests()
-			if len(gotBatchRequests) != tc.wantRequestsCount {
-				t.Errorf("request count mismatch: got %d, want %d", len(gotBatchRequests), tc.wantRequestsCount)
-			}
-
-			var gotChunkSizes []int
-			for _, req := range gotBatchRequests {
-				gotChunkSizes = append(gotChunkSizes, len(req.AssetNames))
-				if len(req.AssetNames) > 100 {
-					t.Errorf("chunk exceeded max 100 items: got %d", len(req.AssetNames))
+			var gotNames []string
+			var handle func(*assetpb.Asset)
+			if !tc.nilHandler {
+				handle = func(asset *assetpb.Asset) {
+					gotNames = append(gotNames, asset.GetName())
 				}
 			}
 
-			if diff := cmp.Diff(tc.wantChunkSizes, gotChunkSizes); diff != "" {
-				t.Errorf("chunk sizes mismatch (-want +got):\n%s", diff)
+			if err := fetcher.ListAssets(t.Context(), tc.req, handle); err != nil {
+				t.Fatalf("ListAssets() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.wantNames, gotNames); diff != "" {
+				t.Errorf("handled asset names mismatch (-want +got):\n%s", diff)
 			}
 
-			if len(assets) != tc.assetCount {
-				t.Errorf("returned assets count mismatch: got %d, want %d", len(assets), tc.assetCount)
-			}
-
-			var wantProgressRatio float32
-			if tc.wantRequestsCount > 0 {
-				wantProgressRatio = 1.0
-			}
-			gotRatio := tp.Snapshot().Ratio
-			if gotRatio != wantProgressRatio {
-				t.Errorf("progress ratio = %v, want %v", gotRatio, wantProgressRatio)
-			}
-			if tc.wantRequestsCount > 0 {
-				wantMsg := fmt.Sprintf("Fetching asset history: %d/%d assets, %d snapshots", tc.assetCount, tc.assetCount, tc.assetCount)
-				if !strings.Contains(tp.Snapshot().Message, wantMsg) {
-					t.Errorf("progress message %q does not contain %q", tp.Snapshot().Message, wantMsg)
+			reqs := mockServer.recordedListRequests()
+			var gotTokens []string
+			for _, r := range reqs {
+				gotTokens = append(gotTokens, r.PageToken)
+				if r.Parent != tc.req.Parent {
+					t.Errorf("request parent = %q, want %q", r.Parent, tc.req.Parent)
 				}
+				if diff := cmp.Diff(tc.req.AssetTypes, r.AssetTypes); diff != "" {
+					t.Errorf("request assetTypes mismatch (-want +got):\n%s", diff)
+				}
+				if r.ContentType != tc.req.ContentType {
+					t.Errorf("request contentType = %v, want %v", r.ContentType, tc.req.ContentType)
+				}
+				if r.PageSize != MaxCAIListAssetsPageSize {
+					t.Errorf("request pageSize = %d, want %d", r.PageSize, MaxCAIListAssetsPageSize)
+				}
+				if tc.wantReadTime == nil {
+					if r.ReadTime != nil {
+						t.Errorf("request readTime = %v, want nil", r.ReadTime)
+					}
+				} else if r.ReadTime == nil || !r.ReadTime.AsTime().Equal(*tc.wantReadTime) {
+					t.Errorf("request readTime = %v, want %v", r.ReadTime, *tc.wantReadTime)
+				}
+			}
+			if diff := cmp.Diff(tc.wantPageTokens, gotTokens); diff != "" {
+				t.Errorf("page tokens mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -277,18 +259,21 @@ func TestCAIFetcher_QuotaProjectResolution(t *testing.T) {
 		defaultProjectID   string
 		wantUserProject    string
 	}{
+		// Uses Auth.QuotaProjectID as x-goog-user-project when configured.
 		{
 			name:               "prioritizes parameters.Auth.QuotaProjectID when set",
 			authQuotaProjectID: &customQuotaProject,
 			defaultProjectID:   "cluster-project",
 			wantUserProject:    "custom-quota-project",
 		},
+		// Falls back to the default cluster project when Auth.QuotaProjectID is nil.
 		{
 			name:               "falls back to cluster project when Auth.QuotaProjectID is nil",
 			authQuotaProjectID: nil,
 			defaultProjectID:   "cluster-project",
 			wantUserProject:    "cluster-project",
 		},
+		// Falls back to the default cluster project when Auth.QuotaProjectID is empty.
 		{
 			name:               "falls back to cluster project when Auth.QuotaProjectID is empty",
 			authQuotaProjectID: &emptyQuotaProject,
@@ -309,24 +294,76 @@ func TestCAIFetcher_QuotaProjectResolution(t *testing.T) {
 			factory := setupMockCAIServer(t, mockServer)
 
 			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), tc.defaultProjectID)
-			_, err := fetcher.BatchGetAssetsHistory(t.Context(), fmt.Sprintf("projects/%s", tc.defaultProjectID), []string{"asset-1"}, assetpb.ContentType_RESOURCE, nil)
+			err := fetcher.ListAssets(t.Context(), CAIListAssetsRequest{
+				Parent:      fmt.Sprintf("projects/%s", tc.defaultProjectID),
+				AssetTypes:  []string{"k8s.io/Pod"},
+				ContentType: assetpb.ContentType_RESOURCE,
+			}, nil)
 			if err != nil {
-				t.Fatalf("BatchGetAssetsHistory() unexpected error: %v", err)
+				t.Fatalf("ListAssets() unexpected error: %v", err)
 			}
 
 			gotMetadata := mockServer.recordedMetadata()
 			if len(gotMetadata) == 0 {
 				t.Fatalf("expected incoming metadata to be captured")
 			}
+			gotUserProjects := gotMetadata[0].Get("x-goog-user-project")
+			if diff := cmp.Diff([]string{tc.wantUserProject}, gotUserProjects); diff != "" {
+				t.Errorf("x-goog-user-project mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
 
-			md := gotMetadata[0]
-			gotUserProjects := md.Get("x-goog-user-project")
-			if len(gotUserProjects) == 0 {
-				t.Fatalf("missing x-goog-user-project header in metadata")
+func TestCAIFetcher_CallOptionInjector(t *testing.T) {
+	testCases := []struct {
+		name            string
+		injector        *googlecloud.CallOptionInjector
+		wantHeaderValue string
+	}{
+		// Applies CallOptionInjector metadata to outgoing ListAssets RPCs.
+		{
+			name: "injects outgoing gRPC metadata when injector is provided",
+			injector: googlecloud.NewCallOptionInjector(&metadataInjectOption{
+				key:   "x-test-cai-header",
+				value: "injected-value",
+			}),
+			wantHeaderValue: "injected-value",
+		},
+		// Succeeds without injecting custom metadata when CallOptionInjector is nil.
+		{
+			name:            "succeeds when injector is nil",
+			injector:        nil,
+			wantHeaderValue: "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			mockServer := &mockCAIAssetServer{}
+			factory := setupMockCAIServer(t, mockServer)
+			fetcher := NewCAIFetcher(factory, tc.injector, "test-project")
+
+			err := fetcher.ListAssets(t.Context(), CAIListAssetsRequest{
+				Parent:      "projects/test-project",
+				AssetTypes:  []string{"k8s.io/Pod"},
+				ContentType: assetpb.ContentType_RESOURCE,
+			}, nil)
+			if err != nil {
+				t.Fatalf("ListAssets() unexpected error: %v", err)
 			}
 
-			if gotUserProjects[0] != tc.wantUserProject {
-				t.Errorf("x-goog-user-project mismatch: got %s, want %s", gotUserProjects[0], tc.wantUserProject)
+			gotMetadata := mockServer.recordedMetadata()
+			if len(gotMetadata) == 0 {
+				t.Fatalf("expected incoming metadata to be captured")
+			}
+			values := gotMetadata[0].Get("x-test-cai-header")
+			gotValue := ""
+			if len(values) > 0 {
+				gotValue = values[0]
+			}
+			if gotValue != tc.wantHeaderValue {
+				t.Errorf("x-test-cai-header = %q, want %q", gotValue, tc.wantHeaderValue)
 			}
 		})
 	}
@@ -334,123 +371,84 @@ func TestCAIFetcher_QuotaProjectResolution(t *testing.T) {
 
 func TestCAIFetcher_ContextCancellation(t *testing.T) {
 	testCases := []struct {
-		name string
-		test func(t *testing.T, fetcher CAIFetcher, mockServer *mockCAIAssetServer)
+		name             string
+		preCancel        bool
+		cancelOnFirst    bool
+		cancelOnRPC      bool
+		wantRequestCount int
+		wantHandledCount int
 	}{
+		// Returns context.Canceled without sending any RPC when the context is already canceled.
 		{
-			name: "BatchGetAssetsHistory returns error immediately on pre-canceled context",
-			test: func(t *testing.T, fetcher CAIFetcher, mockServer *mockCAIAssetServer) {
-				ctx, cancel := context.WithCancel(t.Context())
-				cancel()
-
-				_, err := fetcher.BatchGetAssetsHistory(ctx, "projects/test-project", generateTestCAIAssetNames(50), assetpb.ContentType_RESOURCE, nil)
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("expected context.Canceled error, got: %v", err)
-				}
-				if got := len(mockServer.recordedBatchRequests()); got != 0 {
-					t.Errorf("expected 0 requests to reach server, got: %d", got)
-				}
-			},
+			name:             "returns immediately on pre-canceled context",
+			preCancel:        true,
+			wantRequestCount: 0,
+			wantHandledCount: 0,
 		},
+		// Stops iterating remaining items and subsequent pages when canceled inside the callback.
 		{
-			name: "BatchGetAssetsHistory stops subsequent chunks when canceled mid-flight",
-			test: func(t *testing.T, fetcher CAIFetcher, mockServer *mockCAIAssetServer) {
-				ctx, cancel := context.WithCancel(t.Context())
+			name:             "stops mid-page when canceled inside handler",
+			cancelOnFirst:    true,
+			wantRequestCount: 1,
+			wantHandledCount: 1,
+		},
+		// Returns context.Canceled without fetching the next page when canceled during the first RPC.
+		{
+			name:             "stops before next page when canceled during RPC",
+			cancelOnRPC:      true,
+			wantRequestCount: 1,
+			wantHandledCount: 0,
+		},
+	}
 
-				mockServer.mu.Lock()
-				mockServer.onBatchRequest = func(req *assetpb.BatchGetAssetsHistoryRequest) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			mockServer := &mockCAIAssetServer{
+				listPages: map[string]*assetpb.ListAssetsResponse{
+					"": {
+						Assets:        []*assetpb.Asset{{Name: "asset-1"}, {Name: "asset-2"}},
+						NextPageToken: "page-2",
+					},
+					"page-2": {
+						Assets: []*assetpb.Asset{{Name: "asset-3"}},
+					},
+				},
+			}
+			if tc.cancelOnRPC {
+				mockServer.onListRequest = func(_ *assetpb.ListAssetsRequest) {
 					cancel()
 				}
-				mockServer.mu.Unlock()
-
-				_, err := fetcher.BatchGetAssetsHistory(ctx, "projects/test-project", generateTestCAIAssetNames(250), assetpb.ContentType_RESOURCE, nil)
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("expected context.Canceled error, got: %v", err)
-				}
-				if got := len(mockServer.recordedBatchRequests()); got != 1 {
-					t.Errorf("expected exactly 1 chunk request before cancellation, got: %d", got)
-				}
-			},
-		},
-		{
-			name: "SearchResources returns error immediately on pre-canceled context",
-			test: func(t *testing.T, fetcher CAIFetcher, mockServer *mockCAIAssetServer) {
-				ctx, cancel := context.WithCancel(t.Context())
+			}
+			if tc.preCancel {
 				cancel()
+			}
 
-				_, err := fetcher.SearchResources(ctx, "projects/test-project", "name:*", []string{"k8s.io/Pod"}, nil)
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("expected context.Canceled error, got: %v", err)
+			factory := setupMockCAIServer(t, mockServer)
+			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
+
+			handled := 0
+			err := fetcher.ListAssets(ctx, CAIListAssetsRequest{
+				Parent:      "projects/test-project",
+				AssetTypes:  []string{"k8s.io/Pod"},
+				ContentType: assetpb.ContentType_RESOURCE,
+			}, func(_ *assetpb.Asset) {
+				handled++
+				if tc.cancelOnFirst {
+					cancel()
 				}
-			},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			mockServer := &mockCAIAssetServer{}
-			factory := setupMockCAIServer(t, mockServer)
-			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
-			tc.test(t, fetcher, mockServer)
-		})
-	}
-}
-
-func TestCAIFetcher_SearchResources(t *testing.T) {
-	testCases := []struct {
-		name       string
-		scope      string
-		query      string
-		assetTypes []string
-		wantCount  int
-		wantScope  string
-		wantQuery  string
-	}{
-		{
-			name:       "searches resources with given scope, query, and asset types",
-			scope:      "projects/test-project",
-			query:      "name:*",
-			assetTypes: []string{"k8s.io/Pod"},
-			wantCount:  2,
-			wantScope:  "projects/test-project",
-			wantQuery:  "name:*",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			mockServer := &mockCAIAssetServer{}
-			factory := setupMockCAIServer(t, mockServer)
-			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
-
-			var gotProgress []int
-			results, err := fetcher.SearchResources(t.Context(), tc.scope, tc.query, tc.assetTypes, func(scannedInQuery int) {
-				gotProgress = append(gotProgress, scannedInQuery)
 			})
-			if err != nil {
-				t.Fatalf("SearchResources() unexpected error: %v", err)
-			}
 
-			if len(results) != tc.wantCount {
-				t.Errorf("SearchResources() result count = %d, want %d", len(results), tc.wantCount)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ListAssets() error = %v, want context.Canceled", err)
 			}
-			wantProgress := []int{1, 2}
-			if diff := cmp.Diff(wantProgress, gotProgress); diff != "" {
-				t.Errorf("onProgress calls mismatch (-want +got):\n%s", diff)
+			if got := len(mockServer.recordedListRequests()); got != tc.wantRequestCount {
+				t.Errorf("request count = %d, want %d", got, tc.wantRequestCount)
 			}
-			gotSearchRequests := mockServer.recordedSearchRequests()
-			if len(gotSearchRequests) != 1 {
-				t.Errorf("search request count = %d, want 1", len(gotSearchRequests))
-			}
-			req := gotSearchRequests[0]
-			if req.Scope != tc.wantScope {
-				t.Errorf("request scope = %s, want %s", req.Scope, tc.wantScope)
-			}
-			if req.Query != tc.wantQuery {
-				t.Errorf("request query = %s, want %s", req.Query, tc.wantQuery)
-			}
-			if diff := cmp.Diff(tc.assetTypes, req.AssetTypes); diff != "" {
-				t.Errorf("request assetTypes mismatch (-want +got):\n%s", diff)
+			if handled != tc.wantHandledCount {
+				t.Errorf("handled count = %d, want %d", handled, tc.wantHandledCount)
 			}
 		})
 	}
@@ -458,43 +456,44 @@ func TestCAIFetcher_SearchResources(t *testing.T) {
 
 func TestCAIFetcher_Errors(t *testing.T) {
 	testCases := []struct {
-		name      string
-		setupMock func(m *mockCAIAssetServer)
-		call      func(fetcher CAIFetcher) error
-		wantCode  codes.Code
+		name        string
+		listErr     error
+		wantCode    codes.Code
+		wantSubstrs []string
 	}{
+		// Wraps PermissionDenied errors with the listResource permission and cloudasset.viewer role hint.
 		{
-			name: "SearchResources returns permission denied error",
-			setupMock: func(m *mockCAIAssetServer) {
-				m.searchErr = status.Error(codes.PermissionDenied, "permission denied")
-			},
-			call: func(fetcher CAIFetcher) error {
-				_, err := fetcher.SearchResources(t.Context(), "projects/test-project", "name:*", []string{"k8s.io/Pod"}, nil)
-				return err
-			},
-			wantCode: codes.PermissionDenied,
+			name:        "wraps permission denied with listResource hint",
+			listErr:     status.Error(codes.PermissionDenied, "permission denied"),
+			wantCode:    codes.PermissionDenied,
+			wantSubstrs: []string{"cloudasset.assets.listResource", "roles/cloudasset.viewer"},
 		},
+		// Preserves InvalidArgument status for read_time requests outside CAI's 35-day retention window.
 		{
-			name: "BatchGetAssetsHistory returns internal error",
-			setupMock: func(m *mockCAIAssetServer) {
-				m.batchErr = status.Error(codes.Internal, "internal error")
-			},
-			call: func(fetcher CAIFetcher) error {
-				_, err := fetcher.BatchGetAssetsHistory(t.Context(), "projects/test-project", []string{"res-1"}, assetpb.ContentType_RESOURCE, nil)
-				return err
-			},
+			name:        "preserves invalid argument error",
+			listErr:     status.Error(codes.InvalidArgument, "Requested time must be later than UTC time"),
+			wantCode:    codes.InvalidArgument,
+			wantSubstrs: []string{"Requested time must be later"},
+		},
+		// Preserves Internal status errors returned by CAI.
+		{
+			name:     "preserves internal error",
+			listErr:  status.Error(codes.Internal, "internal error"),
 			wantCode: codes.Internal,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			mockServer := &mockCAIAssetServer{}
-			tc.setupMock(mockServer)
+			mockServer := &mockCAIAssetServer{listErr: tc.listErr}
 			factory := setupMockCAIServer(t, mockServer)
 			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
 
-			err := tc.call(fetcher)
+			err := fetcher.ListAssets(t.Context(), CAIListAssetsRequest{
+				Parent:      "projects/test-project",
+				AssetTypes:  []string{"k8s.io/Pod"},
+				ContentType: assetpb.ContentType_RESOURCE,
+			}, nil)
 			if err == nil {
 				t.Fatalf("expected error with code %v, got nil", tc.wantCode)
 			}
@@ -505,517 +504,265 @@ func TestCAIFetcher_Errors(t *testing.T) {
 			if s.GRPCStatus().Code() != tc.wantCode {
 				t.Errorf("error code = %v, want %v", s.GRPCStatus().Code(), tc.wantCode)
 			}
-		})
-	}
-}
-
-func TestBuildCAIParentSearchQueries(t *testing.T) {
-	testCases := []struct {
-		name             string
-		parentAssetNames []string
-		wantQueries      []CAIParentSearchQuery
-	}{
-		{
-			name:             "empty parents returns empty queries",
-			parentAssetNames: nil,
-			wantQueries:      nil,
-		},
-		{
-			name: "fewer than 10 parents joins into one query",
-			parentAssetNames: []string{
-				"//container.googleapis.com/projects/p/locations/l/clusters/c/k8s/namespaces/ns1",
-				"//container.googleapis.com/projects/p/locations/l/clusters/c/k8s/namespaces/ns2",
-			},
-			wantQueries: []CAIParentSearchQuery{
-				{
-					Query:       `parentFullResourceName="//container.googleapis.com/projects/p/locations/l/clusters/c/k8s/namespaces/ns1" OR parentFullResourceName="//container.googleapis.com/projects/p/locations/l/clusters/c/k8s/namespaces/ns2"`,
-					ParentCount: 2,
-				},
-			},
-		},
-		{
-			name: "11 parents splits at 10 comparison limit",
-			parentAssetNames: func() []string {
-				p := make([]string, 11)
-				for i := range p {
-					p[i] = fmt.Sprintf("parent-%d", i)
+			for _, substr := range tc.wantSubstrs {
+				if !strings.Contains(err.Error(), substr) {
+					t.Errorf("error %q does not contain %q", err.Error(), substr)
 				}
-				return p
-			}(),
-			wantQueries: func() []CAIParentSearchQuery {
-				var q1 []string
-				for i := 0; i < 10; i++ {
-					q1 = append(q1, fmt.Sprintf(`parentFullResourceName="parent-%d"`, i))
-				}
-				return []CAIParentSearchQuery{
-					{
-						Query:       strings.Join(q1, " OR "),
-						ParentCount: 10,
-					},
-					{
-						Query:       `parentFullResourceName="parent-10"`,
-						ParentCount: 1,
-					},
-				}
-			}(),
-		},
-		{
-			name: "splits before the character limit is exceeded",
-			parentAssetNames: []string{
-				strings.Repeat("a", 800),
-				strings.Repeat("b", 800),
-				strings.Repeat("c", 800),
-			},
-			wantQueries: []CAIParentSearchQuery{
-				{
-					Query:       fmt.Sprintf(`parentFullResourceName=%q OR parentFullResourceName=%q`, strings.Repeat("a", 800), strings.Repeat("b", 800)),
-					ParentCount: 2,
-				},
-				{
-					Query:       fmt.Sprintf(`parentFullResourceName=%q`, strings.Repeat("c", 800)),
-					ParentCount: 1,
-				},
-			},
-		},
-		{
-			name: "keeps a parent longer than the character limit in a query of its own",
-			parentAssetNames: []string{
-				strings.Repeat("a", 100),
-				strings.Repeat("b", 2200),
-				strings.Repeat("c", 100),
-			},
-			wantQueries: []CAIParentSearchQuery{
-				{
-					Query:       fmt.Sprintf(`parentFullResourceName=%q`, strings.Repeat("a", 100)),
-					ParentCount: 1,
-				},
-				{
-					Query:       fmt.Sprintf(`parentFullResourceName=%q`, strings.Repeat("b", 2200)),
-					ParentCount: 1,
-				},
-				{
-					Query:       fmt.Sprintf(`parentFullResourceName=%q`, strings.Repeat("c", 100)),
-					ParentCount: 1,
-				},
-			},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := BuildCAIParentSearchQueries(tc.parentAssetNames)
-			if diff := cmp.Diff(tc.wantQueries, got); diff != "" {
-				t.Errorf("BuildCAIParentSearchQueries() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestConvertTemporalAssetsToCAISnapshots(t *testing.T) {
-	t1 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	t2 := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
+func TestAssetToCAISnapshot(t *testing.T) {
+	readTime := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	earlier := readTime.Add(-10 * time.Minute)
+	later := readTime.Add(10 * time.Minute)
 
 	testCases := []struct {
-		name      string
-		assets    []*assetpb.TemporalAsset
-		wantTimes []time.Time
+		name          string
+		updateTime    *timestamppb.Timestamp
+		readTime      time.Time
+		wantStartTime time.Time
+		wantNilStart  bool
 	}{
+		// Preserves updateTime when it precedes readTime.
 		{
-			name: "filters nil items and sorts stably by start time ascending including zero time",
-			assets: []*assetpb.TemporalAsset{
-				nil,
-				{Window: &assetpb.TimeWindow{StartTime: timestamppb.New(t2)}, Asset: &assetpb.Asset{Name: "a2"}},
-				{Asset: nil},
-				{Window: nil, Asset: &assetpb.Asset{Name: "a0"}},
-				{Window: &assetpb.TimeWindow{StartTime: timestamppb.New(t1)}, Asset: &assetpb.Asset{Name: "a1"}},
-			},
-			wantTimes: []time.Time{{}, t1, t2},
+			name:          "preserves past updateTime",
+			updateTime:    timestamppb.New(earlier),
+			readTime:      readTime,
+			wantStartTime: earlier,
+		},
+		// Preserves updateTime when it equals readTime.
+		{
+			name:          "preserves equal updateTime",
+			updateTime:    timestamppb.New(readTime),
+			readTime:      readTime,
+			wantStartTime: readTime,
+		},
+		// Clamps a future updateTime back to readTime so IsCAIAssetActiveAt retains the snapshot.
+		{
+			name:          "clamps future updateTime to readTime",
+			updateTime:    timestamppb.New(later),
+			readTime:      readTime,
+			wantStartTime: readTime,
+		},
+		// Populates window startTime with readTime when updateTime is nil and readTime is non-zero.
+		{
+			name:          "defaults nil updateTime to readTime",
+			updateTime:    nil,
+			readTime:      readTime,
+			wantStartTime: readTime,
+		},
+		// Leaves window startTime nil when both updateTime and readTime are absent.
+		{
+			name:         "keeps nil startTime when both updateTime and readTime are zero",
+			updateTime:   nil,
+			readTime:     time.Time{},
+			wantNilStart: true,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ConvertTemporalAssetsToCAISnapshots(tc.assets)
-			var gotTimes []time.Time
-			for _, s := range got {
-				gotTimes = append(gotTimes, s.StartTime())
+			asset := &assetpb.Asset{Name: "asset-1", UpdateTime: tc.updateTime}
+			got := AssetToCAISnapshot(asset, tc.readTime)
+			if got.TemporalAsset.GetAsset() != asset {
+				t.Errorf("snapshot asset pointer mismatch")
 			}
-			if diff := cmp.Diff(tc.wantTimes, gotTimes); diff != "" {
-				t.Errorf("ConvertTemporalAssetsToCAISnapshots() times mismatch (-want +got):\n%s", diff)
+			if got.TemporalAsset.GetDeleted() {
+				t.Errorf("snapshot Deleted = true, want false")
+			}
+			if tc.wantNilStart {
+				if got.TemporalAsset.GetWindow().GetStartTime() != nil {
+					t.Errorf("window.StartTime = %v, want nil", got.TemporalAsset.GetWindow().GetStartTime())
+				}
+				return
+			}
+			if !got.StartTime().Equal(tc.wantStartTime) {
+				t.Errorf("StartTime() = %v, want %v", got.StartTime(), tc.wantStartTime)
 			}
 		})
 	}
 }
 
 type stubCAIFetcher struct {
-	searchResults map[string][]*assetpb.ResourceSearchResult
-	searchErr     error
-	batchAssets   []*assetpb.TemporalAsset
-	batchErr      error
-	gotQueries    []string
+	assets  []*assetpb.Asset
+	listErr error
+	gotReqs []CAIListAssetsRequest
 }
 
 var _ CAIFetcher = (*stubCAIFetcher)(nil)
 
-func (s *stubCAIFetcher) SearchResources(_ context.Context, _ string, query string, _ []string, onProgress CAISearchProgressCallback) ([]*assetpb.ResourceSearchResult, error) {
-	s.gotQueries = append(s.gotQueries, query)
-	if s.searchErr != nil {
-		return nil, s.searchErr
+func (s *stubCAIFetcher) ListAssets(_ context.Context, req CAIListAssetsRequest, handle func(asset *assetpb.Asset)) error {
+	s.gotReqs = append(s.gotReqs, req)
+	if s.listErr != nil {
+		return s.listErr
 	}
-	results := s.searchResults[query]
-	for i := range results {
-		if onProgress != nil {
-			onProgress(i + 1)
+	for _, a := range s.assets {
+		if handle != nil {
+			handle(a)
 		}
 	}
-	return results, nil
+	return nil
 }
 
-func (s *stubCAIFetcher) BatchGetAssetsHistory(ctx context.Context, _ string, assetNames []string, _ assetpb.ContentType, _ *assetpb.TimeWindow) ([]*assetpb.TemporalAsset, error) {
-	if s.batchErr != nil {
-		return nil, s.batchErr
-	}
-	if len(assetNames) > 0 {
-		totalChunks := (len(assetNames) + MaxCAIBatchHistorySize - 1) / MaxCAIBatchHistorySize
-		tracker := progress.NewTracker(ctx, totalChunks, progress.WithUnit("chunks"))
-		defer tracker.Done()
-		for i := 1; i <= totalChunks; i++ {
-			tracker.Add(1)
-		}
-	}
-	return s.batchAssets, nil
-}
+func TestListCAIAssetSnapshots(t *testing.T) {
+	t1 := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 12, 13, 0, 5, 0, 0, time.UTC)
+	readTime := time.Date(2026, 12, 13, 0, 10, 0, 0, time.UTC)
 
-func TestSearchCAIAssetsByParents(t *testing.T) {
 	testCases := []struct {
 		name              string
-		parentAssetNames  []string
-		progressCfg       CAIParentSearchProgressConfig
-		fetcher           *stubCAIFetcher
-		wantQueries       []string
+		assetTypes        []string
+		assets            []*assetpb.Asset
+		listErr           error
+		progressLabel     string
+		match             func(asset *assetpb.Asset) bool
 		wantNames         []string
+		wantCallCount     int
 		wantIndeterminate bool
-		wantRatio         float32
 		wantMessageSubstr string
 		wantErr           bool
 	}{
+		// Skips calling CAI when AssetTypes is empty to prevent enumerating every asset type in the project.
 		{
-			name:             "indeterminate progress reporting when parent unit is empty",
-			parentAssetNames: []string{"parent-a", "parent-b"},
-			progressCfg: CAIParentSearchProgressConfig{
-				Label: "Searching cluster resources",
+			name:          "skips CAI call when asset types are empty",
+			assetTypes:    nil,
+			assets:        []*assetpb.Asset{{Name: "should-not-be-read"}},
+			wantNames:     nil,
+			wantCallCount: 0,
+		},
+		// Filters out nil and non-matching assets, sorts stably by updateTime ascending, and reports indeterminate progress.
+		{
+			name:          "filters, stably sorts, and reports indeterminate progress",
+			assetTypes:    []string{"k8s.io/Pod"},
+			progressLabel: "Listing cluster resources",
+			assets: []*assetpb.Asset{
+				nil,
+				{Name: "keep-late", UpdateTime: timestamppb.New(t2)},
+				{Name: "drop-me", UpdateTime: timestamppb.New(t1)},
+				{Name: "keep-early-a", UpdateTime: timestamppb.New(t1)},
+				{Name: "keep-early-b", UpdateTime: timestamppb.New(t1)},
 			},
-			fetcher: &stubCAIFetcher{
-				searchResults: map[string][]*assetpb.ResourceSearchResult{
-					`parentFullResourceName="parent-a" OR parentFullResourceName="parent-b"`: {
-						{Name: "asset-1"},
-						{Name: "asset-2"},
-					},
-				},
+			match: func(asset *assetpb.Asset) bool {
+				return strings.HasPrefix(asset.GetName(), "keep-")
 			},
-			wantQueries:       []string{`parentFullResourceName="parent-a" OR parentFullResourceName="parent-b"`},
-			wantNames:         []string{"asset-1", "asset-2"},
+			wantNames:         []string{"keep-early-a", "keep-early-b", "keep-late"},
+			wantCallCount:     1,
 			wantIndeterminate: true,
-			wantRatio:         0,
-			wantMessageSubstr: "Searching cluster resources... (2 resources scanned)",
+			wantMessageSubstr: "Listing cluster resources... (4 scanned, 3 matched)",
 		},
+		// Accepts all non-nil assets and leaves progress untouched when match is nil and progressLabel is empty.
 		{
-			name:             "determinate progress reporting when parent unit is specified",
-			parentAssetNames: []string{"parent-a", "parent-b"},
-			progressCfg: CAIParentSearchProgressConfig{
-				Label:      "Searching namespaced resources",
-				ParentUnit: "namespaces",
+			name:          "accepts all non-nil assets when match is nil",
+			assetTypes:    []string{"k8s.io/Pod"},
+			progressLabel: "",
+			assets: []*assetpb.Asset{
+				nil,
+				{Name: "a1", UpdateTime: timestamppb.New(t1)},
+				{Name: "a2", UpdateTime: timestamppb.New(t2)},
 			},
-			fetcher: &stubCAIFetcher{
-				searchResults: map[string][]*assetpb.ResourceSearchResult{
-					`parentFullResourceName="parent-a" OR parentFullResourceName="parent-b"`: {
-						{Name: "asset-1"},
-						{Name: "asset-2"},
-					},
-				},
-			},
-			wantQueries:       []string{`parentFullResourceName="parent-a" OR parentFullResourceName="parent-b"`},
-			wantNames:         []string{"asset-1", "asset-2"},
+			wantNames:         []string{"a1", "a2"},
+			wantCallCount:     1,
 			wantIndeterminate: false,
-			wantRatio:         1.0,
-			wantMessageSubstr: "Searching namespaced resources: 2/2 namespaces, 2 resources scanned",
+			wantMessageSubstr: "",
 		},
+		// Propagates errors returned by CAIFetcher.ListAssets.
 		{
-			name:             "returns error when search fails",
-			parentAssetNames: []string{"parent-a"},
-			progressCfg: CAIParentSearchProgressConfig{
-				Label: "Searching cluster resources",
-			},
-			fetcher: &stubCAIFetcher{
-				searchErr: fmt.Errorf("search failed"),
-			},
-			wantQueries: []string{`parentFullResourceName="parent-a"`},
-			wantErr:     true,
+			name:          "propagates list error",
+			assetTypes:    []string{"k8s.io/Pod"},
+			listErr:       errors.New("list failed"),
+			wantCallCount: 1,
+			wantErr:       true,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			fetcher := &stubCAIFetcher{assets: tc.assets, listErr: tc.listErr}
 			progressMeta := inspectionmetadata.NewTaskProgressMetadata("test-task")
 			ctx := progress.WithContext(t.Context(), progressMeta)
-			results, err := SearchCAIAssetsByParents(ctx, tc.fetcher, "projects/p", []string{"k8s.io/Pod"}, tc.parentAssetNames, tc.progressCfg)
+
+			got, err := ListCAIAssetSnapshots(ctx, fetcher, CAIListAssetsRequest{
+				Parent:      "projects/p",
+				ReadTime:    readTime,
+				AssetTypes:  tc.assetTypes,
+				ContentType: assetpb.ContentType_RESOURCE,
+			}, tc.progressLabel, tc.match)
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("SearchCAIAssetsByParents() error = %v, wantErr %v", err, tc.wantErr)
+				t.Fatalf("ListCAIAssetSnapshots() error = %v, wantErr %v", err, tc.wantErr)
 			}
-			if diff := cmp.Diff(tc.wantQueries, tc.fetcher.gotQueries); diff != "" {
-				t.Errorf("gotQueries mismatch (-want +got):\n%s", diff)
+			if len(fetcher.gotReqs) != tc.wantCallCount {
+				t.Errorf("ListAssets call count = %d, want %d", len(fetcher.gotReqs), tc.wantCallCount)
 			}
-			if !tc.wantErr {
-				var gotNames []string
-				for _, r := range results {
-					gotNames = append(gotNames, r.Name)
-				}
-				if diff := cmp.Diff(tc.wantNames, gotNames); diff != "" {
-					t.Errorf("gotNames mismatch (-want +got):\n%s", diff)
-				}
-				snapshot := progressMeta.Snapshot()
-				if snapshot.Indeterminate != tc.wantIndeterminate {
-					t.Errorf("snapshot.Indeterminate = %v, want %v", snapshot.Indeterminate, tc.wantIndeterminate)
-				}
-				if snapshot.Ratio != tc.wantRatio {
-					t.Errorf("snapshot.Ratio = %v, want %v", snapshot.Ratio, tc.wantRatio)
-				}
-				if !strings.Contains(snapshot.Message, tc.wantMessageSubstr) {
-					t.Errorf("snapshot.Message %q does not contain %q", snapshot.Message, tc.wantMessageSubstr)
-				}
+			if tc.wantErr {
+				return
 			}
-		})
-	}
-}
-
-func TestFetchCAIAssetSnapshots(t *testing.T) {
-	t1 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	t2 := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
-
-	testCases := []struct {
-		name              string
-		discoverAssets    []string
-		discoverErr       error
-		fetcher           *stubCAIFetcher
-		wantCount         int
-		wantProgressRatio float32
-		wantErr           bool
-	}{
-		{
-			name:              "returns empty slice when no assets are discovered",
-			discoverAssets:    nil,
-			fetcher:           &stubCAIFetcher{},
-			wantCount:         0,
-			wantProgressRatio: 0,
-		},
-		{
-			name:        "returns error when discovery fails",
-			discoverErr: fmt.Errorf("discovery failed"),
-			fetcher:     &stubCAIFetcher{},
-			wantErr:     true,
-		},
-		{
-			name:           "fetches batch history, updates progress, and returns sorted snapshots",
-			discoverAssets: []string{"asset-1", "asset-2"},
-			fetcher: &stubCAIFetcher{
-				batchAssets: []*assetpb.TemporalAsset{
-					{Window: &assetpb.TimeWindow{StartTime: timestamppb.New(t2)}, Asset: &assetpb.Asset{Name: "asset-2"}},
-					{Window: &assetpb.TimeWindow{StartTime: timestamppb.New(t1)}, Asset: &assetpb.Asset{Name: "asset-1"}},
-				},
-			},
-			wantCount:         2,
-			wantProgressRatio: 1.0,
-		},
-		{
-			name:           "returns error when batch history fails",
-			discoverAssets: []string{"asset-1"},
-			fetcher: &stubCAIFetcher{
-				batchErr: fmt.Errorf("batch history failed"),
-			},
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			progressMeta := inspectionmetadata.NewTaskProgressMetadata("test")
-			ctx := progress.WithContext(t.Context(), progressMeta)
-			got, err := FetchCAIAssetSnapshots(
-				ctx,
-				tc.fetcher,
-				"projects/p",
-				t1,
-				t2,
-				func(ctx context.Context, f CAIFetcher) ([]string, error) {
-					return tc.discoverAssets, tc.discoverErr
-				},
-			)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("FetchCAIAssetSnapshots() error = %v, wantErr %v", err, tc.wantErr)
+			var gotNames []string
+			for _, s := range got {
+				gotNames = append(gotNames, s.TemporalAsset.GetAsset().GetName())
 			}
-			if !tc.wantErr {
-				if len(got) != tc.wantCount {
-					t.Errorf("len(got) = %d, want %d", len(got), tc.wantCount)
+			if diff := cmp.Diff(tc.wantNames, gotNames); diff != "" {
+				t.Errorf("snapshot names mismatch (-want +got):\n%s", diff)
+			}
+			snap := progressMeta.Snapshot()
+			if snap.Indeterminate != tc.wantIndeterminate {
+				t.Errorf("snapshot.Indeterminate = %v, want %v", snap.Indeterminate, tc.wantIndeterminate)
+			}
+			if tc.wantMessageSubstr == "" {
+				if snap.Message != "" {
+					t.Errorf("snapshot.Message = %q, want empty", snap.Message)
 				}
-				gotRatio := progressMeta.Snapshot().Ratio
-				if gotRatio != tc.wantProgressRatio {
-					t.Errorf("progress ratio = %v, want %v", gotRatio, tc.wantProgressRatio)
-				}
+			} else if !strings.Contains(snap.Message, tc.wantMessageSubstr) {
+				t.Errorf("snapshot.Message %q does not contain %q", snap.Message, tc.wantMessageSubstr)
 			}
 		})
 	}
 }
 
-func TestFormatAssetHistoryProgress(t *testing.T) {
-	testCases := []struct {
-		name            string
-		completedAssets int
-		totalAssets     int
-		snapshotCount   int
-		elapsed         time.Duration
-		want            string
-	}{
-		{
-			name:            "omits rate and ETA when elapsed is less than 1 second",
-			completedAssets: 10,
-			totalAssets:     100,
-			snapshotCount:   5,
-			elapsed:         500 * time.Millisecond,
-			want:            "Fetching asset history: 10/100 assets, 5 snapshots",
-		},
-		{
-			name:            "computes rate and ETA when elapsed is at least 1 second and 0.005 < ratio < 1.0",
-			completedAssets: 50,
-			totalAssets:     100,
-			snapshotCount:   25,
-			elapsed:         2 * time.Second,
-			want:            "Fetching asset history: 50/100 assets, 25 snapshots (25.0 assets/s, ETA 2s)",
-		},
-		{
-			name:            "computes rate and omits ETA when ratio is less than or equal to 0.005",
-			completedAssets: 1,
-			totalAssets:     1000,
-			snapshotCount:   1,
-			elapsed:         2 * time.Second,
-			want:            "Fetching asset history: 1/1000 assets, 1 snapshots (0.5 assets/s)",
-		},
-		{
-			name:            "computes rate and omits ETA when ratio is greater than or equal to 1.0",
-			completedAssets: 100,
-			totalAssets:     100,
-			snapshotCount:   50,
-			elapsed:         2 * time.Second,
-			want:            "Fetching asset history: 100/100 assets, 50 snapshots (50.0 assets/s)",
-		},
-		{
-			name:            "omits rate and ETA when completedAssets is 0 even if elapsed is at least 1 second",
-			completedAssets: 0,
-			totalAssets:     100,
-			snapshotCount:   0,
-			elapsed:         2 * time.Second,
-			want:            "Fetching asset history: 0/100 assets, 0 snapshots",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := formatAssetHistoryProgress(tc.completedAssets, tc.totalAssets, tc.snapshotCount, tc.elapsed)
-			if got != tc.want {
-				t.Errorf("formatAssetHistoryProgress() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestFormatDeterminateParentSearchProgress(t *testing.T) {
-	testCases := []struct {
-		name             string
-		label            string
-		completedParents int
-		totalParents     int
-		parentUnit       string
-		scannedCount     int
-		elapsed          time.Duration
-		want             string
-	}{
-		{
-			name:             "omits rate when elapsed is less than 1 second",
-			label:            "Searching namespaced resources",
-			completedParents: 2,
-			totalParents:     10,
-			parentUnit:       "namespaces",
-			scannedCount:     5,
-			elapsed:          500 * time.Millisecond,
-			want:             "Searching namespaced resources: 2/10 namespaces, 5 resources scanned",
-		},
-		{
-			name:             "computes rate when elapsed is at least 1 second and scannedCount is positive",
-			label:            "Searching namespaced resources",
-			completedParents: 5,
-			totalParents:     10,
-			parentUnit:       "namespaces",
-			scannedCount:     20,
-			elapsed:          2 * time.Second,
-			want:             "Searching namespaced resources: 5/10 namespaces, 20 resources scanned (10.0 resources/s)",
-		},
-		{
-			name:             "omits rate when scannedCount is 0 even if elapsed is at least 1 second",
-			label:            "Searching namespaced resources",
-			completedParents: 0,
-			totalParents:     10,
-			parentUnit:       "namespaces",
-			scannedCount:     0,
-			elapsed:          2 * time.Second,
-			want:             "Searching namespaced resources: 0/10 namespaces, 0 resources scanned",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := formatDeterminateParentSearchProgress(tc.label, tc.completedParents, tc.totalParents, tc.parentUnit, tc.scannedCount, tc.elapsed)
-			if got != tc.want {
-				t.Errorf("formatDeterminateParentSearchProgress() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestFormatIndeterminateSearchProgress(t *testing.T) {
+func TestFormatListAssetsProgress(t *testing.T) {
 	testCases := []struct {
 		name         string
 		label        string
 		scannedCount int
+		matchedCount int
 		elapsed      time.Duration
 		want         string
 	}{
+		// Omits throughput rate when less than one second has elapsed.
 		{
 			name:         "omits rate when elapsed is less than 1 second",
-			label:        "Searching cluster resources",
+			label:        "Listing cluster resources",
 			scannedCount: 10,
+			matchedCount: 3,
 			elapsed:      500 * time.Millisecond,
-			want:         "Searching cluster resources... (10 resources scanned)",
+			want:         "Listing cluster resources... (10 scanned, 3 matched)",
 		},
+		// Includes throughput rate when at least one second has elapsed and resources were scanned.
 		{
 			name:         "computes rate when elapsed is at least 1 second and scannedCount is positive",
-			label:        "Searching cluster resources",
-			scannedCount: 30,
-			elapsed:      2 * time.Second,
-			want:         "Searching cluster resources... (30 resources scanned, 15.0 resources/s)",
+			label:        "Listing cluster resources",
+			scannedCount: 1000,
+			matchedCount: 42,
+			elapsed:      4 * time.Second,
+			want:         "Listing cluster resources... (1000 scanned, 42 matched, 250.0 resources/s)",
 		},
+		// Omits throughput rate when no resources have been scanned yet.
 		{
 			name:         "omits rate when scannedCount is 0 even if elapsed is at least 1 second",
-			label:        "Searching cluster resources",
+			label:        "Listing cluster resources",
 			scannedCount: 0,
+			matchedCount: 0,
 			elapsed:      2 * time.Second,
-			want:         "Searching cluster resources... (0 resources scanned)",
+			want:         "Listing cluster resources... (0 scanned, 0 matched)",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := formatIndeterminateSearchProgress(tc.label, tc.scannedCount, tc.elapsed)
+			got := formatListAssetsProgress(tc.label, tc.scannedCount, tc.matchedCount, tc.elapsed)
 			if got != tc.want {
-				t.Errorf("formatIndeterminateSearchProgress() = %q, want %q", got, tc.want)
+				t.Errorf("formatListAssetsProgress() = %q, want %q", got, tc.want)
 			}
 		})
 	}

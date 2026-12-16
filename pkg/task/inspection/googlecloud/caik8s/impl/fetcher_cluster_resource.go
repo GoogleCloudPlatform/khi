@@ -28,8 +28,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 )
 
-// namespaceAssetType is the CAI asset type of Kubernetes Namespace resources.
-const namespaceAssetType = "k8s.io/Namespace"
+const clusterResourceProgressLabel = "Listing cluster resources in Cloud Asset Inventory"
 
 var defaultSupportedKindsToAssetTypes = map[string]string{
 	"pod":                            "k8s.io/Pod",
@@ -61,48 +60,55 @@ var defaultSupportedKindsToAssetTypes = map[string]string{
 	"validatingwebhookconfiguration": "admissionregistration.k8s.io/ValidatingWebhookConfiguration",
 }
 
-// clusterResourceDiscoveryTarget carries the resolved inputs for discovering cluster resource assets in CAI.
-type clusterResourceDiscoveryTarget struct {
-	scope                      string
-	clusterAssetNameCandidates []string
-	assetTypes                 []string
-	namespaceFilter            *gcpqueryutil.SetFilterParseResult
+// clusterScopedAssetTypes identifies the subset of defaultSupportedKindsToAssetTypes that are not scoped to a namespace.
+var clusterScopedAssetTypes = map[string]struct{}{
+	"k8s.io/Node":                                                 {},
+	"k8s.io/Namespace":                                            {},
+	"k8s.io/PersistentVolume":                                     {},
+	"rbac.authorization.k8s.io/ClusterRole":                       {},
+	"rbac.authorization.k8s.io/ClusterRoleBinding":                {},
+	"storage.k8s.io/StorageClass":                                 {},
+	"admissionregistration.k8s.io/MutatingWebhookConfiguration":   {},
+	"admissionregistration.k8s.io/ValidatingWebhookConfiguration": {},
 }
 
-func bindClusterResourceSearchTargetResolver(b *coretask.Binder) gcpcommon.CAISearchTargetResolver {
+func bindClusterResourceListTargetResolver(b *coretask.Binder) gcpcommon.CAIListTargetResolver {
 	cluster := coretask.Use(b, k8scommon.ClusterIdentityTaskID.Ref())
 	kindFilter := coretask.Use(b, k8scommon.InputKindFilterTaskID.Ref())
 	namespaceFilter := coretask.Use(b, k8scommon.InputNamespaceFilterTaskID.Ref())
-	return func(ctx context.Context) (string, gcpcommon.CAIAssetSearchTarget, bool, error) {
-		return resolveClusterResourceSearchTarget(cluster.Get(ctx), kindFilter.Get(ctx), namespaceFilter.Get(ctx))
+	return func(ctx context.Context) (gcpcommon.CAIAssetListTarget, bool, error) {
+		return resolveClusterResourceListTarget(cluster.Get(ctx), kindFilter.Get(ctx), namespaceFilter.Get(ctx))
 	}
 }
 
-func resolveClusterResourceSearchTarget(
+func resolveClusterResourceListTarget(
 	cluster k8scommon.GoogleCloudClusterIdentity,
 	kindFilter *gcpqueryutil.SetFilterParseResult,
 	namespaceFilter *gcpqueryutil.SetFilterParseResult,
-) (string, gcpcommon.CAIAssetSearchTarget, bool, error) {
-	if !cluster.IsComplete() {
-		return "", gcpcommon.CAIAssetSearchTarget{}, true, nil
+) (gcpcommon.CAIAssetListTarget, bool, error) {
+	if !cluster.IsComplete() || kindFilter.ValidationError != "" || namespaceFilter.ValidationError != "" {
+		return gcpcommon.CAIAssetListTarget{}, true, nil
 	}
 
-	assetTypes := resolveAssetTypes(kindFilter)
+	assetTypes := filterAssetTypesByNamespaceFilter(resolveAssetTypes(kindFilter), namespaceFilter)
 	if len(assetTypes) == 0 {
-		return "", gcpcommon.CAIAssetSearchTarget{}, true, nil
+		return gcpcommon.CAIAssetListTarget{}, true, nil
 	}
 
-	target := clusterResourceDiscoveryTarget{
-		scope:                      fmt.Sprintf("projects/%s", cluster.ProjectID),
-		clusterAssetNameCandidates: clusterAssetNameCandidates(cluster),
-		assetTypes:                 assetTypes,
-		namespaceFilter:            namespaceFilter,
+	// Append "/k8s/" so a cluster name like "cluster-a" never matches "cluster-a-2".
+	candidates := clusterAssetNameCandidates(cluster)
+	clusterK8sPrefixes := make([]string, len(candidates))
+	for i, candidate := range candidates {
+		clusterK8sPrefixes[i] = candidate + "/k8s/"
 	}
 
-	return cluster.ProjectID, gcpcommon.CAIAssetSearchTarget{
-		Scope: target.scope,
-		Discover: func(ctx context.Context, fetcher gcpcommon.CAIFetcher) ([]string, error) {
-			return discoverClusterResourceAssetNames(ctx, fetcher, target)
+	return gcpcommon.CAIAssetListTarget{
+		ProjectID:     cluster.ProjectID,
+		Parent:        fmt.Sprintf("projects/%s", cluster.ProjectID),
+		AssetTypes:    assetTypes,
+		ProgressLabel: clusterResourceProgressLabel,
+		Match: func(asset *assetpb.Asset) bool {
+			return matchesClusterResourceAsset(asset, clusterK8sPrefixes, namespaceFilter)
 		},
 	}, false, nil
 }
@@ -115,90 +121,54 @@ func clusterAssetNameCandidates(cluster k8scommon.GoogleCloudClusterIdentity) []
 	}
 }
 
-// assetTypesWithNamespace returns the asset types to search in the cluster parented phase.
-func assetTypesWithNamespace(assetTypes []string) []string {
-	if slices.Contains(assetTypes, namespaceAssetType) {
-		return slices.Clone(assetTypes)
-	}
-	return append(slices.Clone(assetTypes), namespaceAssetType)
-}
-
-// targetNamespaceParents returns the CAI full resource names of the namespaces to search.
-func targetNamespaceParents(clusterParentedResults []*assetpb.ResourceSearchResult, filter *gcpqueryutil.SetFilterParseResult) []string {
-	var parents []string
-	for _, searchResult := range clusterParentedResults {
-		if searchResult.AssetType != namespaceAssetType {
-			continue
-		}
-		_, namespaceName := parseK8sAssetName(searchResult.Name)
-		if matchesNamespaceFilter(filter, namespaceName) {
-			parents = append(parents, searchResult.Name)
+// matchesClusterResourceAsset reports whether asset belongs to one of clusterK8sPrefixes and passes namespaceFilter.
+func matchesClusterResourceAsset(asset *assetpb.Asset, clusterK8sPrefixes []string, namespaceFilter *gcpqueryutil.SetFilterParseResult) bool {
+	name := asset.GetName()
+	inCluster := false
+	for _, prefix := range clusterK8sPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			inCluster = true
+			break
 		}
 	}
-	return parents
+	if !inCluster {
+		return false
+	}
+	namespace, _ := parseK8sAssetName(name)
+	return matchesNamespaceFilter(namespaceFilter, namespace)
 }
 
-// filterSearchResultsByAssetType drops results of asset types the kind filter did not ask for.
-func filterSearchResultsByAssetType(searchResults []*assetpb.ResourceSearchResult, assetTypes []string) []*assetpb.ResourceSearchResult {
-	var matched []*assetpb.ResourceSearchResult
-	for _, searchResult := range searchResults {
-		if slices.Contains(assetTypes, searchResult.AssetType) {
-			matched = append(matched, searchResult)
+// filterAssetTypesByNamespaceFilter drops cluster-scoped or namespaced asset types server-side when filter excludes that entire scope.
+func filterAssetTypesByNamespaceFilter(assetTypes []string, filter *gcpqueryutil.SetFilterParseResult) []string {
+	includeClusterScoped := matchesNamespaceFilter(filter, "")
+	includeNamespaced := namespaceFilterAllowsNamespaced(filter)
+	if includeClusterScoped && includeNamespaced {
+		return assetTypes
+	}
+	var filtered []string
+	for _, assetType := range assetTypes {
+		_, isClusterScoped := clusterScopedAssetTypes[assetType]
+		if (isClusterScoped && includeClusterScoped) || (!isClusterScoped && includeNamespaced) {
+			filtered = append(filtered, assetType)
 		}
 	}
-	return matched
+	return filtered
 }
 
-// discoverClusterResourceAssetNames runs the two-phase CAI search (cluster-parented then namespace-parented)
-// and returns the matching full resource names.
-func discoverClusterResourceAssetNames(ctx context.Context, fetcher gcpcommon.CAIFetcher, target clusterResourceDiscoveryTarget) ([]string, error) {
-	clusterParentedResults, err := gcpcommon.SearchCAIAssetsByParents(
-		ctx,
-		fetcher,
-		target.scope,
-		assetTypesWithNamespace(target.assetTypes),
-		target.clusterAssetNameCandidates,
-		gcpcommon.CAIParentSearchProgressConfig{
-			Label: "Searching cluster-scoped resources in Cloud Asset Inventory",
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search cluster parented resources from CAI: %w", err)
+// namespaceFilterAllowsNamespaced reports whether filter can match at least one namespaced resource.
+func namespaceFilterAllowsNamespaced(filter *gcpqueryutil.SetFilterParseResult) bool {
+	if filter.SubtractMode {
+		return !slices.Contains(filter.Subtractives, "#namespaced")
 	}
-
-	namespaceParents := targetNamespaceParents(clusterParentedResults, target.namespaceFilter)
-	namespaceParentedResults, err := gcpcommon.SearchCAIAssetsByParents(
-		ctx,
-		fetcher,
-		target.scope,
-		target.assetTypes,
-		namespaceParents,
-		gcpcommon.CAIParentSearchProgressConfig{
-			Label:      "Searching namespaced resources in Cloud Asset Inventory",
-			ParentUnit: "namespaces",
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search namespace parented resources from CAI: %w", err)
-	}
-
-	searchResults := append(filterSearchResultsByAssetType(clusterParentedResults, target.assetTypes), namespaceParentedResults...)
-	return filterAssetNamesByNamespace(searchResults, target.namespaceFilter), nil
-}
-
-// filterAssetNamesByNamespace filters search results by the namespace filter and returns matching asset names.
-func filterAssetNamesByNamespace(searchResults []*assetpb.ResourceSearchResult, filter *gcpqueryutil.SetFilterParseResult) []string {
-	var matched []string
-	for _, searchResult := range searchResults {
-		namespace, _ := parseK8sAssetName(searchResult.Name)
-		if matchesNamespaceFilter(filter, namespace) {
-			matched = append(matched, searchResult.Name)
+	for _, additive := range filter.Additives {
+		if additive != "#cluster-scoped" {
+			return true
 		}
 	}
-	return matched
+	return false
 }
 
-// resolveAssetTypes computes the list of CAI asset types to search based on the kind filter.
+// resolveAssetTypes computes the list of CAI asset types to query based on the kind filter.
 func resolveAssetTypes(filter *gcpqueryutil.SetFilterParseResult) []string {
 	if filter.ValidationError != "" {
 		return nil
