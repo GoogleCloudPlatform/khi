@@ -41,7 +41,7 @@ func TestExtractL7AccessLog(t *testing.T) {
 		want         L7AccessLogFieldSet
 		wantRegional bool
 	}{
-		// Global external ALB log populates scope from zone, extracts statusDetails, and preserves bare IPv4 addresses.
+		// Global external ALB log assigns global scope, extracts statusDetails, and preserves bare IPv4 addresses.
 		{
 			desc: "global http_load_balancer",
 			rawJSON: `{
@@ -83,7 +83,7 @@ func TestExtractL7AccessLog(t *testing.T) {
 				Latency:            "0.006300s",
 			},
 		},
-		// Global ALB log with omitted zone label defaults scope to global.
+		// Global ALB log assigns global scope even when the zone label is omitted.
 		{
 			desc: "global http_load_balancer missing zone defaults to global",
 			rawJSON: `{
@@ -145,7 +145,7 @@ func TestExtractL7AccessLog(t *testing.T) {
 			},
 			wantRegional: true,
 		},
-		// Regional internal ALB log preserves bare IPv6 and handles empty backend_name during zero-backend 503.
+		// Regional internal ALB log strips brackets from portless IPv6 addresses and handles empty backend_name during zero-backend 503.
 		{
 			desc: "regional internal ALB zero-backend",
 			rawJSON: `{
@@ -163,7 +163,7 @@ func TestExtractL7AccessLog(t *testing.T) {
 					"requestMethod": "GET",
 					"requestUrl": "http://10.10.0.5/zero",
 					"status": 503,
-					"remoteIp": "2001:db8::2",
+					"remoteIp": "[2001:db8::2]",
 					"serverIp": ""
 				}
 			}`,

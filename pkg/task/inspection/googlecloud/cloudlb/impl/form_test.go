@@ -48,6 +48,12 @@ func TestParseL7StatusFilter(t *testing.T) {
 			tokens: []string{"100", "599", "1xx", "4XX"},
 			want:   &gcpqueryutil.SetFilterParseResult{Additives: []string{"100", "1xx", "4xx", "599"}, Subtractives: []string{}},
 		},
+		// Leading-zero four-digit numeric token produces a validation error even though it parses to 200.
+		{
+			desc:    "leading-zero four-digit status",
+			tokens:  []string{"0200"},
+			wantErr: true,
+		},
 		// Status code below 100 produces a validation error.
 		{
 			desc:    "status below minimum",

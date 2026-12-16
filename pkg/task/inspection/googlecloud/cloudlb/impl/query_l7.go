@@ -168,7 +168,7 @@ func splitScopedForwardingRules(forwardingRules cloudlb.ResourceIdentityMap) ([]
 	regionalNames := make(map[string][]string)
 	for _, key := range cloudlb.SortedResourceIdentityKeys(forwardingRules) {
 		scope, name, ok := strings.Cut(key, "/")
-		if !ok || name == "" {
+		if !ok || scope == "" || name == "" {
 			continue
 		}
 		if scope == cloudlb.GlobalResourceScope {

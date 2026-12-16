@@ -139,7 +139,7 @@ func ExtractL7AccessLog(reader *structured.NodeReader) (L7AccessLogFieldSet, err
 	}, nil
 }
 
-// stripHostPort removes a trailing ":port" suffix from IPv4 or bracketed IPv6 endpoints emitted by regional L7 logs.
+// stripHostPort removes a trailing ":port" suffix (and surrounding brackets on portless IPv6 literals) from IP endpoints emitted by regional L7 logs.
 func stripHostPort(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -148,5 +148,5 @@ func stripHostPort(raw string) string {
 	if host, _, err := net.SplitHostPort(trimmed); err == nil {
 		return host
 	}
-	return trimmed
+	return strings.Trim(trimmed, "[]")
 }

@@ -27,19 +27,24 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
+type renderedL7Query struct {
+	Query      string
+	Incomplete bool
+}
+
 // TestGenerateL7AccessLogStructuredQueries verifies dry-run preview, empty-discovery skip, global/regional splitting, and status filters.
 func TestGenerateL7AccessLogStructuredQueries(t *testing.T) {
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
 	entry := &k8saudit.ResourceIdentity{APIVersion: "gateway.networking.k8s.io/v1", Kind: "gateway", Namespace: "default", Name: "gw"}
+	anyStatus := &gcpqueryutil.SetFilterParseResult{SubtractMode: true}
 
 	testCases := []struct {
-		desc           string
-		mode           inspectioncore.InspectionTaskModeType
-		cluster        k8scommon.GoogleCloudClusterIdentity
-		frs            cloudlb.ResourceIdentityMap
-		statusFilter   *gcpqueryutil.SetFilterParseResult
-		wantQueries    []string
-		wantIncomplete []bool
+		desc         string
+		mode         inspectioncore.InspectionTaskModeType
+		cluster      k8scommon.GoogleCloudClusterIdentity
+		frs          cloudlb.ResourceIdentityMap
+		statusFilter *gcpqueryutil.SetFilterParseResult
+		want         []renderedL7Query
 	}{
 		// Dry-run emits a single incomplete preview query covering all three L7 resource types and the active status filter.
 		{
@@ -50,12 +55,14 @@ func TestGenerateL7AccessLogStructuredQueries(t *testing.T) {
 				SubtractMode: true,
 				Subtractives: []string{"2xx"},
 			},
-			wantQueries: []string{
-				`resource.type=("http_load_balancer" OR "http_external_regional_lb_rule" OR "internal_http_lb_rule")
+			want: []renderedL7Query{
+				{
+					Query: `resource.type=("http_load_balancer" OR "http_external_regional_lb_rule" OR "internal_http_lb_rule")
 -- forwarding rule filters to be determined after Cloud LB topology discovery
 NOT ((httpRequest.status>=200 AND httpRequest.status<=299))`,
+					Incomplete: true,
+				},
 			},
-			wantIncomplete: []bool{true},
 		},
 		// Run mode skips querying Cloud Logging when no forwarding rules were discovered for the cluster.
 		{
@@ -63,7 +70,19 @@ NOT ((httpRequest.status>=200 AND httpRequest.status<=299))`,
 			mode:         inspectioncore.TaskModeRun,
 			cluster:      cluster,
 			frs:          cloudlb.ResourceIdentityMap{},
-			statusFilter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true},
+			statusFilter: anyStatus,
+		},
+		// Run mode drops malformed keys lacking a scope, lacking a name, or missing the slash separator and emits no queries.
+		{
+			desc:    "run mode with only malformed keys returns empty",
+			mode:    inspectioncore.TaskModeRun,
+			cluster: cluster,
+			frs: cloudlb.ResourceIdentityMap{
+				"global/":        entry,
+				"/missing-scope": entry,
+				"unscoped":       entry,
+			},
+			statusFilter: anyStatus,
 		},
 		// Run mode separates global and per-region forwarding rules into deterministic queries and omits status clause for @any.
 		{
@@ -75,23 +94,26 @@ NOT ((httpRequest.status>=200 AND httpRequest.status<=299))`,
 				"global/fr-a":       entry,
 				"us-central1/fr-r1": entry,
 				"europe-west1/fr-e": entry,
-				"global/":           entry,
-				"unscoped-ignored":  entry,
 			},
-			statusFilter: &gcpqueryutil.SetFilterParseResult{SubtractMode: true},
-			wantQueries: []string{
-				`resource.type="http_load_balancer"
+			statusFilter: anyStatus,
+			want: []renderedL7Query{
+				{
+					Query: `resource.type="http_load_balancer"
 resource.labels.forwarding_rule_name=("fr-a" OR "fr-b")`,
-				`resource.type=("http_external_regional_lb_rule" OR "internal_http_lb_rule")
+				},
+				{
+					Query: `resource.type=("http_external_regional_lb_rule" OR "internal_http_lb_rule")
 resource.labels.region="europe-west1"
 resource.labels.forwarding_rule_name="fr-e"`,
-				`resource.type=("http_external_regional_lb_rule" OR "internal_http_lb_rule")
+				},
+				{
+					Query: `resource.type=("http_external_regional_lb_rule" OR "internal_http_lb_rule")
 resource.labels.region="us-central1"
 resource.labels.forwarding_rule_name="fr-r1"`,
+				},
 			},
-			wantIncomplete: []bool{false, false, false},
 		},
-		// Additive status filter formats multiple clauses inside an OR group and a single exact code without outer parentheses.
+		// Multiple additive status filters are wrapped in an OR group, and an incomplete cluster marks the query incomplete.
 		{
 			desc:    "additive status filter and incomplete cluster",
 			mode:    inspectioncore.TaskModeRun,
@@ -100,14 +122,16 @@ resource.labels.forwarding_rule_name="fr-r1"`,
 			statusFilter: &gcpqueryutil.SetFilterParseResult{
 				Additives: []string{"4xx", "503"},
 			},
-			wantQueries: []string{
-				`resource.type="http_load_balancer"
+			want: []renderedL7Query{
+				{
+					Query: `resource.type="http_load_balancer"
 resource.labels.forwarding_rule_name="fr-a"
 ((httpRequest.status>=400 AND httpRequest.status<=499) OR httpRequest.status=503)`,
+					Incomplete: true,
+				},
 			},
-			wantIncomplete: []bool{true},
 		},
-		// Single additive status filter emits a bare equality predicate.
+		// Single additive exact status filter emits a bare equality predicate without outer parentheses.
 		{
 			desc:    "single additive exact status",
 			mode:    inspectioncore.TaskModeRun,
@@ -116,26 +140,28 @@ resource.labels.forwarding_rule_name="fr-a"
 			statusFilter: &gcpqueryutil.SetFilterParseResult{
 				Additives: []string{"500"},
 			},
-			wantQueries: []string{
-				`resource.type="http_load_balancer"
+			want: []renderedL7Query{
+				{
+					Query: `resource.type="http_load_balancer"
 resource.labels.forwarding_rule_name="fr-a"
 httpRequest.status=500`,
+				},
 			},
-			wantIncomplete: []bool{false},
 		},
-		// Validation error and empty additive selection emit comment lines instead of broken filter predicates.
+		// Validation error emits a comment line instead of a broken filter predicate.
 		{
 			desc:         "validation error emits comment",
 			mode:         inspectioncore.TaskModeRun,
 			cluster:      cluster,
 			frs:          cloudlb.ResourceIdentityMap{"global/fr-a": entry},
 			statusFilter: &gcpqueryutil.SetFilterParseResult{ValidationError: "bad token"},
-			wantQueries: []string{
-				`resource.type="http_load_balancer"
+			want: []renderedL7Query{
+				{
+					Query: `resource.type="http_load_balancer"
 resource.labels.forwarding_rule_name="fr-a"
 -- Failed to generate HTTP status filter due to the validation error "bad token"`,
+				},
 			},
-			wantIncomplete: []bool{false},
 		},
 		// Empty additive selection emits an explanatory comment line.
 		{
@@ -144,29 +170,28 @@ resource.labels.forwarding_rule_name="fr-a"
 			cluster:      cluster,
 			frs:          cloudlb.ResourceIdentityMap{"global/fr-a": entry},
 			statusFilter: &gcpqueryutil.SetFilterParseResult{},
-			wantQueries: []string{
-				`resource.type="http_load_balancer"
+			want: []renderedL7Query{
+				{
+					Query: `resource.type="http_load_balancer"
 resource.labels.forwarding_rule_name="fr-a"
 -- Invalid: no HTTP status codes will be selected. Ignoring status filter.`,
+				},
 			},
-			wantIncomplete: []bool{false},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			queries := generateL7AccessLogStructuredQueries(tc.mode, tc.cluster, tc.frs, tc.statusFilter)
-			var gotQueries []string
-			var gotIncomplete []bool
+			var got []renderedL7Query
 			for _, q := range queries {
-				gotQueries = append(gotQueries, q.GenerateCloudLoggingQuery())
-				gotIncomplete = append(gotIncomplete, q.Incomplete)
+				got = append(got, renderedL7Query{
+					Query:      q.GenerateCloudLoggingQuery(),
+					Incomplete: q.Incomplete,
+				})
 			}
-			if diff := cmp.Diff(tc.wantQueries, gotQueries); diff != "" {
+			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("queries diff (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.wantIncomplete, gotIncomplete); diff != "" {
-				t.Errorf("incomplete diff (-want +got):\n%s", diff)
 			}
 		})
 	}
