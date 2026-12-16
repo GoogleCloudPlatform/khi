@@ -494,6 +494,7 @@ func TestAnalyzeGoTestTRunShellWrapper(t *testing.T) {
 		changedFiles []string
 		changedLines map[string]map[int]struct{}
 		want         []advisoryCheckSnapshot
+		wantLine     int
 	}{
 		// Flags a newly added Test* function whose body contains only standalone t.Run calls without shared setup or a table loop.
 		{
@@ -520,6 +521,7 @@ func TestCache(t *testing.T) {
 			want: []advisoryCheckSnapshot{
 				{Check: checkTestTRunShellWrapper, File: "pkg/svc/cache_test.go", Symbol: "TestCache"},
 			},
+			wantLine: 5,
 		},
 		// Flags a shell Test* function that starts with t.Parallel() followed only by a standalone t.Run call.
 		{
@@ -544,6 +546,7 @@ func TestCacheParallel(t *testing.T) {
 			want: []advisoryCheckSnapshot{
 				{Check: checkTestTRunShellWrapper, File: "pkg/svc/cache_test.go", Symbol: "TestCacheParallel"},
 			},
+			wantLine: 5,
 		},
 		// Flags an existing Test* function when removing its shared setup turns it into a shell wrapper.
 		{
@@ -583,6 +586,7 @@ func TestCache(t *testing.T) {
 			want: []advisoryCheckSnapshot{
 				{Check: checkTestTRunShellWrapper, File: "pkg/svc/cache_test.go", Symbol: "TestCache"},
 			},
+			wantLine: 5,
 		},
 		// Does not flag a pre-existing legacy shell wrapper when an edit occurs inside one of its subtests.
 		{
@@ -626,7 +630,17 @@ import "testing"
 
 type runner struct{}
 
+type parallelWithArg struct{}
+
+var (
+	otherRunner runner
+	otherArg    parallelWithArg
+	sharedCh    chan int
+)
+
 func (runner) Run(_ string, _ func()) {}
+func (runner) Parallel()              {}
+func (parallelWithArg) Parallel(int)  {}
 
 func runShared(t *testing.T) {
 	t.Run("inside-helper", func(t *testing.T) {})
@@ -657,6 +671,21 @@ func TestNonLiteralDispatch(t *testing.T) {
 func TestNonTestingRun(t *testing.T) {
 	(runner{}).Run("a", func() {})
 }
+
+func TestNonTestingParallelIdent(t *testing.T) {
+	otherRunner.Parallel()
+	t.Run("a", func(t *testing.T) {})
+}
+
+func TestParallelWithArg(t *testing.T) {
+	otherArg.Parallel(1)
+	t.Run("a", func(t *testing.T) {})
+}
+
+func TestNonCallLeadingExpr(t *testing.T) {
+	<-sharedCh
+	t.Run("a", func(t *testing.T) {})
+}
 `,
 			},
 			baseFiles:    map[string]string{"pkg/svc/cache_test.go": "package svc\n"},
@@ -685,6 +714,11 @@ func TestNonTestingRun(t *testing.T) {
 				t.Fatalf("Evaluate() unexpected error: %v", err)
 			}
 			assertAdvisorySnapshots(t, items, tc.want)
+			if tc.wantLine > 0 && len(items) == 1 {
+				if items[0].Line != tc.wantLine {
+					t.Errorf("items[0].Line = %d, want %d", items[0].Line, tc.wantLine)
+				}
+			}
 		})
 	}
 }
