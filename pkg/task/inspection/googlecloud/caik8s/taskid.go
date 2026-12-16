@@ -16,6 +16,7 @@ package caik8s
 
 import (
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 )
 
@@ -30,6 +31,9 @@ var ClusterResourceTaskIDs = gcpcommon.NewCAITaskIDSet(ClusterResourceTaskIDPref
 
 // GKEResourceTaskIDs contains the task implementation IDs for the CAI GKE cluster and nodepool pipeline.
 var GKEResourceTaskIDs = gcpcommon.NewCAITaskIDSet(GKEResourceTaskIDPrefix)
+
+// IPLeaseHistoryDiscoveryTaskID is the task ID for extracting initial IP lease histories from CAI Kubernetes resource snapshots.
+var IPLeaseHistoryDiscoveryTaskID = taskid.NewDefaultImplementationID[k8saudit.IPLeaseHistory](ClusterResourceTaskIDPrefix + "discovery/ip-lease-history")
 
 // TailTaskID is the task implementation ID for the CAI resource snapshots feature task.
 var TailTaskID = taskid.NewDefaultImplementationID[struct{}](ClusterResourceTaskIDPrefix + "tail")
