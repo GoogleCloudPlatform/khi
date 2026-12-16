@@ -32,12 +32,16 @@ import (
 
 type stubDecider struct {
 	resp    decisioncheck.DecisionResponse
+	err     error
 	lastReq *decisioncheck.DecisionRequest
 }
 
 func (s stubDecider) Decide(_ context.Context, req decisioncheck.DecisionRequest) (decisioncheck.DecisionResponse, error) {
 	if s.lastReq != nil {
 		*s.lastReq = req
+	}
+	if s.err != nil {
+		return decisioncheck.DecisionResponse{}, s.err
 	}
 	return s.resp, nil
 }
@@ -251,6 +255,98 @@ func TestDecisionsFlagOverrides(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantOverrides, gotOverrides); diff != "" {
 		t.Errorf("decision CLI flag overrides mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestDecisionsContinueOnError verifies that --decisions-continue-on-error and CODEQUALITY_DECISIONS_CONTINUE_ON_ERROR convert evaluation errors to skipped reports only when not failing on violations.
+func TestDecisionsContinueOnError(t *testing.T) {
+	repoDir := initDecisionsTestGitRepo(t)
+	rulesDir := filepath.Join(t.TempDir(), "rules")
+	writeSimpleDocRule(t, rulesDir, "pkg/**")
+	var errBuf bytes.Buffer
+	parsed, parseErr := parseFlags([]string{"check"}, &errBuf, mapGetenv(map[string]string{
+		"CODEQUALITY_DECISIONS_CONTINUE_ON_ERROR": "true",
+	}))
+	if parseErr != nil || !parsed.decisionsContinueOnError {
+		t.Fatalf("parseFlags(env) = (continue=%v, err=%v), want (true, nil)", parsed.decisionsContinueOnError, parseErr)
+	}
+	parsedFlag, flagErr := parseFlags([]string{"check", "--decisions-continue-on-error=true"}, &errBuf, func(string) string { return "" })
+	if flagErr != nil || !parsedFlag.decisionsContinueOnError {
+		t.Fatalf("parseFlags(flag) = (continue=%v, err=%v), want (true, nil)", parsedFlag.decisionsContinueOnError, flagErr)
+	}
+
+	testCases := []struct {
+		name             string
+		continueOnError  bool
+		failOnViolations bool
+		wantErrSubstr    string
+		wantReport       *rule.Report
+	}{
+		// Converts evaluation errors into a skipped report when continue-on-error is enabled and fail-on-violations is disabled.
+		{
+			name:             "continue on error returns skipped report",
+			continueOnError:  true,
+			failOnViolations: false,
+			wantReport: &rule.Report{
+				Language:  "Decisions",
+				BaseLabel: "HEAD~1",
+				Decisions: rule.DecisionSummary{
+					Enabled:    true,
+					Skipped:    true,
+					SkipReason: "evaluation failed: upstream boom",
+				},
+			},
+		},
+		// Propagates evaluation errors when fail-on-violations is enabled even if continue-on-error is also set.
+		{
+			name:             "fail on violations keeps error fatal",
+			continueOnError:  true,
+			failOnViolations: true,
+			wantErrSubstr:    "upstream boom",
+		},
+		// Propagates evaluation errors when continue-on-error is disabled.
+		{
+			name:             "default strict mode propagates error",
+			continueOnError:  false,
+			failOnViolations: false,
+			wantErrSubstr:    "upstream boom",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			session := newDecisionsSession(ctx, cliFlags{
+				speed:                     "fast",
+				filter:                    "advisory",
+				decisions:                 true,
+				decisionsRulesDir:         rulesDir,
+				decisionsContinueOnError:  tc.continueOnError,
+				decisionsFailOnViolations: tc.failOnViolations,
+			}, func(context.Context, decisioncheck.DeciderOptions) (decisioncheck.Decider, string, error) {
+				return stubDecider{err: errors.New("upstream boom")}, "", nil
+			}, mapGetenv(map[string]string{"CODEQUALITY_DECISIONS_CACHE_DIR": t.TempDir()}))
+			t.Cleanup(func() { _ = session.Close() })
+
+			rep, evalErr := session.evaluate(ctx, repoDir, gotestutil.DiffResult{
+				VCS:          "git",
+				BaseLabel:    "HEAD~1",
+				ChangedFiles: []string{"pkg/foo/extra.go"},
+			})
+
+			if tc.wantErrSubstr != "" {
+				if evalErr == nil || !strings.Contains(evalErr.Error(), tc.wantErrSubstr) || rep != nil {
+					t.Errorf("evaluate() = (%+v, %v), want (nil, containing %q)", rep, evalErr, tc.wantErrSubstr)
+				}
+				return
+			}
+			if evalErr != nil {
+				t.Fatalf("evaluate() unexpected error: %v", evalErr)
+			}
+			if diff := cmp.Diff(tc.wantReport, rep); diff != "" {
+				t.Errorf("evaluate() report mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 

@@ -84,6 +84,10 @@ func parseDecisionsFailEnv(getenv func(string) string) bool {
 	return parseBoolEnv(getenv, "CODEQUALITY_DECISIONS_FAIL_ON_VIOLATIONS")
 }
 
+func parseDecisionsContinueOnErrorEnv(getenv func(string) string) bool {
+	return parseBoolEnv(getenv, "CODEQUALITY_DECISIONS_CONTINUE_ON_ERROR")
+}
+
 func newDecisionsSession(ctx context.Context, flags cliFlags, factory deciderFactory, getenv func(string) string) *decisionsSession {
 	speed, _ := rule.ParseSpeed(flags.speed)
 	filter, _ := rule.ParseFilter(flags.filter)
@@ -145,14 +149,21 @@ func (s *decisionsSession) evaluate(ctx context.Context, repoRoot string, diffRe
 	if err != nil {
 		return nil, err
 	}
-	sum, err := decisioncheck.Evaluate(ctx, s.buildDecisionOptions(ctx, decisionEvalInput{
+	return s.runOrSkipDecisions(ctx, decisionEvalInput{
 		repoRoot:    repoRoot,
 		trustedRoot: trustedRoot,
 		diffRes:     diffRes,
 		specs:       specs,
 		cache:       cache,
-	}))
+	})
+}
+
+func (s *decisionsSession) runOrSkipDecisions(ctx context.Context, in decisionEvalInput) (*rule.Report, error) {
+	sum, err := decisioncheck.Evaluate(ctx, s.buildDecisionOptions(ctx, in))
 	if err != nil {
+		if s.flags.decisionsContinueOnError && !s.flags.decisionsFailOnViolations {
+			return skippedDecisionsReport(in.diffRes.BaseLabel, fmt.Sprintf("evaluation failed: %v", err)), nil
+		}
 		return nil, err
 	}
 	if !sum.Skipped && sum.TargetsEvaluated == 0 {
@@ -160,7 +171,7 @@ func (s *decisionsSession) evaluate(ctx context.Context, repoRoot string, diffRe
 	}
 	return &rule.Report{
 		Language:  "Decisions",
-		BaseLabel: diffRes.BaseLabel,
+		BaseLabel: in.diffRes.BaseLabel,
 		Decisions: sum,
 	}, nil
 }

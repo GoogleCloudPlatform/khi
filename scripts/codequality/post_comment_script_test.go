@@ -29,12 +29,11 @@ import (
 )
 
 type postScriptScenario struct {
-	name             string
-	mode             string
-	conclusion       string
-	decisionsSummary string
-	wantSubstr       []string
-	wantStdout       string
+	name       string
+	mode       string
+	conclusion string
+	wantSubstr []string
+	wantStdout string
 }
 
 func TestPostCodequalityPRCommentScript(t *testing.T) {
@@ -45,13 +44,12 @@ func TestPostCodequalityPRCommentScript(t *testing.T) {
 	scriptPath := filepath.Join(repoRoot, "scripts", "post-codequality-pr-comment.sh")
 
 	testCases := []postScriptScenario{
-		// Decodes the Base64 envelope, splices DECISIONS_SUMMARY_FILE before the footer, and creates a new sticky comment.
+		// Decodes the single Base64 envelope containing Go and Decisions reports and creates a new sticky comment.
 		{
-			name:             "extracts envelope and creates sticky comment when none exists",
-			mode:             "create_with_envelope",
-			conclusion:       "success",
-			decisionsSummary: "## Decision Rules Report (`origin/main`) — ⚠️ ADVISORY (1 finding(s))\n",
-			wantSubstr:       []string{"POST repos/GoogleCloudPlatform/khi/issues/1273/comments", report.PRCommentMarker, "Go Quality Report", "Decision Rules Report", "Commit: `abcdef123456`"},
+			name:       "extracts envelope and creates sticky comment when none exists",
+			mode:       "create_with_envelope",
+			conclusion: "success",
+			wantSubstr: []string{"POST repos/GoogleCloudPlatform/khi/issues/1273/comments", report.PRCommentMarker, "Go Quality Report", "Decision Rules Report", "Commit: `abcdef123456`"},
 		},
 		// Strips Cloud Build step prefixes from each envelope line before decoding and creating the sticky comment.
 		{
@@ -96,7 +94,6 @@ func runPostCommentScriptScenario(t *testing.T, scriptPath string, sc postScript
 	recFile := filepath.Join(tmpDir, "gh_calls.txt")
 	checkLogFile := writeCheckRunLogFixture(t, tmpDir, sc.mode)
 	writeFakeGHCLI(t, tmpDir, recFile, checkLogFile, sc.mode)
-	decFile := writeOptionalDecisionsSummary(t, tmpDir, sc.decisionsSummary)
 
 	cmd := exec.CommandContext(context.Background(), "/bin/bash", scriptPath)
 	cmd.Env = append(os.Environ(),
@@ -106,7 +103,6 @@ func runPostCommentScriptScenario(t *testing.T, scriptPath string, sc postScript
 		"HEAD_SHA=abcdef1234567890",
 		"CONCLUSION="+sc.conclusion,
 		"DETAILS_URL=https://example.com/cb/1",
-		"DECISIONS_SUMMARY_FILE="+decFile,
 	)
 	outBytes, err := cmd.CombinedOutput()
 
@@ -124,6 +120,7 @@ func writeCheckRunLogFixture(t *testing.T, tmpDir string, mode string) string {
 	case "create_with_envelope":
 		body := report.FormatPRCommentBody("origin/main", []*rule.Report{
 			{Language: "Go", BaseLabel: "origin/main", ProdFilesChanged: 1},
+			{Language: "Decisions", BaseLabel: "origin/main", Decisions: rule.DecisionSummary{Enabled: true, RulesEvaluated: 1, TargetsEvaluated: 1}},
 		}, report.PRCommentMeta{CommitSHA: "abcdef123456"})
 		report.WriteCommentEnvelope(&logBuf, body)
 	case "create_with_step_prefixed_envelope":
@@ -144,18 +141,6 @@ func writeCheckRunLogFixture(t *testing.T, tmpDir string, mode string) string {
 		t.Fatalf("WriteFile(checkLogFile) error: %v", err)
 	}
 	return checkLogFile
-}
-
-func writeOptionalDecisionsSummary(t *testing.T, tmpDir string, summary string) string {
-	t.Helper()
-	if summary == "" {
-		return ""
-	}
-	decFile := filepath.Join(tmpDir, "decisions.md")
-	if err := os.WriteFile(decFile, []byte(summary), 0o600); err != nil {
-		t.Fatalf("WriteFile(decFile) error: %v", err)
-	}
-	return decFile
 }
 
 func assertPostCommentScriptResult(t *testing.T, stdout string, recFile string, sc postScriptScenario) {
