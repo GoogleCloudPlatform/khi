@@ -313,7 +313,8 @@ questions:
           Replace {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) with a cross-artifact or
           structural invariant check (such as no duplicates, relative ordering, or safety
           exclusions), document the external wire/API contract if the value must stay pinned, or
-          remove the redundant declaration copy (keep via Retain if needed for coverage).
+          remove the redundant declaration copy. Do not write or keep a mirror test solely to raise
+          coverage; prefer omitting it when coverage is the only reason it exists.
     pass:
       expected_choice: aligned
       min_probability: 0.50

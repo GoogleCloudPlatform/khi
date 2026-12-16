@@ -28,7 +28,7 @@ When the companion declaration contains no branching (`if`/`switch`/ternary), lo
 
 - Replace the verbatim copy with a cross-artifact check or a structural invariant (for example relative priority ordering `expect(p(InterningPool)).toBeLessThan(p(Log))`, safety exclusions such as non-idempotent RPCs absent from a retry set, or no duplicate IDs).
 - If the value must stay fixed as an external wire/protocol/API contract, state that contract in the spec comment and **Retain** it.
-- Otherwise remove the redundant mirror spec (or **Retain** it with a brief note if needed for a required coverage gate).
+- Otherwise remove the redundant mirror spec. **Do not write or keep a mirror test solely to raise test coverage**—if the only reason to test a logic-free declaration is to hit a coverage metric, it is better not to write the spec at all and instead **Retain** any resulting `func_uncovered_lines` advisory with a brief note.
 
 ### Valid fixture-derived, merge, oracle, enum, or spy checks
 

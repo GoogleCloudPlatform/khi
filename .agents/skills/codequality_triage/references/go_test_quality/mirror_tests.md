@@ -30,7 +30,7 @@ When the companion function, method, or `var` contains no branching (`if`/`switc
 
 - Replace the verbatim copy with a cross-artifact check (for example matching registered IDs against files on disk) or a structural invariant (no duplicates, non-empty, relative ordering, safety exclusions, or valid DAG resolution).
 - If the value must stay fixed as an external wire/protocol/API contract (such as an HTTP path or external model ID), state that contract in the test comment and **Retain** it.
-- Otherwise remove the redundant mirror test (or **Retain** it with a brief note if removing it would break a required patch-coverage gate for a single-line declaration getter).
+- Otherwise remove the redundant mirror test. **Do not write or keep a mirror test solely to raise test coverage**—if the only reason to test a logic-free declaration is to hit a coverage metric, it is better not to write the test at all and instead **Retain** any resulting `func_uncovered_lines` advisory with a brief note.
 
 ### Valid dynamic, oracle, sentinel, or interaction checks
 
