@@ -14,7 +14,7 @@
 
 id: go_test_quality
 name: Go Unit Testing Standards
-description: Verifies test case explanation comments and logic alignment, Arrange-Act-Assert structure, callback testing practices, whole-struct want and cmp.Diff/scalar assertion conventions, inline-first assertions without trivial helper fragmentation, and clear test identifier naming.
+description: Verifies test case explanation comments and logic alignment, Arrange-Act-Assert structure, callback testing practices, whole-struct want and cmp.Diff/scalar assertion conventions, inline-first assertions without trivial helper fragmentation, clear test identifier naming, and independent expectations without mirror tests.
 enabled: true
 enforcement: advisory
 
@@ -327,6 +327,123 @@ questions:
           calling Test* or t.Run bodies (with separate explicit checks instead of bool polarity
           flags), and reserve t.Helper() for non-trivial fixture builders or reusable structural
           comparison helpers.
+    pass:
+      expected_choice: aligned
+      min_probability: 0.50
+      min_confidence: 0.55
+
+  - id: mirror_tests
+    for_each: changed_go_test_funcs
+    type: choice
+    instructions: |
+      Evaluate whether unit test "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) is a mirror test
+      or a logic-free static declaration mirror, comparing against the companion production file when
+      present in the input (do NOT guess unseen files).
+
+      Flag ONLY these three failure modes:
+      (1) mirrored_production_logic: computes expected values by copying or re-implementing the
+          production function's formula, conditionals/branches (`if`/`switch`), loop, regex, or
+          string-formatting steps from the same input, so a bug in production is copied into the
+          test and silently passes.
+      (2) tautological_or_constant_echo: makes a trivially self-fulfilling check — for example,
+          calling the same production function/helper on the same input to build `want`, asserting a
+          trivial constant/default getter directly against the exact same constant it returns with
+          no input branching, or asserting a tautology (`got == got`, or reading back a value the
+          test just assigned to a stub without invoking production logic).
+      (3) static_declaration_mirror: the test's primary assertion merely repeats a static, logic-free
+          declaration from the companion production file — a function, method, or `var` containing
+          NO branching (`if`/`switch`), NO loops (`for`), and NO computation/transformation — such as:
+          - a static slice, map, or struct literal returned verbatim (e.g.
+            `func AllRules() []string { return []string{RuleA, RuleB} }` asserted against the exact
+            same list, whether written with constant identifiers or raw literals),
+          - an unconditional registration list (modules, tasks, tools, routes, providers) checked
+            solely for exact equality against the same duplicated list of items,
+          - a trivial unbranched getter or static metadata/default-config function whose hardcoded
+            literal fields/values are simply re-typed in the test with no conditional logic or
+            validation and no documented external wire/API/protocol contract.
+          (If the companion file is NOT present in the input, do NOT guess `static_declaration_mirror`.)
+
+      Do NOT flag (MUST mark aligned):
+      - Tests exercising real logic (`if`/`switch`/`for`, transformation, parsing, error handling,
+        filtering, merging, sorting, validation, or state transitions) with concrete literal expectations.
+      - Environment-dependent values such as `filepath.Join(tmpDir, "a")` or `runtime.NumCPU()`.
+      - Checking sentinel/enum/error constants to verify which branch ran (e.g.
+        `errors.Is(err, ErrNotFound)`, `got.Kind == KindPod`), or verifying fallback precedence
+        across multiple inputs (e.g. empty override selects `DefaultModel`).
+      - Cross-artifact consistency checks (e.g. verifying registered IDs match files on disk or
+        an index document) or structural invariants (no duplicate IDs, non-empty, relative ordering,
+        safety exclusions, DAG resolves without error) rather than echoing a hardcoded list.
+      - Explicitly documented external wire/protocol/API contract pins (e.g. comment or test name
+        states it verifies an HTTP endpoint path, wire header/format, or external model ID).
+      - Comparing an optimized implementation against a genuinely independent brute-force oracle,
+        or explicit property tests for idempotency (`f(f(x)) == f(x)`) or round-trips
+        (`decode(encode(x)) == x`).
+      - Mock, stub, or spy interaction checks (call counts, arguments, or call order).
+
+      Example BAD (mirrored_production_logic):
+        // Production: func cacheKey(ns, name string) string { return strings.ToLower(ns + "/" + name) }
+        want := strings.ToLower(tc.ns + "/" + tc.name)
+        if got := cacheKey(tc.ns, tc.name); got != want {
+            t.Errorf("cacheKey() = %q, want %q", got, want)
+        }
+
+      Example BAD (tautological_or_constant_echo):
+        // Production: func DefaultTimeout() time.Duration { return defaultTimeout }
+        if got := DefaultTimeout(); got != defaultTimeout {
+            t.Errorf("DefaultTimeout() = %v, want %v", got, defaultTimeout)
+        }
+
+      Example BAD (static_declaration_mirror):
+        // Production: func AllRules() []string { return []string{RuleA, RuleB} }
+        want := []string{RuleA, RuleB}
+        if diff := cmp.Diff(want, AllRules()); diff != "" {
+            t.Errorf("AllRules() mismatch:\n%s", diff)
+        }
+
+      Example GOOD (aligned — independent literal expected value):
+        if got := cacheKey("Default", "Pod-A"); got != "default/pod-a" {
+            t.Errorf("cacheKey() = %q, want %q", got, "default/pod-a")
+        }
+    options:
+      aligned:
+        description: >-
+          Verifies real logic, branching, or transformation with independent literal expectations,
+          valid environment-dependent values (such as temp paths), branch-selection/sentinel checks,
+          cross-artifact or structural invariants, explicitly documented external wire/API contract
+          pins, an independent oracle, explicit round-trip/idempotency properties, or mock interaction
+          checks without mirroring production logic or repeating a logic-free declaration.
+      mirrored_production_logic:
+        description: >-
+          Computes expected values in "{{.Name}}" by copying or re-implementing the production
+          code's formula, conditionals, loop, regex, or formatting logic from the same input, so a
+          defect in production would also be mirrored in the expected value.
+        fix_hint: >-
+          Replace the mirrored expectation computation in "{{.Name}}"
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) with concrete, hand-written literal `want`
+          values (or a genuinely independent brute-force oracle when testing an optimized algorithm).
+      tautological_or_constant_echo:
+        description: >-
+          Relies on a trivially self-fulfilling assertion in "{{.Name}}" such as calling the same
+          production function on the same input to compute `want`, asserting a trivial unbranched
+          getter against the exact same production constant it returns, or asserting a tautology
+          without exercising real behavior.
+        fix_hint: >-
+          Update "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) to assert against an
+          independent literal expected value or observable behavioral contract (or remove the
+          redundant constant-echo check if the constant is already verified elsewhere).
+      static_declaration_mirror:
+        description: >-
+          Primarily repeats a static, logic-free declaration from the companion production file in
+          "{{.Name}}" (no `if`/`switch`/`for` or transformation) — such as a static slice/map/struct
+          literal, an unconditional module/task/route registration list, or a trivial unbranched
+          constant/metadata getter — without checking a cross-artifact invariant or documented
+          external wire/API contract.
+        fix_hint: >-
+          Replace "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) with a cross-artifact or
+          structural invariant check (such as no duplicates, relative ordering, safety exclusions,
+          or matching docs/schemas), document the external wire/API contract if the value must stay
+          pinned, or remove the redundant declaration copy. Do not write or keep a mirror test
+          solely to raise coverage; prefer omitting it when coverage is the only reason it exists.
     pass:
       expected_choice: aligned
       min_probability: 0.50

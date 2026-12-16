@@ -14,7 +14,7 @@
 
 id: ts_test_quality
 name: TypeScript Unit Testing Standards
-description: Verifies Jasmine spec explanation comments and logic alignment, Arrange-Act-Assert structure, callback and subscription testing practices, and clear test identifier naming.
+description: Verifies Jasmine spec explanation comments and logic alignment, Arrange-Act-Assert structure, callback and subscription testing practices, clear test identifier naming, and independent expectations without mirror tests.
 enabled: true
 enforcement: advisory
 
@@ -203,6 +203,118 @@ questions:
         fix_hint: >-
           Rename misleading variables, spec titles, spies, or helpers in {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
           to match their actual test data or behavior.
+    pass:
+      expected_choice: aligned
+      min_probability: 0.50
+      min_confidence: 0.55
+
+  - id: mirror_tests
+    for_each: changed_ts_specs
+    type: choice
+    instructions: |
+      Evaluate whether Jasmine spec {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) is a mirror
+      test or a logic-free static declaration mirror, comparing against the companion production
+      file when present in the input (do NOT guess unseen files).
+
+      Flag ONLY these three failure modes:
+      (1) mirrored_production_logic: computes expected values by copying or re-implementing the
+          production code's formula, conditionals/branches (`if`/`switch`/ternary), loop, regex, or
+          string/template formatting from the same input, so a bug in production is copied into the
+          spec and silently passes.
+      (2) tautological_or_constant_echo: makes a trivially self-fulfilling check — for example,
+          calling the same production function/helper on the same input to build the expected value,
+          asserting a trivial constant/default getter directly against the exact same constant it
+          returns with no input branching, or asserting a tautology (`expect(got).toBe(got)`, or
+          reading back a value the spec just assigned to a stub/signal without invoking production
+          logic).
+      (3) static_declaration_mirror: the spec's primary assertion merely repeats a static,
+          logic-free declaration from the companion production file — a constant, enum,
+          array/object/map/set literal, or function/getter containing NO branching
+          (`if`/`switch`/ternary), NO loops (`for`), and NO computation/transformation — such as:
+          - a static array, object, map, set, or config literal asserted verbatim against the exact
+            same repeated elements/values,
+          - an unconditional registration list (Angular providers, routes, icons, menu items, rules)
+            checked solely for exact equality against the same duplicated list of items,
+          - a trivial unbranched getter or exported constant/enum/metadata object whose hardcoded
+            literal values are simply re-typed in the spec with no conditional logic, validation,
+            or documented external wire/API/protocol contract.
+          (If the companion file is NOT present in the input, do NOT guess `static_declaration_mirror`.)
+
+      Do NOT flag (MUST mark aligned):
+      - Specs exercising real logic (`if`/`switch`/ternary/`for`, transformation, parsing, DOM
+        rendering/interaction, error handling, filtering, merging, validation, or state
+        transitions), including helpers that merge caller-supplied option overrides into defaults
+        (e.g. `{ ...defaults, ...config }`), with concrete literal expectations.
+      - Environment- or fixture-derived values such as constructed temp URLs or formatted dates.
+      - Checking enum/sentinel/status constants to verify which branch ran (e.g.
+        `expect(got.severity).toBe(Severity.ERROR)`), or verifying fallback precedence across inputs
+        (e.g. undefined option selects `DEFAULT_TIMEOUT_MS`).
+      - Cross-artifact consistency checks or structural invariants (no duplicate IDs, non-empty,
+        relative ordering such as `priorityA < priorityB`, safety exclusions, valid references)
+        rather than echoing a hardcoded list.
+      - Explicitly documented external wire/protocol/API contract pins (e.g. comment or spec title
+        states it verifies an HTTP endpoint path, wire format, or external model ID).
+      - Comparing an optimized implementation against a genuinely independent brute-force oracle,
+        or explicit property specs for idempotency (`f(f(x)) === f(x)`) or round-trips
+        (`decode(encode(x)) === x`).
+      - Mock, stub, or Jasmine spy interaction checks (`toHaveBeenCalled`, `toHaveBeenCalledWith`,
+        or call order).
+
+      Example BAD (mirrored_production_logic):
+        // Production: export const cacheKey = (ns: string, name: string) => `${ns}/${name}`.toLowerCase();
+        const want = `${ns}/${name}`.toLowerCase();
+        expect(cacheKey(ns, name)).toBe(want);
+
+      Example BAD (tautological_or_constant_echo):
+        // Production: export function getDefaultTimeoutMs(): number { return DEFAULT_TIMEOUT_MS; }
+        expect(getDefaultTimeoutMs()).toBe(DEFAULT_TIMEOUT_MS);
+
+      Example BAD (static_declaration_mirror):
+        // Production: export const DEFAULT_MAX_RETRIES = 3;
+        expect(DEFAULT_MAX_RETRIES).toBe(3);
+
+      Example GOOD (aligned — independent literal expected value):
+        expect(cacheKey('Default', 'Pod-A')).toBe('default/pod-a');
+    options:
+      aligned:
+        description: >-
+          Verifies real logic, branching, rendering, or transformation (including default/override
+          option merging) with independent literal expectations, valid fixture-derived values,
+          branch-selection/enum checks, cross-artifact or structural invariants, explicitly
+          documented external wire/API contract pins, an independent oracle, explicit
+          round-trip/idempotency properties, or spy/mock interaction checks.
+      mirrored_production_logic:
+        description: >-
+          Computes expected values in {{.Name}} by copying or re-implementing the production code's
+          formula, conditionals, loop, regex, or formatting logic from the same input, so a defect in
+          production would also be mirrored in the expected value.
+        fix_hint: >-
+          Replace the mirrored expectation computation in {{.Name}}
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) with concrete, hand-written literal expected
+          values (or a genuinely independent brute-force oracle when testing an optimized algorithm).
+      tautological_or_constant_echo:
+        description: >-
+          Relies on a trivially self-fulfilling assertion in {{.Name}} such as calling the same
+          production function on the same input to compute the expected value, asserting a trivial
+          unbranched getter against the exact same production constant it returns, or asserting a
+          tautology without exercising real behavior.
+        fix_hint: >-
+          Update {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) to assert against an
+          independent literal expected value or observable behavioral contract (or remove the
+          redundant constant-echo spec if the constant is already verified elsewhere).
+      static_declaration_mirror:
+        description: >-
+          Primarily repeats a static, logic-free declaration from the companion production file in
+          {{.Name}} (no `if`/`switch`/ternary/`for` or transformation) — such as a static
+          array/object/map/set/enum literal, an unconditional providers/routes/icons registration
+          list, or a trivial unbranched constant/metadata getter — without checking a cross-artifact
+          invariant or documented external wire/API contract.
+        fix_hint: >-
+          Replace {{.Name}} ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) with a cross-artifact or
+          structural invariant check (such as no duplicates, relative ordering, or safety
+          exclusions), document the external wire/API contract if the value must stay pinned, or
+          remove the redundant declaration copy. Do not write or keep a mirror test solely to raise
+          coverage; prefer omitting it when coverage is the only reason it exists.
     pass:
       expected_choice: aligned
       min_probability: 0.50

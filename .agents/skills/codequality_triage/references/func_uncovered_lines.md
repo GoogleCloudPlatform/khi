@@ -23,6 +23,10 @@ When a newly added branch is unreachable by construction (for example, a specula
 
 When the uncovered line is a pre-existing boundary/lookup guard (`n == 0`, `res != nil`), slice/map capacity pre-allocation (`make(..., 0, cap)`), GC zeroing, sealed-interface guard, or OS-specific boundary, **Retain** the code unchanged instead of deleting safety code or adding brittle white-box hacks, and record a one-sentence invariant note for reviewers.
 
+### Logic-free static declaration or registration getter
+
+When covering an unexecuted line (such as a single-line getter returning a hardcoded literal, a static slice/map literal, or an unconditional registration list with no branching, loops, or transformation) would require writing a mirror test that merely repeats the same values or list, **do not write a mirror test solely to raise coverage**. Leave the line uncovered and **Retain** the advisory with a one-sentence note pointing to the logic-free declaration (see `go_test_quality/mirror_tests` / `ts_test_quality/mirror_tests`).
+
 ## Verification
 
 - Go: run `make qa-slow-advisory BASE=<BASE_REV> QA_LANG=go` and `go test -race -count=1 ./<pkg>/...`.
