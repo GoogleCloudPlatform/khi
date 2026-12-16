@@ -42,6 +42,7 @@ const (
 	checkTSDoubleCastAdded       = "ts_double_cast_added"
 	checkOrphanTestFile          = "orphan_test_file"
 	checkClosureSliceIndirection = "closure_slice_indirection"
+	checkTestTRunShellWrapper    = "test_trun_shell_wrapper"
 	checkTestTRunUnwrapped       = "test_trun_unwrapped"
 	checkParamNilCheckAdded      = "param_nil_check_added"
 	checkSingleLineCompositeLit  = "single_line_composite_lit"
@@ -79,6 +80,7 @@ func AllCheckNames() []string {
 		checkTestSkipAdded,
 		checkTestSleepAdded,
 		checkTestStressReduced,
+		checkTestTRunShellWrapper,
 		checkTestTRunUnwrapped,
 	}
 }

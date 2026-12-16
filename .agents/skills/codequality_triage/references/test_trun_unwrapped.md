@@ -10,9 +10,9 @@ Unwrapping `t.Run` subtests inline into the enclosing `Test*` body loses per-sce
 
 Restore focused `t.Run` subtests backed by a declarative `testCases := []struct{...}` table with literal `want` structs, or split distinct contracts into separate `Test<Subject><Behavior>` functions.
 
-### Single-case wrapper `t.Run` intentionally simplified into one dedicated `Test*` function
+### Shell `t.Run` wrapper intentionally split into standalone `Test*` functions
 
-When removing a redundant single-case `t.Run` leaves a concise, single-behavior `Test*` function well within `test_entry_cognitive`, **Retain** the simplification and note the cleanup briefly for reviewers.
+When removing a redundant single-case `t.Run` or splitting independent `t.Run` blocks (with no shared setup) into separate top-level `Test<Subject>_<Behavior>` functions leaves each test concise and well within `test_entry_cognitive`, **Retain** the simplification and note the cleanup briefly for reviewers.
 
 ## Verification
 

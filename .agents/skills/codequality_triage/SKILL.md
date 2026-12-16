@@ -104,6 +104,7 @@ Local `make qa-*` text and JSON outputs print the exact `Manual` path alongside 
 | `ts_double_cast_added` | [ts_double_cast_added.md](references/ts_double_cast_added.md) | Newly added `as unknown as` cast in TypeScript |
 | `orphan_test_file` | [orphan_test_file.md](references/orphan_test_file.md) | New Go `A_test.go` without companion `A.go` |
 | `closure_slice_indirection` | [closure_slice_indirection.md](references/closure_slice_indirection.md) | Slice or array literal packing inline closures |
+| `test_trun_shell_wrapper` | [test_trun_shell_wrapper.md](references/test_trun_shell_wrapper.md) | Shell `Test*` containing only standalone `t.Run` calls |
 | `test_trun_unwrapped` | [test_trun_unwrapped.md](references/test_trun_unwrapped.md) | `t.Run` subtests unwrapped into top-level `Test*` |
 | `param_nil_check_added` | [param_nil_check_added.md](references/param_nil_check_added.md) | Newly added nil check on Go receiver or parameter |
 | `single_line_composite_lit` | [single_line_composite_lit.md](references/single_line_composite_lit.md) | Wide single-line Go composite literal |

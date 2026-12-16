@@ -14,9 +14,9 @@ Organize uniform scenarios into a declarative `testCases := []struct{...}` slice
 
 ### Unrelated behaviors bundled in one `Test*` function
 
-Split each independent contract into its own `Test<Subject><Behavior>` function so failure output identifies the broken behavior immediately. Keep each test's setup -> act -> assert story linear and readable inside the test function using plain `if ... { t.Fatalf/Errorf(...) }` guards, and do **not** fragment a single test into single-caller stateful `*Harness` / `*Builder` structs or `must*` wrappers solely to satisfy cognitive limits (Goodharting).
+Split each independent contract into its own top-level `Test<Subject>_<Behavior>` function instead of bundling unrelated `t.Run(...)` blocks inside a shell `Test*` function with no shared setup. Keep each test's setup -> act -> assert story linear and readable inside the test function using plain `if ... { t.Fatalf/Errorf(...) }` guards, and do **not** fragment a single test into single-caller stateful `*Harness` / `*Builder` structs or `must*` wrappers solely to satisfy cognitive limits (Goodharting).
 
-Reserve `t.Helper()` functions for stateless setup or assertion helpers shared across multiple tests, or move genuinely reusable fixtures to `pkg/testutil/...`.
+Reserve `t.Helper()` functions for non-trivial fixture setup (such as servers, workbenches, archives, or fakes) or reusable structural comparison helpers shared across multiple tests, or move genuinely reusable fixtures to `pkg/testutil/...`. Keep short `for` + `if ... { t.Errorf(...) }` assertion loops, thin `cmp.Diff` wrappers, and `bool`-flag polarity-switching `assert*` helpers inline even when repeated across multiple tests.
 
 ### Subtests were unwrapped inline to work around `trun_cognitive`
 
