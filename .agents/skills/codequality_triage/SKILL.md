@@ -130,11 +130,11 @@ Local `make qa-*` text and JSON outputs print the exact `Manual` path alongside 
 | `go_test_quality/want_and_assertions` | [want_and_assertions.md](references/go_test_quality/want_and_assertions.md) | Whole-struct `want` with `cmp.Diff` and scalar checks |
 | `go_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/go_test_quality/test_identifier_naming.md) | Go test, table-field, and helper naming |
 | `go_test_quality/trivial_assertion_helpers` | [trivial_assertion_helpers.md](references/go_test_quality/trivial_assertion_helpers.md) | Inline-first Go test assertions vs. trivial `assert*` helpers |
-| `go_test_quality/mirror_tests` | [mirror_tests.md](references/go_test_quality/mirror_tests.md) | Independent Go expectations vs. mirrored logic or tautologies |
+| `go_test_quality/mirror_tests` | [mirror_tests.md](references/go_test_quality/mirror_tests.md) | Independent Go expectations vs. mirrored logic, tautologies, or static declaration copies |
 | `ts_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/ts_code_quality/comment_logic_alignment.md) | TypeScript comment accuracy against implementation |
 | `ts_code_quality/identifier_naming` | [identifier_naming.md](references/ts_code_quality/identifier_naming.md) | TypeScript identifier clarity, units, and polarity |
 | `ts_test_quality/spec_explanation` | [spec_explanation.md](references/ts_test_quality/spec_explanation.md) | Jasmine spec comments and `expect` alignment |
 | `ts_test_quality/test_structure_aaa` | [test_structure_aaa.md](references/ts_test_quality/test_structure_aaa.md) | Linear TypeScript AAA flow with literal expectations |
 | `ts_test_quality/callback_and_subscription_testing` | [callback_and_subscription_testing.md](references/ts_test_quality/callback_and_subscription_testing.md) | Recording TypeScript callbacks and subscriptions outside Assert |
 | `ts_test_quality/test_identifier_naming` | [test_identifier_naming.md](references/ts_test_quality/test_identifier_naming.md) | Jasmine spec, spy, and helper naming |
-| `ts_test_quality/mirror_tests` | [mirror_tests.md](references/ts_test_quality/mirror_tests.md) | Independent TypeScript expectations vs. mirrored logic or tautologies |
+| `ts_test_quality/mirror_tests` | [mirror_tests.md](references/ts_test_quality/mirror_tests.md) | Independent TypeScript expectations vs. mirrored logic, tautologies, or static declaration copies |

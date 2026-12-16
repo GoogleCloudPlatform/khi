@@ -2,7 +2,7 @@
 
 ## Why This Rule Exists
 
-When a test computes `want` by copying the production formula, branches, or formatting logic—or checks a function against itself or the same constant it returns—a bug in production is reproduced inside the test and still passes. Independent, concrete expectations verify the external contract instead of echoing the implementation.
+When a test computes `want` by copying the production formula, branches, or formatting logic—checks a function against itself or the same constant it returns—or simply re-types a logic-free static slice, map, constant, or unconditional registration list, a bug in production passes silently or every routine list/constant edit requires editing the same values twice. Independent expectations and structural invariants verify the external contract instead of echoing the implementation.
 
 ## Common Causes and How to Respond
 
@@ -22,11 +22,19 @@ if got := cacheKey("Default", "Pod-A"); got != "default/pod-a" {
 
 ### Tautological assertion or constant echo
 
-When a test calls the same production function on the same input to compute `want`, asserts an unbranched getter directly against the exact same production constant it returns (for example `DefaultTimeout() != defaultTimeout`), or reads back a value just assigned to a stub without exercising production logic, replace the expectation with a literal contract value or observable behavior check (or remove the redundant check if the constant is already pinned to a literal elsewhere).
+When a test calls the same production function on the same input to compute `want`, asserts an unbranched getter directly against the exact same production constant it returns (for example `DefaultTimeout() != defaultTimeout`), or reads back a value just assigned to a stub without exercising production logic, replace the expectation with an observable behavioral check (or remove the redundant test).
+
+### Logic-free static declaration or registration mirror
+
+When the companion function, method, or `var` contains no branching (`if`/`switch`), loops (`for`), or transformation—such as returning a static slice/map/struct literal, a hardcoded literal (`return 10`), or an unconditional registration list—and the test simply re-lists the same items or literal values:
+
+- Replace the verbatim copy with a cross-artifact check (for example matching registered IDs against files on disk) or a structural invariant (no duplicates, non-empty, relative ordering, safety exclusions, or valid DAG resolution).
+- If the value must stay fixed as an external wire/protocol/API contract (such as an HTTP path or external model ID), state that contract in the test comment and **Retain** it.
+- Otherwise remove the redundant mirror test (or **Retain** it with a brief note if removing it would break a required patch-coverage gate for a single-line declaration getter).
 
 ### Valid dynamic, oracle, sentinel, or interaction checks
 
-If the flagged test checks a genuinely valid pattern—such as `filepath.Join(tmpDir, "a")`, `runtime.NumCPU()`, pinning a constant to a literal (`DefaultModel != "gemini-decision-2"`), verifying branch selection via a sentinel/enum/default constant (`errors.Is(err, ErrNotFound)` or empty override selecting `DefaultModel`), an independent brute-force oracle for an optimized algorithm, an explicit idempotency/round-trip property (`decode(encode(x)) == x`), or mock/stub/spy call checks—**Retain** the test and state that invariant in one sentence for reviewers.
+If the flagged test checks a genuinely valid pattern—such as `filepath.Join(tmpDir, "a")`, `runtime.NumCPU()`, verifying branch selection via a sentinel/enum/default constant (`errors.Is(err, ErrNotFound)` or empty override selecting `DefaultModel`), conditional registration or scope merging, an independent brute-force oracle for an optimized algorithm, an explicit idempotency/round-trip property (`decode(encode(x)) == x`), or mock/stub/spy call checks—**Retain** the test and state that invariant in one sentence for reviewers.
 
 ## Verification
 
