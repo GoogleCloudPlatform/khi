@@ -441,8 +441,8 @@ metadata:
 				}
 			},
 			want: k8scommon.NEGToBackendServiceMap{
-				"k8s1-svc-neg":      "k8s1-svc-neg",
-				"k8s1-sneg-backend": "k8s1-sneg-backend",
+				"k8s1-svc-neg":      {"k8s1-svc-neg"},
+				"k8s1-sneg-backend": {"k8s1-sneg-backend"},
 			},
 		},
 		// Non-resource groups, malformed Ingress backends JSON, and missing annotations produce an empty map without error.

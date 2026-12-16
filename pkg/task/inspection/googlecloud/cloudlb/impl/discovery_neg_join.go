@@ -49,8 +49,10 @@ func joinNEGToBackendService(
 		if svc == nil {
 			continue
 		}
-		if bsName := negToBackendService[negName]; bsName != "" {
-			result[bsName] = svc
+		for _, bsName := range negToBackendService[negName] {
+			if bsName != "" {
+				result[bsName] = svc
+			}
 		}
 	}
 	return result

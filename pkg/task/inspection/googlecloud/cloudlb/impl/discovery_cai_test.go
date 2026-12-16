@@ -210,7 +210,7 @@ func TestCAIProjectionTasks(t *testing.T) {
 	graph.urlMapToEntry["um-1"] = gwID
 	graph.targetProxyToEntry["tp-1"] = gwID
 	graph.negToService["neg-1"] = svcID
-	graph.negToBackendService["neg-1"] = "bs-1"
+	graph.negToBackendService["neg-1"] = []string{"bs-1"}
 	graph.backendServiceToService["bs-1"] = svcID
 	graph.vipLeases.TouchResourceLease("203.0.113.10", leaseTime, gwID)
 
@@ -288,7 +288,7 @@ func TestCAIProjectionTasks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("inspectiontest.Run() failed: %v", err)
 		}
-		want := k8scommon.NEGToBackendServiceMap{"neg-1": "bs-1"}
+		want := k8scommon.NEGToBackendServiceMap{"neg-1": {"bs-1"}}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("caiNEGToBackendServiceDiscoveryTask diff (-want +got):\n%s", diff)
 		}
@@ -648,7 +648,7 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 					"k8s1-abcd1234-default-my-service-80-12345678": gwSvcID,
 				},
 				negToBackendService: k8scommon.NEGToBackendServiceMap{
-					"k8s1-abcd1234-default-my-service-80-12345678": "bs-gw-app",
+					"k8s1-abcd1234-default-my-service-80-12345678": {"bs-gw-app"},
 				},
 				backendServiceToService: cloudlb.ResourceIdentityMap{
 					"bs-gw-app": gwSvcID,
@@ -722,8 +722,8 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 					"neg-l4-rbs": l4SvcID,
 				},
 				negToBackendService: k8scommon.NEGToBackendServiceMap{
-					"neg-unknown": "bs-l4-rbs",
-					"neg-l4-rbs":  "bs-l4-rbs",
+					"neg-unknown": {"bs-l4-rbs"},
+					"neg-l4-rbs":  {"bs-l4-rbs"},
 				},
 				backendServiceToService: cloudlb.ResourceIdentityMap{
 					"bs-l4-rbs":     l4SvcID,
@@ -737,7 +737,7 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 				{ip: "198.51.100.2", at: startTime, wantStart: startTime, holder: rbsGKENetSvcID},
 			},
 		},
-		// Standalone NEG attached to a BackendService resolves NEGToService, NEGToBackendService, and BackendServiceToService without a UrlMap.
+		// Standalone NEG attached to multiple BackendServices resolves NEGToService, 1:N NEGToBackendService, and BackendServiceToService without a UrlMap.
 		{
 			desc: "standalone NEG BackendService resolution",
 			searchResults: []*assetpb.ResourceSearchResult{
@@ -750,10 +750,6 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 				return []*assetpb.TemporalAsset{
 					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone", map[string]any{
 						"name":        "neg-standalone",
-						"description": `{"cluster-uid":"uid-cluster-a","namespace":"default","service-name":"standalone-svc","port":"8080"}`,
-					}, false),
-					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone-regional", map[string]any{
-						"name":        "neg-standalone-regional",
 						"description": `{"cluster-uid":"uid-cluster-a","namespace":"default","service-name":"standalone-svc","port":"8080"}`,
 					}, false),
 					newTestTemporalAsset(t, caiAssetTypeNetworkEndpointGroup, "//compute.googleapis.com/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-other-standalone", map[string]any{
@@ -777,7 +773,7 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 						"name": "bs-standalone-regional",
 						"backends": []any{
 							map[string]any{
-								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone-regional",
+								"group": "https://www.googleapis.com/compute/v1/projects/test-project/zones/us-central1-a/networkEndpointGroups/neg-standalone",
 							},
 						},
 					}, false),
@@ -806,12 +802,10 @@ func TestDiscoverCAILBGraph_GraphResolution(t *testing.T) {
 					"tp-tcp-standalone-regional": standaloneSvcID,
 				},
 				negToService: cloudlb.ResourceIdentityMap{
-					"neg-standalone":          standaloneSvcID,
-					"neg-standalone-regional": standaloneSvcID,
+					"neg-standalone": standaloneSvcID,
 				},
 				negToBackendService: k8scommon.NEGToBackendServiceMap{
-					"neg-standalone":          "bs-standalone",
-					"neg-standalone-regional": "bs-standalone-regional",
+					"neg-standalone": {"bs-standalone", "bs-standalone-regional"},
 				},
 				backendServiceToService: cloudlb.ResourceIdentityMap{
 					"bs-standalone":          standaloneSvcID,

@@ -79,13 +79,7 @@ func newTestSharedInventoryTasks() []coretask.UntypedTask {
 		k8scommon.NEGToBackendServiceInventoryTaskID,
 		k8scommon.TagNEGToBackendServiceDiscovery,
 		func(maps []k8scommon.NEGToBackendServiceMap) (k8scommon.NEGToBackendServiceMap, error) {
-			merged := make(k8scommon.NEGToBackendServiceMap)
-			for _, m := range maps {
-				for k, v := range m {
-					merged[k] = v
-				}
-			}
-			return merged, nil
+			return k8scommon.MergeNEGToBackendServiceMaps(maps...), nil
 		},
 	)
 	ipLeaseInventory := inspectiontaskbase.DefineInventoryTask(
@@ -212,7 +206,7 @@ metadata:
 	caiGraph.urlMapToEntry["um-cai"] = gwID
 	caiGraph.targetProxyToEntry["tp-cai"] = gwID
 	caiGraph.negToService["neg-cai"] = caiSvcID
-	caiGraph.negToBackendService["neg-cai"] = "bs-cai-from-neg"
+	k8scommon.AddNEGToBackendService(caiGraph.negToBackendService, "neg-cai", "bs-cai-from-neg")
 	caiGraph.backendServiceToService["bs-cai-direct"] = caiSvcID
 	caiGraph.vipLeases.TouchResourceLease("203.0.113.50", leaseTime, gwID)
 
@@ -258,7 +252,7 @@ metadata:
 	if diff := cmp.Diff(wantNEGSvc, got.negToService); diff != "" {
 		t.Errorf("NEGToServiceInventory diff (-want +got):\n%s", diff)
 	}
-	wantNEGBS := k8scommon.NEGToBackendServiceMap{"neg-k8s": "neg-k8s", "neg-cai": "bs-cai-from-neg"}
+	wantNEGBS := k8scommon.NEGToBackendServiceMap{"neg-k8s": {"neg-k8s"}, "neg-cai": {"bs-cai-from-neg"}}
 	if diff := cmp.Diff(wantNEGBS, got.negToBackendService); diff != "" {
 		t.Errorf("NEGToBackendServiceInventory diff (-want +got):\n%s", diff)
 	}

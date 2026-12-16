@@ -213,7 +213,7 @@ func discoverK8sAuditNEGToBackendService(resourceLogs k8saudit.ResourceManifestL
 	result := make(k8scommon.NEGToBackendServiceMap)
 	for bsName := range ingressBackends {
 		if _, ok := knownNEGs[bsName]; ok {
-			result[bsName] = bsName
+			k8scommon.AddNEGToBackendService(result, bsName, bsName)
 		}
 	}
 	return result

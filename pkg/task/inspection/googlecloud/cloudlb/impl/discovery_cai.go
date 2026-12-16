@@ -554,7 +554,7 @@ func (g *caiTopologyGraph) resolveBackendServices() {
 			if g.excludedNEGs[negName] {
 				continue
 			}
-			g.resolved.negToBackendService[negName] = bs.name
+			k8scommon.AddNEGToBackendService(g.resolved.negToBackendService, negName, bs.name)
 		}
 		svcID := g.resolveBackendServiceTarget(bs)
 		if svcID != nil {

@@ -46,7 +46,7 @@ func TestNEGJoinedBackendServiceToServiceDiscoveryTask(t *testing.T) {
 				"neg-a": svcA,
 			},
 			negToBackendService: k8scommon.NEGToBackendServiceMap{
-				"neg-a": "bs-a",
+				"neg-a": {"bs-a"},
 			},
 			want: nil,
 		},
@@ -62,15 +62,16 @@ func TestNEGJoinedBackendServiceToServiceDiscoveryTask(t *testing.T) {
 				"neg-empty-bs":  svcA,
 			},
 			negToBackendService: k8scommon.NEGToBackendServiceMap{
-				"neg-a":        "bs-a",
-				"neg-b":        "bs-b",
-				"neg-nil-svc":  "bs-nil-svc",
-				"neg-empty-bs": "",
-				"neg-only-bs":  "bs-orphan",
+				"neg-a":        {"bs-a-1", "bs-a-2"},
+				"neg-b":        {"bs-b"},
+				"neg-nil-svc":  {"bs-nil-svc"},
+				"neg-empty-bs": {""},
+				"neg-only-bs":  {"bs-orphan"},
 			},
 			want: cloudlb.ResourceIdentityMap{
-				"bs-a": svcA,
-				"bs-b": svcB,
+				"bs-a-1": svcA,
+				"bs-a-2": svcA,
+				"bs-b":   svcB,
 			},
 		},
 	}
