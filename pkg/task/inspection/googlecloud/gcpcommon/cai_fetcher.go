@@ -134,6 +134,7 @@ func ListCAIAssetSnapshots(
 }
 
 // ListAssets streams assets matching req and invokes handle for each yielded asset.
+// It stops invoking handle and returns the context error once ctx is canceled.
 func (f *caiFetcher) ListAssets(ctx context.Context, req CAIListAssetsRequest, handle func(asset *assetpb.Asset)) error {
 	container := f.resourceContainer()
 	callCtx := ctx
@@ -168,10 +169,12 @@ func (f *caiFetcher) ListAssets(ctx context.Context, req CAIListAssetsRequest, h
 		if errors.Is(err, iterator.Done) {
 			break
 		}
+		// The context is checked whether the page request failed or succeeded: a request that races with the
+		// cancellation can still return its page, and its assets must not reach the handler.
+		if ctxErr := callCtx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
-			if callCtx.Err() != nil {
-				return callCtx.Err()
-			}
 			return fmt.Errorf("error iterating listed assets: %w", googlecloud.WrapPermissionDenied(err, req.Parent, "cloudasset.assets.listResource"))
 		}
 		if handle != nil {

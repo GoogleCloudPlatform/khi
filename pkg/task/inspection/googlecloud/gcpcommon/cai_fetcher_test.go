@@ -93,7 +93,9 @@ func (m *mockCAIAssetServer) ListAssets(ctx context.Context, req *assetpb.ListAs
 	return &assetpb.ListAssetsResponse{Assets: m.listAssets}, nil
 }
 
-func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer) *googlecloud.ClientFactory {
+// setupMockCAIServer starts srv on a local gRPC listener and returns a client factory that connects to it.
+// The asset clients created by the factory also apply dialOptions.
+func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer, dialOptions ...grpc.DialOption) *googlecloud.ClientFactory {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -112,11 +114,15 @@ func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer) *googlecloud.Clie
 
 	factory, err := googlecloud.NewClientFactory(func(f *googlecloud.ClientFactory) error {
 		f.ClientOptions = append(f.ClientOptions, func(opts []option.ClientOption, _ googlecloud.ResourceContainer) ([]option.ClientOption, error) {
-			return append(opts,
+			opts = append(opts,
 				option.WithEndpoint(listener.Addr().String()),
 				option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "dummy"})),
 				option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
-			), nil
+			)
+			for _, dialOption := range dialOptions {
+				opts = append(opts, option.WithGRPCDialOption(dialOption))
+			}
+			return opts, nil
 		})
 		return nil
 	})
@@ -375,6 +381,7 @@ func TestCAIFetcher_ContextCancellation(t *testing.T) {
 		preCancel        bool
 		cancelOnFirst    bool
 		cancelOnRPC      bool
+		cancelAfterRPC   bool
 		wantRequestCount int
 		wantHandledCount int
 	}{
@@ -396,6 +403,14 @@ func TestCAIFetcher_ContextCancellation(t *testing.T) {
 		{
 			name:             "stops before next page when canceled during RPC",
 			cancelOnRPC:      true,
+			wantRequestCount: 1,
+			wantHandledCount: 0,
+		},
+		// Returns context.Canceled without handing over any asset when the context is canceled while the first RPC
+		// still returns its page successfully.
+		{
+			name:             "hands over no asset when canceled as the RPC succeeds",
+			cancelAfterRPC:   true,
 			wantRequestCount: 1,
 			wantHandledCount: 0,
 		},
@@ -425,8 +440,17 @@ func TestCAIFetcher_ContextCancellation(t *testing.T) {
 			if tc.preCancel {
 				cancel()
 			}
+			// Cancels right after an RPC returned its response, which reproduces a cancellation that loses the race
+			// against a response that is already on its way.
+			cancelAfterRPC := grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+				err := invoker(ctx, method, req, reply, cc, opts...)
+				if tc.cancelAfterRPC {
+					cancel()
+				}
+				return err
+			})
 
-			factory := setupMockCAIServer(t, mockServer)
+			factory := setupMockCAIServer(t, mockServer, cancelAfterRPC)
 			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
 
 			handled := 0
