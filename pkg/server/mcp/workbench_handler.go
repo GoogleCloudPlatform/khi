@@ -24,6 +24,7 @@ import (
 
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/report"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
@@ -45,6 +46,8 @@ type WorkbenchHandlerConfig struct {
 	SceneStore *scene.Store
 	// ReportUploadStore issues report upload URLs and serves uploaded Markdown reports; leave nil to omit the request_report_upload tool.
 	ReportUploadStore *ReportUploadStore
+	// ReportRegistry supplies report embedders and middleware for render_report, khi://report-embedders, and validate_report; defaults to report.NewDefaultRegistry when nil.
+	ReportRegistry *report.Registry
 	// BaseURL is the root HTTP URL of the KHI server used to construct interactive scene links.
 	BaseURL string
 }
@@ -58,6 +61,7 @@ type WorkbenchHandler struct {
 	assetStore        *AssetStore
 	sceneStore        *scene.Store
 	reportUploadStore *ReportUploadStore
+	reportRegistry    *report.Registry
 	baseURL           string
 }
 
@@ -73,6 +77,10 @@ func NewWorkbenchHandler(cfg WorkbenchHandlerConfig) *WorkbenchHandler {
 	if sceneStore == nil {
 		sceneStore = scene.NewStore(scene.DefaultTTL)
 	}
+	reportRegistry := cfg.ReportRegistry
+	if reportRegistry == nil {
+		reportRegistry = report.NewDefaultRegistry()
+	}
 	return &WorkbenchHandler{
 		manager:           cfg.Manager,
 		templates:         mdtemplate.MustParse(templateFS, "templates/*.md.tmpl"),
@@ -81,6 +89,7 @@ func NewWorkbenchHandler(cfg WorkbenchHandlerConfig) *WorkbenchHandler {
 		assetStore:        cfg.AssetStore,
 		sceneStore:        sceneStore,
 		reportUploadStore: cfg.ReportUploadStore,
+		reportRegistry:    reportRegistry,
 		baseURL:           strings.TrimSuffix(cfg.BaseURL, "/"),
 	}
 }
@@ -132,13 +141,27 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 	if h.reportUploadStore != nil {
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{
 			Name:        "request_report_upload",
-			Description: "Get a short-lived one-time HTTP PUT URL and reportUploadId to upload a Markdown report file for validate_report without inlining the full report text in JSON tool arguments. Upload the report file with curl, then pass reportUploadId and all consulted inspectionIds to validate_report. Each URL accepts only one upload; call this tool again to upload a revised report.",
+			Description: "Get a short-lived one-time HTTP PUT URL and reportUploadId to upload a Markdown report file for validate_report and render_report without inlining the full report text in JSON tool arguments. Upload the report file with curl, then reuse reportUploadId with validate_report and render_report. Each URL accepts only one upload; call this tool again to upload a revised report.",
 		}, h.handleRequestReportUpload)
+	}
+
+	if h.assetStore != nil && h.reportRegistry != nil {
+		mcpsdk.AddTool(srv, &mcpsdk.Tool{
+			Name:        "render_report",
+			Description: "Expand HTML-comment YAML embed directives (<!-- khi:embed ... -->) in a Markdown report deterministically using KHI inspection logs and timeline scenes. Read khi://report-embedders for supported directive types and parameters. Pass all consulted inspectionIds and either reportUploadId (reusable from request_report_upload / validate_report) or short inline report. Returns a download URL for the rendered Markdown by default (outputMode=\"artifact\") or inline Markdown up to 64 KiB (outputMode=\"inline\"). Fails all directives and issues no artifact if any directive has an error.",
+		}, h.handleRenderReport)
+
+		AddResource(srv, &mcpsdk.Resource{
+			URI:         reportEmbeddersResourceURI,
+			Name:        "Report embedders",
+			Description: "Catalog of registered khi:embed directive types, parameters, and examples supported by render_report.",
+			MIMEType:    "text/markdown",
+		}, h.handleReportEmbeddersResource)
 	}
 
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{
 		Name:        "validate_report",
-		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections to detect potential hallucinations, such as inline code spans (`...`) containing IDs, resource names, or values that do not exist in any of the specified inspection logs. Pass all inspectionIds consulted while writing the report. Supply either reportUploadId (preferred for full report files: call request_report_upload, PUT the Markdown file to the returned URL, then pass reportUploadId) or report (inline text for short writeups), not both.",
+		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections. Checks non-fenced inline code spans against inspection logs, validates khi:embed directives (see khi://report-embedders), and warns on raw log or LQL fenced blocks outside expanded embeds. Use mode=\"draft\" (default) before render_report and mode=\"final\" after render_report (with stripMarkers=false) to reject unexpanded directives and verify paired block bodies by deterministic re-rendering. Supply either reportUploadId or short inline report, not both.",
 	}, h.handleValidateReport)
 }
 

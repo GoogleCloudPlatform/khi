@@ -1,0 +1,18 @@
+# Report embedders
+{{- range . }}
+
+## {{ code .Type }}
+
+- Placement: {{ .Placement }}
+- Summary: {{ .Summary }}
+
+| Parameter | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+{{- range .Params }}
+| {{ code .Name }} | {{ .Type }} | {{ if .Required }}yes{{ else }}no{{ end }} | {{ if .Default }}{{ code .Default }}{{ else }}-{{ end }} | {{ cell .Description }} |
+{{- end }}
+
+Example:
+
+{{ fence "markdown" .Example }}
+{{- end }}
