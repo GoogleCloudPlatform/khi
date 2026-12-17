@@ -133,7 +133,7 @@ func (h *WorkbenchHandler) formatRenderedReportResult(
 	fileName := sanitizeFileName(input.FileName, "", defaultRenderedReportStem, markdownAssetExtension)
 	grant, err := h.assetStore.Issue([]byte(rendered.Markdown), markdownAssetContentType, markdownAssetExtension, fileName)
 	if errors.Is(err, ErrAssetTooLarge) {
-		return mdtemplate.ErrorResult(ctx, report.CodeReportTooLarge, "Rendered report exceeds the asset store byte limit; no artifact was issued.")
+		return mdtemplate.ErrorResult(ctx, report.CodeLimitExceeded, "Rendered report exceeds the asset store byte limit; no artifact was issued.")
 	}
 	if err != nil {
 		return nil, nil, err
