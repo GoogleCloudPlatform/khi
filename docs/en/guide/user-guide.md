@@ -1,21 +1,21 @@
 # User guide
 
 > [!NOTE]
-> This document explains how to use KHI after running it. If you haven't run KHI, please check [README](/README.md).
+> This document explains how to use KHI after running it. If you haven't run KHI, please check [README](/README.md). For the full multi-chapter user guide, see [Introduction](./00-introduction.md).
 
 ## Query logs with KHI
 
 Once you run KHI and open the page served by it, you will see the welcome page.
-You can query your logs with clicking the `New inspection` button, or you can open KHI file.
-After completing querying your logs with the later instruction, you would see the inspection list on right side.
+You can query your logs by clicking the **New Inspection** button, or click **Open from local file** to load an existing `.khi` file (you can also reopen a previous command via **Or start from a job command**).
+After starting a query, you will see the inspection under **Available inspection data** on the right side.
 
 ![User guide: start screen](/docs/en/images/guide-start-screen.png)
 
 To query your cluster logs, you would need to fill few information with 3 steps.
 
-1. Select the cluster type
-1. Select log types to query
-1. Fill parameters needed for composing log filter
+1. **Select the inspection target**
+1. **Select what you want to query**
+1. **Input parameters**
 
 ![User guide: query logs](/docs/en/images/guide-query.png)
 
@@ -54,9 +54,9 @@ Clicking on a timeline's name or any element within it will select that timeline
 
 ![User guide timeline selection](/docs/en/images/guide-timeline-selection.png)
 
-### Log view
+### Logs pane (Log view)
 
-The log view automatically shows only the logs related to the selected timeline.
+The **Logs** pane automatically shows only the logs related to the selected timeline.
 
 ![User guide log-view](/docs/en/images/guide-log-view.png)
 
@@ -68,16 +68,28 @@ The history view shows the modification history of the selected timeline.
 
 ### Filtering features
 
-You can filter timelines by Kind, Namespace, and Resource name using the input fields at the top left of the timeline diagram.
-This allows you to quickly narrow down the displayed timelines to only those relevant to your current investigation.
+The toolbar above the timeline provides chip-based filtering controls:
 
-You can also filter logs using a regular expression in the input field at the top right. This will also filter out timelines that do not have any logs matching the regex.
+- **Time range**: Narrow displayed timelines and logs to a specific start and end time.
+- **Add filter**: Add include or exclude timeline filters by timeline type using selection or regular expressions.
+- **Min Severity**: Show only logs at or above the selected severity level.
+- **Search in log body...**: Filter logs by keywords or patterns in the log body.
+- **UTC+**: Adjust the displayed timezone offset in hours.
+- **Switch to advanced filter mode** (search-gear icon on the left): Write Common Expression Language (CEL) expressions directly for timeline inclusion, timeline exclusion, and log filtering.
+
+For details, see [Filtering](./04-filtering.md).
 
 ![User guide filtering](/docs/en/images/guide-filtering.png)
 
-### Topology view (alpha)
+### Graph view
 
-The Topology view provides a visual representation of the relationships between different Kubernetes resources.
-This can be helpful for understanding the resource topology at a specific point in time within a log.
+The **Graph** pane (opened via **View** -> **Open graph view**, or via **Topology view layout** with `Ctrl+3` / `Cmd+3`) provides a visual representation of the relationships between Kubernetes resources at a specific point in time.
 
 ![User guide topology-view](/docs/en/images/guide-topology-view.png)
+
+### Additional views and layouts
+
+- **Layout presets**: Switch between **Default layout** (`Ctrl+1` / `Cmd+1`), **State view layout** (`Ctrl+2` / `Cmd+2`), and **Topology view layout** (`Ctrl+3` / `Cmd+3`) from the **View** menu.
+- **Diff view**: Open a standalone revision diff tab (`/session/:sessionId/diff`) from the History pane's diff toolbar.
+- **Mask view**: Open via **File** -> **Mask & Export .khi...** (or **View** -> **Open mask view**) to redact strings in a `.khi` file and export a masked copy.
+- **Task Graph Diagnostics**: Inspect the resolved task DAG at `/debug/task-graph` (linked from the New inspection dialog's **Task graph** card).

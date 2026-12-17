@@ -95,6 +95,7 @@ gcr.io/kubernetes-history-inspector/release:latest
 ---
 
 - For running KHI in automated workflows (CI/CD, alert triggers, etc.) without starting the web server, see the [Job Mode Guide](/docs/en/setup-guide/job-mode.md).
+- For container image variants (`latest-slim`), MCP server endpoints, host validation, and remote storage options, see the [Server Options & Container Variants Guide](/docs/en/setup-guide/server-options.md).
 - To build KHI from source code, see the [Development Guide](/docs/en/development-contribution/development-guide.md).
 - For more details, try [Getting started](/docs/en/tutorial/getting-started.md).
 
@@ -104,11 +105,11 @@ gcr.io/kubernetes-history-inspector/release:latest
 
 - Google Cloud
   - [Google Kubernetes Engine](https://cloud.google.com/kubernetes-engine/docs/concepts/kubernetes-engine-overview)
-  - [Cloud Composer](https://cloud.google.com/composer/docs/composer-3/composer-overview)
+  - [Managed Airflow (Cloud Composer)](https://cloud.google.com/composer/docs/composer-3/composer-overview)
   - [GKE on AWS](https://cloud.google.com/kubernetes-engine/multi-cloud/docs/aws/concepts/architecture)
   - [GKE on Azure](https://cloud.google.com/kubernetes-engine/multi-cloud/docs/azure/concepts/architecture)
   - [GDCV for Baremetal](https://cloud.google.com/kubernetes-engine/distributed-cloud/bare-metal/docs/concepts/about-bare-metal)
-  - [GDCV for VMWare](https://cloud.google.com/kubernetes-engine/distributed-cloud/vmware/docs/overview)
+  - [GDCV for VMware](https://cloud.google.com/kubernetes-engine/distributed-cloud/vmware/docs/overview)
 
 - Other
   - kube-apiserver audit logs as JSONlines ([Tutorial](/docs/en/setup-guide/oss-kubernetes-clusters.md))

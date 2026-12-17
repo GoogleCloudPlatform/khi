@@ -13,29 +13,37 @@ KHI が Cloud Logging をクエリし、New Inspection ダイアログでの入�
 * **必須権限**:
   * `logging.logEntries.list` - Cloud Logging からログエントリを取得するために使用します。
 * **推奨権限**:
-  * `monitoring.timeSeries.list` - New Inspection ダイアログでクラスタ名などの自動補完候補を取得するために使用します（権限がなくても機能しますが、候補が表示されません）。
-  * `container.clusters.list` - Cloud Composer 向け機能利用時のクラスタメタデータ取得に使用します。
+  * `monitoring.timeSeries.list` - New Inspection ダイアログでのクラスタ名等の自動補完候補の取得と、実行前の推定ログ件数の算出に使用します。
+  * `container.clusters.list` - **Managed Airflow**（Cloud Composer）向け機能利用時のクラスタメタデータ取得に使用します。
+  * `compute.regions.list` - `Location` 欄での Compute Engine リージョン補完候補の取得に使用します。
   * `cloudasset.assets.listResource` - インスペクション開始時刻時点で存在していた GKE クラスタや NodePool、Kubernetes リソース（検査実行時までに削除されたものを含む）の初期スナップショットを Cloud Asset Inventory から取得するために使用します。
+  * `logging.views.access` - 特定の Cloud Logging ログビューをクエリする際に使用します。
+  * `serviceusage.services.use` - `--quota-project-id` で別プロジェクトを指定する場合など、クォータプロジェクト側での API 利用チェックに必要です。
 
 ### おすすめの IAM ロール
 
-個別に権限を設定する代わりに、以下の標準 IAM ロールのいずれかをユーザーまたはサービスアカウントに付与できます。
+個別に権限を設定する代わりに、利用する機能に応じて以下の標準 IAM ロールを付与できます。
 
 | IAM ロール | ロール ID | 目的 |
 | --- | --- | --- |
 | **ログ閲覧者 (Logs Viewer)** | `roles/logging.viewer` | Cloud Logging の標準的なログのクエリを許可します。 |
 | **プライベート ログ閲覧者 (Private Logs Viewer)** | `roles/logging.privateLogViewer` | センシティブなデータを含む監査ログのクエリを許可します。（完全な監査ログアクセスのため推奨） |
+| **ログビュー閲覧者 (Logs View Accessor)** | `roles/logging.viewAccessor` | 特定の Cloud Logging ログビューへのアクセス（`logging.views.access`）を許可します。 |
+| **モニタリング閲覧者 (Monitoring Viewer)** | `roles/monitoring.viewer` | 自動補完や実行前ログ量推定のためのモニタリング時系列データの読み取りを許可します。 |
+| **Kubernetes Engine 閲覧者 (Kubernetes Engine Viewer)** | `roles/container.viewer` | クラスタメタデータの一覧取得（Managed Airflow のクラスタ探索等）を許可します。 |
+| **Compute 閲覧者 (Compute Viewer)** | `roles/compute.viewer` | `Location` 補完のための Compute Engine リージョン一覧取得を許可します。 |
 | **Cloud Asset Viewer** | `roles/cloudasset.viewer` | Cloud Asset Inventory から既存リソースの補助的な初期スナップショットを取得することを許可します。 |
+| **Service Usage コンシューマー** | `roles/serviceusage.serviceUsageConsumer` | プロジェクトをクォータ／課金プロジェクトとして利用すること（`serviceusage.services.use`）を許可します。 |
 
 ### Cloud Asset Inventory による既存リソース状態の補完について
 
-KHI は Cloud Asset Inventory を利用して、インスペクション対象期間より前に作成されていた Kubernetes リソースや GKE クラスタ・NodePool の初期状態を復元できます。
+KHI は Cloud Asset Inventory (CAI) を利用して、インスペクション対象期間より前に作成されていた Kubernetes リソースや GKE クラスタ・NodePool の初期状態を復元できます。新規インスペクション作成ウィザードの **Select what you want to query** では **Cloud Asset Inventory Resource Snapshots** が既定でオンになっており、インスペクションごとにオフへ切り替えられます。
 
 > [!NOTE]
 > **Cloud Asset Inventory はあくまで補助的なデータソースです。**
 > KHI における主たる信頼情報源は、すべての API リクエストを正確なタイムスタンプとともにリアルタイム記録する Cloud Logging の監査ログです。一方、Cloud Asset Inventory は非同期のスナップショットを記録する仕組みであるため、短命なリソースや短時間の連続した状態変化が記録されない場合や、タイムスタンプにわずかな遅延が生じる場合があり、監査ログほどの厳密な信頼性はありません。
 >
-> KHI はインスペクション開始時点のベースライン状態を補う目的でのみ Cloud Asset Inventory を補助的に利用します。なお、Cloud Asset Inventory のスナップショット履歴保持期間は最大 35 日間のため、開始時刻が 35 日より前の場合は補完がスキップされます。実行アカウントに `roles/cloudasset.viewer` 権限がない場合も同様にエラーで停止することはなく、従来通り監査ログのみを用いてインスペクションを実行できます。
+> KHI はインスペクション開始時点のベースライン状態を補う目的でのみ `ListAssets` で Cloud Asset Inventory を利用します。API 呼び出し前に 35 日間の保持期間を事前判定するのではなく、`ListAssets` がエラーを返した場合（保持期間外の開始時刻や `roles/cloudasset.viewer` 権限不足など）に警告ログを出力し、監査ログのみを用いてインスペクションを継続します。
 
 ---
 
@@ -100,6 +108,18 @@ docker run \
 ```bash
 gcloud auth application-default login --impersonate-service-account=<SERVICE_ACCOUNT_EMAIL>
 ```
+
+### 5. OAuth 2.0・プロジェクト関連フラグ・Google Drive リモートストレージ
+
+* **OAuth 2.0**: `--oauth-client-id`（`KHI_OAUTH_CLIENT_ID`）、`--oauth-client-secret`（`KHI_OAUTH_CLIENT_SECRET`）、`--oauth-redirect-uri` を指定すると OAuth 2.0 でアクセストークンを取得できます（任意: `--oauth-redirect-target-serving-path`（既定 `/oauth/callback`）、`--oauth-state-suffix`）。
+* **プロジェクト関連フラグ**:
+  * `--quota-project-id`: Google Cloud API リクエストのクォータプロジェクトとして別プロジェクトを指定します（指定先プロジェクトで `serviceusage.services.use` が必要です）。
+  * `--fixed-project-id`（`KHI_FIXED_PROJECT_ID`）: 新規インスペクション作成フォームのプロジェクト ID を事前入力して編集不可にします。
+* **Google Drive リモートストレージ**（任意・サーバモードのみ）:
+  * `--google-drive-folder-id`（`KHI_GOOGLE_DRIVE_FOLDER_ID`）: 組み込みの Google Drive プロバイダを有効化し、`.khi` ファイルの一覧取得・インポート・保存を指定フォルダ配下に限定します（`root`、`appDataFolder`、`appData` などの予約エイリアスは指定できません）。
+  * `--google-drive-read-only`（`KHI_GOOGLE_DRIVE_READ_ONLY`）: `.khi` の保存を無効化し、読み取り専用の Google Drive OAuth スコープを要求します。
+  * `--google-drive-display-name`（`KHI_GOOGLE_DRIVE_DISPLAY_NAME`）: UI や MCP に表示されるプロバイダ名を変更します（既定: `Google Drive`）。
+  * OAuth 2.0 有効時は必要な Drive OAuth スコープが自動で追加されます。それ以外の場合は実行時のアクセストークン上書き、または Drive スコープ付き ADC（および指定時は `--quota-project-id`）が使用されます。
 
 ---
 

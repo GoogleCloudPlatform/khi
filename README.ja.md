@@ -97,6 +97,7 @@ gcr.io/kubernetes-history-inspector/release:latest
 ---
 
 - CI/CD やアラート発生時などの自動化で Web サーバを起動せずに `.khi` ファイルを生成する場合は [Job モードガイド](/docs/ja/setup-guide/job-mode.md) を参照してください。
+- コンテナイメージの種類（`latest-slim`）、MCP サーバ、Host ヘッダ検証、リモートストレージ等の設定は [サーバオプションとコンテナイメージガイド](/docs/ja/setup-guide/server-options.md) を参照してください。
 - ソースコードから KHI をビルドする場合は [開発ガイド](/docs/ja/development-contribution/development-guide.md) を参照してください。
 - 詳細は [Getting Started](/docs/en/tutorial/getting-started.md) を参照してください。
 
@@ -107,11 +108,11 @@ gcr.io/kubernetes-history-inspector/release:latest
 - Google Cloud
 
   - [Google Kubernetes Engine](https://cloud.google.com/kubernetes-engine/docs/concepts/kubernetes-engine-overview)
-  - [Cloud Composer](https://cloud.google.com/composer/docs/composer-3/composer-overview)
+  - [Managed Airflow (Cloud Composer)](https://cloud.google.com/composer/docs/composer-3/composer-overview)
   - [GKE on AWS](https://cloud.google.com/kubernetes-engine/multi-cloud/docs/aws/concepts/architecture)
   - [GKE on Azure](https://cloud.google.com/kubernetes-engine/multi-cloud/docs/azure/concepts/architecture)
   - [GDCV for Baremetal](https://cloud.google.com/kubernetes-engine/distributed-cloud/bare-metal/docs/concepts/about-bare-metal)
-  - [GDCV for VMWare](https://cloud.google.com/kubernetes-engine/distributed-cloud/vmware/docs/overview)
+  - [GDCV for VMware](https://cloud.google.com/kubernetes-engine/distributed-cloud/vmware/docs/overview)
 
 - その他環境
   - JSONlines 形式の kube-apiserver 監査ログ ([チュートリアル (OSS Kubernetesクラスタのログの可視化（Loki）)](/docs/ja/setup-guide/oss-kubernetes-clusters.md))
