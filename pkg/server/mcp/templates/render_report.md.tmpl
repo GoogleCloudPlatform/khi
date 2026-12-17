@@ -3,7 +3,6 @@
 - Inspections: {{ range $i, $id := .InspectionIDs }}{{ if $i }}, {{ end }}{{ code $id }}{{ end }}
 - Directives expanded: {{ len .Expanded }}
 - Output size: {{ .OutputBytes }} bytes
-- Markers: {{ if .StripMarkers }}stripped{{ else }}preserved{{ end }}
 {{- if .IsInline }}
 
 {{ fence "markdown" .InlineBody }}

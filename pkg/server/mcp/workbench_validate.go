@@ -31,11 +31,6 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-const (
-	validateModeDraft = "draft"
-	validateModeFinal = "final"
-)
-
 // RequestReportUploadInput defines the input parameters for the request_report_upload MCP tool.
 type RequestReportUploadInput struct{}
 
@@ -47,8 +42,6 @@ type ValidateReportInput struct {
 	Report string `json:"report,omitempty" jsonschema:"Inline Markdown report or writeup to validate (up to 4 MiB, for short writeups). Supply either report or reportUploadId, not both."`
 	// ReportUploadID references a Markdown report uploaded to the one-time PUT URL returned by request_report_upload. Supply either report or reportUploadId, not both.
 	ReportUploadID string `json:"reportUploadId,omitempty" jsonschema:"Upload ID returned by request_report_upload after uploading the Markdown report via HTTP PUT. Preferred for full report files; supply either report or reportUploadId, not both."`
-	// Mode selects "draft" (default, allows unexpanded directives) or "final" (rejects unexpanded directives and verifies paired block bodies).
-	Mode string `json:"mode,omitempty" jsonschema:"Validation mode: 'draft' (default) or 'final'."`
 }
 
 func (h *WorkbenchHandler) handleRequestReportUpload(_ context.Context, _ *mcpsdk.CallToolRequest, _ RequestReportUploadInput) (*mcpsdk.CallToolResult, any, error) {
@@ -59,10 +52,6 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 	inspectionIDs, errRes, err := normalizeInspectionIDs(ctx, input.InspectionIDs)
 	if err != nil || errRes != nil {
 		return errRes, nil, err
-	}
-	mode, errRes := normalizeValidateMode(ctx, input.Mode)
-	if errRes != nil {
-		return errRes, nil, nil
 	}
 	reportText, errRes := h.resolveReportContent(ctx, input.Report, input.ReportUploadID)
 	if errRes != nil {
@@ -77,7 +66,7 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 	defer func() {
 		_ = ectx.Close()
 	}()
-	embedRes, err := report.NewEngine(h.reportRegistry).Validate(ctx, ectx, reportText, scan, mode)
+	embedRes, err := report.NewEngine(h.reportRegistry).Validate(ctx, ectx, scan)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -144,18 +133,6 @@ func (h *WorkbenchHandler) resolveReportContent(ctx context.Context, rawReport s
 		return "", reportUploadLookupErrorResult(ctx, reportUploadID, err)
 	}
 	return reportText, nil
-}
-
-func normalizeValidateMode(ctx context.Context, raw string) (report.ValidationMode, *mcpsdk.CallToolResult) {
-	switch strings.TrimSpace(raw) {
-	case "", validateModeDraft:
-		return report.ValidationModeDraft, nil
-	case validateModeFinal:
-		return report.ValidationModeFinal, nil
-	default:
-		res, _, _ := mdtemplate.ErrorResult(ctx, report.CodeInvalidArgument, fmt.Sprintf("Unsupported mode %q.", raw), `Pass "draft" (default) or "final".`)
-		return 0, res
-	}
 }
 
 func normalizeInspectionIDs(ctx context.Context, rawIDs []string) ([]string, *mcpsdk.CallToolResult, error) {
@@ -228,7 +205,7 @@ func mergeEmbedValidationResults(res *workbench.ReportValidationResult, syntaxEr
 		},
 		{
 			ID:           report.RuleIDEmbedDirective,
-			Description:  "khi:embed directive arguments, targets, and expanded bodies must be valid.",
+			Description:  "khi:embed directive arguments and targets must be valid.",
 			FindingCount: len(embedDiags),
 		},
 	}
