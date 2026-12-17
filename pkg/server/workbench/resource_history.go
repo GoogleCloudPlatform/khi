@@ -15,12 +15,15 @@
 package workbench
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
 )
@@ -176,6 +179,33 @@ func RevisionAtTime(t time.Time) RevisionSelector {
 	return RevisionSelector{byTime: true, time: t}
 }
 
+// StripManagedFields removes every metadata.managedFields mapping entry across all nesting levels
+// of a YAML document, dropping any metadata mapping that becomes empty as a result while preserving
+// managedFields keys outside metadata (such as spec.managedFields) and scalar string contents.
+// Returns yamlStr unchanged when no metadata.managedFields entry is removed or yamlStr cannot be parsed as YAML.
+func StripManagedFields(yamlStr string) string {
+	if !strings.Contains(yamlStr, "managedFields") {
+		return yamlStr
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(yamlStr), &doc); err != nil || len(doc.Content) == 0 {
+		return yamlStr
+	}
+	if !removeNestedManagedFields(doc.Content[0]) {
+		return yamlStr
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return yamlStr
+	}
+	if err := enc.Close(); err != nil {
+		return yamlStr
+	}
+	return buf.String()
+}
+
 // GetResourceRevisions returns the revisions of a timeline within the query time range, oldest first,
 // together with the line change counts from each previous revision.
 // Bodies are read only for the returned window so that long revision histories stay cheap to page through.
@@ -229,7 +259,7 @@ func (w *Workbench) GetRawResourceManifest(timelineID uint32, selector RevisionS
 	if err != nil {
 		return nil, err
 	}
-	raw.YAMLBody = stripManagedFields(raw.YAMLBody)
+	raw.YAMLBody = StripManagedFields(raw.YAMLBody)
 	return raw, nil
 }
 
@@ -384,7 +414,7 @@ func resolveManifestBody(yamlBody string, includeManagedFields bool) string {
 	if includeManagedFields {
 		return yamlBody
 	}
-	return stripManagedFields(yamlBody)
+	return StripManagedFields(yamlBody)
 }
 
 // revisionIndexRange returns the half-open index range [startIdx, endIdx) of revisions whose ChangedTime falls in [start, end].
@@ -441,49 +471,62 @@ func revisionLabel(i int) string {
 	return "revision " + strconv.Itoa(i)
 }
 
-// stripManagedFields removes the top-level metadata.managedFields block from a DirectYAMLSerializer manifest.
-func stripManagedFields(yamlStr string) string {
-	if !strings.Contains(yamlStr, "managedFields:") {
-		return yamlStr
-	}
-	lines := strings.Split(yamlStr, "\n")
-	out := make([]string, 0, len(lines))
-	inMetadata := false
-	inManagedFields := false
-	strippedInMetadata := false
-
-	for _, line := range lines {
-		if line != "" && line[0] != ' ' {
-			if strippedInMetadata && len(out) > 0 && out[len(out)-1] == "metadata:" {
-				out = out[:len(out)-1]
+func removeNestedManagedFields(node *yaml.Node) bool {
+	switch node.Kind {
+	case yaml.MappingNode:
+		return removeManagedFieldsFromMapping(node)
+	case yaml.SequenceNode:
+		removed := false
+		for _, item := range node.Content {
+			if removeNestedManagedFields(item) {
+				removed = true
 			}
-			inMetadata = line == "metadata:"
-			inManagedFields = false
-			strippedInMetadata = false
-			out = append(out, line)
+		}
+		return removed
+	default:
+		return false
+	}
+}
+
+func removeManagedFieldsFromMapping(node *yaml.Node) bool {
+	removed := false
+	kept := node.Content[:0]
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key := node.Content[i]
+		val := node.Content[i+1]
+		entryRemoved, dropEntry := stripMappingEntry(key, val)
+		if entryRemoved {
+			removed = true
+		}
+		if !dropEntry {
+			kept = append(kept, key, val)
+		}
+	}
+	node.Content = kept
+	return removed
+}
+
+func stripMappingEntry(key, val *yaml.Node) (bool, bool) {
+	if key.Kind != yaml.ScalarNode || key.Value != "metadata" || val.Kind != yaml.MappingNode {
+		return removeNestedManagedFields(val), false
+	}
+	strippedHere := deleteMappingKey(val, "managedFields")
+	strippedNested := removeNestedManagedFields(val)
+	return strippedHere || strippedNested, strippedHere && len(val.Content) == 0
+}
+
+func deleteMappingKey(mapping *yaml.Node, target string) bool {
+	removed := false
+	kept := mapping.Content[:0]
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key := mapping.Content[i]
+		val := mapping.Content[i+1]
+		if key.Kind == yaml.ScalarNode && key.Value == target {
+			removed = true
 			continue
 		}
-		if inMetadata {
-			if line == "  managedFields:" || strings.HasPrefix(line, "  managedFields: ") {
-				inManagedFields = true
-				strippedInMetadata = true
-				continue
-			}
-			if inManagedFields {
-				if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "  -") {
-					continue
-				}
-				inManagedFields = false
-			}
-		}
-		out = append(out, line)
+		kept = append(kept, key, val)
 	}
-	if strippedInMetadata {
-		if len(out) > 0 && out[len(out)-1] == "metadata:" {
-			out = out[:len(out)-1]
-		} else if len(out) > 1 && out[len(out)-1] == "" && out[len(out)-2] == "metadata:" {
-			out = append(out[:len(out)-2], "")
-		}
-	}
-	return strings.Join(out, "\n")
+	mapping.Content = kept
+	return removed
 }

@@ -75,6 +75,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 		spec Spec
 		want badgeSyncOutcome
 	}{
+		// Synchronizes co-anchored badges bidirectionally, numbers unanchored markers chronologically, and orders tied diff, manifest, and log excerpts.
 		{
 			name: "synchronizes co-anchored badges in both directions, numbers unanchored markers chronologically, and orders tied diff before manifest before log",
 			spec: Spec{
@@ -107,8 +108,35 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 					},
 					Markers: []ResolvedMarker{
 						{ID: "marker-1", Badge: "1", Label: "Traffic surge started", Style: MarkerStyleReference, PaletteID: "default-reference", TimeMs: earlyRefTime.UnixMilli(), TimeLabel: "09:21:00Z"},
-						{ID: "marker-2", Badge: "E2", Label: "Node NotReady transition", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(24 * time.Minute).UnixMilli(), TimeLabel: "09:24:00Z", TimelineID: fx.nodeTimelineID, ResourcePath: "node · gke-node-1", Principal: "kubelet", LogID: nodeRev1Bounds.Revision.LogID, RevisionIndex: &revOne},
-						{ID: "marker-3", Badge: "OOM", Label: "App OOMKilled", Style: MarkerStylePin, PaletteID: "default", TimeMs: fx.baseTime.Add(25 * time.Minute).UnixMilli(), TimeLabel: "09:25:00Z", TimelineID: fx.appTimelineID, ResourcePath: "web-1/app · container", LogID: fx.oomEventLogID, InsertID: "evt-oom"},
+						{
+							ID:            "marker-2",
+							Badge:         "E2",
+							Label:         "Node NotReady transition",
+							Style:         MarkerStylePin,
+							PaletteID:     "default",
+							TimeMs:        fx.baseTime.Add(24 * time.Minute).UnixMilli(),
+							TimeLabel:     "09:24:00Z",
+							TimelineID:    fx.nodeTimelineID,
+							ResourcePath:  "node · gke-node-1",
+							Principal:     "kubelet",
+							LogID:         nodeRev1Bounds.Revision.LogID,
+							LogTimestamp:  "2026-10-01T09:24:00Z",
+							RevisionIndex: &revOne,
+						},
+						{
+							ID:           "marker-3",
+							Badge:        "OOM",
+							Label:        "App OOMKilled",
+							Style:        MarkerStylePin,
+							PaletteID:    "default",
+							TimeMs:       fx.baseTime.Add(25 * time.Minute).UnixMilli(),
+							TimeLabel:    "09:25:00Z",
+							TimelineID:   fx.appTimelineID,
+							ResourcePath: "web-1/app · container",
+							LogID:        fx.oomEventLogID,
+							LogTimestamp: "2026-10-01T09:25:00Z",
+							InsertID:     "evt-oom",
+						},
 						{ID: "marker-4", Badge: "2", Label: "Post-incident check", Style: MarkerStyleReference, PaletteID: "default-reference", TimeMs: lateRefTime.UnixMilli(), TimeLabel: "09:36:00Z"},
 					},
 					Excerpts: []ResolvedExcerptCard{
@@ -131,6 +159,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							},
 							LogTimestamp:  "2026-10-01T09:12:00Z",
 							InsertID:      "audit-pod-web-1",
+							AuditID:       "k8s-audit-pod-1",
 							LogID:         podRev0Bounds.Revision.LogID,
 							RevisionIndex: &revZero,
 						},

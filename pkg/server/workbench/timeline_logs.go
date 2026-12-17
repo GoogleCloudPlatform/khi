@@ -26,6 +26,7 @@ import (
 	"github.com/RoaringBitmap/roaring/v2"
 
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
+	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
 )
 
@@ -132,10 +133,18 @@ type RawLogDetail struct {
 	YAMLBody string
 }
 
-// LogQueryMetadata holds the Cloud Logging insertId and UTC timestamp of a log entry.
+// LogQueryMetadata holds zero-YAML log identifiers and timestamp fields used to synthesize single-log queries.
 type LogQueryMetadata struct {
-	// InsertID is the Cloud Logging insertId of the log entry.
+	// InsertID is the Cloud Logging insertId of the log entry, if present.
 	InsertID string
+	// AuditID is the Kubernetes audit log auditID of the log entry, if present.
+	AuditID string
+	// RawTimestamp is the verbatim top-level timestamp field from the log body, if present.
+	RawTimestamp string
+	// StageTimestamp is the Kubernetes audit log stageTimestamp field, if present.
+	StageTimestamp string
+	// LogName is the Cloud Logging logName field, if present.
+	LogName string
 	// Time is the log timestamp in UTC.
 	Time time.Time
 }
@@ -244,7 +253,7 @@ func (w *Workbench) GetLogDetail(logID uint32, byteOffset int) (*LogDetail, erro
 	}, nil
 }
 
-// GetLogQueryMetadata returns the Cloud Logging insertId and UTC timestamp for logID without serializing its YAML body.
+// GetLogQueryMetadata returns the log query identifiers and timestamp metadata for logID without serializing its YAML body.
 func (w *Workbench) GetLogQueryMetadata(logID uint32) (LogQueryMetadata, bool) {
 	if logID == 0 {
 		return LogQueryMetadata{}, false
@@ -257,8 +266,7 @@ func (w *Workbench) GetLogQueryMetadata(logID uint32) (LogQueryMetadata, bool) {
 	if l == nil || l.ID == 0 {
 		return LogQueryMetadata{}, false
 	}
-	insertID, _ := index.InternPool.ResolveStructStringField(l.BodyStructID, "insertId")
-	return LogQueryMetadata{InsertID: insertID, Time: logTime(l)}, true
+	return resolveLogQueryMetadata(index.InternPool, l), true
 }
 
 // readyIndex returns the search index and the style maps, or an error when the workbench is closed or not indexed yet.
@@ -353,6 +361,21 @@ func buildTimelineLogEntriesAndOtherTimelines(
 	})
 
 	return entries, otherTimelines
+}
+
+func resolveLogQueryMetadata(pool *khifilev6model.ReadonlyInternPool, l *cel.LogData) LogQueryMetadata {
+	meta := LogQueryMetadata{
+		Time: logTime(l),
+	}
+	if l.BodyStructID == 0 {
+		return meta
+	}
+	meta.InsertID, _ = pool.ResolveStructStringField(l.BodyStructID, "insertId")
+	meta.AuditID, _ = pool.ResolveStructStringField(l.BodyStructID, "auditID")
+	meta.RawTimestamp, _ = pool.ResolveStructStringField(l.BodyStructID, "timestamp")
+	meta.StageTimestamp, _ = pool.ResolveStructStringField(l.BodyStructID, "stageTimestamp")
+	meta.LogName, _ = pool.ResolveStructStringField(l.BodyStructID, "logName")
+	return meta
 }
 
 // logTime converts the log timestamp to UTC time, or returns the zero time when the log has no timestamp.

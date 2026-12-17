@@ -696,11 +696,11 @@ func TestLoadLogSourceFromReader_CandidateFilter(t *testing.T) {
 		if pass2Reader.Len() == 0 {
 			t.Errorf("pass2Reader.Len() = 0, want unread tail bytes proving early stop")
 		}
-		if got := pass2Src.lookupLog(1); got == nil {
-			t.Errorf("lookupLog(1) = nil, want log ID 1")
+		if got := pass2Src.LookupLog(1); got == nil {
+			t.Errorf("LookupLog(1) = nil, want log ID 1")
 		}
-		if got := pass2Src.lookupLog(2); got != nil {
-			t.Errorf("lookupLog(2) = %v, want nil for unloaded log ID", got)
+		if got := pass2Src.LookupLog(2); got != nil {
+			t.Errorf("LookupLog(2) = %v, want nil for unloaded log ID", got)
 		}
 
 		// Reusing an empty pool while scanning past InternPool chunks skips InternPool ingestion.
@@ -1153,6 +1153,119 @@ func TestWorkbenchManager_ValidateReport_UnavailableColdSizeOrderedLast(t *testi
 	want := []string{"insp-known", "insp-missing-a", "insp-missing-b"}
 	if diff := cmp.Diff(want, ids); diff != "" {
 		t.Errorf("sortColdInspectionsBySize() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestWorkbenchManager_LoadLogs_ColdAndLoaded verifies LoadLogs loads only requested cold logs with styles and query metadata, omits missing IDs without error, skips archive reads on empty sets, and serves loaded workbenches without re-reading.
+func TestWorkbenchManager_LoadLogs_ColdAndLoaded(t *testing.T) {
+	server := inspectionserver.NewServer(t)
+	store := registerMultiLogValidationArchive(t, server, "insp-cold", []testLogEntry{
+		{
+			summary: "first summary",
+			fields: map[string]string{
+				"insertId":  "ins-1",
+				"timestamp": "2026-10-01T10:00:00Z",
+			},
+		},
+		{
+			summary: "second summary",
+			fields: map[string]string{
+				"auditID": "aud-2",
+			},
+		},
+	})
+	mgr := newTestManager(t, server, 64*1024*1024)
+
+	emptySrc, emptyErr := mgr.LoadLogs(context.Background(), "insp-cold", roaring.New())
+	readsAfterEmpty := store.reads.Load()
+	coldSrc, coldErr := mgr.LoadLogs(context.Background(), "insp-cold", roaring.BitmapOf(2, 999))
+	readsAfterCold := store.reads.Load()
+	_, missingInspErr := mgr.LoadLogs(context.Background(), "insp-missing", roaring.BitmapOf(1))
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, canceledErr := mgr.LoadLogs(canceledCtx, "insp-cold", roaring.BitmapOf(1))
+	wbLoaded := setupTimelineLogsTestWorkbench(t)
+	loadedHandle := newLoadHandle()
+	loadedHandle.finish(wbLoaded, nil)
+	mgr.entries["insp-loaded"] = &entry{
+		load: loadedHandle,
+	}
+	loadedSrc, loadedErr := mgr.LoadLogs(context.Background(), "insp-loaded", roaring.BitmapOf(1))
+
+	if emptyErr != nil {
+		t.Fatalf("empty LoadLogs() unexpected error = %v", emptyErr)
+	}
+	if readsAfterEmpty != 0 {
+		t.Errorf("reads after empty LoadLogs() = %d, want 0", readsAfterEmpty)
+	}
+	if emptySrc.LookupLog(1) != nil {
+		t.Errorf("empty LoadLogs() LookupLog(1) = %v, want nil", emptySrc.LookupLog(1))
+	}
+	if coldErr != nil {
+		t.Fatalf("cold LoadLogs() unexpected error = %v", coldErr)
+	}
+	if readsAfterCold != 1 {
+		t.Errorf("reads after cold LoadLogs() = %d, want 1", readsAfterCold)
+	}
+	if coldSrc.LookupLog(1) != nil {
+		t.Errorf("cold LoadLogs() LookupLog(1) = %v, want nil for unrequested log", coldSrc.LookupLog(1))
+	}
+	if coldSrc.LookupLog(999) != nil {
+		t.Errorf("cold LoadLogs() LookupLog(999) = %v, want nil for missing log", coldSrc.LookupLog(999))
+	}
+	if coldSrc.LoadedIDs() != nil {
+		t.Errorf("cold LoadLogs() LoadedIDs() = %v, want nil without trigram", coldSrc.LoadedIDs())
+	}
+	gotMeta, gotMetaOK := coldSrc.LogQueryMetadata(2)
+	wantMeta := LogQueryMetadata{
+		AuditID: "aud-2",
+		Time:    time.Date(2026, 10, 1, 10, 0, 1, 0, time.UTC),
+	}
+	if !gotMetaOK {
+		t.Fatalf("coldSrc.LogQueryMetadata(2) ok = false, want true")
+	}
+	if diff := cmp.Diff(wantMeta, gotMeta); diff != "" {
+		t.Errorf("coldSrc.LogQueryMetadata(2) mismatch (-want +got):\n%s", diff)
+	}
+	gotDetail, detailErr := coldSrc.RawLogDetail(2)
+	if detailErr != nil {
+		t.Fatalf("coldSrc.RawLogDetail(2) unexpected error = %v", detailErr)
+	}
+	if gotDetail.Summary != "second summary" {
+		t.Errorf("RawLogDetail(2).Summary = %q, want %q", gotDetail.Summary, "second summary")
+	}
+	if gotDetail.LogType == "" {
+		t.Errorf("RawLogDetail(2).LogType is empty, want resolved style log type")
+	}
+	if gotDetail.Severity == nil {
+		t.Errorf("RawLogDetail(2).Severity = nil, want resolved severity")
+	}
+	if !strings.Contains(gotDetail.YAMLBody, "aud-2") {
+		t.Errorf("RawLogDetail(2).YAMLBody = %q, want aud-2", gotDetail.YAMLBody)
+	}
+	if _, err := coldSrc.RawLogDetail(999); !errors.Is(err, ErrLogNotFound) {
+		t.Errorf("coldSrc.RawLogDetail(999) err = %v, want ErrLogNotFound", err)
+	}
+	if _, ok := coldSrc.LogQueryMetadata(999); ok {
+		t.Errorf("coldSrc.LogQueryMetadata(999) ok = true, want false")
+	}
+	zeroSlotSrc := &LogSource{
+		Logs: []cel.LogData{{}},
+	}
+	if _, ok := zeroSlotSrc.LogQueryMetadata(1); ok {
+		t.Errorf("zeroSlotSrc.LogQueryMetadata(1) ok = true, want false")
+	}
+	if !errors.Is(missingInspErr, ErrInspectionNotFound) {
+		t.Errorf("missing inspection LoadLogs() err = %v, want ErrInspectionNotFound", missingInspErr)
+	}
+	if !errors.Is(canceledErr, context.Canceled) {
+		t.Errorf("canceled LoadLogs() err = %v, want context.Canceled", canceledErr)
+	}
+	if loadedErr != nil {
+		t.Fatalf("loaded LoadLogs() unexpected error = %v", loadedErr)
+	}
+	if loadedSrc.LookupLog(1) == nil {
+		t.Errorf("loaded LoadLogs() LookupLog(1) = nil, want log 1")
 	}
 }
 

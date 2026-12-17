@@ -49,12 +49,16 @@ type trackedReadCloser struct {
 	onClose func()
 }
 
+// TestAssetStore_Issue verifies buffered asset URL issuance, TTL expiration timestamp, and defensive copying of caller bytes.
 func TestAssetStore_Issue(t *testing.T) {
 	store := NewAssetStore(testAssetBaseURL, time.Hour)
 	inputPNG := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 	before := time.Now()
 
-	grant := store.Issue(inputPNG, "image/png", ".png")
+	grant, err := store.Issue(inputPNG, "image/png", ".png", "")
+	if err != nil {
+		t.Fatalf("Issue() unexpected error = %v", err)
+	}
 
 	fileName, found := strings.CutPrefix(grant.URL, testAssetBaseURL)
 	if !found {
@@ -80,12 +84,19 @@ func TestAssetStore_Issue(t *testing.T) {
 	}
 }
 
+// TestAssetStore_IssueReturnsDistinctURLs verifies repeated Issue calls on identical payloads produce unique URLs.
 func TestAssetStore_IssueReturnsDistinctURLs(t *testing.T) {
 	store := NewAssetStore(testAssetBaseURL, time.Hour)
 	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47}
 
-	first := store.Issue(pngBytes, "image/png", ".png")
-	second := store.Issue(pngBytes, "image/png", ".png")
+	first, err := store.Issue(pngBytes, "image/png", ".png", "")
+	if err != nil {
+		t.Fatalf("first Issue() unexpected error = %v", err)
+	}
+	second, err := store.Issue(pngBytes, "image/png", ".png", "")
+	if err != nil {
+		t.Fatalf("second Issue() unexpected error = %v", err)
+	}
 
 	if first.URL == second.URL {
 		t.Errorf("Issue() returned the same URL %q twice, want distinct URLs", first.URL)
@@ -222,7 +233,11 @@ func TestAssetStore_Lookup(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewAssetStore(testAssetBaseURL, tc.ttl)
-			targetFile := tc.fileName(store.Issue(pngBytes, tc.contentType, tc.extension))
+			grant, err := store.Issue(pngBytes, tc.contentType, tc.extension, "")
+			if err != nil {
+				t.Fatalf("Issue() unexpected error = %v", err)
+			}
+			targetFile := tc.fileName(grant)
 
 			firstEntry, firstErr := store.lookup(targetFile)
 			secondEntry, secondErr := store.lookup(targetFile)
@@ -279,8 +294,14 @@ func TestAssetStore_IssueSweepsExpiredTokens(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewAssetStore(testAssetBaseURL, tc.ttl)
-			firstFileName := strings.TrimPrefix(store.Issue(pngBytes, "image/png", ".png").URL, testAssetBaseURL)
-			store.Issue(pngBytes, "image/png", ".png")
+			firstGrant, err := store.Issue(pngBytes, "image/png", ".png", "")
+			if err != nil {
+				t.Fatalf("first Issue() unexpected error = %v", err)
+			}
+			firstFileName := strings.TrimPrefix(firstGrant.URL, testAssetBaseURL)
+			if _, err := store.Issue(pngBytes, "image/png", ".png", ""); err != nil {
+				t.Fatalf("second Issue() unexpected error = %v", err)
+			}
 
 			_, lookupErr := store.lookup(firstFileName)
 			got := sweepOutcome{
@@ -403,7 +424,10 @@ func TestAssetStore_ServeAsset(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewAssetStore(testAssetBaseURL, tc.ttl)
-			grant := store.Issue(tc.payload, tc.contentType, tc.extension)
+			grant, err := store.Issue(tc.payload, tc.contentType, tc.extension, "")
+			if err != nil {
+				t.Fatalf("Issue() unexpected error = %v", err)
+			}
 			targetFile := tc.fileName(grant)
 
 			req := httptest.NewRequest(tc.method, testAssetBaseURL+targetFile, nil)
@@ -980,6 +1004,263 @@ func TestStreamReadSeeker_Seek(t *testing.T) {
 				t.Errorf("Seek(%d, %d) = %d, want %d", tc.offset, tc.whence, gotPos, tc.wantPos)
 			}
 		})
+	}
+}
+
+// TestAssetStore_ServeSecurityHeadersAndDisposition verifies security response headers and optional attachment Content-Disposition across buffered and stream assets.
+func TestAssetStore_ServeSecurityHeadersAndDisposition(t *testing.T) {
+	type headerOutcome struct {
+		StatusCode         int
+		ContentType        string
+		ContentTypeOptions string
+		CacheControl       string
+		CSP                string
+		ContentDisposition string
+	}
+
+	testCases := []struct {
+		name             string
+		stream           bool
+		contentType      string
+		extension        string
+		downloadFileName string
+		want             headerOutcome
+	}{
+		// Serves buffered markdown assets with attachment disposition and sandboxing headers.
+		{
+			name:             "buffered markdown with download filename",
+			contentType:      "text/markdown; charset=utf-8",
+			extension:        ".md",
+			downloadFileName: "report.md",
+			want: headerOutcome{
+				StatusCode:         http.StatusOK,
+				ContentType:        "text/markdown; charset=utf-8",
+				ContentTypeOptions: "nosniff",
+				CacheControl:       "no-store",
+				CSP:                "sandbox",
+				ContentDisposition: `attachment; filename=report.md`,
+			},
+		},
+		// Keeps buffered PNG assets inline while still setting security headers.
+		{
+			name:        "buffered PNG without download filename",
+			contentType: "image/png",
+			extension:   ".png",
+			want: headerOutcome{
+				StatusCode:         http.StatusOK,
+				ContentType:        "image/png",
+				ContentTypeOptions: "nosniff",
+				CacheControl:       "no-store",
+				CSP:                "sandbox",
+				ContentDisposition: "",
+			},
+		},
+		// Serves streamed assets with identical security headers and attachment disposition.
+		{
+			name:             "stream asset with download filename",
+			stream:           true,
+			contentType:      "application/octet-stream",
+			extension:        ".khi",
+			downloadFileName: "cluster.khi",
+			want: headerOutcome{
+				StatusCode:         http.StatusOK,
+				ContentType:        "application/octet-stream",
+				ContentTypeOptions: "nosniff",
+				CacheControl:       "no-store",
+				CSP:                "sandbox",
+				ContentDisposition: `attachment; filename=cluster.khi`,
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewAssetStore(testAssetBaseURL, time.Hour)
+			payload := []byte("# Report\n")
+			var grant AssetGrant
+			if tc.stream {
+				grant = store.IssueStream(&memoryStreamableAsset{
+					data: payload,
+				}, tc.contentType, tc.extension, tc.downloadFileName)
+			} else {
+				var err error
+				grant, err = store.Issue(payload, tc.contentType, tc.extension, tc.downloadFileName)
+				if err != nil {
+					t.Fatalf("Issue() unexpected error = %v", err)
+				}
+			}
+			fileName := strings.TrimPrefix(grant.URL, testAssetBaseURL)
+			req := httptest.NewRequest(http.MethodGet, grant.URL, nil)
+			rec := httptest.NewRecorder()
+
+			store.ServeAsset(rec, req, fileName)
+
+			got := headerOutcome{
+				StatusCode:         rec.Code,
+				ContentType:        rec.Header().Get("Content-Type"),
+				ContentTypeOptions: rec.Header().Get("X-Content-Type-Options"),
+				CacheControl:       rec.Header().Get("Cache-Control"),
+				CSP:                rec.Header().Get("Content-Security-Policy"),
+				ContentDisposition: rec.Header().Get("Content-Disposition"),
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("ServeAsset() headers mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestAssetStore_IssueByteLimit verifies Issue enforces maxTotalBytes by rejecting oversized payloads without eviction while evicting existing entries for an exact-limit payload.
+func TestAssetStore_IssueByteLimit(t *testing.T) {
+	testCases := []struct {
+		name            string
+		payload         string
+		wantErr         error
+		wantExistingErr error
+	}{
+		// Rejects a payload exceeding maxTotalBytes without evicting an existing entry.
+		{
+			name:            "rejects oversized payload without evicting existing",
+			payload:         "123456789",
+			wantErr:         ErrAssetTooLarge,
+			wantExistingErr: nil,
+		},
+		// Accepts a payload equal to maxTotalBytes and evicts the existing entry to fit.
+		{
+			name:            "accepts exact byte limit and evicts existing",
+			payload:         "12345678",
+			wantErr:         nil,
+			wantExistingErr: ErrUnknownAsset,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewAssetStore(testAssetBaseURL, time.Hour)
+			store.maxTotalBytes = 8
+			existing, err := store.Issue([]byte("1234"), "text/plain", ".txt", "")
+			if err != nil {
+				t.Fatalf("existing Issue() unexpected error = %v", err)
+			}
+			existingFile := strings.TrimPrefix(existing.URL, testAssetBaseURL)
+
+			_, gotErr := store.Issue([]byte(tc.payload), "text/plain", ".txt", "")
+
+			if !errors.Is(gotErr, tc.wantErr) {
+				t.Errorf("Issue() err = %v, want %v", gotErr, tc.wantErr)
+			}
+			_, gotExistingErr := store.lookup(existingFile)
+			if !errors.Is(gotExistingErr, tc.wantExistingErr) {
+				t.Errorf("existing lookup() err = %v, want %v", gotExistingErr, tc.wantExistingErr)
+			}
+		})
+	}
+}
+
+// TestAssetStore_LRUEvictionByEntryCount verifies lookup refreshes recency so entry-count eviction removes the least-recently-used entry.
+func TestAssetStore_LRUEvictionByEntryCount(t *testing.T) {
+	store := NewAssetStore(testAssetBaseURL, time.Hour)
+	store.maxEntries = 2
+	first, err := store.Issue([]byte("a"), "text/plain", ".txt", "")
+	if err != nil {
+		t.Fatalf("first Issue() unexpected error = %v", err)
+	}
+	second, err := store.Issue([]byte("b"), "text/plain", ".txt", "")
+	if err != nil {
+		t.Fatalf("second Issue() unexpected error = %v", err)
+	}
+	firstFile := strings.TrimPrefix(first.URL, testAssetBaseURL)
+	secondFile := strings.TrimPrefix(second.URL, testAssetBaseURL)
+	if _, err := store.lookup(firstFile); err != nil {
+		t.Fatalf("refresh lookup() unexpected error = %v", err)
+	}
+
+	third, err := store.Issue([]byte("c"), "text/plain", ".txt", "")
+	if err != nil {
+		t.Fatalf("third Issue() unexpected error = %v", err)
+	}
+	thirdFile := strings.TrimPrefix(third.URL, testAssetBaseURL)
+	_, secondAfterThird := store.lookup(secondFile)
+	// Issue fourth without reading third first so Issue itself must advance third's sequence past refreshed first.
+	fourth, err := store.Issue([]byte("d"), "text/plain", ".txt", "")
+	if err != nil {
+		t.Fatalf("fourth Issue() unexpected error = %v", err)
+	}
+	fourthFile := strings.TrimPrefix(fourth.URL, testAssetBaseURL)
+	_, firstAfterFourth := store.lookup(firstFile)
+	_, thirdAfterFourth := store.lookup(thirdFile)
+	_, fourthAfterFourth := store.lookup(fourthFile)
+
+	if !errors.Is(secondAfterThird, ErrUnknownAsset) {
+		t.Errorf("second lookup after third issue = %v, want ErrUnknownAsset", secondAfterThird)
+	}
+	if !errors.Is(firstAfterFourth, ErrUnknownAsset) {
+		t.Errorf("first lookup after fourth issue = %v, want ErrUnknownAsset", firstAfterFourth)
+	}
+	if thirdAfterFourth != nil {
+		t.Errorf("third lookup after fourth issue = %v, want nil", thirdAfterFourth)
+	}
+	if fourthAfterFourth != nil {
+		t.Errorf("fourth lookup after fourth issue = %v, want nil", fourthAfterFourth)
+	}
+}
+
+// TestAssetStore_LRUEvictionByBytesSkipsStream verifies byte-budget eviction removes the oldest buffered entry rather than an older zero-byte stream entry.
+func TestAssetStore_LRUEvictionByBytesSkipsStream(t *testing.T) {
+	store := NewAssetStore(testAssetBaseURL, 10*time.Minute)
+	store.maxTotalBytes = 10
+	streamGrant := store.IssueStream(&memoryStreamableAsset{
+		data: []byte("stream-not-counted"),
+	}, "application/octet-stream", ".khi", "a.khi")
+	streamFile := strings.TrimPrefix(streamGrant.URL, testAssetBaseURL)
+	bufA, err := store.Issue([]byte("123456"), "text/plain", ".txt", "")
+	if err != nil {
+		t.Fatalf("bufA Issue() unexpected error = %v", err)
+	}
+	bufAFile := strings.TrimPrefix(bufA.URL, testAssetBaseURL)
+	if _, err := store.Issue([]byte("1234"), "text/plain", ".txt", ""); err != nil {
+		t.Fatalf("bufB Issue() unexpected error = %v", err)
+	}
+
+	// Adding 5 bytes exceeds 10 and must evict buffered bufA (6 bytes) rather than the older zero-byte stream entry.
+	_, gotErr := store.Issue([]byte("12345"), "text/plain", ".txt", "")
+
+	if gotErr != nil {
+		t.Fatalf("bufC Issue() unexpected error = %v", gotErr)
+	}
+	if _, err := store.lookup(streamFile); err != nil {
+		t.Errorf("stream lookup = %v, want nil (stream entry must not be evicted for bytes)", err)
+	}
+	if _, err := store.lookup(bufAFile); !errors.Is(err, ErrUnknownAsset) {
+		t.Errorf("bufA lookup = %v, want ErrUnknownAsset", err)
+	}
+}
+
+// TestAssetStore_ExpiredLookupReleasesTotalBytes verifies looking up an expired buffered entry returns ErrExpiredAsset and releases its bytes from totalBytes.
+func TestAssetStore_ExpiredLookupReleasesTotalBytes(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	store := NewAssetStore(testAssetBaseURL, 10*time.Minute)
+	store.now = func() time.Time {
+		return now
+	}
+	bufA, err := store.Issue([]byte("1234"), "text/plain", ".txt", "")
+	if err != nil {
+		t.Fatalf("bufA Issue() unexpected error = %v", err)
+	}
+	bufAFile := strings.TrimPrefix(bufA.URL, testAssetBaseURL)
+	now = now.Add(5 * time.Minute)
+	if _, err := store.Issue([]byte("12345"), "text/plain", ".txt", ""); err != nil {
+		t.Fatalf("bufB Issue() unexpected error = %v", err)
+	}
+	now = now.Add(6 * time.Minute)
+
+	_, gotErr := store.lookup(bufAFile)
+
+	if !errors.Is(gotErr, ErrExpiredAsset) {
+		t.Errorf("bufA lookup after expiry = %v, want ErrExpiredAsset", gotErr)
+	}
+	if store.totalBytes != 5 {
+		t.Errorf("totalBytes after bufA expiry = %d, want 5", store.totalBytes)
 	}
 }
 

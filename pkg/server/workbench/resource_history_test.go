@@ -29,11 +29,18 @@ import (
 )
 
 const (
-	testPodTimelineID      uint32 = 10
-	testRevision0Body             = "kind: Pod\nstatus:\n  phase: Pending\n"
-	testRevision1Body             = "kind: Pod\nstatus:\n  phase: Running\n  ready: true\n"
-	testRevisionPrincipalA        = "user-a"
-	testRevisionPrincipalB        = "user-b"
+	testPodTimelineID uint32 = 10
+	testRevision0Body        = `kind: Pod
+status:
+  phase: Pending
+`
+	testRevision1Body = `kind: Pod
+status:
+  phase: Running
+  ready: true
+`
+	testRevisionPrincipalA = "user-a"
+	testRevisionPrincipalB = "user-b"
 )
 
 var (
@@ -289,6 +296,7 @@ func TestGetResourceManifest(t *testing.T) {
 				Revision:   testRevision2,
 			},
 		},
+		// Returns the manifest suffix starting at a line-aligned byteOffset.
 		{
 			name:       "byteOffset at a line boundary returns the rest of the manifest",
 			selector:   RevisionAtIndex(1),
@@ -298,7 +306,10 @@ func TestGetResourceManifest(t *testing.T) {
 				Segments:   testPodSegments,
 				Revision:   testRevision1,
 				Body: BodyChunk{
-					Content:    "status:\n  phase: Running\n  ready: true\n",
+					Content: `status:
+  phase: Running
+  ready: true
+`,
 					TotalBytes: len(testRevision1Body),
 				},
 			},
@@ -349,8 +360,26 @@ func TestGetResourceManifest(t *testing.T) {
 }
 
 func TestGetResourceManifest_IncludeManagedFields(t *testing.T) {
-	const fullManifest = "apiVersion: v1\nkind: Pod\nmetadata:\n  managedFields: \n  - apiVersion: v1\n    fieldsType: FieldsV1\n    manager: kubelet\n  name: nginx\n  namespace: default\nstatus:\n  phase: Running\n"
-	const strippedManifest = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: nginx\n  namespace: default\nstatus:\n  phase: Running\n"
+	const fullManifest = `apiVersion: v1
+kind: Pod
+metadata:
+  managedFields: 
+  - apiVersion: v1
+    fieldsType: FieldsV1
+    manager: kubelet
+  name: nginx
+  namespace: default
+status:
+  phase: Running
+`
+	const strippedManifest = `apiVersion: v1
+kind: Pod
+metadata:
+  name: nginx
+  namespace: default
+status:
+  phase: Running
+`
 
 	pool := khifilev6model.NewTestInternPool(id.NewGenerator())
 	principalA := pool.InternString(testRevisionPrincipalA).ID()
@@ -400,12 +429,20 @@ func TestGetResourceManifest_IncludeManagedFields(t *testing.T) {
 				TotalBytes: len(fullManifest),
 			},
 		},
+		// Applies byteOffset after stripping metadata.managedFields when includeManagedFields is false.
 		{
 			name:                 "byteOffset applies to the stripped manifest when includeManagedFields is false",
 			includeManagedFields: false,
-			byteOffset:           len("apiVersion: v1\nkind: Pod\n"),
+			byteOffset: len(`apiVersion: v1
+kind: Pod
+`),
 			wantBody: BodyChunk{
-				Content:    "metadata:\n  name: nginx\n  namespace: default\nstatus:\n  phase: Running\n",
+				Content: `metadata:
+  name: nginx
+  namespace: default
+status:
+  phase: Running
+`,
 				TotalBytes: len(strippedManifest),
 			},
 		},
@@ -436,38 +473,159 @@ func TestStripManagedFields(t *testing.T) {
 		in   string
 		want string
 	}{
+		// Removes top-level metadata.managedFields while keeping subsequent sibling metadata keys.
 		{
 			name: "removes metadata.managedFields before sibling metadata keys",
-			in:   "kind: Pod\nmetadata:\n  managedFields:\n  - manager: kubectl\n    operation: Apply\n  name: pod-1\nspec: {}\n",
-			want: "kind: Pod\nmetadata:\n  name: pod-1\nspec: {}\n",
+			in: `kind: Pod
+metadata:
+  managedFields:
+  - manager: kubectl
+    operation: Apply
+  name: pod-1
+spec: {}
+`,
+			want: `kind: Pod
+metadata:
+  name: pod-1
+spec: {}
+`,
 		},
+		// Removes top-level metadata.managedFields placed at the end of metadata.
 		{
 			name: "removes metadata.managedFields at the end of metadata",
-			in:   "kind: Pod\nmetadata:\n  name: pod-1\n  managedFields:\n  - manager: kubectl\nspec: {}\n",
-			want: "kind: Pod\nmetadata:\n  name: pod-1\nspec: {}\n",
+			in: `kind: Pod
+metadata:
+  name: pod-1
+  managedFields:
+  - manager: kubectl
+spec: {}
+`,
+			want: `kind: Pod
+metadata:
+  name: pod-1
+spec: {}
+`,
 		},
+		// Drops the metadata mapping when removing managedFields leaves it empty before another root key.
 		{
 			name: "removes empty metadata block when managedFields was its only child",
-			in:   "kind: Pod\nmetadata:\n  managedFields:\n  - manager: kubectl\nstatus:\n  phase: Running\n",
-			want: "kind: Pod\nstatus:\n  phase: Running\n",
+			in: `kind: Pod
+metadata:
+  managedFields:
+  - manager: kubectl
+status:
+  phase: Running
+`,
+			want: `kind: Pod
+status:
+  phase: Running
+`,
 		},
+		// Drops an emptied metadata mapping when it appears at EOF.
 		{
 			name: "removes empty metadata block at EOF when managedFields was its only child",
-			in:   "kind: Pod\nmetadata:\n  managedFields:\n  - manager: kubectl\n",
+			in: `kind: Pod
+metadata:
+  managedFields:
+  - manager: kubectl
+`,
 			want: "kind: Pod\n",
 		},
+		// Preserves managedFields nested under spec rather than metadata.
 		{
 			name: "preserves non-top-level managedFields under spec",
-			in:   "kind: Custom\nmetadata:\n  name: c1\nspec:\n  managedFields:\n  - keep: true\n",
-			want: "kind: Custom\nmetadata:\n  name: c1\nspec:\n  managedFields:\n  - keep: true\n",
+			in: `kind: Custom
+metadata:
+  name: c1
+spec:
+  managedFields:
+  - keep: true
+`,
+			want: `kind: Custom
+metadata:
+  name: c1
+spec:
+  managedFields:
+  - keep: true
+`,
+		},
+		// Removes metadata.managedFields nested inside audit protoPayload mappings and sequence items.
+		{
+			name: "removes nested metadata.managedFields across mappings and sequences",
+			in: `protoPayload:
+  request:
+    metadata:
+      managedFields:
+        - manager: kubectl
+      name: api-1
+  requestObject:
+    metadata:
+      managedFields:
+        - manager: controller
+  items:
+    - metadata:
+        managedFields:
+          - manager: list
+        name: item-1
+`,
+			want: `protoPayload:
+  request:
+    metadata:
+      name: api-1
+  requestObject: {}
+  items:
+    - metadata:
+        name: item-1
+`,
+		},
+		// Preserves managedFields occurring inside a scalar string and keeps originally empty metadata blocks intact.
+		{
+			name: "preserves scalar JSON strings and pre-existing empty metadata",
+			in: `metadata: {}
+message: '{"metadata":{"managedFields":[{"manager":"keep"}]}}'
+`,
+			want: `metadata: {}
+message: '{"metadata":{"managedFields":[{"manager":"keep"}]}}'
+`,
+		},
+		// Removes metadata.managedFields when it appears exclusively inside a sequence element.
+		{
+			name: "removes metadata.managedFields only inside sequence items",
+			in: `items:
+  - metadata:
+      managedFields:
+        - manager: list
+      name: item-1
+`,
+			want: `items:
+  - metadata:
+      name: item-1
+`,
+		},
+		// Returns comment-only YAML containing managedFields unchanged when unmarshaling yields an empty document node.
+		{
+			name: "returns comment-only YAML unchanged",
+			in:   "# managedFields: none\n",
+			want: "# managedFields: none\n",
+		},
+		// Returns unparseable YAML containing managedFields unchanged.
+		{
+			name: "returns invalid YAML unchanged",
+			in: `metadata: [
+managedFields: true
+`,
+			want: `metadata: [
+managedFields: true
+`,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := stripManagedFields(tc.in)
+			got := StripManagedFields(tc.in)
+
 			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("stripManagedFields() mismatch (-want +got):\n%s", diff)
+				t.Errorf("StripManagedFields() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -481,6 +639,7 @@ func TestGetResourceDiff(t *testing.T) {
 		want          *ResourceDiff
 		wantErrTarget error
 	}{
+		// Diffs the initial revision against none and marks every line as added.
 		{
 			name:          "initial revision is compared against none and reports every line as added",
 			revisionIndex: 0,
@@ -490,11 +649,18 @@ func TestGetResourceDiff(t *testing.T) {
 				Revision:   testRevision0,
 				Changes:    LineChangeCount{Added: 3},
 				Diff: BodyChunk{
-					Content:    "--- none\n+++ revision 0\n@@ -0,0 +1,3 @@\n+kind: Pod\n+status:\n+  phase: Pending\n",
+					Content: `--- none
++++ revision 0
+@@ -0,0 +1,3 @@
++kind: Pod
++status:
++  phase: Pending
+`,
 					TotalBytes: 78,
 				},
 			},
 		},
+		// Diffs a later revision against the immediately preceding revision.
 		{
 			name:          "later revision is compared against the previous revision",
 			revisionIndex: 1,
@@ -505,15 +671,26 @@ func TestGetResourceDiff(t *testing.T) {
 				Previous:   &testRevision0,
 				Changes:    LineChangeCount{Added: 2, Deleted: 1},
 				Diff: BodyChunk{
-					Content:    "--- revision 0\n+++ revision 1\n@@ -1,3 +1,4 @@\n kind: Pod\n status:\n-  phase: Pending\n+  phase: Running\n+  ready: true\n",
+					Content: `--- revision 0
++++ revision 1
+@@ -1,3 +1,4 @@
+ kind: Pod
+ status:
+-  phase: Pending
++  phase: Running
++  ready: true
+`,
 					TotalBytes: 117,
 				},
 			},
 		},
+		// Slices diff content at byteOffset while retaining full-diff line change counts.
 		{
 			name:          "byteOffset slices the diff text but keeps the change counts of the whole diff",
 			revisionIndex: 1,
-			byteOffset:    len("--- revision 0\n+++ revision 1\n"),
+			byteOffset: len(`--- revision 0
++++ revision 1
+`),
 			want: &ResourceDiff{
 				TimelineID: testPodTimelineID,
 				Segments:   testPodSegments,
@@ -521,11 +698,18 @@ func TestGetResourceDiff(t *testing.T) {
 				Previous:   &testRevision0,
 				Changes:    LineChangeCount{Added: 2, Deleted: 1},
 				Diff: BodyChunk{
-					Content:    "@@ -1,3 +1,4 @@\n kind: Pod\n status:\n-  phase: Pending\n+  phase: Running\n+  ready: true\n",
+					Content: `@@ -1,3 +1,4 @@
+ kind: Pod
+ status:
+-  phase: Pending
++  phase: Running
++  ready: true
+`,
 					TotalBytes: 117,
 				},
 			},
 		},
+		// Diffs a bodyless deletion revision against the previous revision and marks every line as deleted.
 		{
 			name:          "deletion revision with no body reports every previous line as deleted",
 			revisionIndex: 2,
@@ -536,7 +720,14 @@ func TestGetResourceDiff(t *testing.T) {
 				Previous:   &testRevision1,
 				Changes:    LineChangeCount{Deleted: 4},
 				Diff: BodyChunk{
-					Content:    "--- revision 1\n+++ revision 2\n@@ -1,4 +0,0 @@\n-kind: Pod\n-status:\n-  phase: Running\n-  ready: true\n",
+					Content: `--- revision 1
++++ revision 2
+@@ -1,4 +0,0 @@
+-kind: Pod
+-status:
+-  phase: Running
+-  ready: true
+`,
 					TotalBytes: 99,
 				},
 			},

@@ -35,6 +35,12 @@ type pendingExcerpt struct {
 	card          ResolvedExcerptCard
 }
 
+type resolvedLogMetadata struct {
+	logTimestamp string
+	insertID     string
+	auditID      string
+}
+
 type pathExcerptFields struct {
 	note            string
 	paletteID       string
@@ -136,7 +142,7 @@ func (rc *sceneContext) resolveDiffExcerpt(ctx context.Context, index int, de Di
 	rc.autoInclude.Add(validated.timelineID)
 	revIdx := de.Revision.RevisionIndex
 	subtitle := fmt.Sprintf("+%d / -%d · %d diff lines", sliced.Slice.Changes.Added, sliced.Slice.Changes.Deleted, sliced.Slice.TotalDiffLines)
-	logTimestamp, insertID := resolveCloudLoggingMetadata(rc.wb, sliced.Revision.LogID, sliced.Revision.Time)
+	logMeta := resolveLogMetadata(rc.wb, sliced.Revision.LogID, sliced.Revision.Time)
 	return pendingExcerpt{
 		kind:          ExcerptKindDiff,
 		itemIndex:     index,
@@ -155,8 +161,9 @@ func (rc *sceneContext) resolveDiffExcerpt(ctx context.Context, index int, de Di
 			Subtitle:      subtitle,
 			Lines:         sliced.Slice.Lines,
 			Note:          de.Note,
-			LogTimestamp:  logTimestamp,
-			InsertID:      insertID,
+			LogTimestamp:  logMeta.logTimestamp,
+			InsertID:      logMeta.insertID,
+			AuditID:       logMeta.auditID,
 			LogID:         sliced.Revision.LogID,
 			RevisionIndex: &revIdx,
 		},
@@ -213,7 +220,7 @@ func (rc *sceneContext) resolveManifestExcerpt(ctx context.Context, index int, m
 
 	rc.autoInclude.Add(validated.timelineID)
 	revIdx := sliced.Revision.Index
-	logTimestamp, insertID := resolveCloudLoggingMetadata(rc.wb, sliced.Revision.LogID, sliced.Revision.Time)
+	logMeta := resolveLogMetadata(rc.wb, sliced.Revision.LogID, sliced.Revision.Time)
 	return pendingExcerpt{
 		kind:          ExcerptKindManifest,
 		itemIndex:     index,
@@ -232,8 +239,9 @@ func (rc *sceneContext) resolveManifestExcerpt(ctx context.Context, index int, m
 			Subtitle:      formatLineCountSubtitle(sliced.Slice.TotalLines),
 			Lines:         sliced.Slice.Lines,
 			Note:          me.Note,
-			LogTimestamp:  logTimestamp,
-			InsertID:      insertID,
+			LogTimestamp:  logMeta.logTimestamp,
+			InsertID:      logMeta.insertID,
+			AuditID:       logMeta.auditID,
 			LogID:         sliced.Revision.LogID,
 			RevisionIndex: &revIdx,
 		},
@@ -340,7 +348,7 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 		rc.autoInclude.Add(tid)
 		segments, _ = rc.idx.TimelineSegments(tid)
 	}
-	logTimestamp, insertID := resolveCloudLoggingMetadata(rc.wb, validated.logID, sliced.Time)
+	logMeta := resolveLogMetadata(rc.wb, validated.logID, sliced.Time)
 	return pendingExcerpt{
 		kind:          ExcerptKindLog,
 		itemIndex:     index,
@@ -358,8 +366,9 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 			Subtitle:     formatLineCountSubtitle(sliced.Slice.TotalLines),
 			Lines:        sliced.Slice.Lines,
 			Note:         le.Note,
-			LogTimestamp: logTimestamp,
-			InsertID:     insertID,
+			LogTimestamp: logMeta.logTimestamp,
+			InsertID:     logMeta.insertID,
+			AuditID:      logMeta.auditID,
 			LogID:        validated.logID,
 		},
 	}, nil, nil
@@ -496,15 +505,17 @@ func defaultString(val, fallback string) string {
 	return val
 }
 
-func resolveCloudLoggingMetadata(wb *workbench.Workbench, logID uint32, fallbackTime time.Time) (logTimestamp string, insertID string) {
+func resolveLogMetadata(wb *workbench.Workbench, logID uint32, fallbackTime time.Time) resolvedLogMetadata {
+	var out resolvedLogMetadata
 	if !fallbackTime.IsZero() {
-		logTimestamp = fallbackTime.UTC().Format(time.RFC3339Nano)
+		out.logTimestamp = fallbackTime.UTC().Format(time.RFC3339Nano)
 	}
 	if meta, found := wb.GetLogQueryMetadata(logID); found {
-		insertID = meta.InsertID
+		out.insertID = meta.InsertID
+		out.auditID = meta.AuditID
 		if !meta.Time.IsZero() {
-			logTimestamp = meta.Time.UTC().Format(time.RFC3339Nano)
+			out.logTimestamp = meta.Time.UTC().Format(time.RFC3339Nano)
 		}
 	}
-	return logTimestamp, insertID
+	return out
 }
