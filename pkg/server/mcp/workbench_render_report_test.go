@@ -32,7 +32,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
 )
 
-// TestWorkbenchHandler_RenderReportRoundTrip verifies upload -> render_report(artifact) -> HTTP download headers and curl/expiry fields -> validate_report(final).
+// TestWorkbenchHandler_RenderReportRoundTrip verifies upload -> validate_report(draft) -> render_report(artifact) -> HTTP download headers and curl/expiry fields.
 func TestWorkbenchHandler_RenderReportRoundTrip(t *testing.T) {
 	ctx, session, uploadStore := newRenderReportTestSession(t)
 	draft := strings.Join([]string{
@@ -259,7 +259,7 @@ func TestWorkbenchHandler_RenderReportErrorsAndInline(t *testing.T) {
 			wantIsError: true,
 			wantPart:    "Error: RENDERED_REPORT_TOO_LARGE_FOR_INLINE",
 		},
-		// Returns RENDERED_REPORT_TOO_LARGE when artifact payload exceeds the AssetStore byte cap.
+		// Returns EMBED_LIMIT_EXCEEDED when artifact payload exceeds the AssetStore byte cap.
 		{
 			name: "artifact exceeds asset store limit",
 			input: RenderReportInput{
@@ -268,7 +268,7 @@ func TestWorkbenchHandler_RenderReportErrorsAndInline(t *testing.T) {
 			},
 			maxAssetBytes: 4,
 			wantIsError:   true,
-			wantPart:      "Error: " + report.CodeReportTooLarge,
+			wantPart:      "Error: " + report.CodeLimitExceeded,
 		},
 		// Returns EMBED_VALIDATION_FAILED without issuing an artifact when any directive fails validation.
 		{

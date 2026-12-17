@@ -203,7 +203,7 @@ func mergeEmbedValidationResults(res *workbench.ReportValidationResult, syntaxEr
 		res.Findings = append(res.Findings, workbench.ValidationFinding{
 			RuleID:   report.RuleIDEmbedSyntax,
 			Line:     se.Line,
-			Message:  fmt.Sprintf("[%s] %s", report.CodeMalformedDirective, se.Message),
+			Message:  fmt.Sprintf("[%s] %s", report.CodeInvalidArgument, se.Message),
 			Severity: workbench.ValidationSeverityError,
 		})
 	}
