@@ -26,6 +26,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
 )
 
@@ -1239,4 +1240,30 @@ ver: v8
 			t.Errorf("Inspect() error = %v, want context.Canceled", err)
 		}
 	})
+}
+
+// TestNewLogExistenceRuleForSpans verifies NewLogExistenceRuleForSpans checks only the caller-supplied inline code spans.
+func TestNewLogExistenceRuleForSpans(t *testing.T) {
+	wb := setupValidateReportTestWorkbench(t)
+	src, err := wb.LogSource()
+	if err != nil {
+		t.Fatalf("LogSource() unexpected error: %v", err)
+	}
+	rule := NewLogExistenceRuleForSpans([]md.InlineCodeSpan{
+		{
+			Text: "frontend-pod-7f8b9c",
+			Line: 1,
+		},
+	})
+	validator := NewReportValidator("Text referencing `hallucinated-ignored-pod`.", rule)
+
+	inspectErr := validator.InspectLogSource(context.Background(), src)
+	res := validator.Finalize([]string{wb.InspectionID()})
+
+	if inspectErr != nil {
+		t.Fatalf("InspectLogSource() unexpected error: %v", inspectErr)
+	}
+	if len(res.Findings) != 0 {
+		t.Errorf("Findings = %+v, want empty", res.Findings)
+	}
 }

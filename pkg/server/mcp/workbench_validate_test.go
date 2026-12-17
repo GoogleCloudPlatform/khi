@@ -132,7 +132,7 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 				"| 1 | error | `log-existence` | `hallucinated-pod-xyz` | Not found in inspection logs. |",
 			}, "\n")),
 		},
-		// Trims whitespace and deduplicates repeated inspection IDs while preserving first-seen order in the rendered report.
+		// Trims whitespace and deduplicates repeated copies of an inspection ID in the rendered report.
 		{
 			name: "trims and deduplicates repeated inspectionIds",
 			input: ValidateReportInput{

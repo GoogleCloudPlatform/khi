@@ -16,14 +16,15 @@ package report
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/RoaringBitmap/roaring/v2"
-	"github.com/google/go-cmp/cmp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
 )
 
 // TestRawLogEmbedRule verifies heuristic priorities (4 -> 3 -> 1 -> 2), excluded languages, skipped ranges, and warning severity.
@@ -126,6 +127,79 @@ func TestRawLogEmbedRule(t *testing.T) {
 			skipAll:   true,
 			wantCount: 0,
 		},
+		// Ignores a short plain YAML block with neither log keys nor insertId candidates.
+		{
+			name: "ignores plain YAML config snippet",
+			markdown: strings.Join([]string{
+				"```yaml",
+				"name: web",
+				"replicas: 2",
+				"```",
+			}, "\n"),
+			wantCount: 0,
+		},
+		// Flags a 3-line log block containing an indicator token even when lines are not JSON objects.
+		{
+			name: "condition 1 log language with indicator token",
+			markdown: strings.Join([]string{
+				"```log",
+				"line one",
+				"line two with auditID=abc",
+				"line three",
+				"```",
+			}, "\n"),
+			wantCount:   1,
+			wantMsgPart: "raw log lines",
+			wantTarget:  "log fenced block",
+		},
+		// Ignores a 3-line log block containing neither JSON lines nor log indicator tokens.
+		{
+			name: "ignores log block without indicators",
+			markdown: strings.Join([]string{
+				"```log",
+				"{incomplete",
+				"plain line two",
+				"plain line three",
+				"```",
+			}, "\n"),
+			wantCount: 0,
+		},
+		// Ignores an unmatched insertId line when timestamp is absent and no inspection log matches.
+		{
+			name: "ignores unmatched insertId without timestamp",
+			markdown: strings.Join([]string{
+				"```text",
+				`insertId="unmatched-id-1234"`,
+				"```",
+			}, "\n"),
+			wantCount: 0,
+		},
+		// Ignores a 4-line untagged block with fewer than two structured log keys.
+		{
+			name: "ignores 4-line block with single structured key",
+			markdown: strings.Join([]string{
+				"```",
+				"protoPayload: only-one",
+				"a: 1",
+				"b: 2",
+				"c: 3",
+				"```",
+			}, "\n"),
+			wantCount: 0,
+		},
+		// Ignores a 4-line text block that contains two structured log keys because text is not a structured fence language.
+		{
+			name: "ignores text block with structured keys",
+			markdown: strings.Join([]string{
+				"```text",
+				"protoPayload: a",
+				"managedFields: b",
+				"c: 3",
+				"d: 4",
+				"```",
+			}, "\n"),
+			wantCount: 0,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -158,12 +232,107 @@ func TestRawLogEmbedRule(t *testing.T) {
 			if findings[0].Severity != workbench.ValidationSeverityWarning {
 				t.Errorf("Severity = %q, want warning", findings[0].Severity)
 			}
-			if diff := cmp.Diff(tc.wantTarget, findings[0].Target); diff != "" {
-				t.Errorf("Target mismatch (-want +got):\n%s", diff)
+			if findings[0].Target != tc.wantTarget {
+				t.Errorf("Target = %q, want %q", findings[0].Target, tc.wantTarget)
 			}
 			if !strings.Contains(findings[0].Message, tc.wantMsgPart) {
 				t.Errorf("Message = %q, want substring %q", findings[0].Message, tc.wantMsgPart)
 			}
 		})
+	}
+}
+
+// TestRawLogEmbedRule_TrigramAndHelpers verifies rule metadata, trigram candidate lookup and inspection, nil-pool tolerance, candidate capping, and range boundaries.
+func TestRawLogEmbedRule_TrigramAndHelpers(t *testing.T) {
+	loader := newTestLogLoader(t, map[string][]testLogSpec{
+		"insp-1": {
+			{
+				summary:  "matched log",
+				yamlBody: `insertId: "real-ins-9999"`,
+			},
+			{
+				summary:  "second log",
+				yamlBody: `insertId: "other-ins-2222"`,
+			},
+		},
+	})
+	src, err := loader.LoadLogs(context.Background(), "insp-1", roaring.BitmapOf(1, 2))
+	if err != nil {
+		t.Fatalf("LoadLogs() unexpected error: %v", err)
+	}
+	trigramIdx := cel.NewTrigramIndex()
+	items := make([]cel.LogTrigramItem, len(src.Logs))
+	for i, entry := range src.Logs {
+		items[i] = cel.LogTrigramItem{
+			ID:              entry.ID,
+			SummaryStringID: entry.SummaryStringID,
+			BodyStructID:    entry.BodyStructID,
+		}
+	}
+	if err := trigramIdx.BuildFromLogPool(src.InternPool, items, nil); err != nil {
+		t.Fatalf("BuildFromLogPool() unexpected error: %v", err)
+	}
+	src.TrigramIndex = trigramIdx
+	markdown := strings.Join([]string{
+		"```text",
+		`insertId="real-ins-9999"`,
+		"```",
+		"",
+		"```text",
+		`insertId="other-ins-2222"`,
+		"```",
+	}, "\n")
+	scan := md.Scan(markdown)
+	rule := NewRawLogEmbedRule(scan.FencedCodeBlocks, nil)
+	session := rule.NewSession(markdown)
+	manyIDs := make([]string, 0, maxInsertIDCandidatesPerBlock+4)
+	manyIDs = append(manyIDs, `insertId="dup-0001"`, `insertId="dup-0001"`)
+	for i := range maxInsertIDCandidatesPerBlock + 2 {
+		manyIDs = append(manyIDs, fmt.Sprintf(`insertId="cand-%04d"`, i))
+	}
+
+	unresolvedBefore := session.HasUnresolved()
+	candidatesBefore, scanAllBefore := session.CandidateLogs(trigramIdx, 10, nil)
+	nilPoolErr := session.Inspect(context.Background(), &workbench.LogSource{})
+	trigramErr := session.Inspect(context.Background(), src)
+	unresolvedAfter := session.HasUnresolved()
+	candidatesAfter, scanAllAfter := session.CandidateLogs(trigramIdx, 10, nil)
+	extracted := extractInsertIDCandidates(strings.Join(manyIDs, "\n"))
+	ranges := [][2]int{
+		{
+			10,
+			20,
+		},
+	}
+
+	if rule.ID() != RuleIDRawLogEmbed {
+		t.Errorf("ID() = %q, want %q", rule.ID(), RuleIDRawLogEmbed)
+	}
+	if rule.Description() == "" {
+		t.Errorf("Description() is empty")
+	}
+	if !unresolvedBefore {
+		t.Errorf("HasUnresolved() before Inspect = false, want true")
+	}
+	if scanAllBefore || candidatesBefore == nil || !candidatesBefore.Contains(1) {
+		t.Errorf("CandidateLogs() before Inspect = (%v, %v), want bitmap containing 1", candidatesBefore, scanAllBefore)
+	}
+	if nilPoolErr != nil {
+		t.Fatalf("Inspect(nil pool) unexpected error: %v", nilPoolErr)
+	}
+	if trigramErr != nil {
+		t.Fatalf("Inspect(trigram) unexpected error: %v", trigramErr)
+	}
+	if unresolvedAfter {
+		t.Errorf("HasUnresolved() after Inspect = true, want false")
+	}
+	if scanAllAfter || candidatesAfter != nil {
+		t.Errorf("CandidateLogs() after Inspect = (%v, %v), want (nil, false)", candidatesAfter, scanAllAfter)
+	}
+	if len(extracted) != maxInsertIDCandidatesPerBlock {
+		t.Errorf("len(extractInsertIDCandidates) = %d, want %d", len(extracted), maxInsertIDCandidatesPerBlock)
+	}
+	if IsInsideAnyRange(10, 21, ranges) || IsInsideAnyRange(9, 20, ranges) || !IsInsideAnyRange(10, 20, ranges) {
+		t.Errorf("IsInsideAnyRange() boundary mismatch for %v", ranges)
 	}
 }
