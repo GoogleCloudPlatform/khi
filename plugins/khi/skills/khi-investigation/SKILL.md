@@ -26,10 +26,10 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
    - Place up to 3 bottom-deck excerpt cards and 3–6 markers on each figure so card text stays legible in document viewers; when a phase needs additional evidence cards, render a separate figure.
    - Visually inspect each returned PNG to confirm every pin and badge sits on a visible log dot or revision boundary and that labels do not overlap or clip. Refine a scene with `parentSceneId` when needed.
 5. **Write a crisp 2-layer draft, validate, and expand with `render_report`**:
-   - Follow [2-Layer Report Structure](#2-layer-report-structure) and place column-0 `<!-- khi:embed ... -->` YAML directives (see `khi://report-embedders`) for Layer 2 traceability tables, raw log excerpts, and log queries instead of transcribing them by hand.
+   - Follow [2-Layer Report Structure](#2-layer-report-structure) and place `<!-- khi:embed ... -->` YAML directives starting at column 0 (see `khi://report-embedders`) for Layer 2 traceability tables, raw log excerpts, and log queries instead of transcribing them by hand.
    - For full report files, call `request_report_upload` for a one-time `PUT` URL, upload the draft Markdown file with `curl --fail-with-body -X PUT --data-binary @<file> '<URL>'`, and call `validate_report` with `reportUploadId`, `mode: "draft"` (default), and all consulted `inspectionIds` (or pass inline `report` up to 4 MiB for short writeups).
    - Resolve `error` findings and replace any `raw-log-embed` warnings with `khi:embed` directives, then call `render_report` reusing the same `reportUploadId` (before its 30-minute TTL expires) to expand directives deterministically and download the final Markdown with `curl --fail-with-body -o <file> '<URL>'`.
-   - When verifying an already-rendered report after manual edits (or before running `render_report` with `stripMarkers: true`), re-upload the rendered file (with `stripMarkers: false`) and call `validate_report` with `mode: "final"`.
+   - When verifying an already-rendered report after manual edits (or before running `render_report` with `stripMarkers: true`), re-upload the rendered file (which must have been generated with `stripMarkers: false` to preserve markers) and call `validate_report` with `mode: "final"`.
 
 ## Query & Render Efficiency
 
