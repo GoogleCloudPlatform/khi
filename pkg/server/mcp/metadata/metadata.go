@@ -31,6 +31,10 @@ type ValidationSummary struct {
 	TotalFindings int
 	// LogExistenceFindings counts the findings reported by the log-existence rule.
 	LogExistenceFindings int
+	// ErrorFindings counts findings with error severity across all executed rules.
+	ErrorFindings int
+	// WarningFindings counts findings with warning severity across all executed rules.
+	WarningFindings int
 }
 
 // Snapshot holds an immutable point-in-time copy of recorded MCP response metadata.

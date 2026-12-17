@@ -31,7 +31,14 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench/cel"
 )
 
-const coldSampleLimitPerPattern = 16
+const (
+	// ValidationSeverityError classifies a validation finding as a blocking error.
+	ValidationSeverityError = "error"
+	// ValidationSeverityWarning classifies a validation finding as a non-blocking warning.
+	ValidationSeverityWarning = "warning"
+
+	coldSampleLimitPerPattern = 16
+)
 
 // ErrInspectionNotReady indicates that an inspection exists in the server but has not produced a readable result yet.
 var ErrInspectionNotReady = errors.New("inspection result is not ready")
@@ -69,6 +76,8 @@ type ValidationFinding struct {
 	Target string
 	// Message explains why the target was flagged.
 	Message string
+	// Severity classifies the finding as "error" or "warning"; empty defaults to "error" when rendered or summarized.
+	Severity string
 }
 
 // ValidationSession accumulates validation evidence for a single report across one or more log sources.
@@ -175,6 +184,28 @@ func (e *InspectionValidationError) Error() string {
 // Unwrap exposes the underlying error for errors.Is and errors.As matching.
 func (e *InspectionValidationError) Unwrap() error {
 	return e.Err
+}
+
+// ErrorCount returns the number of findings whose severity is not ValidationSeverityWarning.
+func (r *ReportValidationResult) ErrorCount() int {
+	count := 0
+	for _, f := range r.Findings {
+		if f.Severity != ValidationSeverityWarning {
+			count++
+		}
+	}
+	return count
+}
+
+// WarningCount returns the number of findings with ValidationSeverityWarning.
+func (r *ReportValidationResult) WarningCount() int {
+	count := 0
+	for _, f := range r.Findings {
+		if f.Severity == ValidationSeverityWarning {
+			count++
+		}
+	}
+	return count
 }
 
 // LookupLog returns the log entry matching the 1-based logID, or nil when absent from this source.

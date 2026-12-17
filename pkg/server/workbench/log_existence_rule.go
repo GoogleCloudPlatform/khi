@@ -43,7 +43,9 @@ var (
 
 // LogExistenceRule verifies that inline code spans in a Markdown report exist in the inspection logs.
 type LogExistenceRule struct {
-	rules []spanPatternRule
+	rules    []spanPatternRule
+	spans    []md.InlineCodeSpan
+	hasSpans bool
 }
 
 // LogTermMatcher checks whether literal strings or regex patterns occur in a trigram-indexed LogSource while caching serialized YAML bodies.
@@ -88,6 +90,15 @@ func NewLogExistenceRule() *LogExistenceRule {
 	}
 }
 
+// NewLogExistenceRuleForSpans creates a LogExistenceRule that evaluates pre-scanned spans instead of re-scanning report text.
+func NewLogExistenceRuleForSpans(spans []md.InlineCodeSpan) *LogExistenceRule {
+	return &LogExistenceRule{
+		rules:    defaultSpanPatternRules(),
+		spans:    spans,
+		hasSpans: true,
+	}
+}
+
 // NewLogTermMatcher creates a LogTermMatcher for source. Callers must ensure source.TrigramIndex is non-nil before calling match methods.
 func NewLogTermMatcher(source *LogSource) *LogTermMatcher {
 	return &LogTermMatcher{
@@ -128,7 +139,10 @@ func (r *LogExistenceRule) Description() string {
 
 // NewSession extracts inline code spans from report and prepares reusable state across one or more log sources.
 func (r *LogExistenceRule) NewSession(report string) ValidationSession {
-	rawSpans := md.Scan(report).InlineCodeSpans
+	rawSpans := r.spans
+	if !r.hasSpans {
+		rawSpans = md.Scan(report).InlineCodeSpans
+	}
 	spans := make([]md.InlineCodeSpan, 0, len(rawSpans))
 	candidates := make([]*spanCandidate, 0, len(rawSpans))
 	byText := make(map[string]*spanCandidate, len(rawSpans))

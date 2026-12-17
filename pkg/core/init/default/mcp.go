@@ -132,6 +132,7 @@ var MCPServerInitializer = &coreinit.Initializer{
 				AssetStore:        assetStore,
 				SceneStore:        sceneStore,
 				ReportUploadStore: reportUploadStore,
+				ReportRegistry:    reportRegistry,
 				BaseURL:           baseURL,
 			}),
 			mcp.NewRemoteStorageHandler(remoteStorageManager),

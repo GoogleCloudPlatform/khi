@@ -6,7 +6,7 @@ Inspections checked: {{ range $i, $id := .InspectionIDs }}{{ if $i }}, {{ end }}
 {{ if eq (len .Findings) 0 }}
 Found 0 issues.
 {{- else }}
-Found {{ len .Findings }} potential grounding issues.
+Found {{ len .Findings }} issue(s) ({{ .ErrorCount }} error(s), {{ .WarningCount }} warning(s)).
 {{- end }}
 
 ## Rules checked
@@ -18,9 +18,9 @@ Found {{ len .Findings }} potential grounding issues.
 ## Findings
 Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.
 
-| Line | Rule | Target | Message |
-| --- | --- | --- | --- |
+| Line | Severity | Rule | Target | Message |
+| --- | --- | --- | --- | --- |
 {{- range .Findings }}
-| {{ .Line }} | {{ code .RuleID }} | {{ cell (code .Target) }} | {{ cell .Message }} |
+| {{ .Line }} | {{ if .Severity }}{{ .Severity }}{{ else }}error{{ end }} | {{ code .RuleID }} | {{ if .Target }}{{ cell (code .Target) }}{{ else }}-{{ end }} | {{ cell .Message }} |
 {{- end }}
 {{- end }}
