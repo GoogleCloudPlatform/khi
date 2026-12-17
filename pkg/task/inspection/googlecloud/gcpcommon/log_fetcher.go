@@ -55,6 +55,8 @@ func NewLogFetcher(clientFactory *googlecloud.ClientFactory, callOptionInjector 
 }
 
 // FetchLogs implements LogFetcher.
+// It returns the context error once ctx is canceled, unless Cloud Logging reported an error at the same time, in
+// which case that error is returned.
 func (l *logFetcherImpl) FetchLogs(dest chan<- *loggingpb.LogEntry, ctx context.Context, filter string, container googlecloud.ResourceContainer, resourceContainers []string) error {
 	defer close(dest)
 	client, err := l.factory.LoggingClient(ctx, container)
@@ -77,17 +79,16 @@ func (l *logFetcherImpl) FetchLogs(dest chan<- *loggingpb.LogEntry, ctx context.
 		if errors.Is(err, iterator.Done) {
 			break
 		}
+		if err != nil {
+			defaultResource, defaultPermission := defaultLogPermissionTarget(container, resourceContainers)
+			return failedCallError(ctx, err, googlecloud.WrapPermissionDenied(err, defaultResource, defaultPermission))
+		}
 
+		// A request that races with the cancellation can still return its entries, and they must not reach dest.
 		select {
-		// Check the context cancel first
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
-		}
-
-		if err != nil {
-			defaultResource, defaultPermission := defaultLogPermissionTarget(container, resourceContainers)
-			return googlecloud.WrapPermissionDenied(err, defaultResource, defaultPermission)
 		}
 		select {
 		case dest <- entry:

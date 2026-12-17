@@ -23,10 +23,60 @@ import (
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil"
 )
+
+// mockLoggingServer serves ListLogEntries with a fixed outcome for FetchLogs tests.
+type mockLoggingServer struct {
+	loggingpb.UnimplementedLoggingServiceV2Server
+
+	// listEntries is returned as a single page when listErr is nil.
+	listEntries []*loggingpb.LogEntry
+	// listErr is returned instead of listEntries when it is not nil.
+	listErr error
+	// onListRequest runs on the server at the start of every ListLogEntries call.
+	onListRequest func()
+}
+
+// ListLogEntries implements loggingpb.LoggingServiceV2Server.
+func (m *mockLoggingServer) ListLogEntries(_ context.Context, _ *loggingpb.ListLogEntriesRequest) (*loggingpb.ListLogEntriesResponse, error) {
+	if m.onListRequest != nil {
+		m.onListRequest()
+	}
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
+	return &loggingpb.ListLogEntriesResponse{Entries: m.listEntries}, nil
+}
+
+// runFetchLogs runs FetchLogs on a fetcher connected to srv while draining the destination channel.
+// It returns the insert IDs of the entries delivered to the channel in order, and the error of FetchLogs.
+func runFetchLogs(t *testing.T, ctx context.Context, srv *mockLoggingServer, dialOptions ...grpc.DialOption) ([]string, error) {
+	t.Helper()
+	factory := setupMockGRPCServer(t, func(grpcServer *grpc.Server) {
+		loggingpb.RegisterLoggingServiceV2Server(grpcServer, srv)
+	}, dialOptions...)
+	fetcher := NewLogFetcher(factory, googlecloud.NewCallOptionInjector(), 1000)
+	dest := make(chan *loggingpb.LogEntry)
+	var deliveredInsertIDs []string
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for entry := range dest {
+			deliveredInsertIDs = append(deliveredInsertIDs, entry.GetInsertId())
+		}
+	}()
+
+	err := fetcher.FetchLogs(dest, ctx, "", googlecloud.Project("test-project"), []string{"projects/test-project"})
+
+	<-drained
+	return deliveredInsertIDs, err
+}
 
 func TestLogFetcherImpl_FetchLogs(t *testing.T) {
 	if testutil.SkipCloudLogging() {
@@ -110,6 +160,114 @@ func TestLogFetcherImpl_FetchLogsIsCancellable(t *testing.T) {
 		t.Errorf("the request wasn't ended with canceled but got %v", err)
 	}
 	close(fetchLogFinished)
+}
+
+// TestLogFetcherImpl_FetchLogsDeliversEntries verifies that FetchLogs delivers every listed entry in order and
+// returns nil once the listing is exhausted.
+func TestLogFetcherImpl_FetchLogsDeliversEntries(t *testing.T) {
+	srv := &mockLoggingServer{
+		listEntries: []*loggingpb.LogEntry{
+			{InsertId: "entry-1"},
+			{InsertId: "entry-2"},
+		},
+	}
+
+	gotInsertIDs, err := runFetchLogs(t, t.Context(), srv)
+
+	if err != nil {
+		t.Fatalf("FetchLogs() unexpected error: %v", err)
+	}
+	if diff := cmp.Diff([]string{"entry-1", "entry-2"}, gotInsertIDs); diff != "" {
+		t.Errorf("delivered insert IDs mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestLogFetcherImpl_FetchLogsReturnsAPIError verifies that FetchLogs returns the error reported by Cloud Logging,
+// including when the context is canceled at the moment the request fails.
+func TestLogFetcherImpl_FetchLogsReturnsAPIError(t *testing.T) {
+	testCases := []struct {
+		name           string
+		cancelAfterRPC bool
+		wantCode       codes.Code
+	}{
+		// Returns the InvalidArgument error of a rejected filter while the context stays active.
+		{
+			name:     "returns the API error",
+			wantCode: codes.InvalidArgument,
+		},
+		// Returns the InvalidArgument error instead of context.Canceled when the context is canceled as the request
+		// fails, so the cancellation does not hide why the request failed.
+		{
+			name:           "keeps the API error when canceled as the request fails",
+			cancelAfterRPC: true,
+			wantCode:       codes.InvalidArgument,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var dialOptions []grpc.DialOption
+			if tc.cancelAfterRPC {
+				dialOptions = append(dialOptions, cancelAfterUnaryRPC(cancel))
+			}
+			srv := &mockLoggingServer{listErr: status.Error(codes.InvalidArgument, "invalid filter")}
+
+			_, err := runFetchLogs(t, ctx, srv, dialOptions...)
+
+			if gotCode := status.Code(err); gotCode != tc.wantCode {
+				t.Errorf("FetchLogs() error = %v with code %v, want code %v", err, gotCode, tc.wantCode)
+			}
+		})
+	}
+}
+
+// TestLogFetcherImpl_FetchLogsStopsOnCancellation verifies that FetchLogs returns context.Canceled and delivers no
+// entry once the context is canceled around a request.
+func TestLogFetcherImpl_FetchLogsStopsOnCancellation(t *testing.T) {
+	testCases := []struct {
+		name           string
+		cancelOnRPC    bool
+		cancelAfterRPC bool
+	}{
+		// Returns context.Canceled when the context is canceled while the server handles the request, whether the
+		// request is aborted or still returns its entry.
+		{
+			name:        "canceled during the request",
+			cancelOnRPC: true,
+		},
+		// Returns context.Canceled without delivering the entry of a request that succeeded right before the
+		// cancellation.
+		{
+			name:           "canceled as the request succeeds",
+			cancelAfterRPC: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			srv := &mockLoggingServer{listEntries: []*loggingpb.LogEntry{{InsertId: "entry-1"}}}
+			if tc.cancelOnRPC {
+				srv.onListRequest = cancel
+			}
+			var dialOptions []grpc.DialOption
+			if tc.cancelAfterRPC {
+				dialOptions = append(dialOptions, cancelAfterUnaryRPC(cancel))
+			}
+
+			gotInsertIDs, err := runFetchLogs(t, ctx, srv, dialOptions...)
+
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("FetchLogs() error = %v, want context.Canceled", err)
+			}
+			if len(gotInsertIDs) != 0 {
+				t.Errorf("delivered insert IDs = %v, want none", gotInsertIDs)
+			}
+		})
+	}
 }
 
 func TestDefaultLogPermissionTarget(t *testing.T) {
