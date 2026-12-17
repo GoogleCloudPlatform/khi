@@ -125,13 +125,27 @@ var (
 		"project",
 		"Timeline representing a Google Cloud project",
 		"cloud",
-		1.0,
+		0.6,
 		style.Color{R: 0.102, G: 0.451, B: 0.910, A: 1.0},
 		style.ColorWhite,
 		style.Color{R: 0.102, G: 0.451, B: 0.910, A: 1.0},
 		style.ColorWhite,
 		true,
 		30,
+		style.AlphabeticalSortPolicy(),
+	)
+	// TimelineTypeGCPLocation is the timeline style for a Google Cloud location (global, region, or zone) under a GCP project.
+	TimelineTypeGCPLocation = style.MustRegisterTimelineType(
+		"location",
+		"Timeline representing a Google Cloud location (global, region, or zone)",
+		"location_on",
+		0.6,
+		style.Color{R: 0.941, G: 0.965, B: 1.000, A: 1.0},
+		style.ColorBlack,
+		style.Color{R: 0.259, G: 0.522, B: 0.957, A: 1.0},
+		style.ColorWhite,
+		true,
+		31,
 		style.AlphabeticalSortPolicy(),
 	)
 	// TimelineTypeGCPResourceType is the timeline style for a GCP resource type grouping timeline.
@@ -145,7 +159,7 @@ var (
 		style.MustForceConvertSRGBHex("#34A853"),
 		style.ColorWhite,
 		true,
-		31,
+		32,
 		style.AlphabeticalSortPolicy(),
 	)
 	// TimelineTypeGCPResource is the timeline style for an individual Google Cloud resource timeline.
@@ -153,13 +167,13 @@ var (
 		"gcp_resource",
 		"Timeline representing a Google Cloud resource",
 		"deployed_code",
-		0.6,
+		1.0,
 		style.ColorWhite,
 		style.ColorBlack,
 		style.MustForceConvertSRGBHex("#FBBC05"),
 		style.ColorBlack,
 		true,
-		32,
+		33,
 		style.AlphabeticalSortPolicy(),
 	)
 )

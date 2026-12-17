@@ -55,4 +55,60 @@ var (
 		style.Color{R: 0.012, G: 0.671, B: 0.012, A: 1.0},
 		pb.RevisionStateStyle_REVISION_STATE_STYLE_PARTIAL_INFO,
 	)
+	// RevisionStateGCPResourceProvisioning represents a Google Cloud resource being provisioned.
+	RevisionStateGCPResourceProvisioning = style.MustRegisterRevisionState(
+		"GCP resource is being provisioned",
+		"deployed_code_history",
+		"The Google Cloud resource is currently being provisioned.",
+		style.MustForceConvertSRGBHex("#6666ff"),
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_NORMAL,
+	)
+	// RevisionStateGCPResourceExisting represents an active Google Cloud resource.
+	RevisionStateGCPResourceExisting = style.MustRegisterRevisionState(
+		"GCP resource exists",
+		"deployed_code",
+		"The Google Cloud resource exists and is active.",
+		style.Color{R: 0.0, G: 0.0, B: 1.0, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_NORMAL,
+	)
+	// RevisionStateGCPResourceDeleting represents a Google Cloud resource undergoing deletion.
+	RevisionStateGCPResourceDeleting = style.MustRegisterRevisionState(
+		"GCP resource is being deleted",
+		"auto_delete",
+		"The Google Cloud resource is undergoing deletion.",
+		style.Color{R: 0.8, G: 0.33333334, B: 0.0, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_NORMAL,
+	)
+	// RevisionStateGCPResourceDeleted represents a deleted Google Cloud resource.
+	RevisionStateGCPResourceDeleted = style.MustRegisterRevisionState(
+		"GCP resource is deleted",
+		"delete_forever",
+		"The Google Cloud resource has been deleted.",
+		style.Color{R: 0.8, G: 0.0, B: 0.0, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_DELETED,
+	)
+	// RevisionStateGCPResourceProvisioningLogNotFound represents a provisioning Google Cloud resource whose starting log was not found.
+	RevisionStateGCPResourceProvisioningLogNotFound = style.MustRegisterRevisionState(
+		"GCP resource is being provisioned, but starting log not found",
+		"deployed_code_history",
+		"The Google Cloud resource provisioning was started, but the starting log entry was not found in the selected time range.",
+		style.MustForceConvertSRGBHex("#6666ff"),
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_PARTIAL_INFO,
+	)
+	// RevisionStateGCPResourceExistingLogNotFound represents an existing Google Cloud resource whose creation log was not found.
+	RevisionStateGCPResourceExistingLogNotFound = style.MustRegisterRevisionState(
+		"GCP resource exists, but creation log not found",
+		"deployed_code",
+		"The Google Cloud resource exists, but the creation log entry was not found in the selected time range.",
+		style.Color{R: 0.0, G: 0.0, B: 1.0, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_PARTIAL_INFO,
+	)
+	// RevisionStateGCPResourceDeletingLogNotFound represents a deleting Google Cloud resource whose deletion starting log was not found.
+	RevisionStateGCPResourceDeletingLogNotFound = style.MustRegisterRevisionState(
+		"GCP resource is being deleted, but starting log not found",
+		"auto_delete",
+		"The Google Cloud resource deletion was in progress, but the deletion starting log entry was not found in the selected time range.",
+		style.Color{R: 0.8, G: 0.33333334, B: 0.0, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_PARTIAL_INFO,
+	)
 )

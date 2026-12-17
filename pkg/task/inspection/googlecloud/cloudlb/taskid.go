@@ -105,4 +105,16 @@ var (
 
 	// L4LogToTimelineMapperTaskID is the task ID for mapping Cloud Load Balancing L4 flow logs onto Kubernetes resource timelines.
 	L4LogToTimelineMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "l4/timeline-mapper")
+
+	// AuditListLogEntriesTaskID is the task ID for querying Compute Engine Cloud Load Balancing resource audit logs from Cloud Logging.
+	AuditListLogEntriesTaskID = taskid.NewDefaultImplementationID[[]*log.Log](TaskIDPrefix + "audit/list-log-entries")
+
+	// AuditLogIngesterTaskID is the task ID for finalizing Cloud Load Balancing resource audit log metadata.
+	AuditLogIngesterTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "audit/log-ingester")
+
+	// AuditLogGrouperTaskID is the task ID for grouping Cloud Load Balancing resource audit logs by canonical resource identity.
+	AuditLogGrouperTaskID = taskid.NewDefaultImplementationID[inspectiontaskbase.LogGroupMap](TaskIDPrefix + "audit/grouper")
+
+	// AuditLogToTimelineMapperTaskID is the task ID for mapping Cloud Load Balancing resource audit logs onto GCP resource timelines.
+	AuditLogToTimelineMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "audit/timeline-mapper")
 )

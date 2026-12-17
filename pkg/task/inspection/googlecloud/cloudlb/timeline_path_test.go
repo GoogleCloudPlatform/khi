@@ -23,6 +23,7 @@ import (
 	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -113,6 +114,23 @@ func TestMustLBTimeline(t *testing.T) {
 				t.Errorf("MustLBTimeline() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestMustGCPResourceTimeline(t *testing.T) {
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+
+	// Located GCP LB resources nest under project, location, resource type, and resource name.
+	want := builder.TimelineAccumulator.GetPath(nil,
+		khifilev6.PathSegment{Name: "my-project", Type: gcpcommon.TimelineTypeGCPProject},
+		khifilev6.PathSegment{Name: "us-central1", Type: gcpcommon.TimelineTypeGCPLocation},
+		khifilev6.PathSegment{Name: "backendServices", Type: gcpcommon.TimelineTypeGCPResourceType},
+		khifilev6.PathSegment{Name: "my-bs", Type: gcpcommon.TimelineTypeGCPResource},
+	)
+	got := MustGCPResourceTimeline(ctx, "my-project", "us-central1", "backendServices", "my-bs")
+	if got != want {
+		t.Errorf("MustGCPResourceTimeline() = %v, want %v", got, want)
 	}
 }
 

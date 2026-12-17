@@ -114,17 +114,35 @@ func MustGCPProjectTimeline(ctx context.Context, projectID string) *khifilev6.Ti
 	})
 }
 
-// MustGCPResourceTypeTimeline returns the timeline path for a GCP resource type layer under a GCP Project.
-func MustGCPResourceTypeTimeline(ctx context.Context, projectPath *khifilev6.TimelinePath, resourceType string) *khifilev6.TimelinePath {
+// MustGCPLocationTimeline returns the timeline path for a Google Cloud location (global, region, or zone) under a GCP Project.
+// Defaults an empty location to "unknown" and panics if projectPath is nil or not TimelineTypeGCPProject.
+func MustGCPLocationTimeline(ctx context.Context, projectPath *khifilev6.TimelinePath, location string) *khifilev6.TimelinePath {
 	if projectPath == nil || projectPath.Type.GetId() != TimelineTypeGCPProject.GetId() {
 		panic("parent timeline path must be GCPProject type")
+	}
+	if location == "" {
+		location = "unknown"
+		slog.WarnContext(ctx, "location is empty, using unknown instead")
+	}
+	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
+	return builder.TimelineAccumulator.GetPath(projectPath, khifilev6.PathSegment{
+		Name: location,
+		Type: TimelineTypeGCPLocation,
+	})
+}
+
+// MustGCPResourceTypeTimeline returns the timeline path for a GCP resource type layer under a GCP Project or Location.
+// Defaults an empty resourceType to "unknown" and panics if parentPath is neither TimelineTypeGCPProject nor TimelineTypeGCPLocation.
+func MustGCPResourceTypeTimeline(ctx context.Context, parentPath *khifilev6.TimelinePath, resourceType string) *khifilev6.TimelinePath {
+	if parentPath == nil || (parentPath.Type.GetId() != TimelineTypeGCPProject.GetId() && parentPath.Type.GetId() != TimelineTypeGCPLocation.GetId()) {
+		panic("parent timeline path must be GCPProject or GCPLocation type")
 	}
 	if resourceType == "" {
 		resourceType = "unknown"
 		slog.WarnContext(ctx, "resourceType is empty, using unknown instead")
 	}
 	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
-	return builder.TimelineAccumulator.GetPath(projectPath, khifilev6.PathSegment{
+	return builder.TimelineAccumulator.GetPath(parentPath, khifilev6.PathSegment{
 		Name: resourceType,
 		Type: TimelineTypeGCPResourceType,
 	})
