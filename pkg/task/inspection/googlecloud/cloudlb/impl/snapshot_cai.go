@@ -69,11 +69,12 @@ var (
 		cloudlb.CAILBSnapshotRawLogsTaskID,
 		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[[]*log.Log] {
 			graphInput := coretask.Use(b, caiLBCoreGraphInventoryID.Ref())
+			extendedInput := coretask.Use(b, caiExtendedLBGraphTaskID.Ref())
 			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) ([]*log.Log, error) {
 				if taskMode != inspectioncore.TaskModeRun {
 					return []*log.Log{}, nil
 				}
-				return snapshotsToRawLogs(ctx, graphInput.Get(ctx).snapshots)
+				return snapshotsToRawLogs(ctx, graphInput.Get(ctx).snapshots, extendedInput.Get(ctx).snapshots)
 			}
 		},
 	)

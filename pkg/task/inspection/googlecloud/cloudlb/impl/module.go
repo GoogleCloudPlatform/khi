@@ -40,6 +40,7 @@ var Module = coreinspection.Module{
 		k8sAuditBackendServiceToServiceDiscoveryTask,
 		k8sAuditTargetPoolToServiceDiscoveryTask,
 		caiLBGraphTask,
+		caiExtendedLBGraphTask,
 		caiForwardingRuleDiscoveryTask,
 		caiURLMapDiscoveryTask,
 		caiTargetProxyDiscoveryTask,
