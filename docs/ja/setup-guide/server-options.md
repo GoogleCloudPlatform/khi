@@ -8,8 +8,8 @@ Language: [English](/docs/en/setup-guide/server-options.md) | 日本語
 
 | イメージタグ | 説明 |
 | --- | --- |
-| `gcr.io/kubernetes-history-inspector/release:latest` | 既定イメージ（[Dockerfile](/Dockerfile) の `default` ターゲット）。MCP のタイムライン画像レンダリング（`render_timelines`）用に Chromium と Unicode/CJK フォールバックフォントを同梱しています。 |
-| `gcr.io/kubernetes-history-inspector/release:latest-slim` | 軽量イメージ（[Dockerfile](/Dockerfile) の `slim` ターゲット）。`KHI_MCP_DISABLE_RENDERER=true` が設定されており、Chromium と `render_timelines` MCP ツールを省略します。 |
+| `gcr.io/kubernetes-history-inspector/release:latest` | 既定イメージ（[Dockerfile](../../../Dockerfile) の `default` ターゲット）。MCP のタイムライン画像レンダリング（`render_timelines`）用に Chromium と Unicode/CJK フォールバックフォントを同梱しています。 |
+| `gcr.io/kubernetes-history-inspector/release:latest-slim` | 軽量イメージ（[Dockerfile](../../../Dockerfile) の `slim` ターゲット）。`KHI_MCP_DISABLE_RENDERER=true` が設定されており、Chromium と `render_timelines` MCP ツールを省略します。 |
 
 ## Chrome 不在環境でのネイティブバイナリ起動
 
@@ -28,7 +28,7 @@ KHI は受信 HTTP リクエストの `Host` ヘッダを検証し、既定で�
 - Streamable HTTP: `/mcp`
 - SSE: `/mcp/sse`
 
-同梱の拡張マニフェストと調査用スキルは [`plugins/khi/`](/plugins/khi/) にあります（[`SKILL.md`](/plugins/khi/skills/khi-investigation/SKILL.md) を参照）。
+同梱の拡張マニフェストと調査用スキルは [`plugins/khi/`](../../../plugins/khi/) にあります（[`SKILL.md`](../../../plugins/khi/skills/khi-investigation/SKILL.md) を参照）。
 
 ## Google Drive リモートストレージ
 
