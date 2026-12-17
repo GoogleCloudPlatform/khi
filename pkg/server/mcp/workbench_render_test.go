@@ -35,6 +35,7 @@ import (
 
 const testServerBaseURL = "http://127.0.0.1:8080"
 
+// TestRenderTimelines_Golden verifies render_timelines.md.tmpl renders the expected Markdown output against its golden file.
 func TestRenderTimelines_Golden(t *testing.T) {
 	startTime := time.Date(2026, 9, 24, 1, 0, 0, 0, time.UTC)
 	endTime := time.Date(2026, 9, 24, 2, 0, 0, 0, time.UTC)

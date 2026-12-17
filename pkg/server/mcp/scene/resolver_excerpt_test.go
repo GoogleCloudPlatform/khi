@@ -83,6 +83,7 @@ func TestResolve_Excerpts(t *testing.T) {
 		spec Spec
 		want badgeSyncOutcome
 	}{
+		// Resolves audit log insertId, auditID, and timestamp for a diff excerpt without internal revision prefixes.
 		{
 			name: "diff excerpt resolves audit log insertId and timestamp without internal rev prefixes",
 			spec: Spec{

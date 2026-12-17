@@ -296,6 +296,7 @@ func TestGetResourceManifest(t *testing.T) {
 				Revision:   testRevision2,
 			},
 		},
+		// Returns the manifest suffix starting at a line-aligned byteOffset.
 		{
 			name:       "byteOffset at a line boundary returns the rest of the manifest",
 			selector:   RevisionAtIndex(1),
@@ -428,6 +429,7 @@ status:
 				TotalBytes: len(fullManifest),
 			},
 		},
+		// Applies byteOffset after stripping metadata.managedFields when includeManagedFields is false.
 		{
 			name:                 "byteOffset applies to the stripped manifest when includeManagedFields is false",
 			includeManagedFields: false,
@@ -471,6 +473,7 @@ func TestStripManagedFields(t *testing.T) {
 		in   string
 		want string
 	}{
+		// Removes top-level metadata.managedFields while keeping subsequent sibling metadata keys.
 		{
 			name: "removes metadata.managedFields before sibling metadata keys",
 			in: `kind: Pod
@@ -487,6 +490,7 @@ metadata:
 spec: {}
 `,
 		},
+		// Removes top-level metadata.managedFields placed at the end of metadata.
 		{
 			name: "removes metadata.managedFields at the end of metadata",
 			in: `kind: Pod
@@ -502,6 +506,7 @@ metadata:
 spec: {}
 `,
 		},
+		// Drops the metadata mapping when removing managedFields leaves it empty before another root key.
 		{
 			name: "removes empty metadata block when managedFields was its only child",
 			in: `kind: Pod
@@ -516,6 +521,7 @@ status:
   phase: Running
 `,
 		},
+		// Drops an emptied metadata mapping when it appears at EOF.
 		{
 			name: "removes empty metadata block at EOF when managedFields was its only child",
 			in: `kind: Pod
@@ -525,6 +531,7 @@ metadata:
 `,
 			want: "kind: Pod\n",
 		},
+		// Preserves managedFields nested under spec rather than metadata.
 		{
 			name: "preserves non-top-level managedFields under spec",
 			in: `kind: Custom
@@ -632,6 +639,7 @@ func TestGetResourceDiff(t *testing.T) {
 		want          *ResourceDiff
 		wantErrTarget error
 	}{
+		// Diffs the initial revision against none and marks every line as added.
 		{
 			name:          "initial revision is compared against none and reports every line as added",
 			revisionIndex: 0,
@@ -652,6 +660,7 @@ func TestGetResourceDiff(t *testing.T) {
 				},
 			},
 		},
+		// Diffs a later revision against the immediately preceding revision.
 		{
 			name:          "later revision is compared against the previous revision",
 			revisionIndex: 1,
@@ -675,6 +684,7 @@ func TestGetResourceDiff(t *testing.T) {
 				},
 			},
 		},
+		// Slices diff content at byteOffset while retaining full-diff line change counts.
 		{
 			name:          "byteOffset slices the diff text but keeps the change counts of the whole diff",
 			revisionIndex: 1,
@@ -699,6 +709,7 @@ func TestGetResourceDiff(t *testing.T) {
 				},
 			},
 		},
+		// Diffs a bodyless deletion revision against the previous revision and marks every line as deleted.
 		{
 			name:          "deletion revision with no body reports every previous line as deleted",
 			revisionIndex: 2,

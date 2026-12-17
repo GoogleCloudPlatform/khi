@@ -44,7 +44,7 @@ func TestBuildResolvedEvidenceRows(t *testing.T) {
 			overlay: &Overlay{},
 			want:    nil,
 		},
-		// Formats reference markers, anchored pin markers, and diff/manifest/log excerpts chronologically.
+		// Orders markers and excerpts by TimeMs (markers before excerpts on ties), formats UTCTime from LogTimestamp when present, and falls back to "-" for missing fields.
 		{
 			name: "formats markers and excerpts with pointers, insertIds, and fallback dashes",
 			overlay: &Overlay{

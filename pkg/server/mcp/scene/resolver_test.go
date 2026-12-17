@@ -579,6 +579,7 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 				LogBadges:  []string{"E2"},
 			},
 		},
+		// Accepts a marker label whose rune count equals maxAnnotationRunes and populates its log timestamp and insertId.
 		{
 			name: "accepts exact maxAnnotationRunes marker label",
 			spec: Spec{

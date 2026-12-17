@@ -75,6 +75,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 		spec Spec
 		want badgeSyncOutcome
 	}{
+		// Synchronizes co-anchored badges bidirectionally, numbers unanchored markers chronologically, and orders tied diff, manifest, and log excerpts.
 		{
 			name: "synchronizes co-anchored badges in both directions, numbers unanchored markers chronologically, and orders tied diff before manifest before log",
 			spec: Spec{
