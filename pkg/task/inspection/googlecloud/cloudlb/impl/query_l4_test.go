@@ -24,7 +24,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// TestGenerateL4FlowLogStructuredQueries verifies dry-run preview, global-rule exclusion, multi-region sorting, and incomplete-cluster propagation.
+// TestGenerateL4FlowLogStructuredQueries verifies dry-run preview, global proxy querying, multi-region sorting, and incomplete-cluster propagation.
 func TestGenerateL4FlowLogStructuredQueries(t *testing.T) {
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
 	svc := newServiceIdentity("default", "svc-l4")
@@ -36,49 +36,70 @@ func TestGenerateL4FlowLogStructuredQueries(t *testing.T) {
 		frs     cloudlb.ResourceIdentityMap
 		want    []renderedL7Query
 	}{
-		// Dry-run emits a single incomplete preview query covering external and internal Passthrough NLB resource types.
+		// Dry-run emits a single incomplete preview query covering Passthrough and Proxy NLB resource types.
 		{
 			desc:    "dry run preview",
 			mode:    inspectioncore.TaskModeDryRun,
 			cluster: cluster,
 			want: []renderedL7Query{
 				{
-					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule")
+					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule" OR "l4_proxy_rule")
 -- forwarding rule filters to be determined after Cloud LB topology discovery`,
 					Incomplete: true,
 				},
 			},
 		},
-		// Global forwarding rules are excluded because Passthrough NLBs are strictly regional, yielding no queries when no regional rules exist.
+		// Unscoped forwarding rules are ignored, yielding no queries when neither global nor regional rules exist.
 		{
-			desc:    "run mode skips when only global rules exist",
+			desc:    "run mode skips when no scoped rules exist",
 			mode:    inspectioncore.TaskModeRun,
 			cluster: cluster,
-			frs:     cloudlb.ResourceIdentityMap{"global/fr-alb": svc, "unscoped": svc},
+			frs:     cloudlb.ResourceIdentityMap{"unscoped": svc},
 			want:    nil,
 		},
-		// Regional rules emit one sorted query per region while ignoring global forwarding rules.
+		// Global forwarding rules query only l4_proxy_rule with region="global" while regional rules emit one sorted query per region covering all L4 types.
 		{
-			desc:    "run mode splits sorted regions and ignores global rules",
+			desc:    "run mode queries global proxy and sorted regional L4 rules",
 			mode:    inspectioncore.TaskModeRun,
 			cluster: cluster,
 			frs: cloudlb.ResourceIdentityMap{
-				"global/fr-alb":    svc,
+				"global/fr-gpx":    svc,
 				"us-west1/fr-west": svc,
 				"us-central1/fr-b": svc,
 				"us-central1/fr-a": svc,
 			},
 			want: []renderedL7Query{
 				{
-					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule")
+					Query: `resource.type="l4_proxy_rule"
+resource.labels.region="global"
+resource.labels.forwarding_rule_name="fr-gpx"`,
+					Incomplete: false,
+				},
+				{
+					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule" OR "l4_proxy_rule")
 resource.labels.region="us-central1"
 resource.labels.forwarding_rule_name=("fr-a" OR "fr-b")`,
 					Incomplete: false,
 				},
 				{
-					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule")
+					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule" OR "l4_proxy_rule")
 resource.labels.region="us-west1"
 resource.labels.forwarding_rule_name="fr-west"`,
+					Incomplete: false,
+				},
+			},
+		},
+		// Global-only forwarding rules emit only the global l4_proxy_rule query.
+		{
+			desc:    "run mode queries global proxy rule when no regional rules exist",
+			mode:    inspectioncore.TaskModeRun,
+			cluster: cluster,
+			frs:     cloudlb.ResourceIdentityMap{"global/fr-gpx": svc},
+			want: []renderedL7Query{
+				{
+					Query: `resource.type="l4_proxy_rule"
+resource.labels.region="global"
+resource.labels.forwarding_rule_name="fr-gpx"`,
 					Incomplete: false,
 				},
 			},
@@ -91,7 +112,7 @@ resource.labels.forwarding_rule_name="fr-west"`,
 			frs:     cloudlb.ResourceIdentityMap{"us-central1/fr-a": svc},
 			want: []renderedL7Query{
 				{
-					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule")
+					Query: `resource.type=("loadbalancing.googleapis.com/ExternalNetworkLoadBalancerRule" OR "loadbalancing.googleapis.com/InternalNetworkLoadBalancerRule" OR "l4_proxy_rule")
 resource.labels.region="us-central1"
 resource.labels.forwarding_rule_name="fr-a"`,
 					Incomplete: true,

@@ -30,12 +30,13 @@ var (
 	allL4ResourceTypes = []string{
 		cloudlb.ResourceTypeExternalNetworkLoadBalancerRule,
 		cloudlb.ResourceTypeInternalNetworkLoadBalancerRule,
+		cloudlb.ResourceTypeL4ProxyRule,
 	}
 
-	// l4ListLogEntriesTask queries Cloud Load Balancing L4 Passthrough flow logs for regional forwarding rules discovered on the target cluster.
+	// l4ListLogEntriesTask queries Cloud Load Balancing L4 Passthrough flow and Proxy connection logs for forwarding rules discovered on the target cluster.
 	l4ListLogEntriesTask = gcpcommon.DefineStructuredListLogEntriesTask(
 		cloudlb.L4ListLogEntriesTaskID,
-		"Cloud LB L4 Flow Logs",
+		"Cloud LB L4 Logs",
 		func(b *coretask.Binder) gcpcommon.StructuredLogQuerySource {
 			return &l4FlowLogQuerySource{
 				clusterIdentity: coretask.Use(b, cloudlb.ClusterIdentityTaskID.Ref()),
@@ -72,8 +73,8 @@ func (s *l4FlowLogQuerySource) TimePartitionCount() int {
 	return 10
 }
 
-// generateL4FlowLogStructuredQueries builds Cloud Logging queries for L4 Passthrough flow logs scoped to discovered regional forwarding rules.
-// Global forwarding rules are excluded because Passthrough Network Load Balancers are strictly regional.
+// generateL4FlowLogStructuredQueries builds Cloud Logging queries for L4 Passthrough flow and Proxy connection logs scoped to discovered forwarding rules.
+// Global forwarding rules query only l4_proxy_rule (with region="global") because Passthrough Network Load Balancers are strictly regional.
 func generateL4FlowLogStructuredQueries(
 	taskMode inspectioncore.InspectionTaskModeType,
 	cluster k8scommon.GoogleCloudClusterIdentity,
@@ -82,9 +83,15 @@ func generateL4FlowLogStructuredQueries(
 	if taskMode != inspectioncore.TaskModeRun {
 		return newDiscoveryPreviewQuery(allL4ResourceTypes)
 	}
-	_, regionalNamesByRegion := splitScopedForwardingRules(forwardingRules)
-	if len(regionalNamesByRegion) == 0 {
+	globalNames, regionalNamesByRegion := splitScopedForwardingRules(forwardingRules)
+	if len(globalNames) == 0 && len(regionalNamesByRegion) == 0 {
 		return nil
 	}
-	return buildRegionalLBQueries(allL4ResourceTypes, regionalNamesByRegion, nil, !cluster.IsComplete())
+	incomplete := !cluster.IsComplete()
+	queries := buildScopedLBQueries(scopedLBQueryTemplate{
+		resourceTypes: []string{cloudlb.ResourceTypeL4ProxyRule},
+		region:        cloudlb.GlobalResourceScope,
+		incomplete:    incomplete,
+	}, globalNames)
+	return append(queries, buildRegionalLBQueries(allL4ResourceTypes, regionalNamesByRegion, nil, incomplete)...)
 }

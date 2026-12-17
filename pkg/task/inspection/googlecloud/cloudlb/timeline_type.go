@@ -19,9 +19,9 @@ import (
 )
 
 // The following block defines the registered timeline style TimelineTypes.
-// Hue identifies the load balancer family (teal for L7 ALB, blue for L4 Passthrough NLB;
-// ext-l4-proxy and int-l4-proxy will follow in indigo when l4_proxy_rule support is added),
-// while shade and icon distinguish external (darker, "public") from internal (lighter, "lan").
+// Hue identifies the load balancer family (teal for L7 ALB, blue for L4 Passthrough NLB,
+// and indigo for L4 Proxy NLB), while shade and icon distinguish external (darker, "public")
+// from internal (lighter, "lan").
 var (
 	// TimelineTypeExternalL7 is the timeline type for external Cloud Load Balancing L7 access logs nested under Kubernetes resource timelines.
 	TimelineTypeExternalL7 = style.MustRegisterTimelineType(
@@ -80,6 +80,36 @@ var (
 		style.ColorWhite,
 		true,
 		5006,
+		style.AlphabeticalSortPolicy(),
+	)
+
+	// TimelineTypeExternalL4Proxy is the timeline type for external Cloud Load Balancing L4 Proxy connection logs nested under Kubernetes resource timelines.
+	TimelineTypeExternalL4Proxy = style.MustRegisterTimelineType(
+		"ext-l4-proxy",
+		"External Cloud Load Balancing L4 Proxy connection logs",
+		"public",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.MustForceConvertSRGBHex("#1A237E"),
+		style.ColorWhite,
+		true,
+		5007,
+		style.AlphabeticalSortPolicy(),
+	)
+
+	// TimelineTypeInternalL4Proxy is the timeline type for internal Cloud Load Balancing L4 Proxy connection logs nested under Kubernetes resource timelines.
+	TimelineTypeInternalL4Proxy = style.MustRegisterTimelineType(
+		"int-l4-proxy",
+		"Internal Cloud Load Balancing L4 Proxy connection logs",
+		"lan",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.MustForceConvertSRGBHex("#3F51B5"),
+		style.ColorWhite,
+		true,
+		5008,
 		style.AlphabeticalSortPolicy(),
 	)
 )
