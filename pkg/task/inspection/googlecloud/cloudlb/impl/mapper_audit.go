@@ -28,7 +28,6 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/cloudlb"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
-	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
 var (
@@ -70,23 +69,10 @@ var (
 		},
 		func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*auditResourceState] {
 			return &auditLogTimelineMapper{
-				targets: coretask.Use(b, auditTargetSetTaskID.Ref()),
+				targets:          coretask.Use(b, auditTargetSetTaskID.Ref()),
+				initialManifests: coretask.Use(b, caiLBInitialManifestsTaskID.Ref()),
 			}
 		},
-		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-			Title:          "Cloud LB Resource Audit Logs",
-			Description:    "Compute Engine activity audit logs and long-running operations for discovered Cloud Load Balancing resources.",
-			Order:          3700,
-			DefaultEnabled: false,
-			Labels: []inspectioncore.FeatureLabel{
-				inspectioncore.DomainNetworking,
-				gcpcommon.SourceCloudLogging,
-				inspectioncore.CostMedium.WithTooltip("Fetch time grows with the number of load balancer resources in the project. Cannot be filtered in Step 3. Use a short time range."),
-			},
-			Notes: []inspectioncore.FeatureNote{
-				noteAlsoUsesCAI,
-			},
-		}),
 	)
 )
 
@@ -94,7 +80,8 @@ var _ inspectiontaskbase.TimelineMapper[*auditResourceState] = (*auditLogTimelin
 
 type auditLogTimelineMapper struct {
 	inspectiontaskbase.SinglePassMapperBase[*auditResourceState]
-	targets coretask.Input[*auditResourceTargetSet]
+	targets          coretask.Input[*auditResourceTargetSet]
+	initialManifests coretask.Input[map[string]structured.Node]
 }
 
 type auditResourceState struct {
@@ -128,7 +115,7 @@ func (m *auditLogTimelineMapper) ProcessLogByGroup(
 	l *log.Log,
 	state *auditResourceState,
 ) (*khifilev6.TimelineChangeSet, *auditResourceState, error) {
-	return mapAuditLog(ctx, l, state, m.targets.Get(ctx))
+	return mapAuditLog(ctx, l, state, m.targets.Get(ctx), m.initialManifests.Get(ctx))
 }
 
 func groupAuditLog(_ context.Context, l *log.Log) string {
@@ -149,6 +136,7 @@ func mapAuditLog(
 	l *log.Log,
 	state *auditResourceState,
 	targets *auditResourceTargetSet,
+	initialManifests map[string]structured.Node,
 ) (*khifilev6.TimelineChangeSet, *auditResourceState, error) {
 	audit, err := gcpcommon.ExtractGCPAuditLog(l.NodeReader)
 	if err != nil {
@@ -158,8 +146,14 @@ func mapAuditLog(
 	if !targets.matches(ref) {
 		return nil, state, nil
 	}
+	resourcePath := cloudlb.MustGCPResourceTimeline(ctx, audit.ProjectID, ref.scope, ref.resourceType, ref.name)
 	if state == nil {
 		state = newAuditResourceState()
+		if body, ok := initialManifests[ref.canonicalKey()]; ok {
+			state.hasExisting = true
+			state.lastManifest = body
+			state.opTracker.MarkResourceRevision(resourcePath)
+		}
 	}
 
 	shortMethod := shortAuditMethodName(audit.MethodName)
@@ -169,7 +163,7 @@ func mapAuditLog(
 	}
 	ac := &auditLogContext{
 		cs:           khifilev6.NewTimelineChangeSet(l),
-		resourcePath: cloudlb.MustGCPResourceTimeline(ctx, audit.ProjectID, ref.scope, ref.resourceType, ref.name),
+		resourcePath: resourcePath,
 		state:        state,
 		audit:        &audit,
 		shortMethod:  shortMethod,

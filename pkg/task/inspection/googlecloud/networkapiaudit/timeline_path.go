@@ -71,9 +71,10 @@ func MustNEGUnderResourceTimeline(ctx context.Context, parentPath *khifilev6.Tim
 	})
 }
 
-// MustGCPResourceTimeline returns the timeline path for a generic GCP resource.
-func MustGCPResourceTimeline(ctx context.Context, projectID string, resourceType string, resourceName string) *khifilev6.TimelinePath {
+// MustGCPResourceTimeline returns the timeline path for a GCP resource nested under project, location, resource type, and resource name.
+func MustGCPResourceTimeline(ctx context.Context, projectID string, location string, resourceType string, resourceName string) *khifilev6.TimelinePath {
 	projectPath := gcpcommon.MustGCPProjectTimeline(ctx, projectID)
-	resourceTypePath := gcpcommon.MustGCPResourceTypeTimeline(ctx, projectPath, resourceType)
+	locationPath := gcpcommon.MustGCPLocationTimeline(ctx, projectPath, location)
+	resourceTypePath := gcpcommon.MustGCPResourceTypeTimeline(ctx, locationPath, resourceType)
 	return gcpcommon.MustGCPResourceTimeline(ctx, resourceTypePath, resourceName)
 }

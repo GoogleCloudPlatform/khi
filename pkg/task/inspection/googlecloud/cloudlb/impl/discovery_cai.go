@@ -184,6 +184,7 @@ type caiResolvedLBGraph struct {
 	backendServiceToService cloudlb.ResourceIdentityMap
 	targetPoolToService     cloudlb.ResourceIdentityMap
 	vipLeases               k8saudit.IPLeaseHistory
+	snapshots               map[string]*gcpcommon.CAIAssetSnapshot
 }
 
 type caiLBDescription struct {
@@ -256,6 +257,8 @@ type caiTopologyGraph struct {
 	allowedBSs            map[string]bool
 	allowedTPools         map[string]bool
 	allowedNEGs           map[string]bool
+	rawSnapshots          map[string]*gcpcommon.CAIAssetSnapshot
+	rawRefs               map[string]computeResourceRef
 }
 
 func newCAIResolvedLBGraph() *caiResolvedLBGraph {
@@ -268,6 +271,7 @@ func newCAIResolvedLBGraph() *caiResolvedLBGraph {
 		backendServiceToService: make(cloudlb.ResourceIdentityMap),
 		targetPoolToService:     make(cloudlb.ResourceIdentityMap),
 		vipLeases:               resourcelease.NewResourceLeaseHistory[*k8saudit.ResourceIdentity](),
+		snapshots:               make(map[string]*gcpcommon.CAIAssetSnapshot),
 	}
 }
 
@@ -284,6 +288,8 @@ func newCAITopologyGraph(cluster k8scommon.GoogleCloudClusterIdentity) *caiTopol
 		allowedBSs:            make(map[string]bool),
 		allowedTPools:         make(map[string]bool),
 		allowedNEGs:           make(map[string]bool),
+		rawSnapshots:          make(map[string]*gcpcommon.CAIAssetSnapshot),
+		rawRefs:               make(map[string]computeResourceRef),
 	}
 }
 
@@ -328,8 +334,8 @@ func discoverCAILBGraph(
 		if asset.GetResource().GetData() == nil {
 			return
 		}
-		observedAt := gcpcommon.AssetToCAISnapshot(asset, startTime).StartTime()
-		g.collectAsset(asset, observedAt)
+		snapshot := gcpcommon.AssetToCAISnapshot(asset, startTime)
+		g.collectAsset(asset, snapshot)
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "failed to list Cloud Load Balancing assets from CAI; skipping CAI LB topology discovery", "parent", parent, "error", err)
@@ -348,9 +354,11 @@ func (g *caiTopologyGraph) resolve() {
 	g.resolveTargetPools()
 	g.resolveTargetProxies()
 	g.resolveForwardingRules()
+	g.retainAllowedSnapshots()
 }
 
-func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, observedAt time.Time) {
+func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, snapshot *gcpcommon.CAIAssetSnapshot) {
+	observedAt := snapshot.StartTime()
 	assetType := asset.GetAssetType()
 	switch assetType {
 	case caiAssetTypeK8sNamespace, caiAssetTypeK8sService, caiAssetTypeK8sIngress, caiAssetTypeK8sGateway:
@@ -370,11 +378,12 @@ func (g *caiTopologyGraph) collectAsset(asset *assetpb.Asset, observedAt time.Ti
 			g.collectK8sGateway(assetName, data, observedAt)
 		}
 	default:
-		g.collectComputeAsset(asset, observedAt)
+		g.collectComputeAsset(asset, snapshot)
 	}
 }
 
-func (g *caiTopologyGraph) collectComputeAsset(asset *assetpb.Asset, observedAt time.Time) {
+func (g *caiTopologyGraph) collectComputeAsset(asset *assetpb.Asset, snapshot *gcpcommon.CAIAssetSnapshot) {
+	observedAt := snapshot.StartTime()
 	data := asset.GetResource().GetData()
 	ref := parseComputeResourceRef(asset.GetName())
 	if ref.name == "" {
@@ -391,6 +400,10 @@ func (g *caiTopologyGraph) collectComputeAsset(asset *assetpb.Asset, observedAt 
 	}
 	if ref.key == "" {
 		return
+	}
+	if canonical := ref.canonicalKey(); canonical != "" {
+		g.rawSnapshots[canonical] = snapshot
+		g.rawRefs[canonical] = ref
 	}
 	g.collectScopedComputeAsset(asset, ref, observedAt)
 }
@@ -602,6 +615,7 @@ func (g *caiTopologyGraph) resolveForwardingRules() {
 		if !g.isForwardingRuleAllowed(fr) {
 			continue
 		}
+		g.allowedFRs[fr.key] = true
 		entryID := g.resolved.forwardingRuleToEntry[fr.key]
 		if entryID == nil {
 			entryID = g.resolveForwardingRuleTarget(fr)
@@ -648,6 +662,29 @@ func (g *caiTopologyGraph) recordVIPLease(ip string, observedAt time.Time, holde
 		return
 	}
 	g.resolved.vipLeases.TouchResourceLease(trimmed, observedAt, holder)
+}
+
+func (g *caiTopologyGraph) retainAllowedSnapshots() {
+	for canonical, ref := range g.rawRefs {
+		if g.isResolvedCoreRef(ref) {
+			g.resolved.snapshots[canonical] = g.rawSnapshots[canonical]
+		}
+	}
+}
+
+func (g *caiTopologyGraph) isResolvedCoreRef(ref computeResourceRef) bool {
+	switch ref.resourceType {
+	case "urlMaps":
+		return g.allowedUMs[ref.key]
+	case "backendServices":
+		return g.allowedBSs[ref.key]
+	case "targetPools":
+		return g.allowedTPools[ref.key]
+	case "forwardingRules":
+		return g.allowedFRs[ref.key]
+	default:
+		return isTargetProxyType(ref.resourceType) && g.allowedTProxies[ref.key]
+	}
 }
 
 func allowNonEmpty(set map[string]bool, key string) {

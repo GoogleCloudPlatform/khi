@@ -32,6 +32,10 @@ var (
 	NEGToBackendServiceInventoryTaskID = taskid.NewDefaultImplementationID[NEGToBackendServiceMap](GoogleCloudCommonK8STaskIDPrefix + "neg-to-backend-service-inventory")
 	// TagNEGToBackendServiceDiscovery is the task tag for tasks that discover NEG to BackendService mappings.
 	TagNEGToBackendServiceDiscovery = coretask.NewTag[NEGToBackendServiceMap]("googlecloud-neg-to-backend-service-discovery")
+	// BackendServiceLocationInventoryTaskID is the task ID for the inventory task that maps BackendService short names to their discovered GCP locations.
+	BackendServiceLocationInventoryTaskID = taskid.NewDefaultImplementationID[BackendServiceLocationMap](GoogleCloudCommonK8STaskIDPrefix + "backend-service-location-inventory")
+	// TagBackendServiceLocationDiscovery is the task tag for tasks that discover BackendService short name to GCP location mappings.
+	TagBackendServiceLocationDiscovery = coretask.NewTag[BackendServiceLocationMap]("googlecloud-backend-service-location-discovery")
 )
 
 var negToBackendServiceRegex = regexp.MustCompile(`NEG "Key\{\\"([^"]+)\\"[^}]*\}" attached to BackendService "Key\{\\"([^"]+)\\"\}"`)
@@ -42,30 +46,27 @@ type NEGNameToResourceIdentityMap = map[string]k8saudit.ResourceIdentity
 // NEGToBackendServiceMap maps a NEG name to the deduplicated, lexicographically sorted list of BackendService names attached to it.
 type NEGToBackendServiceMap = map[string][]string
 
+// BackendServiceLocationMap maps a BackendService short name to the deduplicated, lexicographically sorted list of GCP locations (such as "global" or "us-central1").
+type BackendServiceLocationMap = map[string][]string
+
 // AddNEGToBackendService records a NEG to BackendService association in m while keeping each NEG's slice deduplicated and sorted.
 func AddNEGToBackendService(m NEGToBackendServiceMap, negName, backendServiceName string) {
-	if negName == "" || backendServiceName == "" {
-		return
-	}
-	existing := m[negName]
-	idx, found := slices.BinarySearch(existing, backendServiceName)
-	if found {
-		return
-	}
-	m[negName] = slices.Insert(existing, idx, backendServiceName)
+	addSortedUnique(m, negName, backendServiceName)
 }
 
 // MergeNEGToBackendServiceMaps merges multiple NEGToBackendServiceMap instances into a newly allocated map with deduplicated, sorted BackendService slices.
 func MergeNEGToBackendServiceMaps(maps ...NEGToBackendServiceMap) NEGToBackendServiceMap {
-	merged := make(NEGToBackendServiceMap)
-	for _, m := range maps {
-		for negName, bsNames := range m {
-			for _, bsName := range bsNames {
-				AddNEGToBackendService(merged, negName, bsName)
-			}
-		}
-	}
-	return merged
+	return mergeSortedUniqueMaps(maps...)
+}
+
+// AddBackendServiceLocation records a BackendService short name to GCP location mapping in m while keeping each slice deduplicated and sorted.
+func AddBackendServiceLocation(m BackendServiceLocationMap, backendServiceName, location string) {
+	addSortedUnique(m, backendServiceName, location)
+}
+
+// MergeBackendServiceLocationMaps merges multiple BackendServiceLocationMap instances into a newly allocated map with deduplicated, sorted location slices.
+func MergeBackendServiceLocationMaps(maps ...BackendServiceLocationMap) BackendServiceLocationMap {
+	return mergeSortedUniqueMaps(maps...)
 }
 
 // ExtractNEGToBackendService extracts the NEG name and BackendService name from a given message.
@@ -75,4 +76,28 @@ func ExtractNEGToBackendService(message string) (negName string, backendServiceN
 		return matches[1], matches[2]
 	}
 	return "", ""
+}
+
+func addSortedUnique(m map[string][]string, key, value string) {
+	if key == "" || value == "" {
+		return
+	}
+	existing := m[key]
+	idx, found := slices.BinarySearch(existing, value)
+	if found {
+		return
+	}
+	m[key] = slices.Insert(existing, idx, value)
+}
+
+func mergeSortedUniqueMaps(maps ...map[string][]string) map[string][]string {
+	merged := make(map[string][]string)
+	for _, m := range maps {
+		for key, values := range m {
+			for _, value := range values {
+				addSortedUnique(merged, key, value)
+			}
+		}
+	}
+	return merged
 }

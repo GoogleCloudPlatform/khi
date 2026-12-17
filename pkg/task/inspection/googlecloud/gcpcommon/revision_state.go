@@ -111,4 +111,12 @@ var (
 		style.Color{R: 0.8, G: 0.33333334, B: 0.0, A: 1.0},
 		pb.RevisionStateStyle_REVISION_STATE_STYLE_PARTIAL_INFO,
 	)
+	// RevisionStateGCPResourceExistingFromCAI represents an active Google Cloud resource snapshot discovered via Cloud Asset Inventory.
+	RevisionStateGCPResourceExistingFromCAI = style.MustRegisterRevisionState(
+		"GCP resource snapshot (Asset Inventory)",
+		"deployed_code",
+		"The Google Cloud resource existed at the beginning of the inspection time range, discovered via Cloud Asset Inventory.",
+		style.Color{R: 0.35, G: 0.55, B: 0.95, A: 1.0},
+		pb.RevisionStateStyle_REVISION_STATE_STYLE_NORMAL,
+	)
 )
