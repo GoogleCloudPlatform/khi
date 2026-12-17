@@ -60,6 +60,13 @@ func TestDPv2IngressPodIndexLookup(t *testing.T) {
 		// Exact tie between two Pods sharing a name in different namespaces returns nil when serviceNamespace is empty.
 		mockDPv2IngressLog(base, "ingress", "tcp", "198.51.100.11", 53001, "app", "web-a"),
 		mockDPv2IngressLog(base, "ingress", "tcp", "198.51.100.11", 53001, "other", "web-a"),
+		// Earlier tie at -1s superseded by a single closer observation at -100ms.
+		mockDPv2IngressLog(base.Add(-time.Second), "ingress", "tcp", "198.51.100.12", 53002, "app", "web-a"),
+		mockDPv2IngressLog(base.Add(-time.Second), "ingress", "tcp", "198.51.100.12", 53002, "app", "web-b"),
+		mockDPv2IngressLog(base.Add(-100*time.Millisecond), "ingress", "tcp", "198.51.100.12", 53002, "app", "web-b"),
+		// Two distinct Pods both strictly inside a [base, base+1s] interval both have distance 0 and tie to nil.
+		mockDPv2IngressLog(base.Add(100*time.Millisecond), "ingress", "tcp", "198.51.100.13", 53003, "app", "web-a"),
+		mockDPv2IngressLog(base.Add(500*time.Millisecond), "ingress", "tcp", "198.51.100.13", 53003, "app", "web-b"),
 		// Duplicate observations for the same Pod at the same timestamp remain unambiguous.
 		mockDPv2IngressLog(base, "ingress", "tcp", "198.51.100.5", 54000, "app", "web-a"),
 		mockDPv2IngressLog(base, "ingress", "tcp", "198.51.100.5", 54000, "app", "web-a"),
@@ -120,6 +127,18 @@ func TestDPv2IngressPodIndexLookup(t *testing.T) {
 			query: dpv2PodLookupQuery{clientIP: "198.51.100.11", clientPort: 53001, protocol: "tcp", windowStart: base, windowEnd: base},
 			want:  nil,
 		},
+		// A strictly closer single observation clears ambiguity from an earlier equidistant tie.
+		{
+			desc:  "closer observation clears earlier tie ambiguity",
+			query: dpv2PodLookupQuery{clientIP: "198.51.100.12", clientPort: 53002, protocol: "tcp", windowStart: base, windowEnd: base},
+			want:  podB,
+		},
+		// Two distinct Pods both strictly inside the flow interval share distance 0 and return nil rather than picking one arbitrarily.
+		{
+			desc:  "two distinct pods inside flow interval tie to nil",
+			query: dpv2PodLookupQuery{clientIP: "198.51.100.13", clientPort: 53003, protocol: "tcp", windowStart: base, windowEnd: base.Add(time.Second)},
+			want:  nil,
+		},
 		// Duplicate observations targeting the same Pod remain unambiguous.
 		{
 			desc:  "duplicate observations for same pod match",
@@ -171,5 +190,16 @@ func TestDPv2IngressPodIndexLookup(t *testing.T) {
 				t.Errorf("lookupPod() diff (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestBuildDPv2IngressPodIndex_SkipsZeroSourcePort verifies that portless/zero-port entries are never inserted into the index map.
+func TestBuildDPv2IngressPodIndex_SkipsZeroSourcePort(t *testing.T) {
+	base := time.Date(2026, 6, 1, 12, 0, 10, 0, time.UTC)
+	idx := buildDPv2IngressPodIndex([]*log.Log{
+		mockDPv2IngressLog(base, "ingress", "tcp", "198.51.100.9", 0, "app", "web-a"),
+	})
+	if len(idx.entries) != 0 {
+		t.Errorf("len(idx.entries) = %d, want 0", len(idx.entries))
 	}
 }

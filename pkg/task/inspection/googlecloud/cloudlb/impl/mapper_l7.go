@@ -163,7 +163,7 @@ func formatL7Summary(entry cloudlb.L7AccessLogFieldSet) string {
 	if entry.RequestURL != "" {
 		parts = append(parts, entry.RequestURL)
 	}
-	if latency := formatFlowDuration(entry.Latency); latency != "" {
+	if latency := formatDurationString(entry.Latency); latency != "" {
 		parts = append(parts, fmt.Sprintf("(%s)", latency))
 	}
 	switch {
@@ -175,7 +175,7 @@ func formatL7Summary(entry cloudlb.L7AccessLogFieldSet) string {
 	return strings.Join(parts, " ")
 }
 
-func formatFlowDuration(raw string) string {
+func formatDurationString(raw string) string {
 	if raw == "" {
 		return ""
 	}

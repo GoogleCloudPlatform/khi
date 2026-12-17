@@ -140,7 +140,7 @@ func formatL4Summary(entry cloudlb.L4FlowLogFieldSet) string {
 	if rx := formatL4Transfer("rx", entry.PacketsReceived, entry.BytesReceived); rx != "" {
 		metrics = append(metrics, rx)
 	}
-	if rtt := formatFlowDuration(entry.RTT); rtt != "" {
+	if rtt := formatDurationString(entry.RTT); rtt != "" {
 		metrics = append(metrics, "rtt="+rtt)
 	}
 	if len(metrics) > 0 {

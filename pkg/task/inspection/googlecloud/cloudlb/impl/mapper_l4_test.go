@@ -125,7 +125,9 @@ func TestMapL4FlowLog(t *testing.T) {
 		negToService:            cloudlb.ResourceIdentityMap{"neg-l4": svcNEG},
 		dpv2Index: buildDPv2IngressPodIndex([]*log.Log{
 			mockDPv2IngressLog(logTime.Add(20*time.Millisecond), "ingress", "tcp", "198.51.100.1", 40001, "app", "echo-local"),
+			mockDPv2IngressLog(logTime.Add(5*time.Second+20*time.Millisecond), "ingress", "tcp", "198.51.100.20", 40010, "app", "echo-local"),
 			mockDPv2IngressLog(logTime.Add(-20*time.Millisecond), "ingress", "tcp", "10.0.0.4", 40002, "app", "echo-remote"),
+			mockDPv2IngressLog(logTime, "ingress", "tcp", "198.51.100.30", 40020, "other", "echo-other"),
 		}),
 	}
 
@@ -150,20 +152,20 @@ func TestMapL4FlowLog(t *testing.T) {
 			wantTimelineName: "service:app/svc-ext",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcExt},
 		},
-		// Optional log with direct DPv2 match (Local or same-node) maps to Service, Ingress Node, and Pod under lb-flow.
+		// Optional log uses explicit StartTime/EndTime (distinct from logTime) with direct DPv2 match to map Service, Ingress Node, and Pod under lb-flow.
 		{
 			desc: "optional log with direct DPv2 maps to service node and pod",
 			entry: cloudlb.L4FlowLogFieldSet{
 				ResourceType:       cloudlb.ResourceTypeExternalNetworkLoadBalancerRule,
 				Region:             "us-central1",
 				ForwardingRuleName: "fr-ext",
-				ClientIP:           "198.51.100.1",
-				ClientPort:         40001,
+				ClientIP:           "198.51.100.20",
+				ClientPort:         40010,
 				Protocol:           6,
 				ServerVM:           "gke-node-a",
 				ServerVMIP:         "10.0.0.4",
-				StartTime:          logTime,
-				EndTime:            logTime.Add(10 * time.Millisecond),
+				StartTime:          logTime.Add(5 * time.Second),
+				EndTime:            logTime.Add(5*time.Second + 10*time.Millisecond),
 			},
 			wantTimelineName: "service:app/svc-ext",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcExt, nodeA, podLocal},
@@ -246,7 +248,45 @@ func TestMapL4FlowLog(t *testing.T) {
 			wantTimelineName: "unknown",
 			wantTargets:      []*k8saudit.ResourceIdentity{nodeA},
 		},
-		// Inverted endTime before startTime collapses to startTime so DPv2 matching still succeeds.
+		// Non-NEG backend_group_type skips negToService even when backend_group_name matches a NEG key.
+		{
+			desc: "non-NEG backend group ignores negToService",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:     cloudlb.ResourceTypeInternalNetworkLoadBalancerRule,
+				Region:           "us-central1",
+				BackendGroupName: "neg-l4",
+				BackendGroupType: "INSTANCE_GROUP",
+			},
+			wantTimelineName: "unknown",
+			wantTargets:      nil,
+		},
+		// Incomplete serverGkeDetails missing namespace is ignored rather than emitting a namespace-less Service identity.
+		{
+			desc: "incomplete serverGkeDetails missing namespace is ignored",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:         cloudlb.ResourceTypeInternalNetworkLoadBalancerRule,
+				Region:               "us-central1",
+				ServerGKEClusterName: "test-cluster",
+				ServerGKEServiceName: "svc-gke",
+			},
+			wantTimelineName: "unknown",
+			wantTargets:      nil,
+		},
+		// Resolved Service namespace filters out a DPv2 Pod candidate in a different namespace sharing the same client tuple.
+		{
+			desc: "resolved service scopes DPv2 pod lookup to service namespace",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:       cloudlb.ResourceTypeExternalNetworkLoadBalancerRule,
+				Region:             "us-central1",
+				ForwardingRuleName: "fr-ext",
+				ClientIP:           "198.51.100.30",
+				ClientPort:         40020,
+				Protocol:           6,
+			},
+			wantTimelineName: "service:app/svc-ext",
+			wantTargets:      []*k8saudit.ResourceIdentity{svcExt},
+		},
+		// EndTime 3s before StartTime would put the logTime+20ms DPv2 observation past EndTime+2s unless EndTime collapses to StartTime.
 		{
 			desc: "inverted endTime collapses to startTime",
 			entry: cloudlb.L4FlowLogFieldSet{
@@ -256,7 +296,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				ClientPort:   40001,
 				Protocol:     6,
 				StartTime:    logTime,
-				EndTime:      logTime.Add(-time.Second),
+				EndTime:      logTime.Add(-3 * time.Second),
 			},
 			wantTimelineName: "unknown",
 			wantTargets:      []*k8saudit.ResourceIdentity{podLocal},

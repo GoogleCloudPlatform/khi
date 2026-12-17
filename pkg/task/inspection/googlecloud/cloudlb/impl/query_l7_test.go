@@ -64,6 +64,20 @@ NOT ((httpRequest.status>=200 AND httpRequest.status<=299))`,
 				},
 			},
 		},
+		// Dry-run with an unconstrained @any status filter omits the extra status matcher clause.
+		{
+			desc:         "dry run preview without status filter",
+			mode:         inspectioncore.TaskModeDryRun,
+			cluster:      cluster,
+			statusFilter: anyStatus,
+			want: []renderedL7Query{
+				{
+					Query: `resource.type=("http_load_balancer" OR "http_external_regional_lb_rule" OR "internal_http_lb_rule")
+-- forwarding rule filters to be determined after Cloud LB topology discovery`,
+					Incomplete: true,
+				},
+			},
+		},
 		// Run mode skips querying Cloud Logging when no forwarding rules were discovered for the cluster.
 		{
 			desc:         "run mode with no forwarding rules returns empty",

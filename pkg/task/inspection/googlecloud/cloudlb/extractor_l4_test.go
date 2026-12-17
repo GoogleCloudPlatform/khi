@@ -191,15 +191,22 @@ func TestExtractL4FlowLog(t *testing.T) {
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("ExtractL4FlowLog() diff (-want +got):\n%s", diff)
 			}
-			// Second call on the same reader returns the cached identical result.
-			cached, err := ExtractL4FlowLog(reader)
-			if err != nil {
-				t.Fatalf("ExtractL4FlowLog() cached call unexpected error: %v", err)
-			}
-			if diff := cmp.Diff(tc.want, cached); diff != "" {
-				t.Errorf("ExtractL4FlowLog() cached diff (-want +got):\n%s", diff)
-			}
 		})
+	}
+}
+
+// TestExtractL4FlowLog_ReturnsCachedValue verifies that a previously cached L4FlowLogFieldSet is returned without re-reading the underlying node.
+func TestExtractL4FlowLog_ReturnsCachedValue(t *testing.T) {
+	want := L4FlowLogFieldSet{ForwardingRuleName: "cached-fr", Protocol: 6}
+	reader := readerFromJSON(t, `{}`)
+	structured.SetCache(reader, l4FlowLogCacheKey, want)
+
+	got, err := ExtractL4FlowLog(reader)
+	if err != nil {
+		t.Fatalf("ExtractL4FlowLog() unexpected error: %v", err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ExtractL4FlowLog() diff (-want +got):\n%s", diff)
 	}
 }
 
