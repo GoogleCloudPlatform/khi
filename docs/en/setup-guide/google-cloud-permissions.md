@@ -13,29 +13,37 @@ To allow KHI to query Cloud Logging and provide autocomplete candidates in the N
 * **Required Permission**:
   * `logging.logEntries.list` - Used to query log entries from Cloud Logging.
 * **Recommended Permissions**:
-  * `monitoring.timeSeries.list` - Used to fetch autocomplete candidates for cluster names and resources in the New Inspection dialog.
-  * `container.clusters.list` - Used for cluster metadata discovery when using Cloud Composer features.
+  * `monitoring.timeSeries.list` - Used to fetch autocomplete candidates for cluster names and resources and to estimate matching log volumes before running an inspection.
+  * `container.clusters.list` - Used for cluster metadata discovery when using **Managed Airflow** (Cloud Composer) features.
+  * `compute.regions.list` - Used to fetch Compute Engine region autocomplete candidates for the `Location` field.
   * `cloudasset.assets.listResource` - Used to fetch initial snapshots of GKE clusters, node pools, and Kubernetes resources that existed at the inspection start time (including resources deleted before the inspection runs).
+  * `logging.views.access` - Used when querying restricted or custom Cloud Logging log views.
+  * `serviceusage.services.use` - Required on the quota project when using `--quota-project-id` or when Google Cloud checks API usage against a separate consumer project.
 
 ### Recommended IAM Roles
 
-Instead of assigning individual permissions, you can assign one of the following standard IAM roles:
+Instead of assigning individual permissions, you can assign standard IAM roles matching the features you use:
 
 | IAM Role | Role ID | Purpose |
 | --- | --- | --- |
 | **Logs Viewer** | `roles/logging.viewer` | Allows querying standard logs in Cloud Logging. |
 | **Private Logs Viewer** | `roles/logging.privateLogViewer` | Allows querying audit logs containing sensitive payload data. (Recommended for full audit log access) |
+| **Logs View Accessor** | `roles/logging.viewAccessor` | Grants access to specific Cloud Logging log views (`logging.views.access`). |
+| **Monitoring Viewer** | `roles/monitoring.viewer` | Allows reading monitoring time series for autocomplete and pre-inspection log volume estimation. |
+| **Kubernetes Engine Viewer** | `roles/container.viewer` | Allows listing cluster metadata (for example, Managed Airflow cluster discovery). |
+| **Compute Viewer** | `roles/compute.viewer` | Allows listing Compute Engine regions for `Location` autocomplete. |
 | **Cloud Asset Viewer** | `roles/cloudasset.viewer` | Allows fetching supplementary initial resource snapshots from Cloud Asset Inventory. |
+| **Service Usage Consumer** | `roles/serviceusage.serviceUsageConsumer` | Allows using a project as the quota/billing project (`serviceusage.services.use`). |
 
 ### Supplementary Resource State via Cloud Asset Inventory
 
-KHI can query Cloud Asset Inventory (CAI) to reconstruct the initial state of Kubernetes resources, GKE clusters, and node pools that existed prior to your inspection time window.
+KHI can query Cloud Asset Inventory (CAI) to reconstruct the initial state of Kubernetes resources, GKE clusters, and node pools that existed prior to your inspection time window. In the New inspection wizard, **Cloud Asset Inventory Resource Snapshots** is enabled by default on **Select what you want to query** and can be toggled off per inspection.
 
 > [!NOTE]
 > **Cloud Asset Inventory is strictly a supplementary data source.**
 > Audit logs in Cloud Logging remain the primary, authoritative source of truth for KHI because they capture every API operation with exact timestamps. In contrast, Cloud Asset Inventory records periodic, asynchronous snapshots; short-lived resources or rapid state transitions may not be captured, and snapshot timestamps may experience slight ingestion lag.
 >
-> KHI uses CAI solely to establish baseline resource states at the start of an inspection. Because Cloud Asset Inventory retains asset snapshot history for up to 35 days, snapshot retrieval is skipped when the inspection start time is older than 35 days. Likewise, if the identity running KHI does not have `roles/cloudasset.viewer` permissions, KHI gracefully skips CAI fetching and continues the inspection using Cloud Logging audit logs alone.
+> KHI uses CAI solely to establish baseline resource states at the start of an inspection via `ListAssets`. KHI does not pre-check Cloud Asset Inventory's 35-day snapshot retention window before calling the API; if `ListAssets` returns an error (for example, because the start time is outside CAI's retention period or the identity lacks `roles/cloudasset.viewer`), KHI logs a warning and continues the inspection using Cloud Logging audit logs alone.
 
 ---
 
@@ -100,6 +108,18 @@ If you need to impersonate a service account using `gcloud`:
 ```bash
 gcloud auth application-default login --impersonate-service-account=<SERVICE_ACCOUNT_EMAIL>
 ```
+
+### 5. OAuth 2.0, Project Flags, and Google Drive Remote Storage
+
+* **OAuth 2.0**: Configure `--oauth-client-id` (`KHI_OAUTH_CLIENT_ID`), `--oauth-client-secret` (`KHI_OAUTH_CLIENT_SECRET`), and `--oauth-redirect-uri` to obtain access tokens via OAuth 2.0 (optional: `--oauth-redirect-target-serving-path`, default `/oauth/callback`, and `--oauth-state-suffix`).
+* **Project flags**:
+  * `--quota-project-id`: Specifies a separate Google Cloud project used as the quota project for API requests (requires `serviceusage.services.use` on that project).
+  * `--fixed-project-id` (`KHI_FIXED_PROJECT_ID`): Prefills and locks the Google Cloud project ID in the New inspection form.
+* **Google Drive remote storage** (optional, server mode only):
+  * `--google-drive-folder-id` (`KHI_GOOGLE_DRIVE_FOLDER_ID`): Enables the built-in Google Drive provider and confines browsing, importing, and saving `.khi` archives to that concrete folder and its descendants (reserved aliases such as `root`, `appDataFolder`, and `appData` are rejected).
+  * `--google-drive-read-only` (`KHI_GOOGLE_DRIVE_READ_ONLY`): Disables saving `.khi` archives and requests the read-only Google Drive OAuth scope.
+  * `--google-drive-display-name` (`KHI_GOOGLE_DRIVE_DISPLAY_NAME`): Customizes the provider display name shown in the UI and MCP (default: `Google Drive`).
+  * When OAuth 2.0 is enabled, KHI automatically adds the required Drive OAuth scope. Otherwise, it uses a runtime access token override or ADC with that Drive scope (and `--quota-project-id` if set).
 
 ---
 

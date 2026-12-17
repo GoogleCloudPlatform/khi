@@ -12,9 +12,9 @@ KHI を起動すると、最初にスタート画面が表示されます。こ�
 
 | 番号 | 要素名 | 説明 |
 | :--- | :--- | :--- |
-| **1** | **New Inspection** | Cloud Logging からのログ取得や、JSON Lines 形式の監査ログファイルなどを取り込んで新しいインスペクションを作成します。 |
-| **2** | **Open .khi file** | 過去に KHI からエクスポート・保存した `.khi` ファイルを読み込んで開きます。 |
-| **3** | **インスペクションリスト** | 処理中および処理完了済みのインスペクション一覧です。「Open」ボタンで可視化画面を開き、「Download」ボタンで `.khi` ファイルとして保存できます。 |
+| **1** | **New Inspection** | Cloud Logging からのログ取得や、JSON Lines 形式の監査ログファイルなどを取り込んで新しいインスペクションを作成します。直下の **Or start from a job command** から、既存の Job モードコマンドを貼り付けて開始することもできます。 |
+| **2** | **Open from local file** | 過去に KHI からエクスポート・保存した `.khi` ファイルを読み込んで開きます。リモートストレージ（Google Drive 等）が設定されている場合は **Open from &lt;プロバイダ名&gt;** ボタンも表示されます。 |
+| **3** | **Available inspection data** | 処理中および処理完了済みのインスペクション一覧です。**Open** で可視化画面を開き、**Download** で `.khi` ファイルとして保存、**Save to &lt;プロバイダ名&gt;**（リモートストレージ有効時）で保存、実行中は **Cancel** で中断できます。右端のアイコンボタンから実行タスクグラフやメタデータを開けます。 |
 
 ## インスペクションの管理
 
@@ -32,31 +32,31 @@ KHI では、ログを収集して事前処理済みデータ（`.khi` ファイ
 
 スタート画面の **New Inspection** ボタンをクリックすると、以下の 3 つのステップでインスペクションを設定・作成します。
 
-### 1. クラスタタイプの選択
+### 1. Select the inspection target（調査対象の選択）
 
-調査対象となる Kubernetes クラスタの種類を選択します。
+調査対象（Google Kubernetes Engine、Managed Airflow、OSS Kubernetes Log Files など）を選択します。
 
 ![クラスタタイプの選択](/docs/ja/images/startup-new-inspection-cluster.png)
 
-### 2. 取得するログの選択
+### 2. Select what you want to query（取得するデータの選択）
 
-選択したクラスタタイプに応じて、収集可能なログタイプのリストが表示されます。調査に必要なログにチェックを入れます。
+選択した対象に応じて、利用可能なログソースや補助データソース（Cloud Asset Inventory スナップショットなど）がカード形式で表示されます。含めたいカードを選択し、**Next** をクリックします。
 
 ![取得ログの選択](/docs/ja/images/startup-new-inspection-log-types.png)
 
-### 3. パラメータの入力とフィルタプレビュー
+### 3. Input parameters（パラメータの入力）
 
-選択したログに応じて必要な入力項目が表示されます。調査対象期間、Project ID、クラスタ名、リソースの種類などを入力します。
+選択した機能に応じて必要な入力項目（対象期間、Project ID、クラスタ名、Location、リソースの種類など）を入力します。
 
 ![パラメータ入力とフィルタプレビュー](/docs/ja/images/startup-new-inspection-parameters.png)
 
-パラメータを入力すると、右側ペインに生成される Cloud Logging フィルタ式がリアルタイムでプレビューされます。
+パラメータを入力すると、右側ペインの **Query** カードに生成される Cloud Logging フィルタ式と推定ログ件数がリアルタイムでプレビューされます。
 
 > [!NOTE]
-> OSS Kubernetes クラスタを選択した場合は、Cloud Logging のクエリパラメータを入力する代わりに、ローカルの監査ログファイルのアップロード画面が表示されます。
+> **OSS Kubernetes Log Files** を選択した場合は、Cloud Logging のクエリパラメータを入力する代わりに、ローカルの JSON Lines 監査ログファイルのアップロード画面が表示されます。
 
-### Job モード用のコマンド取得
+### Job モード用コマンドとタスクグラフ
 
-ダイアログ右側下部には、入力したパラメータと同等の処理を CLI から直接実行するための Job モードコマンドが表示されます。
+右側ペインの **Query** の下、**Task graph** の上にある **Run as job command** カードに、入力したパラメータと同等の処理を CLI から実行するための Job モードコマンドが表示されます。その下の **Task graph** カードからは **Open Task Graph Diagnostics** で解決済みのタスク実行グラフを確認できます。
 
 CI/CD パイプラインや自動化スクリプト等で `.khi` ファイルを自動生成したい場合は、[Job モードガイド](../setup-guide/job-mode.md) を参照してください。

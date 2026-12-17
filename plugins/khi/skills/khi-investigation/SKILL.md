@@ -11,6 +11,7 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
 
 1. **Locate or create the inspection**:
    - Read `khi://inspections` to find an inspection covering the target cluster and time range with `Status: DONE`.
+   - If the `.khi` archive lives in configured remote storage, read `khi://remote-storage` to verify `Status: ENABLED`, browse with `list_remote_files`, and import it with `import_remote_inspection` (polling with `wait_remote_transfer` or aborting with `cancel_remote_transfer` if a transfer returns `IN_PROGRESS`).
    - If none matches, follow [Creating an Inspection](#creating-an-inspection). If `Status: RUNNING`, call `wait_inspection` until it completes.
 2. **Read inspection metadata and vocabulary first**:
    - Read `khi://inspections/{id}` for core labels, executed queries, log counts, task reports, insights, and `Filter vocabulary` covering `path` keys, `timelineType` values, `logType` values, and `severity` constants.
@@ -19,7 +20,7 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
    - Drill into candidate timelines with `get_timeline_logs` scoped to narrow time windows and with `get_resource_revisions`, `get_resource_diff`, and `get_resource_manifest`.
    - Combine related patterns with `||` in `search_logs`, scoped by `timelineQuery` and a focused time window.
    - Call `get_log` selectively when you need the full YAML payload of a key causal log; copy Cloud Logging `insertId` values and KHI pointers for markers and excerpt cards directly from `render_timelines`'s `## Resolved evidence` table.
-4. **Render focused, annotated timeline figures with `render_timelines`**:
+4. **Render focused, annotated timeline figures with `render_timelines`** (when the renderer is enabled; servers started with `--mcp-disable-renderer`, including the `slim` image, omit `render_timelines`, so rely on structured tool outputs instead):
    - Read `references/render-timelines.md` before calling `render_timelines`.
    - Render one focused figure for each distinct causal phase, failure wave, or affected-versus-control comparison.
    - Place up to 3 bottom-deck excerpt cards and 3–6 markers on each figure so card text stays legible in document viewers; when a phase needs additional evidence cards, render a separate figure.
@@ -123,10 +124,11 @@ Include the tool's `Applied filter` YAML in a fenced `yaml` block when paired wi
 3. If a form field has `Type: file`, call `request_file_upload` with `fieldId` for a single-use `PUT` URL, upload with `curl --fail-with-body -X PUT --data-binary @<file> '<URL>'`, and verify `Upload: COMPLETED` in the next `dry_run_inspection` response.
 4. Repeat `dry_run_inspection` with `parameters` — strings for text fields, string arrays for sets, booleans for checkboxes, and UTC RFC3339 timestamps — until `Errors: 0`. Pass `fieldId` to expand truncated options. Review the planned queries and `Warning` or `Info` hints before running; `dry_run_inspection` validates parameters and surfaces general duration guidance rather than log-byte estimates, so size the time window to the target incident on large clusters.
 5. Call `run_inspection` with the validated `parameters`, then call `wait_inspection` until the status is no longer `RUNNING`. Use `cancel_inspection` to abort if needed.
+6. Optionally, call `export_inspection` with `inspectionId` for a short-lived HTTP `GET` URL to download a completed `.khi` file locally, or call `save_inspection_to_remote` when `khi://remote-storage` is enabled and writable (use `wait_remote_transfer` / `cancel_remote_transfer` for asynchronous transfers).
 
 ## Reading More (Pagination and Truncation)
 
-- `pageToken`: When the last line of `get_timeline_logs` or `get_resource_revisions` is `pageToken: "..."`, pass that exact `pageToken` to read the next page.
+- `pageToken`: When the last line of `get_timeline_logs`, `get_resource_revisions`, or `list_remote_files` is `pageToken: "..."`, pass that exact `pageToken` to read the next page.
 - `byteOffset`: When the last line of `get_log`, `get_resource_manifest`, or `get_resource_diff` is `byteOffset: N`, pass that `byteOffset` to read the remainder. For `get_resource_manifest`, always pass `byteOffset` together with the `revisionIndex` shown in the response.
 
 ## Handling Errors
@@ -134,7 +136,12 @@ Include the tool's `Applied filter` YAML in a fenced `yaml` block when paired wi
 The first line of a tool error is `Error: <CODE>`.
 
 - `Error: WORKBENCH_LOADING`: The inspection is still loading or indexing. Wait for the duration stated in the error and retry the same tool.
+- `Error: INSPECTION_NOT_READY`: The inspection has not finished with `Status: DONE` (for example, `RUNNING`, `ERROR`, or `CANCELLED`). Wait with `wait_inspection` or inspect why it failed before calling `validate_report` or `export_inspection`.
+- `Error: INVALID_PARAMETERS`: One or more values passed to `dry_run_inspection` or `run_inspection` have the wrong type (pass strings, booleans, or string arrays, and upload `Type: file` fields with `request_file_upload`).
 - `Error: INVALID_CEL`: Fix the CEL expression using the error message, `"Did you mean"` suggestions, and `Filter vocabulary`, then retry.
+- `Error: REPORT_UPLOAD_PENDING` / `REPORT_UPLOAD_EXPIRED` / `REPORT_UPLOAD_NOT_FOUND`: For `PENDING`, finish the HTTP `PUT` to the URL from `request_report_upload` and retry `validate_report`; for `EXPIRED` or `NOT_FOUND`, call `request_report_upload` again and re-upload.
 - `Error: NO_TIMELINES_MATCHED`: No timelines matched the `render_timelines` filter or `timelineIds`. Verify the filter and IDs with `search_timelines`, adjust the window or selection, and retry.
+- `Error: RENDER_FAILED`: Headless Chrome failed to render the scene; check the error message, reduce scope if needed, or fall back to text evidence.
 - `Error: GOOGLE_CLOUD_AUTH`: Application Default Credentials are missing or expired. Ask the user to run `gcloud auth application-default login` in their terminal, then retry.
-- For `render_timelines` annotation and scene errors (`INVALID_ANCHOR`, `ANCHOR_FILTERED_OUT`, `ANCHOR_OUT_OF_VIEWPORT`, `SLICE_QUERY_NOT_FOUND`, `UNKNOWN_PALETTE_ID`, `SCENE_EXPIRED`), see `references/render-timelines.md`.
+- For `render_timelines` annotation and scene errors (`INVALID_ANCHOR`, `ANCHOR_FILTERED_OUT`, `ANCHOR_OUT_OF_VIEWPORT`, `SLICE_QUERY_NOT_FOUND`, `UNKNOWN_PALETTE_ID`, `SCENE_EXPIRED`, `SCENE_NOT_FOUND`), see `references/render-timelines.md`.
+- Remote storage tool errors (such as `REMOTE_STORAGE_DISABLED`, `READ_ONLY`, `OUT_OF_SCOPE`, `ALREADY_EXISTS`, `PERMISSION_DENIED`, `UNAUTHENTICATED`, `INVALID_KHI_FILE`, `NOT_FOUND`, `INVALID_ARGUMENT`) include inline recovery hints; check `khi://remote-storage` first for provider capabilities and required parameters.
