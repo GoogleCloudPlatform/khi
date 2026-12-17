@@ -93,4 +93,16 @@ var (
 
 	// L7LogToTimelineMapperTaskID is the task ID for mapping Cloud Load Balancing L7 access logs onto Kubernetes resource timelines.
 	L7LogToTimelineMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "l7/timeline-mapper")
+
+	// L4ListLogEntriesTaskID is the task ID for querying Cloud Load Balancing L4 flow logs from Cloud Logging.
+	L4ListLogEntriesTaskID = taskid.NewDefaultImplementationID[[]*log.Log](TaskIDPrefix + "l4/list-log-entries")
+
+	// L4LogIngesterTaskID is the task ID for finalizing Cloud Load Balancing L4 flow log metadata.
+	L4LogIngesterTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "l4/log-ingester")
+
+	// L4LogGrouperTaskID is the task ID for grouping Cloud Load Balancing L4 flow logs for parallel mapping.
+	L4LogGrouperTaskID = taskid.NewDefaultImplementationID[inspectiontaskbase.LogGroupMap](TaskIDPrefix + "l4/grouper")
+
+	// L4LogToTimelineMapperTaskID is the task ID for mapping Cloud Load Balancing L4 flow logs onto Kubernetes resource timelines.
+	L4LogToTimelineMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "l4/timeline-mapper")
 )

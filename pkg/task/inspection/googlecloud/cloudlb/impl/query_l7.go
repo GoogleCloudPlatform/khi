@@ -66,10 +66,10 @@ type l7AccessLogQuerySource struct {
 	statusFilter    coretask.Input[*gcpqueryutil.SetFilterParseResult]
 }
 
-type l7QueryTemplate struct {
+type scopedLBQueryTemplate struct {
 	resourceTypes []string
 	region        string
-	statusMatcher logestimator.LoggingMonitoringMatcher
+	extraMatcher  logestimator.LoggingMonitoringMatcher
 	incomplete    bool
 }
 
@@ -101,48 +101,60 @@ func generateL7AccessLogStructuredQueries(
 ) []*logestimator.StructuredLogQuery {
 	statusMatcher := l7StatusStructuredMatcher(statusFilter)
 	if taskMode != inspectioncore.TaskModeRun {
-		filters := []logestimator.LoggingMonitoringMatcher{
-			logestimator.Comment("forwarding rule filters to be determined after Cloud LB topology discovery"),
-		}
 		if statusMatcher != nil {
-			filters = append(filters, statusMatcher)
+			return newDiscoveryPreviewQuery(allL7ResourceTypes, statusMatcher)
 		}
-		return []*logestimator.StructuredLogQuery{
-			{
-				ResourceTypes: slices.Clone(allL7ResourceTypes),
-				Filters:       filters,
-				// Mark preview incomplete so dry-run does not estimate project-wide load balancer traffic before forwarding rules are discovered.
-				Incomplete: true,
-			},
-		}
+		return newDiscoveryPreviewQuery(allL7ResourceTypes)
 	}
 
 	globalNames, regionalNamesByRegion := splitScopedForwardingRules(forwardingRules)
 	incomplete := !cluster.IsComplete()
-	queries := buildScopedL7Queries(l7QueryTemplate{
+	queries := buildScopedLBQueries(scopedLBQueryTemplate{
 		resourceTypes: []string{cloudlb.ResourceTypeHTTPLoadBalancer},
-		statusMatcher: statusMatcher,
+		extraMatcher:  statusMatcher,
 		incomplete:    incomplete,
 	}, globalNames)
+	return append(queries, buildRegionalLBQueries(regionalL7ResourceTypes, regionalNamesByRegion, statusMatcher, incomplete)...)
+}
 
+func newDiscoveryPreviewQuery(resourceTypes []string, extraMatchers ...logestimator.LoggingMonitoringMatcher) []*logestimator.StructuredLogQuery {
+	filters := append([]logestimator.LoggingMonitoringMatcher{
+		logestimator.Comment("forwarding rule filters to be determined after Cloud LB topology discovery"),
+	}, extraMatchers...)
+	return []*logestimator.StructuredLogQuery{
+		{
+			ResourceTypes: slices.Clone(resourceTypes),
+			Filters:       filters,
+			// Mark preview incomplete so dry-run does not estimate project-wide load balancer traffic before forwarding rules are discovered.
+			Incomplete: true,
+		},
+	}
+}
+
+func buildRegionalLBQueries(
+	resourceTypes []string,
+	regionalNamesByRegion map[string][]string,
+	extraMatcher logestimator.LoggingMonitoringMatcher,
+	incomplete bool,
+) []*logestimator.StructuredLogQuery {
 	regions := make([]string, 0, len(regionalNamesByRegion))
 	for region := range regionalNamesByRegion {
 		regions = append(regions, region)
 	}
 	slices.Sort(regions)
+	var queries []*logestimator.StructuredLogQuery
 	for _, region := range regions {
-		queries = append(queries, buildScopedL7Queries(l7QueryTemplate{
-			resourceTypes: regionalL7ResourceTypes,
+		queries = append(queries, buildScopedLBQueries(scopedLBQueryTemplate{
+			resourceTypes: resourceTypes,
 			region:        region,
-			statusMatcher: statusMatcher,
+			extraMatcher:  extraMatcher,
 			incomplete:    incomplete,
 		}, regionalNamesByRegion[region])...)
 	}
-
 	return queries
 }
 
-func buildScopedL7Queries(tmpl l7QueryTemplate, forwardingRuleNames []string) []*logestimator.StructuredLogQuery {
+func buildScopedLBQueries(tmpl scopedLBQueryTemplate, forwardingRuleNames []string) []*logestimator.StructuredLogQuery {
 	groups := gcpqueryutil.SplitToChildGroups(forwardingRuleNames, maxForwardingRulesPerL7Query)
 	queries := make([]*logestimator.StructuredLogQuery, 0, len(groups))
 	for _, group := range groups {
@@ -151,8 +163,8 @@ func buildScopedL7Queries(tmpl l7QueryTemplate, forwardingRuleNames []string) []
 			filters = append(filters, logestimator.ResourceLabel("region", logestimator.Exact(tmpl.region)))
 		}
 		filters = append(filters, logestimator.ResourceLabel("forwarding_rule_name", logestimator.OneOf(group...)))
-		if tmpl.statusMatcher != nil {
-			filters = append(filters, tmpl.statusMatcher)
+		if tmpl.extraMatcher != nil {
+			filters = append(filters, tmpl.extraMatcher)
 		}
 		queries = append(queries, &logestimator.StructuredLogQuery{
 			ResourceTypes: slices.Clone(tmpl.resourceTypes),

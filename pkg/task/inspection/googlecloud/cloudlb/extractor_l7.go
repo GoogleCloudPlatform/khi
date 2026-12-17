@@ -21,6 +21,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khierrors"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 )
 
@@ -90,6 +91,14 @@ type L7AccessLogFieldSet struct {
 // IsRegional reports whether the access log was emitted by a regional external or internal Application Load Balancer.
 func (f L7AccessLogFieldSet) IsRegional() bool {
 	return f.ResourceType == ResourceTypeHTTPExternalRegionalLBRule || f.ResourceType == ResourceTypeInternalHTTPLBRule
+}
+
+// TimelineType returns TimelineTypeInternalL7 for internal Application Load Balancers and TimelineTypeExternalL7 otherwise.
+func (f L7AccessLogFieldSet) TimelineType() *pb.TimelineType {
+	if f.ResourceType == ResourceTypeInternalHTTPLBRule {
+		return TimelineTypeInternalL7
+	}
+	return TimelineTypeExternalL7
 }
 
 // ExtractL7AccessLog extracts normalized Cloud Load Balancing L7 access log fields from reader.

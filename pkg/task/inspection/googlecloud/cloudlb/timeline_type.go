@@ -19,21 +19,67 @@ import (
 )
 
 // The following block defines the registered timeline style TimelineTypes.
-// These are registered as package-level variables so they are initialized immediately
-// when this package is imported.
+// Hue identifies the load balancer family (teal for L7 ALB, blue for L4 Passthrough NLB;
+// ext-l4-proxy and int-l4-proxy will follow in indigo when l4_proxy_rule support is added),
+// while shade and icon distinguish external (darker, "public") from internal (lighter, "lan").
 var (
-	// TimelineTypeLBAccess is the timeline type for Cloud Load Balancing access and flow logs nested under Kubernetes resource timelines.
-	TimelineTypeLBAccess = style.MustRegisterTimelineType(
-		"lb-access",
-		"Cloud Load Balancing access and flow logs",
-		"alt_route",
+	// TimelineTypeExternalL7 is the timeline type for external Cloud Load Balancing L7 access logs nested under Kubernetes resource timelines.
+	TimelineTypeExternalL7 = style.MustRegisterTimelineType(
+		"ext-l7",
+		"External Cloud Load Balancing L7 access logs",
+		"public",
 		0.6,
 		style.ColorWhite,
 		style.ColorBlack,
-		style.MustForceConvertSRGBHex("#00796B"),
+		style.MustForceConvertSRGBHex("#00695C"),
 		style.ColorWhite,
 		true,
 		5003,
+		style.AlphabeticalSortPolicy(),
+	)
+
+	// TimelineTypeInternalL7 is the timeline type for internal Cloud Load Balancing L7 access logs nested under Kubernetes resource timelines.
+	TimelineTypeInternalL7 = style.MustRegisterTimelineType(
+		"int-l7",
+		"Internal Cloud Load Balancing L7 access logs",
+		"lan",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.MustForceConvertSRGBHex("#00897B"),
+		style.ColorWhite,
+		true,
+		5004,
+		style.AlphabeticalSortPolicy(),
+	)
+
+	// TimelineTypeExternalL4Passthrough is the timeline type for external Cloud Load Balancing L4 Passthrough flow logs nested under Kubernetes resource timelines.
+	TimelineTypeExternalL4Passthrough = style.MustRegisterTimelineType(
+		"ext-l4-passthrough",
+		"External Cloud Load Balancing L4 Passthrough flow logs",
+		"public",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.MustForceConvertSRGBHex("#01579B"),
+		style.ColorWhite,
+		true,
+		5005,
+		style.AlphabeticalSortPolicy(),
+	)
+
+	// TimelineTypeInternalL4Passthrough is the timeline type for internal Cloud Load Balancing L4 Passthrough flow logs nested under Kubernetes resource timelines.
+	TimelineTypeInternalL4Passthrough = style.MustRegisterTimelineType(
+		"int-l4-passthrough",
+		"Internal Cloud Load Balancing L4 Passthrough flow logs",
+		"lan",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.MustForceConvertSRGBHex("#0288D1"),
+		style.ColorWhite,
+		true,
+		5006,
 		style.AlphabeticalSortPolicy(),
 	)
 )
