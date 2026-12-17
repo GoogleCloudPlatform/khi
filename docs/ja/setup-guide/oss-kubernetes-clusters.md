@@ -301,7 +301,7 @@ logcli query '{job="audit"}' \
 
 ### a.　KHIの実行
 
-Docckerを使用してKHIサーバーを実行します。
+Dockerを使用してKHIサーバーを実行します。
 
 ```bash
 # You don't need to pass Google Cloud credentials to the container.
@@ -327,14 +327,15 @@ For Cloud Shell users:
 
 ### c. 新しいInspectionの作成
 
-1. "New Inspection"ボタンをクリックします。
-2. "Inspection Type"に"OSS Kubernetes Cluster" を選択します。
+1. **New Inspection** ボタンをクリックします。
+2. **Select the inspection target** で **OSS Kubernetes Log Files** を選択します。
+3. **Select what you want to query** では **Kubernetes Audit Logs** と **OSS Kubernetes Event Logs** が既定で選択されています。そのまま（または必要に応じて調整して）**Next** をクリックします。
 
 ![new-inspection](/docs/en/images/oss/new-inspection.png)
 
 ### d. ログファイルをアップロードして実行
 
-1. "Input Parameters"セクションの"File Upload"で"Browse"をクリックするか、作成した `audit_log_export.jsonl` ファイルをドラッグ＆ドロップします。
+1. **Input parameters** の **Audit Log Files** で、作成した `audit_log_export.jsonl` ファイルを **Drop file here** へドラッグ＆ドロップするか、**Drop file here**（`(Or click here to open the file dialog)`）をクリックしてファイルを選択します。
 2. "Upload"ボタンをクリックし、ファイルのアップロードが完了するのを待ちます。
 3. "Run"ボタンをクリックします。
 4. 読み込みプロセスが完了するのを待ちます。

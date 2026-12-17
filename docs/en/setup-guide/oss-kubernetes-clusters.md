@@ -329,14 +329,15 @@ Open your web browser and navigate to `http://localhost:8080`.
 
 ### c. Create New Inspection
 
-1. Click on "New Inspection".
-2. Select "OSS Kubernetes Cluster" as the inspection type.
+1. Click **New Inspection**.
+2. On **Select the inspection target**, select **OSS Kubernetes Log Files**.
+3. On **Select what you want to query**, both **Kubernetes Audit Logs** and **OSS Kubernetes Event Logs** are selected by default. Keep the default selections (or adjust as needed) and click **Next**.
 
 ![new-inspection](/docs/en/images/oss/new-inspection.png)
 
 ### d. Upload Log File and Run
 
-1. In the "Input Parameters" section, under "File Upload", click "Browse" or drag-and-drop the `audit_log_export.jsonl` file you created.
+1. On **Input parameters**, under **Audit Log Files**, drag and drop `audit_log_export.jsonl` onto **Drop file here**, or click **Drop file here** (`(Or click here to open the file dialog)`) to choose the file.
 2. Click "Upload" button, and wait for the file to be uploaded.
 3. Click the "Run" button.
 4. Wait for the inspection process to complete.
