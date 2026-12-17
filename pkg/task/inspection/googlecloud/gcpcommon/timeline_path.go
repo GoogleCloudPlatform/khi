@@ -149,6 +149,8 @@ func MustGCPResourceTypeTimeline(ctx context.Context, parentPath *khifilev6.Time
 }
 
 // MustGCPResourceTimeline returns the timeline path for a GCP resource under a resource type.
+// It selects a dedicated timeline type via GCPResourceTimelineType when the parent's collection name is registered,
+// and falls back to TimelineTypeGCPResource otherwise.
 func MustGCPResourceTimeline(ctx context.Context, resourceTypePath *khifilev6.TimelinePath, resourceName string) *khifilev6.TimelinePath {
 	if resourceTypePath == nil || resourceTypePath.Type.GetId() != TimelineTypeGCPResourceType.GetId() {
 		panic("parent timeline path must be GCPResourceType type")
@@ -160,6 +162,6 @@ func MustGCPResourceTimeline(ctx context.Context, resourceTypePath *khifilev6.Ti
 	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
 	return builder.TimelineAccumulator.GetPath(resourceTypePath, khifilev6.PathSegment{
 		Name: resourceName,
-		Type: TimelineTypeGCPResource,
+		Type: GCPResourceTimelineType(resourceTypePath.Name.Resolve()),
 	})
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
@@ -587,7 +588,66 @@ func TestMustGCPResourceTimeline(t *testing.T) {
 				if diff := cmp.Diff(tc.wantName, got.Name.Resolve()); diff != "" {
 					t.Errorf("MustGCPResourceTimeline() mismatch (-want +got):\n%s", diff)
 				}
+				if got.Type.GetId() != TimelineTypeGCPResource.GetId() {
+					t.Errorf("MustGCPResourceTimeline() type ID = %d, want fallback %d", got.Type.GetId(), TimelineTypeGCPResource.GetId())
+				}
 			}
 		})
+	}
+}
+
+func TestGCPResourceTimelineType(t *testing.T) {
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+	locationPath := MustGCPLocationTimeline(ctx, MustGCPProjectTimeline(ctx, "test-project"), "global")
+
+	wantTypes := map[string]*pb.TimelineType{
+		"forwardingRules":    TimelineTypeGCPForwardingRule,
+		"addresses":          TimelineTypeGCPAddress,
+		"urlMaps":            TimelineTypeGCPURLMap,
+		"targetHttpProxies":  TimelineTypeGCPTargetHTTPProxy,
+		"targetHttpsProxies": TimelineTypeGCPTargetHTTPSProxy,
+		"targetTcpProxies":   TimelineTypeGCPTargetTCPProxy,
+		"targetSslProxies":   TimelineTypeGCPTargetSSLProxy,
+		"backendServices":    TimelineTypeGCPBackendService,
+		"targetPools":        TimelineTypeGCPTargetPool,
+		"instanceGroups":     TimelineTypeGCPInstanceGroup,
+		"healthChecks":       TimelineTypeGCPHealthCheck,
+		"httpHealthChecks":   TimelineTypeGCPHTTPHealthCheck,
+		"firewalls":          TimelineTypeGCPFirewall,
+		"securityPolicies":   TimelineTypeGCPSecurityPolicy,
+		"sslCertificates":    TimelineTypeGCPSSLCertificate,
+	}
+
+	seenIDs := make(map[uint32]string, len(wantTypes))
+	seenLabels := make(map[string]string, len(wantTypes))
+	for collection, want := range wantTypes {
+		// Known collections map to distinct, height-1.0 timeline types and propagate through MustGCPResourceTimeline.
+		got := GCPResourceTimelineType(collection)
+		if got.GetId() != want.GetId() {
+			t.Errorf("GCPResourceTimelineType(%q) id = %d, want %d", collection, got.GetId(), want.GetId())
+		}
+		if got.GetHeight() != 1.0 {
+			t.Errorf("GCPResourceTimelineType(%q) height = %v, want 1.0", collection, got.GetHeight())
+		}
+		if prev, dup := seenIDs[got.GetId()]; dup {
+			t.Errorf("GCPResourceTimelineType(%q) shares id %d with %q", collection, got.GetId(), prev)
+		}
+		seenIDs[got.GetId()] = collection
+		if prev, dup := seenLabels[got.GetLabel()]; dup {
+			t.Errorf("GCPResourceTimelineType(%q) shares label %q with %q", collection, got.GetLabel(), prev)
+		}
+		seenLabels[got.GetLabel()] = collection
+
+		typePath := MustGCPResourceTypeTimeline(ctx, locationPath, collection)
+		resPath := MustGCPResourceTimeline(ctx, typePath, "res-1")
+		if resPath.Type.GetId() != want.GetId() {
+			t.Errorf("MustGCPResourceTimeline(%q) type id = %d, want %d", collection, resPath.Type.GetId(), want.GetId())
+		}
+	}
+
+	// Unregistered collections fall back to TimelineTypeGCPResource.
+	if got := GCPResourceTimelineType("meshes"); got.GetId() != TimelineTypeGCPResource.GetId() {
+		t.Errorf("GCPResourceTimelineType(meshes) id = %d, want fallback %d", got.GetId(), TimelineTypeGCPResource.GetId())
 	}
 }
