@@ -59,6 +59,10 @@ var Module = coreinspection.Module{
 		l7LogIngesterTask,
 		l7LogGrouperTask,
 		l7LogToTimelineMapperTask,
+		dpv2IngressPodIndexTask,
+		l4LogIngesterTask,
+		l4LogGrouperTask,
+		l4LogToTimelineMapperTask,
 	},
 	SubModules: []coreinspection.Module{
 		{
@@ -66,6 +70,7 @@ var Module = coreinspection.Module{
 			Scope: coreinspection.Scope{inspectioncore.InspectionTypeLabelKeyLogSource: "cloud_logging"},
 			Tasks: []coretask.UntypedTask{
 				l7ListLogEntriesTask,
+				l4ListLogEntriesTask,
 			},
 		},
 	},

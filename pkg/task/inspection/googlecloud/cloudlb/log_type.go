@@ -34,7 +34,7 @@ var (
 	LogTypeCloudLBL4Access = style.MustRegisterLogType(
 		"cloud lb l4",
 		"Cloud Load Balancing L4 Flow Logs",
-		style.MustForceConvertSRGBHex("#00695C"),
+		style.MustForceConvertSRGBHex("#0277BD"),
 		style.ColorWhite,
 	)
 )

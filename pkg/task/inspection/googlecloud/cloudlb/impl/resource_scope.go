@@ -196,3 +196,21 @@ func newGatewayIdentity(namespace, name string) *k8saudit.ResourceIdentity {
 		Name:       name,
 	}
 }
+
+func newNodeIdentity(name string) *k8saudit.ResourceIdentity {
+	return &k8saudit.ResourceIdentity{
+		APIVersion: "core/v1",
+		Kind:       "node",
+		Namespace:  k8saudit.ClusterScopeNamespace,
+		Name:       name,
+	}
+}
+
+func newPodIdentity(namespace, name string) *k8saudit.ResourceIdentity {
+	return &k8saudit.ResourceIdentity{
+		APIVersion: "core/v1",
+		Kind:       "pod",
+		Namespace:  namespace,
+		Name:       name,
+	}
+}

@@ -194,3 +194,43 @@ func TestMustLBAccessZoneTimeline(t *testing.T) {
 		})
 	}
 }
+
+func TestMustLBFlowTimeline(t *testing.T) {
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+
+	servicePath := builder.TimelineAccumulator.GetPath(nil,
+		khifilev6.PathSegment{Name: "test-cluster", Type: inspectioncore.TimelineTypeK8sCluster},
+		khifilev6.PathSegment{Name: "core/v1", Type: inspectioncore.TimelineTypeAPIVersion},
+		khifilev6.PathSegment{Name: "service", Type: inspectioncore.TimelineTypeKind},
+		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
+		khifilev6.PathSegment{Name: "my-service", Type: inspectioncore.TimelineTypeResource},
+	)
+	wantNamedPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
+		Name: "service:default/my-service",
+		Type: TimelineTypeLBFlow,
+	})
+	wantDefaultPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
+		Name: "unknown",
+		Type: TimelineTypeLBFlow,
+	})
+
+	testCases := []struct {
+		desc         string
+		timelineName string
+		want         *khifilev6.TimelinePath
+	}{
+		// Non-empty timelineName creates a child lb-flow timeline with that exact name.
+		{desc: "named lb-flow timeline", timelineName: "service:default/my-service", want: wantNamedPath},
+		// Empty timelineName defaults to "unknown" under TimelineTypeLBFlow.
+		{desc: "empty timeline name defaults to unknown", timelineName: "", want: wantDefaultPath},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			if got := MustLBFlowTimeline(ctx, servicePath, tc.timelineName); got != tc.want {
+				t.Errorf("MustLBFlowTimeline() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

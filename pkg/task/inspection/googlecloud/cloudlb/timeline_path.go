@@ -18,6 +18,7 @@ import (
 	"context"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
@@ -30,18 +31,13 @@ const (
 // MustLBAccessTimeline returns the timeline path for Cloud Load Balancing access logs nested under a Kubernetes resource timeline.
 // Defaults an empty timelineName to DefaultLBAccessTimelineName, and panics if resourceTimeline is nil or not TimelineTypeResource.
 func MustLBAccessTimeline(ctx context.Context, resourceTimeline *khifilev6.TimelinePath, timelineName string) *khifilev6.TimelinePath {
-	if resourceTimeline == nil || resourceTimeline.Type.GetId() != inspectioncore.TimelineTypeResource.GetId() {
-		panic("parent timeline path must be Resource type")
-	}
-	if timelineName == "" {
-		timelineName = DefaultLBAccessTimelineName
-	}
+	return mustLBSubTimeline(ctx, resourceTimeline, timelineName, TimelineTypeLBAccess)
+}
 
-	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
-	return builder.TimelineAccumulator.GetPath(resourceTimeline, khifilev6.PathSegment{
-		Name: timelineName,
-		Type: TimelineTypeLBAccess,
-	})
+// MustLBFlowTimeline returns the timeline path for Cloud Load Balancing L4 flow logs nested under a Kubernetes resource timeline.
+// Defaults an empty timelineName to DefaultLBAccessTimelineName, and panics if resourceTimeline is nil or not TimelineTypeResource.
+func MustLBFlowTimeline(ctx context.Context, resourceTimeline *khifilev6.TimelinePath, timelineName string) *khifilev6.TimelinePath {
+	return mustLBSubTimeline(ctx, resourceTimeline, timelineName, TimelineTypeLBFlow)
 }
 
 // MustLBAccessZoneTimeline returns the zone-scoped Cloud Load Balancing access log timeline path nested under a Service resource timeline.
@@ -52,4 +48,19 @@ func MustLBAccessZoneTimeline(ctx context.Context, serviceTimeline *khifilev6.Ti
 		timelineName = "lb-access:" + zone
 	}
 	return MustLBAccessTimeline(ctx, serviceTimeline, timelineName)
+}
+
+func mustLBSubTimeline(ctx context.Context, resourceTimeline *khifilev6.TimelinePath, timelineName string, timelineType *pb.TimelineType) *khifilev6.TimelinePath {
+	if resourceTimeline == nil || resourceTimeline.Type.GetId() != inspectioncore.TimelineTypeResource.GetId() {
+		panic("parent timeline path must be Resource type")
+	}
+	if timelineName == "" {
+		timelineName = DefaultLBAccessTimelineName
+	}
+
+	builder := khictx.MustGetValue(ctx, inspectioncore.Builder)
+	return builder.TimelineAccumulator.GetPath(resourceTimeline, khifilev6.PathSegment{
+		Name: timelineName,
+		Type: timelineType,
+	})
 }

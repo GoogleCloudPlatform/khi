@@ -142,6 +142,10 @@ func resolveL7Severity(status int, reader *structured.NodeReader) *pb.Severity {
 	if status >= 400 {
 		return inspectioncore.SeverityWarning
 	}
+	return extractGCPSeverityOrInfo(reader)
+}
+
+func extractGCPSeverityOrInfo(reader *structured.NodeReader) *pb.Severity {
 	if severity, err := gcpcommon.ExtractGCPSeverity(reader); err == nil && severity != inspectioncore.SeverityUnknown {
 		return severity
 	}
@@ -159,7 +163,7 @@ func formatL7Summary(entry cloudlb.L7AccessLogFieldSet) string {
 	if entry.RequestURL != "" {
 		parts = append(parts, entry.RequestURL)
 	}
-	if latency := formatL7Latency(entry.Latency); latency != "" {
+	if latency := formatFlowDuration(entry.Latency); latency != "" {
 		parts = append(parts, fmt.Sprintf("(%s)", latency))
 	}
 	switch {
@@ -171,7 +175,7 @@ func formatL7Summary(entry cloudlb.L7AccessLogFieldSet) string {
 	return strings.Join(parts, " ")
 }
 
-func formatL7Latency(raw string) string {
+func formatFlowDuration(raw string) string {
 	if raw == "" {
 		return ""
 	}
@@ -234,11 +238,8 @@ func mapL7AccessLog(ctx context.Context, l *log.Log, clusterName string, lookup 
 // When entryResource is non-nil with kind and name populated, it returns "<kind>:<namespace>/<name>" (or "<kind>:<name>" when cluster-scoped).
 // When entryResource is nil or incomplete, it falls back to the first populated Cloud Logging label as "<gcp-type>:<name>", or "" if none is set.
 func formatL7TimelineName(entry cloudlb.L7AccessLogFieldSet, entryResource *k8saudit.ResourceIdentity) string {
-	if entryResource != nil && entryResource.Kind != "" && entryResource.Name != "" {
-		if entryResource.Namespace != "" && entryResource.Namespace != k8saudit.ClusterScopeNamespace {
-			return fmt.Sprintf("%s:%s/%s", entryResource.Kind, entryResource.Namespace, entryResource.Name)
-		}
-		return fmt.Sprintf("%s:%s", entryResource.Kind, entryResource.Name)
+	if name := formatResourceTimelineName(entryResource); name != "" {
+		return name
 	}
 	switch {
 	case entry.ForwardingRuleName != "":
@@ -250,6 +251,17 @@ func formatL7TimelineName(entry cloudlb.L7AccessLogFieldSet, entryResource *k8sa
 	default:
 		return ""
 	}
+}
+
+// formatResourceTimelineName formats a Kubernetes resource identity as "<kind>:<namespace>/<name>" (or "<kind>:<name>" when cluster-scoped), or "" when nil or incomplete.
+func formatResourceTimelineName(resource *k8saudit.ResourceIdentity) string {
+	if resource == nil || resource.Kind == "" || resource.Name == "" {
+		return ""
+	}
+	if resource.Namespace != "" && resource.Namespace != k8saudit.ClusterScopeNamespace {
+		return fmt.Sprintf("%s:%s/%s", resource.Kind, resource.Namespace, resource.Name)
+	}
+	return fmt.Sprintf("%s:%s", resource.Kind, resource.Name)
 }
 
 func resolveL7EntryResource(entry cloudlb.L7AccessLogFieldSet, lookup l7TopologyLookup) *k8saudit.ResourceIdentity {
@@ -287,12 +299,18 @@ func lookupBackendService(index cloudlb.ResourceIdentityMap, scope, name string)
 	if name == "" {
 		return nil
 	}
-	if key := cloudlb.FormatScopedResourceKey(scope, name); key != "" {
-		if target, ok := index[key]; ok {
-			return target
-		}
+	if target := lookupScopedResource(index, scope, name); target != nil {
+		return target
 	}
 	return index[name]
+}
+
+func lookupScopedResource(index cloudlb.ResourceIdentityMap, scope, name string) *k8saudit.ResourceIdentity {
+	key := cloudlb.FormatScopedResourceKey(scope, name)
+	if key == "" {
+		return nil
+	}
+	return index[key]
 }
 
 func resolveL7BackendResource(serverIP string, at time.Time, ipLeaseHistory k8saudit.IPLeaseHistory) *k8saudit.ResourceIdentity {

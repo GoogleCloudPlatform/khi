@@ -28,8 +28,10 @@ import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/history/resourceinfo/resourcelease"
+	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/cloudlb"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/dpv2policy"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
@@ -316,5 +318,79 @@ metadata:
 	}
 	if diff := cmp.Diff(gwID, lease.Holder); diff != "" {
 		t.Errorf("IPLeaseHistoryInventory VIP holder diff (-want +got):\n%s", diff)
+	}
+}
+
+// TestL4DPv2OptionalDependency verifies that L4 flow logs do not pull dpv2policy into the DAG when disabled and reuse it when active.
+func TestL4DPv2OptionalDependency(t *testing.T) {
+	dpv2Stub := coretask.DefineConstant(dpv2policy.ListLogEntriesTaskID, []*log.Log{
+		mockDPv2IngressLog(time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC), "ingress", "tcp", "198.51.100.1", 50000, "app", "web-0"),
+	})
+	dpv2Consumer := inspectiontaskbase.DefineInspectionTask(
+		taskid.NewDefaultImplementationID[int](cloudlb.TaskIDPrefix+"test-dpv2-consumer"),
+		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[int] {
+			dpv2Input := coretask.Use(b, dpv2policy.ListLogEntriesTaskID.Ref())
+			return func(ctx context.Context, _ inspectioncore.InspectionTaskModeType) (int, error) {
+				return len(dpv2Input.Get(ctx)), nil
+			}
+		},
+	)
+	available := []coretask.UntypedTask{dpv2IngressPodIndexTask, dpv2Stub, dpv2Consumer}
+
+	// Without a DPv2 feature requested, dpv2IngressPodIndexTask resolves without pulling dpv2policy.ListLogEntriesTaskID.
+	resolvedWithout, err := coretask.ResolveGraph([]coretask.UntypedTask{dpv2IngressPodIndexTask}, available, nil)
+	if err != nil {
+		t.Fatalf("ResolveGraph(without DPv2) failed: %v", err)
+	}
+	for _, task := range resolvedWithout.GetAll() {
+		if task.UntypedID().String() == dpv2policy.ListLogEntriesTaskID.String() {
+			t.Fatalf("dpv2policy.ListLogEntriesTaskID was pulled into the graph unexpectedly")
+		}
+	}
+
+	// Running dpv2IngressPodIndexTask without DPv2 in the active graph returns an empty index.
+	query := dpv2PodLookupQuery{
+		clientIP:    "198.51.100.1",
+		clientPort:  50000,
+		protocol:    "tcp",
+		windowStart: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+		windowEnd:   time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+	}
+	ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+	gotWithout, _, err := inspectiontest.RunInspectionTaskWithDependency(ctx, dpv2IngressPodIndexTask, []coretask.UntypedTask{dpv2Stub, dpv2Consumer}, inspectioncore.TaskModeRun, map[string]any{})
+	if err != nil {
+		t.Fatalf("RunInspectionTaskWithDependency(without DPv2) failed: %v", err)
+	}
+	if got := gotWithout.lookupPod(query); got != nil {
+		t.Errorf("lookupPod() without DPv2 = %v, want nil", got)
+	}
+
+	// With dpv2policy also required in the same active graph, dpv2IngressPodIndexTask indexes its logs in Run mode and stays empty in DryRun.
+	combinedConsumer := inspectiontaskbase.DefineInspectionTask(
+		taskid.NewDefaultImplementationID[*dpv2IngressPodIndex](cloudlb.TaskIDPrefix+"test-l4-and-dpv2-consumer"),
+		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[*dpv2IngressPodIndex] {
+			idxInput := coretask.Use(b, dpv2IngressPodIndexTaskID.Ref())
+			dpv2CountInput := coretask.Use(b, dpv2Consumer.ID().Ref())
+			return func(ctx context.Context, _ inspectioncore.InspectionTaskModeType) (*dpv2IngressPodIndex, error) {
+				if got := dpv2CountInput.Get(ctx); got != 1 {
+					t.Errorf("dpv2Consumer count = %d, want 1", got)
+				}
+				return idxInput.Get(ctx), nil
+			}
+		},
+	)
+	gotDryRun, _, err := inspectiontest.RunInspectionTaskWithDependency(ctx, combinedConsumer, available, inspectioncore.TaskModeDryRun, map[string]any{})
+	if err != nil {
+		t.Fatalf("RunInspectionTaskWithDependency(dry run) failed: %v", err)
+	}
+	if got := gotDryRun.lookupPod(query); got != nil {
+		t.Errorf("lookupPod() in dry run = %v, want nil", got)
+	}
+	gotWith, _, err := inspectiontest.RunInspectionTaskWithDependency(ctx, combinedConsumer, available, inspectioncore.TaskModeRun, map[string]any{})
+	if err != nil {
+		t.Fatalf("RunInspectionTaskWithDependency(with DPv2) failed: %v", err)
+	}
+	if diff := cmp.Diff(newPodIdentity("app", "web-0"), gotWith.lookupPod(query)); diff != "" {
+		t.Errorf("lookupPod() with active DPv2 diff (-want +got):\n%s", diff)
 	}
 }

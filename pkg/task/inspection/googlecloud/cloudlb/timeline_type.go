@@ -22,10 +22,10 @@ import (
 // These are registered as package-level variables so they are initialized immediately
 // when this package is imported.
 var (
-	// TimelineTypeLBAccess is the timeline type for Cloud Load Balancing access and flow logs nested under Kubernetes resource timelines.
+	// TimelineTypeLBAccess is the timeline type for Cloud Load Balancing L7 access logs nested under Kubernetes resource timelines.
 	TimelineTypeLBAccess = style.MustRegisterTimelineType(
 		"lb-access",
-		"Cloud Load Balancing access and flow logs",
+		"Cloud Load Balancing L7 access logs",
 		"alt_route",
 		0.6,
 		style.ColorWhite,
@@ -34,6 +34,21 @@ var (
 		style.ColorWhite,
 		true,
 		5003,
+		style.AlphabeticalSortPolicy(),
+	)
+
+	// TimelineTypeLBFlow is the timeline type for Cloud Load Balancing L4 flow logs nested under Kubernetes resource timelines.
+	TimelineTypeLBFlow = style.MustRegisterTimelineType(
+		"lb-flow",
+		"Cloud Load Balancing L4 flow logs",
+		"swap_horiz",
+		0.6,
+		style.ColorWhite,
+		style.ColorBlack,
+		style.MustForceConvertSRGBHex("#0277BD"),
+		style.ColorWhite,
+		true,
+		5004,
 		style.AlphabeticalSortPolicy(),
 	)
 )
