@@ -148,7 +148,7 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 	if h.assetStore != nil && h.reportRegistry != nil {
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{
 			Name:        "render_report",
-			Description: "Expand HTML-comment YAML embed directives (<!-- khi:embed ... -->) in a Markdown report deterministically using KHI inspection logs and timeline scenes. Read khi://report-embedders for supported directive types and parameters. Pass all consulted inspectionIds and either reportUploadId (reusable from request_report_upload / validate_report) or short inline report. Returns a download URL for the rendered Markdown by default (outputMode=\"artifact\") or inline Markdown up to 64 KiB (outputMode=\"inline\"). Fails all directives and issues no artifact if any directive has an error.",
+			Description: "Expand HTML-comment YAML embed directives (<!-- khi:embed ... -->) in a Markdown report deterministically using KHI inspection logs and timeline scenes, preserving khi:embed:begin and khi:embed:end markers so repeated runs are idempotent. Read khi://report-embedders for supported directive types and parameters. Pass all consulted inspectionIds and either reportUploadId (reusable from request_report_upload / validate_report) or short inline report. Returns a download URL for the rendered Markdown by default (outputMode=\"artifact\") or inline Markdown up to 64 KiB (outputMode=\"inline\"). Fails all directives and issues no artifact if any directive has an error.",
 		}, h.handleRenderReport)
 
 		AddResource(srv, &mcpsdk.Resource{
@@ -161,7 +161,7 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{
 		Name:        "validate_report",
-		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections. Checks non-fenced inline code spans against inspection logs, validates khi:embed directives (see khi://report-embedders), and warns on raw log or LQL fenced blocks outside expanded embeds. Use mode=\"draft\" (default) before render_report and mode=\"final\" after render_report (with stripMarkers=false) to reject unexpanded directives and verify paired block bodies by deterministic re-rendering. Supply either reportUploadId or short inline report, not both.",
+		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections. Checks non-fenced inline code spans against inspection logs, validates khi:embed directives (see khi://report-embedders), and warns on raw log or LQL fenced blocks outside expanded embeds. Bodies inside paired khi:embed:begin/end markers are skipped by downstream log checks; re-run render_report to refresh them. Supply either reportUploadId or short inline report, not both.",
 	}, h.handleValidateReport)
 }
 

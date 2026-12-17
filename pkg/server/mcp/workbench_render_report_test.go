@@ -32,7 +32,9 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
 )
 
-// TestWorkbenchHandler_RenderReportRoundTrip verifies upload -> validate_report(draft) -> render_report(artifact) -> HTTP download headers and curl/expiry fields.
+type stubWarningEmbedder struct{}
+
+// TestWorkbenchHandler_RenderReportRoundTrip verifies upload -> validate_report -> render_report(artifact) -> HTTP download preserves markers and emits curl/expiry fields.
 func TestWorkbenchHandler_RenderReportRoundTrip(t *testing.T) {
 	ctx, session, uploadStore := newRenderReportTestSession(t)
 	draft := strings.Join([]string{
@@ -53,7 +55,6 @@ func TestWorkbenchHandler_RenderReportRoundTrip(t *testing.T) {
 	draftValText, draftValErr := callTool(t, ctx, session, "validate_report", map[string]any{
 		"inspectionIds":  []string{"insp-1"},
 		"reportUploadId": grant.ReportUploadID,
-		"mode":           "draft",
 	})
 	renderText, renderErr := callTool(t, ctx, session, "render_report", map[string]any{
 		"inspectionIds":  []string{"insp-1"},
@@ -104,63 +105,8 @@ func TestWorkbenchHandler_RenderReportRoundTrip(t *testing.T) {
 	if gotCSP != "sandbox" {
 		t.Errorf("CSP = %q, want sandbox", gotCSP)
 	}
-	if !strings.Contains(renderedMD, `insertId="ins-alpha-1"`) {
-		t.Errorf("rendered Markdown missing expanded insertId:\n%s", renderedMD)
-	}
-}
-
-// TestWorkbenchHandler_ValidateReportFinal verifies mode=final accepts matching rendered markers and flags tampered bodies with EMBED_BODY_MISMATCH.
-func TestWorkbenchHandler_ValidateReportFinal(t *testing.T) {
-	ctx, session, _ := newRenderReportTestSession(t)
-	renderedMD := strings.Join([]string{
-		"# Incident",
-		"",
-		"<!-- khi:embed:begin",
-		"type: log_query",
-		"args:",
-		`  inspectionId: "insp-1"`,
-		`  logId: "1"`,
-		"-->",
-		"",
-		"```log",
-		`insertId="ins-alpha-1"`,
-		`timestamp="2026-10-01T10:00:00Z"`,
-		"```",
-		"",
-		"<!-- khi:embed:end -->",
-	}, "\n")
-	tampered := strings.Replace(renderedMD, "ins-alpha-1", "ins-tampered", 1)
-	testCases := []struct {
-		name     string
-		report   string
-		wantPart string
-	}{
-		// Accepts an unmodified rendered paired block with zero findings.
-		{
-			name:     "matching paired block",
-			report:   renderedMD,
-			wantPart: "Found 0 issues.",
-		},
-		// Reports EMBED_BODY_MISMATCH when a rendered paired block body was modified.
-		{
-			name:     "tampered paired block",
-			report:   tampered,
-			wantPart: "[EMBED_BODY_MISMATCH]",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			text, _ := callTool(t, ctx, session, "validate_report", map[string]any{
-				"inspectionIds": []string{"insp-1"},
-				"report":        tc.report,
-				"mode":          "final",
-			})
-
-			if !strings.Contains(text, tc.wantPart) {
-				t.Errorf("validate_report(final) missing %q:\n%s", tc.wantPart, text)
-			}
-		})
+	if !strings.Contains(renderedMD, `insertId="ins-alpha-1"`) || !strings.Contains(renderedMD, "<!-- khi:embed:begin") || !strings.Contains(renderedMD, "<!-- khi:embed:end -->") {
+		t.Errorf("rendered Markdown missing expanded insertId or begin/end markers:\n%s", renderedMD)
 	}
 }
 
@@ -339,7 +285,7 @@ func TestRenderReport_Template(t *testing.T) {
 	}, "testdata/render_report.golden.md")
 }
 
-// TestWorkbenchHandler_ValidateReportEmbedEdgeCases verifies invalid mode, 4 MiB inline limit, embed-syntax errors, warning severity, skipped inline spans, and non-validation error passthrough.
+// TestWorkbenchHandler_ValidateReportEmbedEdgeCases verifies the 4 MiB inline limit, embed-syntax errors, warning severity mapping, and skipped inline spans inside paired blocks.
 func TestWorkbenchHandler_ValidateReportEmbedEdgeCases(t *testing.T) {
 	server := inspectionserver.NewServer(t)
 	registerTestValidateArchive(t, server, "insp-1", "ok", map[string]string{
@@ -349,9 +295,14 @@ func TestWorkbenchHandler_ValidateReportEmbedEdgeCases(t *testing.T) {
 	indexMgr := workbench.NewInspectionIndexManager(server, t.TempDir())
 	mgr := workbench.NewWorkbenchManager(server, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
+	reg := report.NewDefaultRegistry()
+	if err := reg.Register(stubWarningEmbedder{}); err != nil {
+		t.Fatalf("Register(stubWarningEmbedder) unexpected error: %v", err)
+	}
 	handler := NewWorkbenchHandler(WorkbenchHandlerConfig{
-		Manager:    mgr,
-		AssetStore: NewAssetStore("http://127.0.0.1:8080/api/v1/mcp-assets/", time.Hour),
+		Manager:        mgr,
+		AssetStore:     NewAssetStore("http://127.0.0.1:8080/api/v1/mcp-assets/", time.Hour),
+		ReportRegistry: reg,
 	})
 	testCases := []struct {
 		name        string
@@ -360,19 +311,6 @@ func TestWorkbenchHandler_ValidateReportEmbedEdgeCases(t *testing.T) {
 		wantParts   []string
 		absentPart  string
 	}{
-		// Rejects an unsupported mode with INVALID_ARGUMENT.
-		{
-			name: "invalid mode",
-			input: ValidateReportInput{
-				InspectionIDs: []string{"insp-1"},
-				Report:        "# ok",
-				Mode:          "strict",
-			},
-			wantIsError: true,
-			wantParts: []string{
-				"Error: INVALID_ARGUMENT",
-			},
-		},
 		// Rejects an inline report exceeding DefaultMaxReportUploadBytes.
 		{
 			name: "inline report exceeds 4 MiB limit",
@@ -386,12 +324,11 @@ func TestWorkbenchHandler_ValidateReportEmbedEdgeCases(t *testing.T) {
 				"exceeding",
 			},
 		},
-		// Reports embed-syntax errors, paired-block draft warnings, and skips inline spans inside paired blocks.
+		// Reports embed-syntax errors and warning diagnostics while skipping inline spans inside paired blocks.
 		{
-			name: "syntax error, draft warning, and skipped inline span",
+			name: "syntax error, warning diagnostic, and skipped inline span",
 			input: ValidateReportInput{
 				InspectionIDs: []string{"insp-1"},
-				Mode:          "draft",
 				Report: strings.Join([]string{
 					"<!-- khi:embed:begin",
 					"type: log_query",
@@ -401,6 +338,10 @@ func TestWorkbenchHandler_ValidateReportEmbedEdgeCases(t *testing.T) {
 					"-->",
 					"Inside paired `ghost-skipped-pod`.",
 					"<!-- khi:embed:end -->",
+					"",
+					"<!-- khi:embed",
+					"type: stub_warn",
+					"-->",
 					"",
 					"  <!-- khi:embed",
 					"type: log_query",
@@ -453,6 +394,33 @@ func TestMapInspectionValidationError_Passthrough(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Errorf("err = %v, want %v", err, sentinel)
 	}
+}
+
+func (stubWarningEmbedder) Type() string {
+	return "stub_warn"
+}
+
+func (stubWarningEmbedder) Describe() report.EmbedderSpec {
+	return report.EmbedderSpec{
+		Type:    "stub_warn",
+		Summary: "stub warning embedder",
+	}
+}
+
+func (stubWarningEmbedder) Validate(_ context.Context, _ *report.EmbedContext, req report.EmbedRequest) []report.DirectiveDiagnostic {
+	return []report.DirectiveDiagnostic{
+		{
+			Line:     req.Line,
+			Code:     "STUB_WARN",
+			Target:   "stub_warn",
+			Message:  "advisory warning",
+			Severity: report.SeverityWarning,
+		},
+	}
+}
+
+func (stubWarningEmbedder) Render(_ context.Context, _ *report.EmbedContext, _ report.EmbedRequest) (string, error) {
+	return "ok", nil
 }
 
 func newRenderReportTestSession(t *testing.T) (context.Context, *mcpsdk.ClientSession, *ReportUploadStore) {

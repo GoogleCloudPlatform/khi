@@ -49,8 +49,6 @@ type RenderReportInput struct {
 	Report string `json:"report,omitempty" jsonschema:"Inline Markdown report containing khi:embed directives (up to 4 MiB). Supply either report or reportUploadId, not both."`
 	// ReportUploadID references a Markdown report uploaded via request_report_upload. Supply either report or reportUploadId, not both.
 	ReportUploadID string `json:"reportUploadId,omitempty" jsonschema:"Upload ID returned by request_report_upload. Supply either report or reportUploadId, not both."`
-	// StripMarkers omits khi:embed:begin and khi:embed:end wrapper comments when true (default false).
-	StripMarkers bool `json:"stripMarkers,omitempty" jsonschema:"Omit khi:embed:begin and khi:embed:end wrapper comments in the rendered Markdown when true (default false)."`
 	// OutputMode selects "artifact" (default download URL) or "inline" (fenced Markdown up to 64 KiB).
 	OutputMode string `json:"outputMode,omitempty" jsonschema:"Output mode: 'artifact' (default download URL) or 'inline' (up to 64 KiB)."`
 	// FileName suggests the download filename for artifact mode (defaults to "report.md"; extension forced to .md).
@@ -61,7 +59,6 @@ type renderReportTemplateData struct {
 	InspectionIDs []string
 	Expanded      []report.ExpandedDirective
 	OutputBytes   int
-	StripMarkers  bool
 	IsInline      bool
 	FileName      string
 	DownloadURL   string
@@ -91,9 +88,7 @@ func (h *WorkbenchHandler) handleRenderReport(ctx context.Context, _ *mcpsdk.Cal
 	defer func() {
 		_ = ectx.Close()
 	}()
-	rendered, diags, err := report.NewEngine(h.reportRegistry).Render(ctx, ectx, reportText, report.RenderOptions{
-		StripMarkers: input.StripMarkers,
-	})
+	rendered, diags, err := report.NewEngine(h.reportRegistry).Render(ctx, ectx, reportText)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -114,7 +109,6 @@ func (h *WorkbenchHandler) formatRenderedReportResult(
 		InspectionIDs: inspectionIDs,
 		Expanded:      rendered.Expanded,
 		OutputBytes:   len(rendered.Markdown),
-		StripMarkers:  input.StripMarkers,
 	}
 	if outputMode == outputModeInline {
 		if len(rendered.Markdown) > maxInlineRenderedBytes {
