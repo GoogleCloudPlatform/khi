@@ -136,6 +136,16 @@ func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer, dialOptions ...gr
 	return factory
 }
 
+// cancelAfterUnaryRPC returns a dial option that calls cancel right after every unary RPC returned to the client.
+// It reproduces a cancellation that arrives while the outcome of the RPC is already on its way back.
+func cancelAfterUnaryRPC(cancel context.CancelFunc) grpc.DialOption {
+	return grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		err := invoker(ctx, method, req, reply, cc, opts...)
+		cancel()
+		return err
+	})
+}
+
 type metadataInjectOption struct {
 	key   string
 	value string
@@ -440,17 +450,12 @@ func TestCAIFetcher_ContextCancellation(t *testing.T) {
 			if tc.preCancel {
 				cancel()
 			}
-			// Cancels right after an RPC returned its response, which reproduces a cancellation that loses the race
-			// against a response that is already on its way.
-			cancelAfterRPC := grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-				err := invoker(ctx, method, req, reply, cc, opts...)
-				if tc.cancelAfterRPC {
-					cancel()
-				}
-				return err
-			})
+			var dialOptions []grpc.DialOption
+			if tc.cancelAfterRPC {
+				dialOptions = append(dialOptions, cancelAfterUnaryRPC(cancel))
+			}
 
-			factory := setupMockCAIServer(t, mockServer, cancelAfterRPC)
+			factory := setupMockCAIServer(t, mockServer, dialOptions...)
 			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
 
 			handled := 0
@@ -480,10 +485,11 @@ func TestCAIFetcher_ContextCancellation(t *testing.T) {
 
 func TestCAIFetcher_Errors(t *testing.T) {
 	testCases := []struct {
-		name        string
-		listErr     error
-		wantCode    codes.Code
-		wantSubstrs []string
+		name           string
+		listErr        error
+		cancelAfterRPC bool
+		wantCode       codes.Code
+		wantSubstrs    []string
 	}{
 		// Wraps PermissionDenied errors with the listResource permission and cloudasset.viewer role hint.
 		{
@@ -505,15 +511,30 @@ func TestCAIFetcher_Errors(t *testing.T) {
 			listErr:  status.Error(codes.Internal, "internal error"),
 			wantCode: codes.Internal,
 		},
+		// Returns the PermissionDenied error with its hint instead of context.Canceled when the context is canceled
+		// as the request fails, so the cancellation does not hide why the request failed.
+		{
+			name:           "keeps the API error when canceled as the request fails",
+			listErr:        status.Error(codes.PermissionDenied, "permission denied"),
+			cancelAfterRPC: true,
+			wantCode:       codes.PermissionDenied,
+			wantSubstrs:    []string{"cloudasset.assets.listResource", "roles/cloudasset.viewer"},
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var dialOptions []grpc.DialOption
+			if tc.cancelAfterRPC {
+				dialOptions = append(dialOptions, cancelAfterUnaryRPC(cancel))
+			}
 			mockServer := &mockCAIAssetServer{listErr: tc.listErr}
-			factory := setupMockCAIServer(t, mockServer)
+			factory := setupMockCAIServer(t, mockServer, dialOptions...)
 			fetcher := NewCAIFetcher(factory, googlecloud.NewCallOptionInjector(), "test-project")
 
-			err := fetcher.ListAssets(t.Context(), CAIListAssetsRequest{
+			err := fetcher.ListAssets(ctx, CAIListAssetsRequest{
 				Parent:      "projects/test-project",
 				AssetTypes:  []string{"k8s.io/Pod"},
 				ContentType: assetpb.ContentType_RESOURCE,
