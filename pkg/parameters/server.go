@@ -81,7 +81,7 @@ func (s *ServerParameters) Prepare() error {
 	s.Host = flag.String("host", "127.0.0.1", "The host address where KHI server serves.", "HOST")
 	s.AllowedHosts = flag.String("allowed-hosts", "", "Comma-separated list of allowed Host header patterns (for example, 'khi.example.com,*.proxy.example.com'). Use '*' to allow all valid hosts.", "KHI_ALLOWED_HOSTS")
 	s.BasePath = flag.String("base-path", "/", "The base address of API endpoints.", "KHI_BASE_PATH")
-	s.FrontendResourceBasePath = flag.String("frontend-resource-base-path", "", "Another base address only for frontend assets. If this value is not set, this uses `--base-path` value by default.", "KHI_FRONTEND_RESOURCE_PATH")
+	s.FrontendResourceBasePath = flag.String("frontend-resource-base-path", "", "Another base address only for frontend assets. If this value is not set, this uses the --base-path value by default.", "KHI_FRONTEND_RESOURCE_PATH")
 	s.FrontendAssetFolder = flag.String("frontend-asset-folder", "", "The root folder of the assets used in frontend including index.html. If this value is not set, the assets embedded into the executable are used.", "KHI_FRONTEND_ASSET_FOLDER")
 	s.MaxUploadFileSizeInBytes = flag.Int("max-upload-file-size-in-bytes", 1024*1024*1024, "The maximum limit of uploaded file. Server returns 400 when the request exceeds it.", "")
 	s.MaxLoadedWorkbenchMemoryMB = flag.Int("max-loaded-workbench-memory-mb", 0, "The maximum total estimated memory in MiB for workbenches kept loaded in memory at the same time (0 defaults to 1/4 of effective available memory considering host RAM, cgroup memory limit, and GOMEMLIMIT). At least one workbench is always kept loaded.", "KHI_MAX_LOADED_WORKBENCH_MEMORY_MB")
