@@ -115,7 +115,7 @@ func TestProcessL7AccessLog(t *testing.T) {
 	}
 }
 
-// TestMapL7AccessLog verifies mapping of global, regional, zero-backend, gateway 404, legacy node IG, and deduplicated logs onto lb-access timelines.
+// TestMapL7AccessLog verifies mapping of global, regional, zero-backend, gateway 404, legacy node IG, and deduplicated logs onto ext-l7 and int-l7 timelines.
 func TestMapL7AccessLog(t *testing.T) {
 	leaseTime := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
 	logTime := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
@@ -158,6 +158,7 @@ func TestMapL7AccessLog(t *testing.T) {
 	testCases := []struct {
 		desc             string
 		entry            cloudlb.L7AccessLogFieldSet
+		wantTimelineType *pb.TimelineType
 		wantTimelineName string
 		wantTargets      []*k8saudit.ResourceIdentity
 	}{
@@ -171,6 +172,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				BackendServiceName: "bs-web",
 				ServerIP:           "10.0.1.10",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "gateway:app/main-gw",
 			wantTargets:      []*k8saudit.ResourceIdentity{gwID, svcID, podID},
 		},
@@ -183,6 +185,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				ForwardingRuleName: "fr-gw",
 				BackendServiceName: "gkegw1-synthetic-serve404",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "gateway:app/main-gw",
 			wantTargets:      []*k8saudit.ResourceIdentity{gwID},
 		},
@@ -198,6 +201,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				BackendType:        backendTypeNEG,
 				ServerIP:           "10.0.1.10",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "gateway:app/main-gw",
 			wantTargets:      []*k8saudit.ResourceIdentity{gwID, svcID, podID},
 		},
@@ -212,6 +216,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				BackendTargetName:  "bs-zero",
 				BackendType:        "UNKNOWN",
 			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL7,
 			wantTimelineName: "gateway:app/main-gw",
 			wantTargets:      []*k8saudit.ResourceIdentity{gwID, svcZeroID},
 		},
@@ -225,6 +230,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				BackendServiceName: "bs-web-unscoped",
 				ServerIP:           "10.0.0.4",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "ingress:app/main-ing",
 			wantTargets:      []*k8saudit.ResourceIdentity{ingID, svcID, nodeTarget},
 		},
@@ -240,6 +246,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				BackendType:        "INSTANCE_GROUP",
 				ServerIP:           "10.0.1.99",
 			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL7,
 			wantTimelineName: "gateway:app/main-gw",
 			wantTargets:      []*k8saudit.ResourceIdentity{gwID, svcZeroID},
 		},
@@ -254,6 +261,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				BackendTargetName:  "bs-zero",
 				BackendType:        backendTypeNEG,
 			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL7,
 			wantTimelineName: "gateway:app/main-gw",
 			wantTargets:      []*k8saudit.ResourceIdentity{gwID, svcZeroID},
 		},
@@ -266,6 +274,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				ForwardingRuleName: "fr-missing",
 				TargetProxyName:    "tp-ing",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "ingress:app/main-ing",
 			wantTargets:      []*k8saudit.ResourceIdentity{ingID},
 		},
@@ -278,6 +287,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				ForwardingRuleName: "fr-unmanaged",
 				BackendServiceName: "bs-web",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "forwarding-rule:fr-unmanaged",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcID},
 		},
@@ -290,6 +300,7 @@ func TestMapL7AccessLog(t *testing.T) {
 				ForwardingRuleName: "fr-svc",
 				BackendServiceName: "bs-web",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL7,
 			wantTimelineName: "service:app/web",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcID},
 		},
@@ -313,7 +324,7 @@ func TestMapL7AccessLog(t *testing.T) {
 					khifilev6.PathSegment{Name: target.Kind, Type: inspectioncore.TimelineTypeKind},
 					khifilev6.PathSegment{Name: target.Namespace, Type: inspectioncore.TimelineTypeNamespace},
 					khifilev6.PathSegment{Name: target.Name, Type: inspectioncore.TimelineTypeResource},
-					khifilev6.PathSegment{Name: tc.wantTimelineName, Type: cloudlb.TimelineTypeLBAccess},
+					khifilev6.PathSegment{Name: tc.wantTimelineName, Type: tc.wantTimelineType},
 				)
 				assertion.HasEvent(wantPath)
 			}
@@ -359,7 +370,7 @@ func TestFormatL7TimelineName(t *testing.T) {
 			entry: cloudlb.L7AccessLogFieldSet{TargetProxyName: "tp-a"},
 			want:  "target-proxy:tp-a",
 		},
-		// Missing entry and LB labels return empty string so MustLBAccessTimeline applies DefaultLBAccessTimelineName.
+		// Missing entry and LB labels return empty string so MustLBTimeline applies DefaultLBAccessTimelineName.
 		{
 			desc: "empty fallback",
 			want: "",

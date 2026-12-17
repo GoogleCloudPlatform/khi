@@ -202,7 +202,7 @@ func groupL7AccessLog(ctx context.Context, l *log.Log) string {
 	return "unknown"
 }
 
-// mapL7AccessLog emits an lb-access event named after the source load balancer on each unique resolved Gateway/Ingress, Service, and backend Pod or Node timeline.
+// mapL7AccessLog emits an ext-l7 or int-l7 event named after the source load balancer on each unique resolved Gateway/Ingress, Service, and backend Pod or Node timeline.
 func mapL7AccessLog(ctx context.Context, l *log.Log, clusterName string, lookup l7TopologyLookup) (*khifilev6.TimelineChangeSet, error) {
 	entry, err := cloudlb.ExtractL7AccessLog(l.NodeReader)
 	if err != nil {
@@ -224,7 +224,7 @@ func mapL7AccessLog(ctx context.Context, l *log.Log, clusterName string, lookup 
 			Name:       target.Name,
 		}
 		// TimelineChangeSet.AddEvent deduplicates interned TimelinePath pointers, so repeated targets emit a single event.
-		cs.AddEvent(cloudlb.MustLBAccessTimeline(ctx, k8saudit.MustResourceTimeline(ctx, clusterName, resourceTarget), timelineName))
+		cs.AddEvent(cloudlb.MustLBTimeline(ctx, k8saudit.MustResourceTimeline(ctx, clusterName, resourceTarget), entry.TimelineType(), timelineName))
 	}
 
 	addTarget(entryResource)
@@ -234,7 +234,7 @@ func mapL7AccessLog(ctx context.Context, l *log.Log, clusterName string, lookup 
 	return cs, nil
 }
 
-// formatL7TimelineName formats the lb-access sub-timeline label with its source load balancer type and identifier.
+// formatL7TimelineName formats the L7 sub-timeline label with its source load balancer type and identifier.
 // When entryResource is non-nil with kind and name populated, it returns "<kind>:<namespace>/<name>" (or "<kind>:<name>" when cluster-scoped).
 // When entryResource is nil or incomplete, it falls back to the first populated Cloud Logging label as "<gcp-type>:<name>", or "" if none is set.
 func formatL7TimelineName(entry cloudlb.L7AccessLogFieldSet, entryResource *k8saudit.ResourceIdentity) string {

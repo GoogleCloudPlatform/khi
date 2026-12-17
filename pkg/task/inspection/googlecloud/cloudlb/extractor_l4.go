@@ -22,6 +22,7 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khierrors"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 )
 
 const (
@@ -140,6 +141,14 @@ func (f L4FlowLogFieldSet) ProtocolName() string {
 		}
 		return strconv.Itoa(f.Protocol)
 	}
+}
+
+// TimelineType returns TimelineTypeInternalL4Passthrough for internal Passthrough NLBs and TimelineTypeExternalL4Passthrough otherwise.
+func (f L4FlowLogFieldSet) TimelineType() *pb.TimelineType {
+	if f.ResourceType == ResourceTypeInternalNetworkLoadBalancerRule {
+		return TimelineTypeInternalL4Passthrough
+	}
+	return TimelineTypeExternalL4Passthrough
 }
 
 // ExtractL4FlowLog extracts normalized Cloud Load Balancing L4 Passthrough flow log fields from reader.

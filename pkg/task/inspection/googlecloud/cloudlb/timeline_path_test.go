@@ -20,12 +20,13 @@ import (
 	"testing"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-func TestMustLBAccessTimeline(t *testing.T) {
+func TestMustLBTimeline(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
 
@@ -42,48 +43,53 @@ func TestMustLBAccessTimeline(t *testing.T) {
 		khifilev6.PathSegment{Name: "service", Type: inspectioncore.TimelineTypeKind},
 		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
 	)
-	wantDefaultPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: "unknown",
-		Type: TimelineTypeLBAccess,
+	wantNamedL7Path := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
+		Name: "gateway:default/edge",
+		Type: TimelineTypeExternalL7,
 	})
-	wantCustomPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: "lb-access:custom",
-		Type: TimelineTypeLBAccess,
+	wantDefaultL4Path := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
+		Name: "unknown",
+		Type: TimelineTypeInternalL4Passthrough,
 	})
 
 	testCases := []struct {
 		desc         string
 		parent       *khifilev6.TimelinePath
+		timelineType *pb.TimelineType
 		timelineName string
 		want         *khifilev6.TimelinePath
 		wantPanicMsg string
 	}{
-		// Non-empty timelineName creates a child lb-access timeline with that exact name.
+		// Non-empty timelineName creates a child timeline with the exact supplied TimelineType and name.
 		{
-			desc:         "custom timeline name under a resource timeline",
+			desc:         "named external L7 timeline under a resource timeline",
 			parent:       servicePath,
-			timelineName: "lb-access:custom",
-			want:         wantCustomPath,
+			timelineType: TimelineTypeExternalL7,
+			timelineName: "gateway:default/edge",
+			want:         wantNamedL7Path,
 		},
-		// Empty timelineName defaults to DefaultLBAccessTimelineName.
+		// Empty timelineName defaults to "unknown" under the supplied TimelineType.
 		{
 			desc:         "empty timeline name defaults to unknown",
 			parent:       servicePath,
+			timelineType: TimelineTypeInternalL4Passthrough,
 			timelineName: "",
-			want:         wantDefaultPath,
+			want:         wantDefaultL4Path,
 		},
 		// Passing a non-Resource parent timeline panics with the expected guard message.
 		{
 			desc:         "parent timeline is not a resource timeline",
 			parent:       namespacePath,
-			timelineName: DefaultLBAccessTimelineName,
+			timelineType: TimelineTypeExternalL7,
+			timelineName: "gateway:default/edge",
 			wantPanicMsg: "parent timeline path must be Resource type",
 		},
 		// Passing a nil parent timeline panics with the expected guard message.
 		{
 			desc:         "parent timeline is nil",
 			parent:       nil,
-			timelineName: DefaultLBAccessTimelineName,
+			timelineType: TimelineTypeExternalL4Passthrough,
+			timelineName: "service:default/my-service",
 			wantPanicMsg: "parent timeline path must be Resource type",
 		},
 	}
@@ -94,142 +100,73 @@ func TestMustLBAccessTimeline(t *testing.T) {
 				defer func() {
 					r := recover()
 					if r == nil {
-						t.Fatalf("MustLBAccessTimeline() did not panic, want panic containing %q", tc.wantPanicMsg)
+						t.Fatalf("MustLBTimeline() did not panic, want panic containing %q", tc.wantPanicMsg)
 					}
 					if got := fmt.Sprintf("%v", r); !strings.Contains(got, tc.wantPanicMsg) {
-						t.Errorf("MustLBAccessTimeline() panicked with %q, want message containing %q", got, tc.wantPanicMsg)
+						t.Errorf("MustLBTimeline() panicked with %q, want message containing %q", got, tc.wantPanicMsg)
 					}
 				}()
 			}
 
-			got := MustLBAccessTimeline(ctx, tc.parent, tc.timelineName)
+			got := MustLBTimeline(ctx, tc.parent, tc.timelineType, tc.timelineName)
 			if got != tc.want {
-				t.Errorf("MustLBAccessTimeline() = %v, want %v", got, tc.want)
+				t.Errorf("MustLBTimeline() = %v, want %v", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestMustLBAccessZoneTimeline(t *testing.T) {
-	builder := khifilev6.NewTestBuilder(id.NewGenerator())
-	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
-
-	servicePath := builder.TimelineAccumulator.GetPath(nil,
-		khifilev6.PathSegment{Name: "test-cluster", Type: inspectioncore.TimelineTypeK8sCluster},
-		khifilev6.PathSegment{Name: "core/v1", Type: inspectioncore.TimelineTypeAPIVersion},
-		khifilev6.PathSegment{Name: "service", Type: inspectioncore.TimelineTypeKind},
-		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
-		khifilev6.PathSegment{Name: "my-service", Type: inspectioncore.TimelineTypeResource},
-	)
-	namespacePath := builder.TimelineAccumulator.GetPath(nil,
-		khifilev6.PathSegment{Name: "test-cluster", Type: inspectioncore.TimelineTypeK8sCluster},
-		khifilev6.PathSegment{Name: "core/v1", Type: inspectioncore.TimelineTypeAPIVersion},
-		khifilev6.PathSegment{Name: "service", Type: inspectioncore.TimelineTypeKind},
-		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
-	)
-	wantZonePath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: "lb-access:us-central1-a",
-		Type: TimelineTypeLBAccess,
-	})
-	wantDefaultPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: "unknown",
-		Type: TimelineTypeLBAccess,
-	})
-
+func TestFieldSetTimelineTypes(t *testing.T) {
 	testCases := []struct {
-		desc         string
-		parent       *khifilev6.TimelinePath
-		zone         string
-		want         *khifilev6.TimelinePath
-		wantPanicMsg string
+		desc      string
+		got       *pb.TimelineType
+		want      *pb.TimelineType
+		wantLabel string
 	}{
-		// Non-empty zone formats the timeline segment name as "lb-access:<zone>".
+		// Global external ALB maps to ext-l7.
 		{
-			desc:   "non-empty zone appends zone suffix",
-			parent: servicePath,
-			zone:   "us-central1-a",
-			want:   wantZonePath,
+			desc:      "global external ALB",
+			got:       (L7AccessLogFieldSet{ResourceType: ResourceTypeHTTPLoadBalancer}).TimelineType(),
+			want:      TimelineTypeExternalL7,
+			wantLabel: "ext-l7",
 		},
-		// Empty zone falls back to the default "unknown" segment name.
+		// Regional external ALB maps to ext-l7.
 		{
-			desc:   "empty zone uses default timeline name",
-			parent: servicePath,
-			zone:   "",
-			want:   wantDefaultPath,
+			desc:      "regional external ALB",
+			got:       (L7AccessLogFieldSet{ResourceType: ResourceTypeHTTPExternalRegionalLBRule}).TimelineType(),
+			want:      TimelineTypeExternalL7,
+			wantLabel: "ext-l7",
 		},
-		// Non-Resource parent timeline panics via MustLBAccessTimeline validation.
+		// Internal ALB maps to int-l7.
 		{
-			desc:         "non-resource parent panics",
-			parent:       namespacePath,
-			zone:         "us-central1-a",
-			wantPanicMsg: "parent timeline path must be Resource type",
+			desc:      "internal ALB",
+			got:       (L7AccessLogFieldSet{ResourceType: ResourceTypeInternalHTTPLBRule}).TimelineType(),
+			want:      TimelineTypeInternalL7,
+			wantLabel: "int-l7",
 		},
-		// Nil parent timeline panics via MustLBAccessTimeline validation.
+		// External Passthrough NLB maps to ext-l4-passthrough.
 		{
-			desc:         "nil parent panics",
-			parent:       nil,
-			zone:         "us-central1-a",
-			wantPanicMsg: "parent timeline path must be Resource type",
+			desc:      "external passthrough NLB",
+			got:       (L4FlowLogFieldSet{ResourceType: ResourceTypeExternalNetworkLoadBalancerRule}).TimelineType(),
+			want:      TimelineTypeExternalL4Passthrough,
+			wantLabel: "ext-l4-passthrough",
+		},
+		// Internal Passthrough NLB maps to int-l4-passthrough.
+		{
+			desc:      "internal passthrough NLB",
+			got:       (L4FlowLogFieldSet{ResourceType: ResourceTypeInternalNetworkLoadBalancerRule}).TimelineType(),
+			want:      TimelineTypeInternalL4Passthrough,
+			wantLabel: "int-l4-passthrough",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			if tc.wantPanicMsg != "" {
-				defer func() {
-					r := recover()
-					if r == nil {
-						t.Fatalf("MustLBAccessZoneTimeline() did not panic, want panic containing %q", tc.wantPanicMsg)
-					}
-					if got := fmt.Sprintf("%v", r); !strings.Contains(got, tc.wantPanicMsg) {
-						t.Errorf("MustLBAccessZoneTimeline() panicked with %q, want message containing %q", got, tc.wantPanicMsg)
-					}
-				}()
+			if tc.got != tc.want {
+				t.Errorf("TimelineType() = %v, want %v", tc.got, tc.want)
 			}
-
-			got := MustLBAccessZoneTimeline(ctx, tc.parent, tc.zone)
-			if got != tc.want {
-				t.Errorf("MustLBAccessZoneTimeline() = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestMustLBFlowTimeline(t *testing.T) {
-	builder := khifilev6.NewTestBuilder(id.NewGenerator())
-	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
-
-	servicePath := builder.TimelineAccumulator.GetPath(nil,
-		khifilev6.PathSegment{Name: "test-cluster", Type: inspectioncore.TimelineTypeK8sCluster},
-		khifilev6.PathSegment{Name: "core/v1", Type: inspectioncore.TimelineTypeAPIVersion},
-		khifilev6.PathSegment{Name: "service", Type: inspectioncore.TimelineTypeKind},
-		khifilev6.PathSegment{Name: "default", Type: inspectioncore.TimelineTypeNamespace},
-		khifilev6.PathSegment{Name: "my-service", Type: inspectioncore.TimelineTypeResource},
-	)
-	wantNamedPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: "service:default/my-service",
-		Type: TimelineTypeLBFlow,
-	})
-	wantDefaultPath := builder.TimelineAccumulator.GetPath(servicePath, khifilev6.PathSegment{
-		Name: "unknown",
-		Type: TimelineTypeLBFlow,
-	})
-
-	testCases := []struct {
-		desc         string
-		timelineName string
-		want         *khifilev6.TimelinePath
-	}{
-		// Non-empty timelineName creates a child lb-flow timeline with that exact name.
-		{desc: "named lb-flow timeline", timelineName: "service:default/my-service", want: wantNamedPath},
-		// Empty timelineName defaults to "unknown" under TimelineTypeLBFlow.
-		{desc: "empty timeline name defaults to unknown", timelineName: "", want: wantDefaultPath},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.desc, func(t *testing.T) {
-			if got := MustLBFlowTimeline(ctx, servicePath, tc.timelineName); got != tc.want {
-				t.Errorf("MustLBFlowTimeline() = %v, want %v", got, tc.want)
+			if tc.got.GetLabel() != tc.wantLabel {
+				t.Errorf("TimelineType().GetLabel() = %q, want %q", tc.got.GetLabel(), tc.wantLabel)
 			}
 		})
 	}

@@ -188,7 +188,7 @@ func groupL4FlowLog(_ context.Context, l *log.Log) string {
 	return "unknown"
 }
 
-// mapL4FlowLog emits an lb-flow event named after the source load balancer on each unique resolved Service, Ingress Node, and backend Pod timeline.
+// mapL4FlowLog emits an ext-l4-passthrough or int-l4-passthrough event named after the source load balancer on each unique resolved Service, Ingress Node, and backend Pod timeline.
 func mapL4FlowLog(ctx context.Context, l *log.Log, cluster k8scommon.GoogleCloudClusterIdentity, lookup l4TopologyLookup) (*khifilev6.TimelineChangeSet, error) {
 	entry, err := cloudlb.ExtractL4FlowLog(l.NodeReader)
 	if err != nil {
@@ -204,7 +204,7 @@ func mapL4FlowLog(ctx context.Context, l *log.Log, cluster k8scommon.GoogleCloud
 		if target == nil || target.APIVersion == "" || target.Kind == "" || target.Name == "" {
 			return
 		}
-		cs.AddEvent(cloudlb.MustLBFlowTimeline(ctx, k8saudit.MustResourceTimeline(ctx, clusterTimelineName, target), timelineName))
+		cs.AddEvent(cloudlb.MustLBTimeline(ctx, k8saudit.MustResourceTimeline(ctx, clusterTimelineName, target), entry.TimelineType(), timelineName))
 	}
 
 	addTarget(service)
@@ -219,8 +219,8 @@ func mapL4FlowLog(ctx context.Context, l *log.Log, cluster k8scommon.GoogleCloud
 	return cs, nil
 }
 
-// formatL4TimelineName formats the lb-flow sub-timeline label with its source load balancer type and identifier.
-// Returns "<kind>:<namespace>/<name>" when service is resolved, falling back to Cloud Logging labels or "" (which MustLBFlowTimeline defaults to "unknown").
+// formatL4TimelineName formats the L4 sub-timeline label with its source load balancer type and identifier.
+// Returns "<kind>:<namespace>/<name>" when service is resolved, falling back to Cloud Logging labels or "" (which MustLBTimeline defaults to "unknown").
 func formatL4TimelineName(entry cloudlb.L4FlowLogFieldSet, service *k8saudit.ResourceIdentity) string {
 	if name := formatResourceTimelineName(service); name != "" {
 		return name

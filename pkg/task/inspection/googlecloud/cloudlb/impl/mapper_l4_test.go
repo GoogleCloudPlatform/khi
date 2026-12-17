@@ -105,7 +105,7 @@ func TestProcessL4FlowLog(t *testing.T) {
 	}
 }
 
-// TestMapL4FlowLog verifies lb-flow timeline attachment across Service (all fallback sources), Ingress Node, and DPv2 1-hop/2-hop Pod joins.
+// TestMapL4FlowLog verifies ext-l4-passthrough and int-l4-passthrough timeline attachment across Service (all fallback sources), Ingress Node, and DPv2 1-hop/2-hop Pod joins.
 func TestMapL4FlowLog(t *testing.T) {
 	logTime := time.Date(2026, 6, 1, 12, 0, 10, 0, time.UTC)
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
@@ -125,7 +125,7 @@ func TestMapL4FlowLog(t *testing.T) {
 		negToService:            cloudlb.ResourceIdentityMap{"neg-l4": svcNEG},
 		dpv2Index: buildDPv2IngressPodIndex([]*log.Log{
 			mockDPv2IngressLog(logTime.Add(20*time.Millisecond), "ingress", "tcp", "198.51.100.1", 40001, "app", "echo-local"),
-			mockDPv2IngressLog(logTime.Add(5*time.Second+20*time.Millisecond), "ingress", "tcp", "198.51.100.20", 40010, "app", "echo-local"),
+			mockDPv2IngressLog(logTime.Add(-5*time.Second+20*time.Millisecond), "ingress", "tcp", "198.51.100.20", 40010, "app", "echo-local"),
 			mockDPv2IngressLog(logTime.Add(-20*time.Millisecond), "ingress", "tcp", "10.0.0.4", 40002, "app", "echo-remote"),
 			mockDPv2IngressLog(logTime, "ingress", "tcp", "198.51.100.30", 40020, "other", "echo-other"),
 		}),
@@ -135,6 +135,7 @@ func TestMapL4FlowLog(t *testing.T) {
 		desc             string
 		entry            cloudlb.L4FlowLogFieldSet
 		dpv2Empty        bool
+		wantTimelineType *pb.TimelineType
 		wantTimelineName string
 		wantTargets      []*k8saudit.ResourceIdentity
 	}{
@@ -149,10 +150,11 @@ func TestMapL4FlowLog(t *testing.T) {
 				Protocol:           6,
 			},
 			dpv2Empty:        true,
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Passthrough,
 			wantTimelineName: "service:app/svc-ext",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcExt},
 		},
-		// Optional log uses explicit StartTime/EndTime (distinct from logTime) with direct DPv2 match to map Service, Ingress Node, and Pod under lb-flow.
+		// Optional log uses explicit StartTime/EndTime earlier than logTime with direct DPv2 match to map Service, Ingress Node, and Pod under ext-l4-passthrough.
 		{
 			desc: "optional log with direct DPv2 maps to service node and pod",
 			entry: cloudlb.L4FlowLogFieldSet{
@@ -164,9 +166,10 @@ func TestMapL4FlowLog(t *testing.T) {
 				Protocol:           6,
 				ServerVM:           "gke-node-a",
 				ServerVMIP:         "10.0.0.4",
-				StartTime:          logTime.Add(5 * time.Second),
-				EndTime:            logTime.Add(5*time.Second + 10*time.Millisecond),
+				StartTime:          logTime.Add(-5 * time.Second),
+				EndTime:            logTime.Add(-5*time.Second + 10*time.Millisecond),
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Passthrough,
 			wantTimelineName: "service:app/svc-ext",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcExt, nodeA, podLocal},
 		},
@@ -183,6 +186,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				ServerVM:           "gke-node-a",
 				ServerVMIP:         "10.0.0.4",
 			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL4Passthrough,
 			wantTimelineName: "service:app/svc-int",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcInt, nodeA, podRemote},
 		},
@@ -194,6 +198,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				Region:       "us-central1",
 				TargetPool:   "tp-legacy",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Passthrough,
 			wantTimelineName: "service:app/svc-tp",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcTP},
 		},
@@ -205,6 +210,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				Region:            "us-central1",
 				PrimaryTargetPool: "tp-primary",
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Passthrough,
 			wantTimelineName: "service:app/svc-tp",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcTP},
 		},
@@ -217,6 +223,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				BackendGroupName: "neg-l4",
 				BackendGroupType: backendTypeNEG,
 			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL4Passthrough,
 			wantTimelineName: "service:app/svc-neg",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcNEG},
 		},
@@ -230,6 +237,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				ServerGKEServiceNamespace: "app",
 				ServerGKEServiceName:      "svc-gke",
 			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL4Passthrough,
 			wantTimelineName: "service:app/svc-gke",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcGKE},
 		},
@@ -245,6 +253,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				ServerGKEServiceName:      "svc-gke",
 			},
 			dpv2Empty:        true,
+			wantTimelineType: cloudlb.TimelineTypeInternalL4Passthrough,
 			wantTimelineName: "unknown",
 			wantTargets:      []*k8saudit.ResourceIdentity{nodeA},
 		},
@@ -283,6 +292,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				ClientPort:         40020,
 				Protocol:           6,
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Passthrough,
 			wantTimelineName: "service:app/svc-ext",
 			wantTargets:      []*k8saudit.ResourceIdentity{svcExt},
 		},
@@ -298,6 +308,7 @@ func TestMapL4FlowLog(t *testing.T) {
 				StartTime:    logTime,
 				EndTime:      logTime.Add(-3 * time.Second),
 			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Passthrough,
 			wantTimelineName: "unknown",
 			wantTargets:      []*k8saudit.ResourceIdentity{podLocal},
 		},
@@ -324,7 +335,7 @@ func TestMapL4FlowLog(t *testing.T) {
 					khifilev6.PathSegment{Name: target.Kind, Type: inspectioncore.TimelineTypeKind},
 					khifilev6.PathSegment{Name: target.Namespace, Type: inspectioncore.TimelineTypeNamespace},
 					khifilev6.PathSegment{Name: target.Name, Type: inspectioncore.TimelineTypeResource},
-					khifilev6.PathSegment{Name: tc.wantTimelineName, Type: cloudlb.TimelineTypeLBFlow},
+					khifilev6.PathSegment{Name: tc.wantTimelineName, Type: tc.wantTimelineType},
 				)
 				assertion.HasEvent(wantPath)
 			}
@@ -350,7 +361,7 @@ func TestFormatL4TimelineName(t *testing.T) {
 		{desc: "target pool fallback", entry: cloudlb.L4FlowLogFieldSet{TargetPool: "tp-a", PrimaryTargetPool: "tp-p"}, want: "target-pool:tp-a"},
 		// Without target pool, falls back to primary-target-pool label.
 		{desc: "primary target pool fallback", entry: cloudlb.L4FlowLogFieldSet{PrimaryTargetPool: "tp-p"}, want: "target-pool:tp-p"},
-		// Missing all labels returns empty string so MustLBFlowTimeline defaults to "unknown".
+		// Missing all labels returns empty string so MustLBTimeline defaults to "unknown".
 		{desc: "empty fallback", want: ""},
 	}
 
