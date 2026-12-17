@@ -9,9 +9,11 @@ Always create `{evidence_dir}` outside the Git repository:
 ├── report.md
 ├── local-khi.log              # Binary target only (or saved container logs on failure)
 ├── mcp-validation-draft.md    # Draft Markdown passed to request_report_upload / validate_report
-├── data/                      # Binary target only (--data-destination-folder)
-├── tmp/                       # Binary target only (--temporary-folder)
+├── data/                      # Binary target only: local server --data-destination-folder
+├── tmp/                       # Binary target only: local server --temporary-folder
 ├── job-mode/
+│   ├── data/                  # Binary target only: isolated Job Mode --data-destination-folder (avoids inspection-1.khi collision)
+│   ├── tmp/                   # Binary target only: isolated Job Mode --temporary-folder
 │   └── result.khi             # Optional to delete after re-import verification if large
 └── screenshots/
     ├── 01-cloudshell-startup.png

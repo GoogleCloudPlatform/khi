@@ -129,7 +129,7 @@ You own Lane 4 (Job Mode) of the KHI release E2E verification. Do not edit repos
 - Quota project (optional): {quota_project_or_none}
 - Output directory: {evidence_dir}/job-mode
 - Reference: .agents/skills/khi_release_e2e/references/checklists.md (Lane 4)
-Wait for @coordinator to post the validated inspectionTypeId, feature IDs, and JSON parameter keys (or Web UI generated command), or use them if already posted, then run Job Mode. For binary targets, pre-create {evidence_dir}/tmp and {evidence_dir}/tmp/data and pass --temporary-folder and --data-destination-folder. Confirm exit code 0 and a non-empty result.khi, leaving no container behind. Reply only to @coordinator with [done] / [failed] / [blocked], the exact command executed, exit code, output file path, byte size, elapsed time, any errors or leftover staging files, and any drift noticed in docs/en/setup-guide/job-mode.md.
+Wait for @coordinator to post the validated inspectionTypeId, feature IDs, and JSON parameter keys (or Web UI generated command), or use them if already posted, then run Job Mode. For binary targets, pre-create {evidence_dir}/job-mode/data and {evidence_dir}/job-mode/tmp (separate from {evidence_dir}/data and {evidence_dir}/tmp used by the running local KHI server) and pass --data-destination-folder and --temporary-folder. Confirm exit code 0 and a non-empty result.khi, leaving no container behind. Reply only to @coordinator with [done] / [failed] / [blocked], the exact command executed, exit code, output file path, byte size, elapsed time, any errors or leftover staging files, and any drift noticed in docs/en/setup-guide/job-mode.md.
 ```
 
 ### `oss-logs` Brief

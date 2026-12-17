@@ -140,7 +140,7 @@ Verify file-upload ingestion of JSON Lines `kube-apiserver` audit logs (`docs/en
 Verify non-interactive `.khi` generation (`docs/en/setup-guide/job-mode.md`, `pkg/parameters/job.go`).
 
 1. Receive the exact `inspectionTypeId`, feature IDs, and JSON parameter keys (or the generated Web UI command) from the Coordinator's Lane 1 form or `khi://inspection-types`. If `docs/en/setup-guide/job-mode.md` differs, report the discrepancy for Lane 5.
-2. Create dedicated directories `{job_out_dir}` (for example, `{evidence_dir}/job-mode`), and for binary targets also create `{evidence_dir}/tmp` and `{evidence_dir}/tmp/data` beforehand (the native binary does not auto-create `--data-destination-folder` or the export parent directory, and leaving `--data-destination-folder` unset defaults to `./data` in the current working directory). Run Job Mode:
+2. Create dedicated directories `{job_out_dir}` (for example, `{evidence_dir}/job-mode`), and for binary targets also create `{job_out_dir}/data` and `{job_out_dir}/tmp` beforehand—kept separate from `{evidence_dir}/data` and `{evidence_dir}/tmp` so Job Mode does not collide with `inspection-1.khi` written by the concurrently running local KHI server (the native binary does not auto-create `--data-destination-folder` or the export parent directory, and leaving `--data-destination-folder` unset defaults to `./data` in the current working directory). Run Job Mode:
 
    ```bash
    # Container target (also verifies local ADC mounting)
@@ -161,8 +161,8 @@ Verify non-interactive `.khi` generation (`docs/en/setup-guide/job-mode.md`, `pk
      --job-inspection-features="{feature_ids_or_ALL}" \
      --job-inspection-values='{validated_json_values}' \
      --job-export-destination="{job_out_dir}/result.khi" \
-     --temporary-folder="{evidence_dir}/tmp" \
-     --data-destination-folder="{evidence_dir}/tmp/data"
+     --temporary-folder="{job_out_dir}/tmp" \
+     --data-destination-folder="{job_out_dir}/data"
    ```
 
    Add `--quota-project-id="{quota_project_id}"` if specified by the user.
