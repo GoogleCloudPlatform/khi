@@ -46,16 +46,11 @@ import { HeaderSmartComponent } from 'src/app/header/header-smart.component';
 import { TimelineToolbarSmartComponent } from 'src/app/timeline-toolbar/timeline-toolbar-smart.component';
 import { IndexProgressSmartComponent } from 'src/app/index-progress/index-progress-smart.component';
 import { openStartupDialog } from 'src/app/dialogs/startup/startup-smart.component';
-import { openReleaseNotesDialog } from 'src/app/dialogs/release-notes/release-notes-smart.component';
 import { openRemoteStorageDialog } from 'src/app/dialogs/remote-storage/remote-storage-smart.component';
 import { RemoteStorageDialogMode } from 'src/app/dialogs/remote-storage/types/remote-storage-dialog.types';
 import { InspectionDataLoaderService } from 'src/app/services/data-loader.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { RemoteStorageClientService } from 'src/app/services/api/remote-storage-client.service';
-import {
-  SETTINGS_STORAGE,
-  SettingsStorage,
-} from 'src/app/services/settings/settings-storage';
 import { SessionTimeoutDialogService } from 'src/app/services/api/workbench/session-timeout-dialog.service';
 import {
   RequestUserActionPopupComponent,
@@ -89,9 +84,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /** Synchronizes session selection and filters to and from URL query parameters. */
   private readonly sessionUrlSync = inject(SessionUrlSyncService);
-
-  /** Settings storage. */
-  private readonly settingsStorage = inject<SettingsStorage>(SETTINGS_STORAGE);
 
   /** Dialog service. */
   private readonly dialog = inject(MatDialog);
@@ -190,7 +182,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     ) {
       openStartupDialog(this.dialog);
     }
-    openReleaseNotesDialog(this.dialog, this.settingsStorage);
 
     this.diffPageSourceSender.activate();
     this.graphPageSourceSender.activate();
@@ -238,17 +229,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
       },
     });
     void this.registerRemoteStorageMenuItems();
-    this.menuManager.addGroup('help', 'Help', 99, 'help');
-    this.menuManager.addItem('help', {
-      id: 'release-notes',
-      label: 'Release Notes',
-      type: MenuItemType.Button,
-      icon: 'new_releases',
-      priority: 1,
-      action: () => {
-        openReleaseNotesDialog(this.dialog, this.settingsStorage, true);
-      },
-    });
   }
 
   private async registerRemoteStorageMenuItems(): Promise<void> {

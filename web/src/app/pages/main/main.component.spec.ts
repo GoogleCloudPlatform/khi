@@ -30,7 +30,6 @@ import {
   PopupFormSchema,
   PopupService,
 } from 'src/app/generated/api/v1/popup_pb';
-import { SUPPRESSED_RELEASE_NOTES_VERSION_KEY } from 'src/app/dialogs/release-notes/release-notes-smart.component';
 import { RemoteStorageSmartComponent } from 'src/app/dialogs/remote-storage/remote-storage-smart.component';
 import {
   RemoteStorageDialogMode,
@@ -69,18 +68,12 @@ import {
   SESSION_LOCATION_ADAPTER,
   SessionLocationAdapter,
 } from 'src/app/services/session-url-sync.service';
-import {
-  SETTINGS_STORAGE,
-  SettingsStorage,
-} from 'src/app/services/settings/settings-storage';
-import { VERSION } from 'src/environments/version';
 
 describe('AppComponent', () => {
   let extensionStore: ExtensionStore;
   let currentSearch: string;
   let mockLocationAdapter: SessionLocationAdapter;
   let mockLayoutService: jasmine.SpyObj<LayoutService>;
-  let mockSettingsStorage: SettingsStorage;
   let remoteStorageInfoSignal: ReturnType<
     typeof signal<RemoteStorageInfoViewModel | null>
   >;
@@ -116,11 +109,6 @@ describe('AppComponent', () => {
       'loadDefaultLayout',
       'openMaskPane',
     ]);
-    mockSettingsStorage = {
-      getItem: (key: string) =>
-        key === SUPPRESSED_RELEASE_NOTES_VERSION_KEY ? VERSION : null,
-      setItem: () => {},
-    };
     const disabledRemoteInfo: RemoteStorageInfoViewModel = {
       enabled: false,
       displayName: '',
@@ -206,10 +194,6 @@ describe('AppComponent', () => {
         {
           provide: SESSION_LOCATION_ADAPTER,
           useValue: mockLocationAdapter,
-        },
-        {
-          provide: SETTINGS_STORAGE,
-          useValue: mockSettingsStorage,
         },
         {
           provide: RemoteStorageClientService,
