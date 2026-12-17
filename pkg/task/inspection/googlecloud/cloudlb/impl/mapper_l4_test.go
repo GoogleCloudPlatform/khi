@@ -31,7 +31,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/testlog"
 )
 
-// TestProcessL4FlowLog verifies log type, severity defaulting, protocol/endpoint formatting, tx/rx counters, RTT, and ingress node suffix.
+// TestProcessL4FlowLog verifies log type, severity defaulting, protocol/endpoint formatting, tx/rx counters, RTT, ingress node, and proxy backend zone suffix.
 func TestProcessL4FlowLog(t *testing.T) {
 	ts := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	testCases := []struct {
@@ -85,6 +85,40 @@ func TestProcessL4FlowLog(t *testing.T) {
 			wantSummary:  "unknown -> unknown",
 			wantSeverity: inspectioncore.SeverityInfo,
 		},
+		// Proxy NLB log formats byte-only tx/rx counters and appends the backend zone suffix.
+		{
+			desc: "proxy NLB log includes backend zone",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:  cloudlb.ResourceTypeL4ProxyRule,
+				Protocol:      6,
+				ClientIP:      "10.100.0.10",
+				ClientPort:    54556,
+				ServerIP:      "10.100.0.9",
+				ServerPort:    80,
+				BytesSent:     "873",
+				BytesReceived: "221",
+				BackendZone:   "us-central1-b",
+			},
+			gcpSeverity:  inspectioncore.SeverityInfo,
+			wantSummary:  "TCP 10.100.0.10:54556 -> 10.100.0.9:80 (tx=873B, rx=221B) in us-central1-b",
+			wantSeverity: inspectioncore.SeverityInfo,
+		},
+		// Passthrough NLB log with BackendZone populated and empty ServerVM does not append the proxy-only zone suffix.
+		{
+			desc: "passthrough NLB log omits backend zone suffix",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType: cloudlb.ResourceTypeExternalNetworkLoadBalancerRule,
+				Protocol:     6,
+				ClientIP:     "198.51.100.1",
+				ClientPort:   40001,
+				ServerIP:     "203.0.113.10",
+				ServerPort:   80,
+				BackendZone:  "us-central1-b",
+			},
+			gcpSeverity:  inspectioncore.SeverityInfo,
+			wantSummary:  "TCP 198.51.100.1:40001 -> 203.0.113.10:80",
+			wantSeverity: inspectioncore.SeverityInfo,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -105,24 +139,36 @@ func TestProcessL4FlowLog(t *testing.T) {
 	}
 }
 
-// TestMapL4FlowLog verifies ext-l4-passthrough and int-l4-passthrough timeline attachment across Service (all fallback sources), Ingress Node, and DPv2 1-hop/2-hop Pod joins.
+// TestMapL4FlowLog verifies L4 Passthrough and Proxy timeline attachment, deduplication, and Proxy skipping of Node/DPv2 Pod correlation.
 func TestMapL4FlowLog(t *testing.T) {
 	logTime := time.Date(2026, 6, 1, 12, 0, 10, 0, time.UTC)
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
+	gwTCP := newGatewayIdentity("app", "gw-tcp")
 	svcExt := newServiceIdentity("app", "svc-ext")
 	svcInt := newServiceIdentity("app", "svc-int")
 	svcTP := newServiceIdentity("app", "svc-tp")
 	svcNEG := newServiceIdentity("app", "svc-neg")
 	svcGKE := newServiceIdentity("app", "svc-gke")
+	svcProxy := newServiceIdentity("app", "svc-proxy")
 	nodeA := newNodeIdentity("gke-node-a")
 	podLocal := newPodIdentity("app", "echo-local")
 	podRemote := newPodIdentity("app", "echo-remote")
 
 	lookup := l4TopologyLookup{
-		forwardingRuleToEntry:   cloudlb.ResourceIdentityMap{"us-central1/fr-ext": svcExt},
-		backendServiceToService: cloudlb.ResourceIdentityMap{"us-central1/bs-int": svcInt},
-		targetPoolToService:     cloudlb.ResourceIdentityMap{"us-central1/tp-legacy": svcTP, "us-central1/tp-primary": svcTP},
-		negToService:            cloudlb.ResourceIdentityMap{"neg-l4": svcNEG},
+		forwardingRuleToEntry: cloudlb.ResourceIdentityMap{
+			"us-central1/fr-ext": svcExt,
+			"global/fr-gpx":      newServiceIdentity("app", "svc-proxy"),
+		},
+		targetProxyToEntry: cloudlb.ResourceIdentityMap{
+			"us-central1/tp-gw": gwTCP,
+		},
+		backendServiceToService: cloudlb.ResourceIdentityMap{
+			"us-central1/bs-int": svcInt,
+			"global/bs-gpx":      svcProxy,
+			"us-central1/bs-gw":  svcProxy,
+		},
+		targetPoolToService: cloudlb.ResourceIdentityMap{"us-central1/tp-legacy": svcTP, "us-central1/tp-primary": svcTP},
+		negToService:        cloudlb.ResourceIdentityMap{"neg-l4": svcNEG, "neg-proxy": svcProxy},
 		dpv2Index: buildDPv2IngressPodIndex([]*log.Log{
 			mockDPv2IngressLog(logTime.Add(20*time.Millisecond), "ingress", "tcp", "198.51.100.1", 40001, "app", "echo-local"),
 			mockDPv2IngressLog(logTime.Add(-5*time.Second+20*time.Millisecond), "ingress", "tcp", "198.51.100.20", 40010, "app", "echo-local"),
@@ -312,6 +358,52 @@ func TestMapL4FlowLog(t *testing.T) {
 			wantTimelineName: "unknown",
 			wantTargets:      []*k8saudit.ResourceIdentity{podLocal},
 		},
+		// Global external Proxy NLB deduplicates forwardingRule and backendService resolving to the same Service, and skips Node and DPv2 Pod joins despite a matching client tuple.
+		{
+			desc: "global external proxy NLB deduplicates service and skips node and pod",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:        cloudlb.ResourceTypeL4ProxyRule,
+				Region:              cloudlb.GlobalResourceScope,
+				LoadBalancingScheme: "EXTERNAL_MANAGED",
+				ForwardingRuleName:  "fr-gpx",
+				BackendServiceName:  "bs-gpx",
+				ClientIP:            "198.51.100.1",
+				ClientPort:          40001,
+				Protocol:            6,
+				ServerVM:            "gke-node-a",
+			},
+			wantTimelineType: cloudlb.TimelineTypeExternalL4Proxy,
+			wantTimelineName: "service:app/svc-proxy",
+			wantTargets:      []*k8saudit.ResourceIdentity{svcProxy},
+		},
+		// Internal Proxy NLB falls back to standalone NEG mapping and uses int-l4-proxy when forwarding rule and backend service maps miss.
+		{
+			desc: "internal proxy NLB resolves via standalone NEG fallback",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:        cloudlb.ResourceTypeL4ProxyRule,
+				Region:              "us-central1",
+				LoadBalancingScheme: "INTERNAL_MANAGED",
+				BackendGroupType:    backendTypeNEG,
+				BackendGroupName:    "neg-proxy",
+			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL4Proxy,
+			wantTimelineName: "service:app/svc-proxy",
+			wantTargets:      []*k8saudit.ResourceIdentity{svcProxy},
+		},
+		// Proxy NLB whose target proxy maps to a Gateway and backend service maps to a Service attaches to both timelines named after the Gateway.
+		{
+			desc: "proxy NLB maps to gateway and service via target proxy",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ResourceType:        cloudlb.ResourceTypeL4ProxyRule,
+				Region:              "us-central1",
+				LoadBalancingScheme: "INTERNAL_MANAGED",
+				TargetProxyName:     "tp-gw",
+				BackendServiceName:  "bs-gw",
+			},
+			wantTimelineType: cloudlb.TimelineTypeInternalL4Proxy,
+			wantTimelineName: "gateway:app/gw-tcp",
+			wantTargets:      []*k8saudit.ResourceIdentity{gwTCP, svcProxy},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -354,7 +446,24 @@ func TestFormatL4TimelineName(t *testing.T) {
 		// Resolved Service uses service:<namespace>/<name>.
 		{desc: "resolved service", service: newServiceIdentity("prod", "api"), want: "service:prod/api"},
 		// Unresolved entry prefers forwarding-rule label.
-		{desc: "forwarding rule fallback", entry: cloudlb.L4FlowLogFieldSet{ForwardingRuleName: "fr-a", BackendServiceName: "bs-a"}, want: "forwarding-rule:fr-a"},
+		{
+			desc: "forwarding rule fallback",
+			entry: cloudlb.L4FlowLogFieldSet{
+				ForwardingRuleName: "fr-a",
+				TargetProxyName:    "tp-proxy",
+				BackendServiceName: "bs-a",
+			},
+			want: "forwarding-rule:fr-a",
+		},
+		// Without forwarding rule, falls back to target-proxy label.
+		{
+			desc: "target proxy fallback",
+			entry: cloudlb.L4FlowLogFieldSet{
+				TargetProxyName:    "tp-proxy",
+				BackendServiceName: "bs-a",
+			},
+			want: "target-proxy:tp-proxy",
+		},
 		// Without forwarding rule, falls back to backend-service label.
 		{desc: "backend service fallback", entry: cloudlb.L4FlowLogFieldSet{BackendServiceName: "bs-a", TargetPool: "tp-a"}, want: "backend-service:bs-a"},
 		// Without backend service, falls back to target-pool label.

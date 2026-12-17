@@ -32,7 +32,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// l4LogIngesterTask ingests metadata (timestamp, log type, severity, and summary) for Cloud LB L4 Passthrough flow logs.
+// l4LogIngesterTask ingests metadata (timestamp, log type, severity, and summary) for Cloud LB L4 Passthrough flow and Proxy connection logs.
 var l4LogIngesterTask = inspectiontaskbase.DefineLogIngesterTask(
 	cloudlb.L4LogIngesterTaskID,
 	cloudlb.L4ListLogEntriesTaskID.Ref(),
@@ -41,7 +41,7 @@ var l4LogIngesterTask = inspectiontaskbase.DefineLogIngesterTask(
 	},
 )
 
-// l4LogGrouperTask groups Cloud LB L4 Passthrough flow logs by backend service, target pool, or forwarding rule for parallel mapping.
+// l4LogGrouperTask groups Cloud LB L4 Passthrough flow and Proxy connection logs by backend service, target pool, or forwarding rule for parallel mapping.
 var l4LogGrouperTask = inspectiontaskbase.DefineLogGrouperTask(
 	cloudlb.L4LogGrouperTaskID,
 	cloudlb.L4ListLogEntriesTaskID.Ref(),
@@ -50,7 +50,7 @@ var l4LogGrouperTask = inspectiontaskbase.DefineLogGrouperTask(
 	},
 )
 
-// l4LogToTimelineMapperTask maps Cloud LB L4 Passthrough flow logs onto Service, Ingress Node, and (when DPv2 logs are enabled) Pod timelines.
+// l4LogToTimelineMapperTask maps Cloud LB L4 Passthrough flow and Proxy connection logs onto Gateway, Service, and (for Passthrough) Ingress Node and Pod timelines.
 var l4LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	cloudlb.L4LogToTimelineMapperTaskID,
 	inspectiontaskbase.TimelineMapperInputs{
@@ -61,6 +61,7 @@ var l4LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask
 		return &l4FlowLogTimelineMapper{
 			clusterIdentity:         coretask.Use(b, cloudlb.ClusterIdentityTaskID.Ref()),
 			forwardingRuleToEntry:   coretask.Use(b, cloudlb.ForwardingRuleToEntryInventoryTaskID.Ref()),
+			targetProxyToEntry:      coretask.Use(b, cloudlb.TargetProxyToEntryInventoryTaskID.Ref()),
 			backendServiceToService: coretask.Use(b, cloudlb.BackendServiceToServiceInventoryTaskID.Ref()),
 			targetPoolToService:     coretask.Use(b, cloudlb.TargetPoolToServiceInventoryTaskID.Ref()),
 			negToService:            coretask.Use(b, cloudlb.NEGToServiceInventoryTaskID.Ref()),
@@ -68,8 +69,8 @@ var l4LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask
 		}
 	},
 	inspectioncore.FeatureTaskLabel(
-		"Cloud LB L4 Flow Logs",
-		"Gather Google Cloud Passthrough Network Load Balancer (L4) flow logs to visualize flows on Service timelines, plus Ingress Node timelines when INCLUDE_ALL_OPTIONAL is enabled and backend Pod timelines when Dataplane V2 Network Policy Logs are also selected. Note: Queries Cloud Asset Inventory for load balancer topology.",
+		"Cloud LB L4 Logs",
+		"Gather Google Cloud Passthrough and Proxy Network Load Balancer (L4) logs to visualize traffic on Gateway and Service timelines, plus Ingress Node timelines (when INCLUDE_ALL_OPTIONAL is enabled) and backend Pod timelines (when Dataplane V2 Network Policy Logs are also selected) for Passthrough NLBs. Note: Queries Cloud Asset Inventory for load balancer topology.",
 		3650,
 		false,
 	),
@@ -79,6 +80,7 @@ var _ inspectiontaskbase.TimelineMapper[struct{}] = (*l4FlowLogTimelineMapper)(n
 
 type l4TopologyLookup struct {
 	forwardingRuleToEntry   cloudlb.ResourceIdentityMap
+	targetProxyToEntry      cloudlb.ResourceIdentityMap
 	backendServiceToService cloudlb.ResourceIdentityMap
 	targetPoolToService     cloudlb.ResourceIdentityMap
 	negToService            cloudlb.ResourceIdentityMap
@@ -89,6 +91,7 @@ type l4FlowLogTimelineMapper struct {
 	inspectiontaskbase.StatelessMapperBase
 	clusterIdentity         coretask.Input[k8scommon.GoogleCloudClusterIdentity]
 	forwardingRuleToEntry   coretask.Input[cloudlb.ResourceIdentityMap]
+	targetProxyToEntry      coretask.Input[cloudlb.ResourceIdentityMap]
 	backendServiceToService coretask.Input[cloudlb.ResourceIdentityMap]
 	targetPoolToService     coretask.Input[cloudlb.ResourceIdentityMap]
 	negToService            coretask.Input[cloudlb.ResourceIdentityMap]
@@ -100,6 +103,7 @@ func (m *l4FlowLogTimelineMapper) ProcessLogByGroup(ctx context.Context, l *log.
 	clusterIdentity := m.clusterIdentity.Get(ctx)
 	lookup := l4TopologyLookup{
 		forwardingRuleToEntry:   m.forwardingRuleToEntry.Get(ctx),
+		targetProxyToEntry:      m.targetProxyToEntry.Get(ctx),
 		backendServiceToService: m.backendServiceToService.Get(ctx),
 		targetPoolToService:     m.targetPoolToService.Get(ctx),
 		negToService:            m.negToService.Get(ctx),
@@ -148,6 +152,8 @@ func formatL4Summary(entry cloudlb.L4FlowLogFieldSet) string {
 	}
 	if entry.ServerVM != "" {
 		parts = append(parts, "via", entry.ServerVM)
+	} else if entry.IsProxy() && entry.BackendZone != "" {
+		parts = append(parts, "in", entry.BackendZone)
 	}
 	return strings.Join(parts, " ")
 }
@@ -188,15 +194,21 @@ func groupL4FlowLog(_ context.Context, l *log.Log) string {
 	return "unknown"
 }
 
-// mapL4FlowLog emits an ext-l4-passthrough or int-l4-passthrough event named after the source load balancer on each unique resolved Service, Ingress Node, and backend Pod timeline.
+// mapL4FlowLog emits an L4 Passthrough or Proxy event named after the source load balancer on each unique resolved target timeline.
+// Proxy NLB entries skip Node and DPv2 Pod correlation because TCP termination hides the backend-facing 5-tuple.
 func mapL4FlowLog(ctx context.Context, l *log.Log, cluster k8scommon.GoogleCloudClusterIdentity, lookup l4TopologyLookup) (*khifilev6.TimelineChangeSet, error) {
 	entry, err := cloudlb.ExtractL4FlowLog(l.NodeReader)
 	if err != nil {
 		return nil, err
 	}
 
+	entryResource := resolveL4EntryResource(entry, lookup)
 	service := resolveL4ServiceResource(entry, cluster.ClusterName, lookup)
-	timelineName := formatL4TimelineName(entry, service)
+	primary := entryResource
+	if primary == nil {
+		primary = service
+	}
+	timelineName := formatL4TimelineName(entry, primary)
 	clusterTimelineName := cluster.NameFor(k8scommon.ClusterNameUsageK8sCluster)
 
 	cs := khifilev6.NewTimelineChangeSet(l)
@@ -207,27 +219,33 @@ func mapL4FlowLog(ctx context.Context, l *log.Log, cluster k8scommon.GoogleCloud
 		cs.AddEvent(cloudlb.MustLBTimeline(ctx, k8saudit.MustResourceTimeline(ctx, clusterTimelineName, target), entry.TimelineType(), timelineName))
 	}
 
+	addTarget(entryResource)
 	addTarget(service)
+	if entry.IsProxy() {
+		return cs, nil
+	}
 	if entry.ServerVM != "" {
 		addTarget(newNodeIdentity(entry.ServerVM))
 	}
 	serviceNamespace := ""
-	if service != nil {
-		serviceNamespace = service.Namespace
+	if primary != nil {
+		serviceNamespace = primary.Namespace
 	}
 	addTarget(resolveL4PodResource(entry, l.Timestamp, serviceNamespace, lookup.dpv2Index))
 	return cs, nil
 }
 
 // formatL4TimelineName formats the L4 sub-timeline label with its source load balancer type and identifier.
-// Returns "<kind>:<namespace>/<name>" when service is resolved, falling back to Cloud Logging labels or "" (which MustLBTimeline defaults to "unknown").
-func formatL4TimelineName(entry cloudlb.L4FlowLogFieldSet, service *k8saudit.ResourceIdentity) string {
-	if name := formatResourceTimelineName(service); name != "" {
+// Returns "<kind>:<namespace>/<name>" when primary is resolved, falling back to Cloud Logging labels or "" (which MustLBTimeline defaults to "unknown").
+func formatL4TimelineName(entry cloudlb.L4FlowLogFieldSet, primary *k8saudit.ResourceIdentity) string {
+	if name := formatResourceTimelineName(primary); name != "" {
 		return name
 	}
 	switch {
 	case entry.ForwardingRuleName != "":
 		return "forwarding-rule:" + entry.ForwardingRuleName
+	case entry.TargetProxyName != "":
+		return "target-proxy:" + entry.TargetProxyName
 	case entry.BackendServiceName != "":
 		return "backend-service:" + entry.BackendServiceName
 	case entry.TargetPool != "":
@@ -239,10 +257,14 @@ func formatL4TimelineName(entry cloudlb.L4FlowLogFieldSet, service *k8saudit.Res
 	}
 }
 
-func resolveL4ServiceResource(entry cloudlb.L4FlowLogFieldSet, gkeClusterName string, lookup l4TopologyLookup) *k8saudit.ResourceIdentity {
+func resolveL4EntryResource(entry cloudlb.L4FlowLogFieldSet, lookup l4TopologyLookup) *k8saudit.ResourceIdentity {
 	if target := lookupScopedResource(lookup.forwardingRuleToEntry, entry.Region, entry.ForwardingRuleName); target != nil {
 		return target
 	}
+	return lookupScopedResource(lookup.targetProxyToEntry, entry.Region, entry.TargetProxyName)
+}
+
+func resolveL4ServiceResource(entry cloudlb.L4FlowLogFieldSet, gkeClusterName string, lookup l4TopologyLookup) *k8saudit.ResourceIdentity {
 	if target := lookupBackendService(lookup.backendServiceToService, entry.Region, entry.BackendServiceName); target != nil {
 		return target
 	}

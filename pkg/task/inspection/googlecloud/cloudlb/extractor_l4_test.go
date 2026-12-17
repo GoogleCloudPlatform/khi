@@ -25,7 +25,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
 )
 
-// TestExtractL4FlowLog verifies normalization of external and internal Passthrough NLB flow logs in default and optional-field modes.
+// TestExtractL4FlowLog verifies normalization of external and internal Passthrough and Proxy NLB logs.
 func TestExtractL4FlowLog(t *testing.T) {
 	testCases := []struct {
 		desc    string
@@ -179,6 +179,97 @@ func TestExtractL4FlowLog(t *testing.T) {
 				Region:       "us-central1",
 			},
 		},
+		// Regional internal Proxy NLB log normalizes backend_target_name, backend_name, ZONE backend_scope, target_proxy_name, and server byte counters.
+		{
+			desc: "regional internal proxy NLB log",
+			rawJSON: `{
+				"resource": {
+					"type": "l4_proxy_rule",
+					"labels": {
+						"region": "us-central1",
+						"load_balancing_scheme": "INTERNAL_MANAGED",
+						"forwarding_rule_name": "fr-int-proxy",
+						"target_proxy_name": "tp-int-proxy",
+						"backend_target_name": "bs-int-proxy",
+						"backend_target_type": "BACKEND_SERVICE",
+						"backend_name": "sneg-proxy",
+						"backend_type": "NETWORK_ENDPOINT_GROUP",
+						"backend_scope_type": "ZONE",
+						"backend_scope": "us-central1-b"
+					}
+				},
+				"jsonPayload": {
+					"connection": {
+						"clientIp": "10.100.0.10",
+						"clientPort": 54556,
+						"serverIp": "10.100.0.9",
+						"serverPort": 80,
+						"protocol": 6
+					},
+					"startTime": "2026-06-01T12:00:00.100Z",
+					"endTime": "2026-06-01T12:00:00.125Z",
+					"serverBytesSent": "873",
+					"serverBytesReceived": "221"
+				}
+			}`,
+			want: L4FlowLogFieldSet{
+				ResourceType:        ResourceTypeL4ProxyRule,
+				Region:              "us-central1",
+				LoadBalancingScheme: "INTERNAL_MANAGED",
+				ForwardingRuleName:  "fr-int-proxy",
+				TargetProxyName:     "tp-int-proxy",
+				BackendServiceName:  "bs-int-proxy",
+				BackendTargetType:   "BACKEND_SERVICE",
+				BackendGroupName:    "sneg-proxy",
+				BackendGroupType:    "NETWORK_ENDPOINT_GROUP",
+				BackendZone:         "us-central1-b",
+				ClientIP:            "10.100.0.10",
+				ClientPort:          54556,
+				ServerIP:            "10.100.0.9",
+				ServerPort:          80,
+				Protocol:            6,
+				StartTime:           time.Date(2026, 6, 1, 12, 0, 0, 100_000_000, time.UTC),
+				EndTime:             time.Date(2026, 6, 1, 12, 0, 0, 125_000_000, time.UTC),
+				BytesSent:           "873",
+				BytesReceived:       "221",
+			},
+		},
+		// Global external Proxy NLB log preserves region "global" and leaves BackendZone empty when backend_scope_type is not ZONE.
+		{
+			desc: "global external proxy NLB log with non-zone scope",
+			rawJSON: `{
+				"resource": {
+					"type": "l4_proxy_rule",
+					"labels": {
+						"region": "global",
+						"load_balancing_scheme": "EXTERNAL_MANAGED",
+						"forwarding_rule_name": "fr-ext-proxy",
+						"backend_scope_type": "REGION",
+						"backend_scope": "us-central1"
+					}
+				},
+				"jsonPayload": {
+					"connection": {
+						"clientIp": "198.51.100.20",
+						"clientPort": 39684,
+						"serverIp": "203.0.113.40",
+						"serverPort": 80,
+						"protocol": 6
+					}
+				}
+			}`,
+			want: L4FlowLogFieldSet{
+				ResourceType:        ResourceTypeL4ProxyRule,
+				Region:              "global",
+				LoadBalancingScheme: "EXTERNAL_MANAGED",
+				ForwardingRuleName:  "fr-ext-proxy",
+				ClientIP:            "198.51.100.20",
+				ClientPort:          39684,
+				ServerIP:            "203.0.113.40",
+				ServerPort:          80,
+				Protocol:            6,
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -219,7 +310,7 @@ func TestExtractL4FlowLog_Errors(t *testing.T) {
 	}{
 		// Missing resource.type returns a field-read error.
 		{desc: "missing resource type", rawJSON: `{"jsonPayload": {}}`},
-		// Non-Passthrough resource.type returns ErrInvalidInput.
+		// Non-L4 resource.type returns ErrInvalidInput.
 		{desc: "unsupported resource type", rawJSON: `{"resource": {"type": "http_load_balancer"}}`, wantTarget: khierrors.ErrInvalidInput},
 	}
 

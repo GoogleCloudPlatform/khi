@@ -34,12 +34,12 @@ func TestLogTypesRegistered(t *testing.T) {
 			wantLabel:       "cloud lb l7",
 			wantDescription: "Cloud Load Balancing L7 Access Logs",
 		},
-		// Cloud LB L4 flow log type registers with the expected label and description.
+		// Cloud LB L4 log type registers with the expected label and description.
 		{
-			desc:            "L4 flow log type",
+			desc:            "L4 flow and proxy log type",
 			logType:         LogTypeCloudLBL4Access,
 			wantLabel:       "cloud lb l4",
-			wantDescription: "Cloud Load Balancing L4 Flow Logs",
+			wantDescription: "Cloud Load Balancing L4 Flow and Proxy Logs",
 		},
 	}
 

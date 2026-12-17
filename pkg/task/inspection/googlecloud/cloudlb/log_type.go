@@ -30,10 +30,10 @@ var (
 		style.ColorWhite,
 	)
 
-	// LogTypeCloudLBL4Access is the log type of Cloud Load Balancing L4 flow logs.
+	// LogTypeCloudLBL4Access is the log type of Cloud Load Balancing L4 Passthrough flow and Proxy connection logs.
 	LogTypeCloudLBL4Access = style.MustRegisterLogType(
 		"cloud lb l4",
-		"Cloud Load Balancing L4 Flow Logs",
+		"Cloud Load Balancing L4 Flow and Proxy Logs",
 		style.MustForceConvertSRGBHex("#0277BD"),
 		style.ColorWhite,
 	)

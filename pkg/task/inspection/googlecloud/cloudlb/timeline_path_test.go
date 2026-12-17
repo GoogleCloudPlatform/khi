@@ -158,6 +158,36 @@ func TestFieldSetTimelineTypes(t *testing.T) {
 			want:      TimelineTypeInternalL4Passthrough,
 			wantLabel: "int-l4-passthrough",
 		},
+		// External managed Proxy NLB maps to ext-l4-proxy.
+		{
+			desc: "external managed proxy NLB",
+			got: (L4FlowLogFieldSet{
+				ResourceType:        ResourceTypeL4ProxyRule,
+				LoadBalancingScheme: "EXTERNAL_MANAGED",
+			}).TimelineType(),
+			want:      TimelineTypeExternalL4Proxy,
+			wantLabel: "ext-l4-proxy",
+		},
+		// Classic external Proxy NLB maps to ext-l4-proxy.
+		{
+			desc: "external proxy NLB",
+			got: (L4FlowLogFieldSet{
+				ResourceType:        ResourceTypeL4ProxyRule,
+				LoadBalancingScheme: "EXTERNAL",
+			}).TimelineType(),
+			want:      TimelineTypeExternalL4Proxy,
+			wantLabel: "ext-l4-proxy",
+		},
+		// Internal managed Proxy NLB maps to int-l4-proxy.
+		{
+			desc: "internal managed proxy NLB",
+			got: (L4FlowLogFieldSet{
+				ResourceType:        ResourceTypeL4ProxyRule,
+				LoadBalancingScheme: "INTERNAL_MANAGED",
+			}).TimelineType(),
+			want:      TimelineTypeInternalL4Proxy,
+			wantLabel: "int-l4-proxy",
+		},
 	}
 
 	for _, tc := range testCases {
