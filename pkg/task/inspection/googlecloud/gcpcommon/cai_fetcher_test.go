@@ -97,13 +97,22 @@ func (m *mockCAIAssetServer) ListAssets(ctx context.Context, req *assetpb.ListAs
 // The asset clients created by the factory also apply dialOptions.
 func setupMockCAIServer(t *testing.T, srv *mockCAIAssetServer, dialOptions ...grpc.DialOption) *googlecloud.ClientFactory {
 	t.Helper()
+	return setupMockGRPCServer(t, func(grpcServer *grpc.Server) {
+		assetpb.RegisterAssetServiceServer(grpcServer, srv)
+	}, dialOptions...)
+}
+
+// setupMockGRPCServer starts a local gRPC server that serves the services added by register, and returns a client
+// factory whose clients connect to it. The clients created by the factory also apply dialOptions.
+func setupMockGRPCServer(t *testing.T, register func(grpcServer *grpc.Server), dialOptions ...grpc.DialOption) *googlecloud.ClientFactory {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to create listener: %v", err)
 	}
 
 	grpcServer := grpc.NewServer()
-	assetpb.RegisterAssetServiceServer(grpcServer, srv)
+	register(grpcServer)
 	go func() {
 		_ = grpcServer.Serve(listener)
 	}()

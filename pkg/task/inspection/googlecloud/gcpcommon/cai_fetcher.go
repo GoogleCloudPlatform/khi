@@ -24,7 +24,6 @@ import (
 	assetpb "cloud.google.com/go/asset/apiv1/assetpb"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/api/googlecloud"
@@ -172,7 +171,7 @@ func (f *caiFetcher) ListAssets(ctx context.Context, req CAIListAssetsRequest, h
 			break
 		}
 		if err != nil {
-			return listAssetsPageError(callCtx, err, req.Parent)
+			return failedCallError(callCtx, err, fmt.Errorf("error iterating listed assets: %w", googlecloud.WrapPermissionDenied(err, req.Parent, "cloudasset.assets.listResource")))
 		}
 		// A page request that races with the cancellation can still return its page, and its assets must not reach
 		// the handler.
@@ -206,17 +205,6 @@ func (f *caiFetcher) clientOptions() []option.ClientOption {
 // resourceContainer returns a ResourceContainer representing the project for the call.
 func (f *caiFetcher) resourceContainer() googlecloud.ResourceContainer {
 	return googlecloud.Project(f.defaultProjectID)
-}
-
-// listAssetsPageError converts the error of a failed ListAssets page request into the error ListAssets returns.
-// It returns the context error only when the request failed with the status of that context error, which is how a
-// request aborted by the context surfaces. Any other error is kept, so a cancellation that happens at the same time
-// never hides the error reported by the API.
-func listAssetsPageError(ctx context.Context, pageErr error, parent string) error {
-	if ctxErr := ctx.Err(); ctxErr != nil && status.Code(pageErr) == status.FromContextError(ctxErr).Code() {
-		return ctxErr
-	}
-	return fmt.Errorf("error iterating listed assets: %w", googlecloud.WrapPermissionDenied(pageErr, parent, "cloudasset.assets.listResource"))
 }
 
 // formatListAssetsProgress formats an indeterminate progress message for a CAI ListAssets scan.
