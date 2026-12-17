@@ -153,9 +153,9 @@ func Process(cfg *Config, err error) error {
 			changedLines: map[string]map[int]struct{}{"pkg/svc/clean.go": {10: {}, 13: {}, 17: {}}},
 			want:         nil,
 		},
-		// Pure panic fail-fast guards emit zero findings while error-return guards trigger.
+		// Panic guards are exempt only at the top level of exported New* constructors (including after a closure); non-constructors, methods, unexported new*, void New*, non-camel Newly*, closures, and error-return guards trigger.
 		{
-			name: "panic guards do not trigger while error-return guard triggers",
+			name: "panic guards exempt only in exported New constructors",
 			targetFiles: map[string]string{
 				"pkg/svc/guard.go": `package svc
 
@@ -163,6 +163,59 @@ import "errors"
 
 type Config struct {
 	ID string
+	Fn func()
+}
+
+func New(cfg *Config) *Config {
+	if cfg == nil {
+		panic("nil cfg")
+	}
+	return cfg
+}
+
+func NewConfig(cfg *Config, dep *Config) *Config {
+	if cfg == nil || cfg.ID == "" {
+		panic("bad cfg")
+	}
+	onRun := func() {
+		if cfg == nil {
+			panic("deferred nil cfg")
+		}
+	}
+	if dep == nil {
+		panic("nil dep")
+	}
+	return &Config{
+		ID: cfg.ID,
+		Fn: onRun,
+	}
+}
+
+func newConfig(cfg *Config) *Config {
+	if cfg == nil {
+		panic("nil cfg")
+	}
+	return cfg
+}
+
+func NewlyAdded(cfg *Config) *Config {
+	if cfg == nil {
+		panic("nil cfg")
+	}
+	return cfg
+}
+
+func NewVoid(cfg *Config) {
+	if cfg == nil {
+		panic("nil cfg")
+	}
+}
+
+func (c *Config) NewChild(cfg *Config) *Config {
+	if cfg == nil {
+		panic("nil cfg")
+	}
+	return cfg
 }
 
 func Init(cfg *Config, other *Config) error {
@@ -181,8 +234,19 @@ func Init(cfg *Config, other *Config) error {
 			},
 			baseFiles:    map[string]string{"pkg/svc/guard.go": "package svc\n"},
 			changedFiles: []string{"pkg/svc/guard.go"},
-			changedLines: map[string]map[int]struct{}{"pkg/svc/guard.go": {10: {}, 13: {}, 16: {}}},
-			want:         []advisoryCheckSnapshot{{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"}},
+			changedLines: map[string]map[int]struct{}{
+				"pkg/svc/guard.go": {11: {}, 18: {}, 22: {}, 26: {}, 36: {}, 43: {}, 50: {}, 56: {}, 63: {}, 66: {}, 69: {}},
+			},
+			want: []advisoryCheckSnapshot{
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "NewConfig"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "newConfig"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "NewlyAdded"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "NewVoid"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "NewChild"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"},
+			},
 		},
 		// Nil checks inside test helpers and test files emit zero param_nil_check_added findings.
 		{

@@ -26,23 +26,25 @@ type resolvedParamAlias struct {
 }
 
 type paramNilWalker struct {
-	fset        *token.FileSet
-	subject     string
-	funcKey     string
-	scopes      []map[string]int
-	bindings    []paramNilKey
-	reassigned  map[int]bool
-	occurrences []paramNilOccurrence
+	fset            *token.FileSet
+	subject         string
+	funcKey         string
+	allowPanicGuard bool
+	scopes          []map[string]int
+	bindings        []paramNilKey
+	reassigned      map[int]bool
+	occurrences     []paramNilOccurrence
 }
 
 func newParamNilWalker(fset *token.FileSet, fd *ast.FuncDecl) *paramNilWalker {
 	w := &paramNilWalker{
-		fset:       fset,
-		subject:    fd.Name.Name,
-		funcKey:    funcDeclKey(fd),
-		scopes:     []map[string]int{make(map[string]int)},
-		bindings:   make([]paramNilKey, 1), // Reserve index 0 as the sentinel for shadowed or untracked names.
-		reassigned: make(map[int]bool),
+		fset:            fset,
+		subject:         fd.Name.Name,
+		funcKey:         funcDeclKey(fd),
+		allowPanicGuard: isExportedConstructor(fd),
+		scopes:          []map[string]int{make(map[string]int)},
+		bindings:        make([]paramNilKey, 1), // Reserve index 0 as the sentinel for shadowed or untracked names.
+		reassigned:      make(map[int]bool),
 	}
 	if fd.Recv != nil {
 		w.bindParamFields(fd.Recv.List, paramKindReceiver, false)
@@ -203,7 +205,7 @@ func (w *paramNilWalker) walkIfStmt(stmt *ast.IfStmt) {
 	if stmt.Init != nil {
 		w.walkStmt(stmt.Init)
 	}
-	if !isPanicOnlyNilGuard(stmt) && stmt.Cond != nil {
+	if !(w.allowPanicGuard && isPanicOnlyNilGuard(stmt)) && stmt.Cond != nil {
 		w.walkExpr(stmt.Cond)
 	}
 	var branches []func()
@@ -452,8 +454,11 @@ func (w *paramNilWalker) walkFuncLit(fn *ast.FuncLit) {
 	}
 	if fn.Body != nil {
 		saved := maps.Clone(w.reassigned)
+		savedAllowPanicGuard := w.allowPanicGuard
+		w.allowPanicGuard = false
 		w.walkStmtList(fn.Body.List)
 		w.reassigned = saved
+		w.allowPanicGuard = savedAllowPanicGuard
 	}
 }
 

@@ -18,6 +18,9 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/GoogleCloudPlatform/khi/scripts/codequality/internal/rule"
 )
@@ -121,13 +124,28 @@ func makeParamNilAdvisoryItem(relPath string, occ paramNilOccurrence, beforeCoun
 		"before_count": beforeCount,
 		"after_count":  afterCount,
 	}
-	item.ReviewPrompt = "Checking a receiver or parameter for nil implies nil is a meaningful part of this function's contract. In KHI's closed monorepo, remove unnecessary defensive nil checks unless nil is genuinely an intentional contract (and document nil semantics in GoDoc if kept)."
+	item.ReviewPrompt = "Checking a receiver or parameter for nil implies nil is a meaningful part of this function's contract. In KHI's closed monorepo, remove unnecessary defensive nil checks (instead of converting them to panic guards) unless nil is genuinely an intentional contract (and document nil semantics in GoDoc if kept)."
 	return item
 }
 
 func isErrorTypeExpr(expr ast.Expr) bool {
 	ident, ok := unwrapParenExpr(expr).(*ast.Ident)
 	return ok && ident.Name == "error"
+}
+
+func isExportedConstructor(funcDecl *ast.FuncDecl) bool {
+	if funcDecl.Recv != nil || funcDecl.Type.Results.NumFields() == 0 {
+		return false
+	}
+	suffix, hasNewPrefix := strings.CutPrefix(funcDecl.Name.Name, "New")
+	if !hasNewPrefix {
+		return false
+	}
+	if suffix == "" {
+		return true
+	}
+	firstRune, _ := utf8.DecodeRuneInString(suffix)
+	return unicode.IsUpper(firstRune)
 }
 
 func isPanicOnlyNilGuard(stmt *ast.IfStmt) bool {

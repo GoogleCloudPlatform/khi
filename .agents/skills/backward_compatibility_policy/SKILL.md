@@ -67,32 +67,39 @@ func ProcessLogEntry(entry *log.Log, opt ProcessOption) error {
 
 ### Anti-Pattern 2: Defensive Fallback / Default Injection for Non-Nil Fields
 
-Do not insert nil checks and fallback default assignments for struct fields or parameters that are never nil in the application. Such checks obscure bugs, add dead execution paths, and mislead readers.
+Do not insert nil checks, empty-string checks, fallback default assignments, or boilerplate `panic(...)` guards for struct fields or parameters that are never nil or empty in the application. Such checks obscure bugs, add dead execution paths, and mislead readers.
 
 **Bad:**
 
 ```go
 // BAD: Injects a fallback default even though WorkerPool is always provided by the caller.
-func NewTaskRunner(cfg *TaskRunnerConfig) *TaskRunner {
+func runTask(cfg *TaskRunnerConfig) {
  pool := cfg.WorkerPool
  if pool == nil {
   pool = workerpool.NewDefaultPool() // Unnecessary fallback for a non-nil internal contract
  }
- return &TaskRunner{pool: pool}
+ pool.Submit(...)
+}
+
+// BAD: Converting the speculative check into a panic guard before immediate dereference.
+func runTask(cfg *TaskRunnerConfig) {
+ if cfg == nil || cfg.WorkerPool == nil {
+  panic("worker pool must not be nil")
+ }
+ cfg.WorkerPool.Submit(...)
 }
 ```
 
 **Good:**
 
 ```go
-// GOOD: Trust the application contract. If the field is required, expect it directly.
-func NewTaskRunner(cfg *TaskRunnerConfig) *TaskRunner {
- if cfg.WorkerPool == nil {
-  panic("worker pool must not be nil") // Or fail fast during construction
- }
- return &TaskRunner{pool: cfg.WorkerPool}
+// GOOD: Trust the application contract directly.
+func runTask(cfg *TaskRunnerConfig) {
+ cfg.WorkerPool.Submit(...)
 }
 ```
+
+Reserve fail-fast `panic(...)` guards strictly for exported `New*` constructors storing a required dependency whose absence would otherwise fail much later in another method or goroutine (or for framework registration / non-trivial invariants).
 
 ---
 
