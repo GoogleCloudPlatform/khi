@@ -2,7 +2,7 @@
 
 This tutorial will explain how to visualize the state changes of Kubernetes resources using Kubernetes History Inspector (KHI). Using Deployments as an example, you'll create, scale, roll out, and delete Pods, and then use KHI to see how these operations change the state of Pods and ReplicaSets.
 
-Please see [User Guide](/docs/en/guide/user-guide.md) as well.
+Please see [User Guide](/docs/en/guide/00-introduction.md) as well.
 
 ## **Prerequisites**
 
@@ -16,7 +16,7 @@ Please see [User Guide](/docs/en/guide/user-guide.md) as well.
 <summary>Quick reference: Create a GKE cluster</summary>
 
 1. Go to Cloud Shell [https://shell.cloud.google.com/](https://shell.cloud.google.com/)
-2. Run gcloud command `gcloud container clusters create khi-tutorial`
+2. Run gcloud command `gcloud container clusters create khi-tutorial --location <CLUSTER_LOCATION>`
 
 </details>
 
@@ -83,14 +83,14 @@ Kubernetes audit logs about these changes have been recorded in Cloud Logging. L
 
 ```bash
 gcloud auth application-default login
-docker run -v ~/.config/gcloud/application_default_credentials.json:/root/.config/gcloud/application_default_credentials.json:ro -p 8080:8080 gcr.io/kubernetes-history-inspector/release:latest 
+docker run -v ~/.config/gcloud/application_default_credentials.json:/root/.config/gcloud/application_default_credentials.json:ro -p 127.0.0.1:8080:8080 gcr.io/kubernetes-history-inspector/release:latest
 ```
 
 This command starts KHI, and the Web UI is available on port 8080. Access `http://localhost:8080` in your web browser to display the KHI Web UI.
 
 ![KHI welcome screen](/docs/en/images/gettingstarted-newinspection.png)
 
-Click "New Inspection" button to explore the history of your cluster. Select "Google Kubernetes Engine", leave the log settings at their default values, and click "Next". Enter the time you deleted the Deployment in "End Time", and enter the time it took to create and delete the Deployment in Duration. The numbers can be slightly larger to allow some leeway in the time range.
+Click the "New Inspection" button to explore the history of your cluster. Select "Google Kubernetes Engine", leave the default selections on "Select what you want to query", and click "Next". On "Input parameters", enter your "Project ID", "Cluster name", and "Location", then enter the time you deleted the Deployment in "End time" and the time it took to create and delete the Deployment in "Duration". The duration can be slightly larger to allow some leeway in the time range.
 
 ![Inspection form parameters](/docs/en/images/gettingstarted-inspection.png)
 
@@ -100,7 +100,7 @@ After the inspection is complete, click "Open" to display a history.
 
 ![Visualization result](/docs/en/images/gettingstarted-inspected.png)
 
-The upper header part is the filter, the lower left is the history information of the resources, and the lower right is a list of logs related to the selected resource. In this case, we created/modified/deleted a Deployment, so let's limit the resources to make it easier to see. Limit "Kinds" in the filter to "deployment, replicaset, pod" and "Namespaces" to "default".
+The upper toolbar contains the filters, and the right panes show the **Logs** and **History** for the selected resource. In this case, we created/modified/deleted a Deployment, so let's narrow the displayed timelines to make them easier to read. Click **Add filter** in the toolbar to filter Kinds to `deployment`, `replicaset`, and `pod`, and Namespaces to `default`.
 
 |Kinds|Namespaces|
 |---|---|
@@ -132,9 +132,9 @@ By using KHI, you can automate the task of visualizing when, where, who, and wha
 
 * Increase the number of Kinds / Namespaces.
   * You may be able to see the relationships by looking at the autoscaler trigger events and node pool sizing in the same timeline as the Deployment/ReplicaSet events.  
-* Add Node Log to the logs you collect and inspect again.
-  * You will be able to see the relationship with the kubelet on the Node to which the Pod is assigned more clearly.  
-  * If you want to re-inspect, you can create a new inspection from the Menu button.
+* Add **Kubernetes Node Logs** to the logs you collect and inspect again.
+  * You will be able to see the relationship with the kubelet on the Node to which the Pod is assigned more clearly.
+  * If you want to re-inspect, open the start screen from **File** -> **Open inspection dialog** in the header menu.
 
 ## What’s Next
 
