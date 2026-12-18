@@ -65,12 +65,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		return &composerAuditTimelineMapper{}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "Cloud Composer Audit Logs",
-		Description:    "Environment creation, update, and deletion events from the Cloud Composer API.",
+		Title:          "Managed Airflow Audit Logs",
+		Description:    "Environment creation, update, and deletion events from the Managed Airflow API.",
 		Order:          5500,
 		DefaultEnabled: true,
 		Labels: []inspectioncore.FeatureLabel{
-			gcpcommon.DomainCloudComposer,
+			gcpcommon.DomainManagedAirflow,
 			gcpcommon.SourceCloudLogging,
 			inspectioncore.CostLight,
 		},
