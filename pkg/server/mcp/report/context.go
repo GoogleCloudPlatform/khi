@@ -71,14 +71,7 @@ type cachedScene struct {
 }
 
 // NewEmbedContext creates a request-scoped EmbedContext scoped to inspectionIDs.
-// logLoader and sceneStore must be non-nil.
 func NewEmbedContext(inspectionIDs []string, logLoader LogLoader, sceneStore *scene.Store) *EmbedContext {
-	if logLoader == nil {
-		panic("report: NewEmbedContext requires a non-nil LogLoader")
-	}
-	if sceneStore == nil {
-		panic("report: NewEmbedContext requires a non-nil scene.Store")
-	}
 	allowed := make(map[string]struct{}, len(inspectionIDs))
 	deduped := make([]string, 0, len(inspectionIDs))
 	for _, id := range inspectionIDs {
@@ -199,7 +192,7 @@ func (c *EmbedContext) logSummary(ctx context.Context, inspectionID string, logI
 		return "", err
 	}
 	entry := src.LookupLog(logID)
-	if entry == nil || entry.ID == 0 || src.InternPool == nil {
+	if entry == nil || entry.ID == 0 {
 		return "", nil
 	}
 	return src.InternPool.ResolveStringFromID(entry.SummaryStringID), nil

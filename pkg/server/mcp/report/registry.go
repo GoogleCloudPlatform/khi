@@ -175,15 +175,9 @@ func NewDefaultRegistry() *Registry {
 	return NewRegistry()
 }
 
-// Register adds embedder to the registry. It panics if embedder is nil and returns an error if its type name is invalid or already registered.
+// Register adds embedder to the registry and returns an error if its type name is already registered.
 func (r *Registry) Register(embedder Embedder) error {
-	if embedder == nil {
-		panic("report: Register requires a non-nil Embedder")
-	}
 	embedType := embedder.Type()
-	if strings.TrimSpace(embedType) == "" {
-		return fmt.Errorf("invalid embedder type %q: must be non-empty", embedType)
-	}
 	if _, exists := r.embedders[embedType]; exists {
 		return fmt.Errorf("duplicate embedder type %q", embedType)
 	}
@@ -193,12 +187,7 @@ func (r *Registry) Register(embedder Embedder) error {
 
 // Use appends deterministic middleware wrappers executed in registration order (first registered runs outermost).
 func (r *Registry) Use(middlewares ...Middleware) {
-	for _, mw := range middlewares {
-		if mw == nil {
-			panic("report: Use requires non-nil Middleware")
-		}
-		r.middlewares = append(r.middlewares, mw)
-	}
+	r.middlewares = append(r.middlewares, middlewares...)
 }
 
 // Lookup returns the Embedder registered under embedType, if any.

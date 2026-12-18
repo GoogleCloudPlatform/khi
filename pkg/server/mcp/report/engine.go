@@ -69,11 +69,8 @@ type preparedDirective struct {
 	parseErr *DirectiveDiagnostic
 }
 
-// NewEngine creates an Engine backed by registry. registry must be non-nil.
+// NewEngine creates an Engine backed by registry.
 func NewEngine(registry *Registry) *Engine {
-	if registry == nil {
-		panic("report: NewEngine requires a non-nil Registry")
-	}
 	return &Engine{
 		registry: registry,
 	}

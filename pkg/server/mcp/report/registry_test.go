@@ -63,7 +63,7 @@ type stubEmbedder struct {
 	renderFn   func(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error)
 }
 
-// TestRegistry_RegisterAndLookup verifies valid embedder registration, duplicate rejection, and invalid type rejection.
+// TestRegistry_RegisterAndLookup verifies valid embedder registration and duplicate rejection.
 func TestRegistry_RegisterAndLookup(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -91,14 +91,6 @@ func TestRegistry_RegisterAndLookup(t *testing.T) {
 				"custom",
 			},
 			wantErrPart: "duplicate",
-		},
-		// Rejects an empty or whitespace-only embedder type name.
-		{
-			name: "rejects empty type name",
-			embedTypes: []string{
-				"   ",
-			},
-			wantErrPart: "invalid embedder type",
 		},
 	}
 
