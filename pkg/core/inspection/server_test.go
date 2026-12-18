@@ -341,6 +341,32 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 			},
 			wantErrSubstr: `feature axis "domain" has duplicate value "Core Kubernetes"`,
 		},
+		// Rejects duplicate values contributed across two separate FeatureAxisValueGroup entries for the same axis.
+		{
+			name: "duplicate value across value groups",
+			modules: []Module{
+				{
+					Name:        "first",
+					FeatureAxes: []inspectioncore.FeatureAxis{{Key: "tier", Label: "By tier"}},
+					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+						{
+							AxisKey: "tier",
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Silver", Order: 10}},
+						},
+					},
+				},
+				{
+					Name: "second",
+					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+						{
+							AxisKey: "tier",
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Silver", Order: 20}},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "tier" has duplicate value "Silver"`,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -368,5 +394,73 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 				t.Errorf("ValidateFeatureAxisValues() error = %q, want substring %q", err.Error(), tc.wantErrSubstr)
 			}
 		})
+	}
+}
+
+// TestInspectionTaskServer_AddFeatureAxisOrderAndCloning verifies that registered axes sort by Order then Key and isolate input and returned Values slices from caller mutations.
+func TestInspectionTaskServer_AddFeatureAxisOrderAndCloning(t *testing.T) {
+	server, err := NewServer(&inspectioncore.IOConfig{})
+	if err != nil {
+		t.Fatalf("failed to create inspection task server: %v", err)
+	}
+	earlyValues := []inspectioncore.FeatureAxisValue{{Value: "Base", Order: 10}}
+	alphaValues := []inspectioncore.FeatureAxisValue{{Value: "Solo", Order: 10}}
+	extraValues := []inspectioncore.FeatureAxisValue{{Value: "Extra", Order: 20}}
+	axes := []inspectioncore.FeatureAxis{
+		{Key: "late", Label: "By late", Order: 90},
+		{Key: "zebra", Label: "By zebra", Order: 50},
+		{Key: "alpha", Label: "By alpha", Order: 50, Values: alphaValues},
+		{Key: "early", Label: "By early", Order: 10, Values: earlyValues},
+	}
+	for _, axis := range axes {
+		if err := server.AddFeatureAxis(axis); err != nil {
+			t.Fatalf("AddFeatureAxis(%q) unexpected error: %v", axis.Key, err)
+		}
+	}
+	server.AddFeatureAxisValueGroup(inspectioncore.FeatureAxisValueGroup{
+		AxisKey: "early",
+		Values:  extraValues,
+	})
+	earlyValues[0].Value = "MutatedAxisInput"
+	extraValues[0].Value = "MutatedGroupInput"
+
+	firstSnapshot := server.GetAllFeatureAxes()
+	if len(firstSnapshot) < 4 || len(firstSnapshot[0].Values) == 0 || len(firstSnapshot[1].Values) == 0 {
+		t.Fatalf("GetAllFeatureAxes() returned unexpected snapshot: %+v", firstSnapshot)
+	}
+	firstSnapshot[0].Values[0].Value = "MutatedCallerOutput"
+	firstSnapshot[1].Values[0].Value = "MutatedSoloOutput"
+	secondSnapshot := server.GetAllFeatureAxes()
+
+	gotKeys := []string{
+		secondSnapshot[0].Key,
+		secondSnapshot[1].Key,
+		secondSnapshot[2].Key,
+		secondSnapshot[3].Key,
+	}
+	wantKeys := []string{"early", "alpha", "zebra", "late"}
+	if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
+		t.Errorf("axis key order mismatch (-want +got):\n%s", diff)
+	}
+	wantEarly := inspectioncore.FeatureAxis{
+		Key:   "early",
+		Label: "By early",
+		Order: 10,
+		Values: []inspectioncore.FeatureAxisValue{
+			{Value: "Base", Order: 10},
+			{Value: "Extra", Order: 20},
+		},
+	}
+	if diff := cmp.Diff(wantEarly, secondSnapshot[0]); diff != "" {
+		t.Errorf("early axis mismatch after caller mutations (-want +got):\n%s", diff)
+	}
+	wantAlpha := inspectioncore.FeatureAxis{
+		Key:    "alpha",
+		Label:  "By alpha",
+		Order:  50,
+		Values: []inspectioncore.FeatureAxisValue{{Value: "Solo", Order: 10}},
+	}
+	if diff := cmp.Diff(wantAlpha, secondSnapshot[1]); diff != "" {
+		t.Errorf("alpha axis mismatch after caller mutations (-want +got):\n%s", diff)
 	}
 }

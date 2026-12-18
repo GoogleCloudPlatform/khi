@@ -743,7 +743,11 @@ func resolveSingleFeatureAxis(
 	rawLabelsByID map[string]map[string]inspectioncore.FeatureLabel,
 	axis inspectioncore.FeatureAxis,
 ) (inspectioncore.FeatureAxis, bool) {
-	resolved := make([]*inspectioncore.FeatureLabel, len(features))
+	type resolvedLabel struct {
+		label inspectioncore.FeatureLabel
+		found bool
+	}
+	resolved := make([]resolvedLabel, len(features))
 	distinctValues := make(map[string]struct{})
 	hasVisibleChip := false
 	for idx, feature := range features {
@@ -751,19 +755,23 @@ func resolveSingleFeatureAxis(
 		if !found {
 			continue
 		}
-		resolved[idx] = &lbl
+		resolved[idx] = resolvedLabel{
+			label: lbl,
+			found: true,
+		}
 		distinctValues[lbl.Value] = struct{}{}
 		if !lbl.Defaulted || axis.ShowChipForDefault {
 			hasVisibleChip = true
 		}
 	}
-	if len(distinctValues) < 2 && !hasVisibleChip {
+	// Only axis.DefaultValue is synthesized with Defaulted=true, so any axis with multiple values has a visible chip.
+	if !hasVisibleChip {
 		return inspectioncore.FeatureAxis{}, false
 	}
 	axis.Values = filterAxisValues(axis.Values, distinctValues)
-	for idx, lbl := range resolved {
-		if lbl != nil {
-			features[idx].Labels = append(features[idx].Labels, *lbl)
+	for idx, entry := range resolved {
+		if entry.found {
+			features[idx].Labels = append(features[idx].Labels, entry.label)
 		}
 	}
 	return axis, true

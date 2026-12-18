@@ -353,6 +353,7 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 		wantFeatureListIDs   []string
 		wantEnabledFeatures  []string
 	}{
+		// Selects the higher-priority GKE-scoped task over the generic fallback for the same reference ID.
 		{
 			name: "selects specialized task with higher priority over generic task",
 			inspectionType: InspectionType{
@@ -391,6 +392,7 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 			wantFeatureListIDs:   []string{"audit-log-parser#gke"},
 			wantEnabledFeatures:  []string{"audit-log-parser#gke"},
 		},
+		// Uses the higher-priority task's DefaultEnabled=false flag instead of the lower-priority generic task's default.
 		{
 			name: "higher priority task with defaultFeature false overrides generic defaultFeature true",
 			inspectionType: InspectionType{
@@ -1160,6 +1162,84 @@ func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
 				},
 			},
 		},
+		// Sorts features by ascending Order before Id, skips unlabeled features on axes without a default, and omits axes with no matching features.
+		{
+			name: "sorts by distinct order and skips missing labels without default",
+			modules: []Module{
+				{
+					Name: "test",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key:                "optional",
+							Label:              "By optional",
+							Order:              10,
+							ShowChipForDefault: false,
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Alpha", Order: 1},
+							},
+						},
+						{
+							Key:                "unused",
+							Label:              "By unused",
+							Order:              20,
+							ShowChipForDefault: true,
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Never", Order: 1},
+							},
+						},
+					},
+					Tasks: []coretask.UntypedTask{
+						coretask.DefineConstant[any](
+							taskid.NewDefaultImplementationID[any]("feat-a"),
+							nil,
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+								Title: "Later",
+								Order: 200,
+							}),
+						),
+						coretask.DefineConstant[any](
+							taskid.NewDefaultImplementationID[any]("feat-z"),
+							nil,
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+								Title: "Earlier",
+								Order: 50,
+								Labels: []inspectioncore.FeatureLabel{
+									{AxisKey: "optional", Value: "Alpha"},
+								},
+							}),
+						),
+					},
+				},
+			},
+			want: FeatureCatalog{
+				Features: []FeatureListItem{
+					{
+						Id:    "feat-z#default",
+						Label: "Earlier",
+						Order: 50,
+						Labels: []inspectioncore.FeatureLabel{
+							{AxisKey: "optional", Value: "Alpha"},
+						},
+					},
+					{
+						Id:    "feat-a#default",
+						Label: "Later",
+						Order: 200,
+					},
+				},
+				Axes: []inspectioncore.FeatureAxis{
+					{
+						Key:                "optional",
+						Label:              "By optional",
+						Order:              10,
+						ShowChipForDefault: false,
+						Values: []inspectioncore.FeatureAxisValue{
+							{Value: "Alpha", Order: 1},
+						},
+					},
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1188,5 +1268,24 @@ func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
 				t.Errorf("FeatureList() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestInspectionTaskRunner_FeatureListUninitialized verifies that FeatureList returns an error before SetInspectionType initializes available tasks.
+func TestInspectionTaskRunner_FeatureListUninitialized(t *testing.T) {
+	ioConfig := &inspectioncore.IOConfig{TemporaryFolder: t.TempDir()}
+	server, err := NewServer(ioConfig)
+	if err != nil {
+		t.Fatalf("NewServer() unexpected error: %v", err)
+	}
+	runner := NewInspectionRunner(server, ioConfig, "uninitialized-inspection")
+
+	got, err := runner.FeatureList()
+
+	if err == nil {
+		t.Fatalf("FeatureList() error = nil, want uninitialized error (got %+v)", got)
+	}
+	if !strings.Contains(err.Error(), "inspection type is not yet initialized") {
+		t.Errorf("FeatureList() error = %q, want substring %q", err.Error(), "inspection type is not yet initialized")
 	}
 }
