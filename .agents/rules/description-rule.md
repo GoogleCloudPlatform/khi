@@ -61,7 +61,7 @@ Keep user-facing feature metadata cleanly separated across `Title`, `Description
 - **Style**: Title Case, **without** a trailing period, targeting 2–5 words (ideally `<= 35` characters).
 - **Format**: `[Product or Scope] [Subject] [Kind]`, where `Kind` is `Audit Logs`, `Logs`, or `Snapshots`.
 - **Self-Contained**: Always keep the product or scope prefix because titles also appear outside grouped headers (for example, in the selected-features popover, under `By source` / `By cost`, and in MCP output).
-- **Naming**: Use `Cloud Composer`, `Compute Engine`, and `GDCV` (avoid legacy `Anthos`). Do not embed status or category markers in brackets (use an axis or note instead) or redundant `OSS` prefixes when the inspection type already distinguishes the environment. Only add a parenthetical qualifier when disambiguating an identical title.
+- **Naming**: Use `Managed Airflow` (avoid legacy `Cloud Composer`; formally Managed Service for Apache Airflow), `Compute Engine`, and `GDCV` (avoid legacy `Anthos`). Do not embed status or category markers in brackets (use an axis or note instead) or redundant `OSS` prefixes when the inspection type already distinguishes the environment. Only add a parenthetical qualifier when disambiguating an identical title.
 
 ### Feature Description
 

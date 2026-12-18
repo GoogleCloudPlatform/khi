@@ -44,8 +44,8 @@ var (
 			AxisKey: inspectioncore.FeatureAxisKeyDomain,
 			Values: []inspectioncore.FeatureAxisValue{
 				{
-					Value:       "Cloud Composer",
-					Description: "Managed Apache Airflow components and environment API",
+					Value:       "Managed Airflow",
+					Description: "Managed Service for Apache Airflow logs and API",
 					Tone:        inspectioncore.FeatureChipToneNeutral,
 					Icon:        "air",
 					Order:       100,
@@ -73,8 +73,8 @@ var (
 		},
 	}
 
-	// DomainCloudComposer labels a feature belonging to Cloud Composer.
-	DomainCloudComposer = inspectioncore.FeatureAxisDomain.NewLabel("Cloud Composer")
+	// DomainManagedAirflow labels a feature belonging to Managed Airflow.
+	DomainManagedAirflow = inspectioncore.FeatureAxisDomain.NewLabel("Managed Airflow")
 
 	// SourceCloudLogging labels a feature reading from Cloud Logging, including Cloud Audit Logs.
 	SourceCloudLogging = inspectioncore.FeatureAxisSource.NewLabel("Cloud Logging")
