@@ -17,8 +17,6 @@ package report
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -442,9 +440,4 @@ args:
 	if nonMap != "echo" {
 		t.Errorf("formatDirectiveTarget(non-mapping) = %q, want \"echo\"", nonMap)
 	}
-}
-
-func wrapTestEmbed(directive string, body string) string {
-	begin := strings.Replace(directive, "<!-- khi:embed", "<!-- khi:embed:begin", 1)
-	return fmt.Sprintf("%s\n\n%s\n\n<!-- khi:embed:end -->", begin, body)
 }
