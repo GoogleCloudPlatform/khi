@@ -4,11 +4,11 @@
 ## {{ code .Type }}
 
 - Summary: {{ .Summary }}
+{{- if .ArgsSchemaJSON }}
 
-| Parameter | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-{{- range .Params }}
-| {{ code .Name }} | {{ .Type }} | {{ if .Required }}yes{{ else }}no{{ end }} | {{ if .Default }}{{ code .Default }}{{ else }}-{{ end }} | {{ cell .Description }} |
+Arguments schema (JSON Schema for YAML `args`):
+
+{{ fence "json" .ArgsSchemaJSON }}
 {{- end }}
 
 Example:
