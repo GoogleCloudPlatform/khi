@@ -675,3 +675,81 @@ func TestMergeAnnotations_AllLayersAndRemoveIDs(t *testing.T) {
 		})
 	}
 }
+
+// TestStore_LRUEviction verifies expired scenes are swept before evicting live entries and lookup refreshes recency for LRU eviction.
+func TestStore_LRUEviction(t *testing.T) {
+	baseNow := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	currentNow := baseNow
+	store := NewStore(time.Hour)
+	store.maxEntries = 2
+	store.now = func() time.Time { return currentNow }
+
+	first, err := store.Issue("", Spec{
+		InspectionID: "insp-1",
+	}, Document{
+		InspectionID: "insp-1",
+	})
+	if err != nil {
+		t.Fatalf("Issue(first) unexpected error = %v", err)
+	}
+	second, err := store.Issue("", Spec{
+		InspectionID: "insp-2",
+	}, Document{
+		InspectionID: "insp-2",
+	})
+	if err != nil {
+		t.Fatalf("Issue(second) unexpected error = %v", err)
+	}
+	// Access first so second becomes the least-recently-used entry.
+	if _, err := store.Get(first.SceneID); err != nil {
+		t.Fatalf("Get(first) unexpected error = %v", err)
+	}
+	third, err := store.Issue("", Spec{
+		InspectionID: "insp-3",
+	}, Document{
+		InspectionID: "insp-3",
+	})
+	if err != nil {
+		t.Fatalf("Issue(third) unexpected error = %v", err)
+	}
+
+	if _, err := store.Get(second.SceneID); !errors.Is(err, ErrUnknownScene) {
+		t.Errorf("Get(second) error = %v, want %v", err, ErrUnknownScene)
+	}
+	if _, err := store.Get(first.SceneID); err != nil {
+		t.Errorf("Get(first) unexpected error = %v", err)
+	}
+	if _, err := store.Get(third.SceneID); err != nil {
+		t.Errorf("Get(third) unexpected error = %v", err)
+	}
+
+	// Expire existing scenes and confirm issuing at capacity sweeps them without evicting a live entry.
+	currentNow = baseNow.Add(30 * time.Minute)
+	fourth, err := store.Issue("", Spec{
+		InspectionID: "insp-4",
+	}, Document{
+		InspectionID: "insp-4",
+	})
+	if err != nil {
+		t.Fatalf("Issue(fourth) unexpected error = %v", err)
+	}
+	currentNow = baseNow.Add(61 * time.Minute)
+	fifth, err := store.Issue("", Spec{
+		InspectionID: "insp-5",
+	}, Document{
+		InspectionID: "insp-5",
+	})
+	if err != nil {
+		t.Fatalf("Issue(fifth) unexpected error = %v", err)
+	}
+
+	if _, err := store.Get(third.SceneID); !errors.Is(err, ErrUnknownScene) {
+		t.Errorf("Get(third) after expiry sweep error = %v, want %v", err, ErrUnknownScene)
+	}
+	if _, err := store.Get(fourth.SceneID); err != nil {
+		t.Errorf("Get(fourth) unexpected error = %v", err)
+	}
+	if _, err := store.Get(fifth.SceneID); err != nil {
+		t.Errorf("Get(fifth) unexpected error = %v", err)
+	}
+}

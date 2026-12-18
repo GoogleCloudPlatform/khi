@@ -34,8 +34,12 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-// DefaultTTL defines how long an issued timeline scene remains accessible in memory.
-const DefaultTTL = 30 * time.Minute
+const (
+	// DefaultTTL defines how long an issued timeline scene remains accessible in memory.
+	DefaultTTL = 24 * time.Hour
+
+	defaultMaxSceneEntries = 512
+)
 
 var (
 	// ErrUnknownScene indicates that a scene ID was never issued or has already been evicted.
@@ -58,30 +62,34 @@ type Stored struct {
 	Document Document
 }
 
-// Store stores immutable timeline scene definitions in memory with a TTL and serves them over HTTP.
+// Store stores immutable timeline scene definitions in memory with a TTL and LRU eviction limit, and serves them over HTTP.
 type Store struct {
-	ttl time.Duration
-	now func() time.Time
+	ttl        time.Duration
+	maxEntries int
+	now        func() time.Time
 
 	mu          sync.Mutex
-	entriesByID map[string]sceneEntry
+	nextSeq     uint64
+	entriesByID map[string]*sceneEntry
 }
 
 type sceneEntry struct {
-	stored   Stored
-	jsonData []byte
+	stored        Stored
+	jsonData      []byte
+	lastAccessSeq uint64
 }
 
 type errorResponse struct {
 	Error string `json:"error"`
 }
 
-// NewStore creates an in-memory Store that retains issued scenes for ttl.
+// NewStore creates an in-memory Store that retains issued scenes for ttl, evicting the least-recently-used entry once full.
 func NewStore(ttl time.Duration) *Store {
 	return &Store{
 		ttl:         ttl,
+		maxEntries:  defaultMaxSceneEntries,
 		now:         time.Now,
-		entriesByID: make(map[string]sceneEntry),
+		entriesByID: make(map[string]*sceneEntry),
 	}
 }
 
@@ -110,14 +118,15 @@ func (s *Store) Issue(parentSceneID string, spec Spec, doc Document) (Stored, er
 
 	s.mu.Lock()
 	// Sweeping expired entries on issue bounds memory growth without a background goroutine.
-	for id, entry := range s.entriesByID {
-		if !now.Before(entry.stored.ExpiresAt) {
-			delete(s.entriesByID, id)
-		}
+	s.sweepExpiredLocked(now)
+	for len(s.entriesByID) >= s.maxEntries {
+		s.evictOldestLocked()
 	}
-	s.entriesByID[sceneID] = sceneEntry{
-		stored:   stored,
-		jsonData: jsonData,
+	s.nextSeq++
+	s.entriesByID[sceneID] = &sceneEntry{
+		stored:        stored,
+		jsonData:      jsonData,
+		lastAccessSeq: s.nextSeq,
 	}
 	s.mu.Unlock()
 
@@ -263,7 +272,29 @@ func (s *Store) lookup(sceneID string) (sceneEntry, error) {
 		delete(s.entriesByID, sceneID)
 		return sceneEntry{}, ErrExpiredScene
 	}
-	return entry, nil
+	s.nextSeq++
+	entry.lastAccessSeq = s.nextSeq
+	return *entry, nil
+}
+
+func (s *Store) sweepExpiredLocked(now time.Time) {
+	for id, entry := range s.entriesByID {
+		if !now.Before(entry.stored.ExpiresAt) {
+			delete(s.entriesByID, id)
+		}
+	}
+}
+
+// evictOldestLocked removes the least-recently-used entry.
+// Callers must hold s.mu and ensure s.entriesByID is non-empty.
+func (s *Store) evictOldestLocked() {
+	var victim *sceneEntry
+	for _, entry := range s.entriesByID {
+		if victim == nil || entry.lastAccessSeq < victim.lastAccessSeq {
+			victim = entry
+		}
+	}
+	delete(s.entriesByID, victim.stored.SceneID)
 }
 
 func applyClearLayers(ctx context.Context, out *Annotations, layers []AnnotationLayer) *mcpsdk.CallToolResult {
