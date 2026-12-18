@@ -205,11 +205,7 @@ func (e *logEmbedder) Render(ctx context.Context, ectx *EmbedContext, req EmbedR
 
 func extractLogLines(yamlBody string, summary string, paths []string, line int) ([]string, error) {
 	if len(paths) == 0 {
-		normalized := strings.TrimSuffix(normalizeEOL(yamlBody), "\n")
-		if normalized == "" {
-			return nil, nil
-		}
-		return strings.Split(normalized, "\n"), nil
+		return workbench.SplitLines(yamlBody), nil
 	}
 	sliced, err := sliceLogBodyAnyPath(yamlBody, summary, paths)
 	if err != nil {
