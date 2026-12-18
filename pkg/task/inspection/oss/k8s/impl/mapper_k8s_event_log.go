@@ -67,12 +67,12 @@ var ossK8sEventLogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineM
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[struct{}] {
 		return &ossK8sEventTimelineMapper{finder: coretask.Use(b, k8saudit.ResourceUIDPatternFinderTaskID.Ref())}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"OSS Kubernetes Event Logs",
-		"Gather and parse Kubernetes event logs from OSS Kubernetes JSONL audit logs to visualize resource lifecycle and operational events.",
-		2000,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "OSS Kubernetes Event Logs",
+		Description:    "Gather and parse Kubernetes event logs from OSS Kubernetes JSONL audit logs to visualize resource lifecycle and operational events.",
+		Order:          2000,
+		DefaultEnabled: true,
+	}),
 )
 
 // ossK8sEventTimelineMapper maps grouped events to timeline paths.

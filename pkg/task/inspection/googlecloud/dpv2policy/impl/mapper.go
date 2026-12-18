@@ -71,12 +71,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 			resourceUIDs:    coretask.Use(b, k8saudit.ResourceUIDInventoryTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Dataplane V2 Network Policy Logs",
-		"Gather GKE Dataplane V2 network policy logs (policy-action) to visualize allowed and denied connections on the timelines of the source and destination Pods and the network policies that decided them. Note: Network policy logging must be enabled on the cluster, and the log volume can be large in clusters with heavy traffic.",
-		3500,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Dataplane V2 Network Policy Logs",
+		Description:    "Gather GKE Dataplane V2 network policy logs (policy-action) to visualize allowed and denied connections on the timelines of the source and destination Pods and the network policies that decided them. Note: Network policy logging must be enabled on the cluster, and the log volume can be large in clusters with heavy traffic.",
+		Order:          3500,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*policyActionTimelineMapper)(nil)

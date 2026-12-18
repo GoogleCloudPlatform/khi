@@ -63,12 +63,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[struct{}] {
 		return &autoscalerTimelineMapper{}
 	},
-	inspectioncore.FeatureTaskLabel(
-		`GKE Autoscaler Logs`,
-		`Gather Cluster Autoscaler logs to visualize autoscaling decisions and actions on the timelines of the affected resources.`,
-		8000,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          `GKE Autoscaler Logs`,
+		Description:    `Gather Cluster Autoscaler logs to visualize autoscaling decisions and actions on the timelines of the affected resources.`,
+		Order:          8000,
+		DefaultEnabled: true,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*autoscalerTimelineMapper)(nil)

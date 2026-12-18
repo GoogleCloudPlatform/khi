@@ -72,12 +72,12 @@ var l7LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask
 			ipLeaseHistory:          coretask.Use(b, k8saudit.IPLeaseHistoryInventoryTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Cloud LB L7 Access Logs",
-		"Gather Google Cloud Application Load Balancer (L7) access logs to visualize requests on Gateway, Ingress, Service, Pod, and Node timelines. Note: Queries Cloud Asset Inventory for load balancer topology and can be large when 2xx traffic is included.",
-		3600,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Cloud LB L7 Access Logs",
+		Description:    "Gather Google Cloud Application Load Balancer (L7) access logs to visualize requests on Gateway, Ingress, Service, Pod, and Node timelines. Note: Queries Cloud Asset Inventory for load balancer topology and can be large when 2xx traffic is included.",
+		Order:          3600,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*l7AccessLogTimelineMapper)(nil)

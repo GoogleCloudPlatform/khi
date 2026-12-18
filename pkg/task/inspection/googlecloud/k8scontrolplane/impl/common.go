@@ -35,12 +35,12 @@ var tailTask = coretask.DefineTailTask(
 		k8scontrolplane.HpaControllerLogToTimelineMapperTaskID.Ref(),
 		k8scontrolplane.OtherLogToTimelineMapperTaskID.Ref(),
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Kubernetes Control Plane Component Logs",
-		"Gather logs from Kubernetes control plane components (e.g., kube-scheduler, kube-controller-manager, and kube-apiserver) to troubleshoot control plane behavior.",
-		9000,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Control Plane Component Logs",
+		Description:    "Gather logs from Kubernetes control plane components (e.g., kube-scheduler, kube-controller-manager, and kube-apiserver) to troubleshoot control plane behavior.",
+		Order:          9000,
+		DefaultEnabled: false,
+	}),
 )
 
 // logIngesterTask serializes logs to history for timeline mappers to associate event or revisions in later tasks.

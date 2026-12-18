@@ -38,16 +38,22 @@ type Module struct {
 	Scope Scope
 	// InspectionTypes are the inspection types that the module defines. They are not affected by the scope.
 	InspectionTypes []InspectionType
+	// FeatureAxes are the feature classification axes that the module defines. They are not affected by the scope.
+	FeatureAxes []inspectioncore.FeatureAxis
+	// FeatureAxisValues are additional values contributed to registered feature axes. They are not affected by the scope.
+	FeatureAxisValues []inspectioncore.FeatureAxisValueGroup
 	// Tasks are the tasks available in the scope of the module.
 	Tasks []coretask.UntypedTask
 	// SubModules are the modules whose scopes are narrowed from the scope of this module.
 	SubModules []Module
 }
 
-// flattenedModule holds the tasks and inspection types of a module tree with the scopes applied to the tasks.
+// flattenedModule holds the tasks, inspection types, feature axes, and feature axis value groups of a module tree with the scopes applied to the tasks.
 type flattenedModule struct {
-	tasks           []coretask.UntypedTask
-	inspectionTypes []InspectionType
+	tasks             []coretask.UntypedTask
+	inspectionTypes   []InspectionType
+	featureAxes       []inspectioncore.FeatureAxis
+	featureAxisValues []inspectioncore.FeatureAxisValueGroup
 }
 
 // scopedTask attaches precomputed scope labels to a task without changing its behavior.
@@ -79,6 +85,8 @@ func (m Module) flattenInto(result *flattenedModule, parentPath string, parentSc
 		scope[key] = value
 	}
 	result.inspectionTypes = append(result.inspectionTypes, m.InspectionTypes...)
+	result.featureAxes = append(result.featureAxes, m.FeatureAxes...)
+	result.featureAxisValues = append(result.featureAxisValues, m.FeatureAxisValues...)
 	for _, task := range m.Tasks {
 		scoped, err := applyScope(task, scope)
 		if err != nil {

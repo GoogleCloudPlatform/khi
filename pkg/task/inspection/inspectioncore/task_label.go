@@ -15,6 +15,8 @@
 package inspectioncore
 
 import (
+	"slices"
+
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 )
@@ -46,6 +48,10 @@ var (
 	LabelKeyFeatureTaskDescription = coretask.NewTaskLabelKey[string](InspectionTaskPrefix + "feature/description")
 	// LabelKeyFeatureTaskOrder is a label key of an integer assigned for a feature task. Feature task with smaller order is placed at the top of the feature task list.
 	LabelKeyFeatureTaskOrder = coretask.NewTaskLabelKey[int](InspectionTaskPrefix + "feature/order")
+	// LabelKeyFeatureTaskLabels stores the explicit classification labels declared on a feature task.
+	LabelKeyFeatureTaskLabels = coretask.NewTaskLabelKey[[]FeatureLabel](InspectionTaskPrefix + "feature/labels")
+	// LabelKeyFeatureTaskNotes stores the supplementary advisory notes declared on a feature task.
+	LabelKeyFeatureTaskNotes = coretask.NewTaskLabelKey[[]FeatureNote](InspectionTaskPrefix + "feature/notes")
 )
 
 var _ coretask.LabelOpt = (*FeatureTaskLabelImpl)(nil)
@@ -53,32 +59,50 @@ var _ coretask.LabelOpt = (*FeatureTaskLabelImpl)(nil)
 // LabelSelector represents a set of inspection type label conditions attached to a task via Module.Scope.
 type LabelSelector map[string]string
 
+// FeatureTaskSpec declares the metadata attached to a selectable inspection feature task.
+type FeatureTaskSpec struct {
+	// Title is the short display name shown for the feature.
+	Title string
+	// Description summarizes the data the feature provides and which resources it covers, leaving caveats to Labels and Notes.
+	Description string
+	// Order controls ascending sort placement in the feature list.
+	Order int
+	// DefaultEnabled reports whether the feature is enabled by default for matching inspection types.
+	DefaultEnabled bool
+	// Labels lists explicit classification labels for registered feature axes.
+	Labels []FeatureLabel
+	// Notes lists supplementary advisory badges rendered alongside the feature's chips.
+	Notes []FeatureNote
+}
+
 // FeatureTaskLabelImpl is an implementation of task.LabelOpt.
 // This annotates a task to be a feature in inspection for v6 format.
 type FeatureTaskLabelImpl struct {
-	title            string
-	description      string
-	featureOrder     int
-	isDefaultFeature bool
+	spec FeatureTaskSpec
 }
 
-// FeatureTaskLabel returns a LabelOpt to mark the task as a feature in the inspection for v6 format.
-func FeatureTaskLabel(title string, description string, featureOrder int, isDefaultFeature bool) *FeatureTaskLabelImpl {
+// FeatureTaskLabel returns a LabelOpt that marks the task as a selectable feature with the given metadata spec.
+func FeatureTaskLabel(spec FeatureTaskSpec) *FeatureTaskLabelImpl {
+	spec.Labels = slices.Clone(spec.Labels)
+	spec.Notes = slices.Clone(spec.Notes)
 	return &FeatureTaskLabelImpl{
-		title:            title,
-		description:      description,
-		featureOrder:     featureOrder,
-		isDefaultFeature: isDefaultFeature,
+		spec: spec,
 	}
 }
 
 // Write implements task.LabelOpt.
 func (ftl *FeatureTaskLabelImpl) Write(label *typedmap.TypedMap) {
 	typedmap.Set(label, LabelKeyInspectionFeatureFlag, true)
-	typedmap.Set(label, LabelKeyFeatureTaskTitle, ftl.title)
-	typedmap.Set(label, LabelKeyFeatureTaskDescription, ftl.description)
-	typedmap.Set(label, coretask.LabelKeyTaskTitle, ftl.title)
-	typedmap.Set(label, coretask.LabelKeyTaskDescription, ftl.description)
-	typedmap.Set(label, LabelKeyFeatureTaskOrder, ftl.featureOrder)
-	typedmap.Set(label, LabelKeyInspectionDefaultFeatureFlag, ftl.isDefaultFeature)
+	typedmap.Set(label, LabelKeyFeatureTaskTitle, ftl.spec.Title)
+	typedmap.Set(label, LabelKeyFeatureTaskDescription, ftl.spec.Description)
+	typedmap.Set(label, coretask.LabelKeyTaskTitle, ftl.spec.Title)
+	typedmap.Set(label, coretask.LabelKeyTaskDescription, ftl.spec.Description)
+	typedmap.Set(label, LabelKeyFeatureTaskOrder, ftl.spec.Order)
+	typedmap.Set(label, LabelKeyInspectionDefaultFeatureFlag, ftl.spec.DefaultEnabled)
+	if len(ftl.spec.Labels) > 0 {
+		typedmap.Set(label, LabelKeyFeatureTaskLabels, slices.Clone(ftl.spec.Labels))
+	}
+	if len(ftl.spec.Notes) > 0 {
+		typedmap.Set(label, LabelKeyFeatureTaskNotes, slices.Clone(ftl.spec.Notes))
+	}
 }

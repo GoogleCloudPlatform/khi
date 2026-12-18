@@ -96,7 +96,11 @@ func setupTestServer(t *testing.T) *harnessTestContext {
 				return msgs, nil
 			}
 		},
-		inspectioncore.FeatureTaskLabel("Downstream Task", "Downstream Task", 0, true),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Downstream Task",
+			Description:    "Downstream Task",
+			DefaultEnabled: true,
+		}),
 	)
 
 	if err := server.AddTask(upstreamTask); err != nil {

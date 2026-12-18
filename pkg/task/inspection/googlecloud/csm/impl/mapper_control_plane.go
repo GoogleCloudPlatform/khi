@@ -59,12 +59,12 @@ var csmControlPlaneLogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimel
 			clusterIdentity: coretask.Use(b, csm.ClusterIdentityTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"CSM Control Plane Logs",
-		"Gather Managed Cloud Service Mesh control plane (istiod) logs to visualize xDS configuration pushes and proxy connections on associated Pod timelines.",
-		10200,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "CSM Control Plane Logs",
+		Description:    "Gather Managed Cloud Service Mesh control plane (istiod) logs to visualize xDS configuration pushes and proxy connections on associated Pod timelines.",
+		Order:          10200,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*commoncsmcp.TimelineState] = (*csmControlPlaneTimelineMapper)(nil)
