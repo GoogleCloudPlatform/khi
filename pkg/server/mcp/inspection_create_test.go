@@ -193,11 +193,11 @@ func featuresText(id, name string, enabledIDs ...string) string {
 		if enabled[s.id] {
 			flag = "yes"
 		}
-		rows[i] = fmt.Sprintf("| `%s` | %s | %s | %s |", s.id, s.name, s.desc, flag)
+		rows[i] = fmt.Sprintf("| `%s` | %s | %s |  |  | %s |", s.id, s.name, s.desc, flag)
 	}
 	return fmt.Sprintf("# Inspection `%s`\n\n- Name: %s\n- Type: Google Kubernetes Engine (`gcp-gke`)\n\n"+
 		"To change the enabled features, call `update_inspection_features` with the IDs of all features to enable. Then call `dry_run_inspection`.\n\n"+
-		"## Features\n\n| ID | Name | Description | Enabled |\n| --- | --- | --- | --- |\n%s", id, name, strings.Join(rows, "\n"))
+		"## Features\n\n| ID | Name | Description | Cost | Notes | Enabled |\n| --- | --- | --- | --- | --- | --- |\n%s", id, name, strings.Join(rows, "\n"))
 }
 
 // toolsTestEnv is an MCP client session connected to an inspection server with test feature tasks.
@@ -631,4 +631,40 @@ func TestInspectionTools_NamedInspectionLifecycle(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestInspectionTools_CreateInspectionIncludesCostAndNotes verifies that create_inspection renders cost tooltips and advisory notes in the Markdown table.
+func TestInspectionTools_CreateInspectionIncludesCostAndNotes(t *testing.T) {
+	env := newToolsTestEnv(t)
+	labeledTask := coretask.DefineConstant[any](
+		taskid.NewDefaultImplementationID[any]("lb-l7-logs"),
+		"ok",
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Cloud LB L7 Access Logs",
+			Description: "HTTP and HTTPS request logs from Application Load Balancers (L7).",
+			Order:       8,
+			Labels: []inspectioncore.FeatureLabel{
+				inspectioncore.CostHeavy.WithTooltip(`Can be very large if 2xx traffic is included.`),
+			},
+			Notes: []inspectioncore.FeatureNote{
+				{Icon: "layers", Label: "Also uses CAI", Tooltip: "Queries Cloud Asset Inventory."},
+				{Icon: "tune", Label: "Opt-in log", Tooltip: "Requires logging to be enabled."},
+			},
+		}),
+	)
+	if err := env.server.AddTask(labeledTask); err != nil {
+		t.Fatalf("failed to add labeled task: %v", err)
+	}
+
+	text, isError := callTool(t, env.ctx, env.session, "create_inspection", map[string]any{
+		"inspectionTypeId": "gcp-gke",
+	})
+	if isError {
+		t.Fatalf("create_inspection returned error: %s", text)
+	}
+
+	wantRow := "| `lb-l7-logs#default` | Cloud LB L7 Access Logs | HTTP and HTTPS request logs from Application Load Balancers (L7). | Heavy: Can be very large if 2xx traffic is included. | Also uses CAI: Queries Cloud Asset Inventory.; Opt-in log: Requires logging to be enabled. | no |"
+	if !strings.Contains(text, wantRow) {
+		t.Errorf("create_inspection output missing expected row:\nwant substring: %s\ngot:\n%s", wantRow, text)
+	}
 }

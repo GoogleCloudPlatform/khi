@@ -7,8 +7,8 @@ To change the enabled features, call `update_inspection_features` with the IDs o
 
 ## Features
 
-| ID | Name | Description | Enabled |
-| --- | --- | --- | --- |
-| `k8s-audit-log` | Kubernetes Audit Logs | Kubernetes audit logs from Cloud Logging. | yes |
-| `k8s-event-log` | Kubernetes Event Logs | Kubernetes events such as scheduling failures and OOM kills. | yes |
-| `k8s-node-log` | Kubernetes Node Logs | kubelet and container runtime logs from Cloud Logging. | no |
+| ID | Name | Description | Cost | Notes | Enabled |
+| --- | --- | --- | --- | --- | --- |
+| `k8s-audit-log` | Kubernetes Audit Logs | Kubernetes audit logs from Cloud Logging. | Medium |  | yes |
+| `k8s-event-log` | Kubernetes Event Logs | Kubernetes events such as scheduling failures and OOM kills. | Light |  | yes |
+| `k8s-node-log` | Kubernetes Node Logs | kubelet and container runtime logs from Cloud Logging. | Heavy |  | no |
