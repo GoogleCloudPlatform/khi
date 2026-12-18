@@ -24,6 +24,7 @@ import (
 	coreinit "github.com/GoogleCloudPlatform/khi/pkg/core/init"
 	"github.com/GoogleCloudPlatform/khi/pkg/server"
 	mcp "github.com/GoogleCloudPlatform/khi/pkg/server/mcp"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/report"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 )
 
@@ -48,6 +49,8 @@ var (
 	MCPSceneStoreKey = typedmap.NewTypedKey[*scene.Store]("khi.google.com/init/mcp-scene-store")
 	// MCPReportUploadStoreKey stores the mcp.ReportUploadStore instance used to accept and serve uploaded Markdown reports for validate_report.
 	MCPReportUploadStoreKey = typedmap.NewTypedKey[*mcp.ReportUploadStore]("khi.google.com/init/mcp-report-upload-store")
+	// MCPReportRegistryKey stores the report.Registry instance containing built-in and extension report embedders.
+	MCPReportRegistryKey = typedmap.NewTypedKey[*report.Registry]("khi.google.com/init/mcp-report-registry")
 )
 
 // MCPServerInitializer mounts MCP endpoints onto the Gin router when not in job mode.
@@ -113,6 +116,12 @@ var MCPServerInitializer = &coreinit.Initializer{
 			timelineRenderer = renderer
 		}
 
+		reportRegistry, err := buildReportRegistry(ctx)
+		if err != nil {
+			return err
+		}
+		coreinit.Set(ctx, MCPReportRegistryKey, reportRegistry)
+
 		remoteStorageManager, _ := coreinit.Get(ctx, RemoteStorageManagerKey)
 
 		srv := mcp.NewServer(
@@ -136,8 +145,28 @@ var MCPServerInitializer = &coreinit.Initializer{
 	},
 }
 
+var mcpReportEmbeddersKey = typedmap.NewTypedKey[[]report.Embedder]("khi.google.com/init/mcp-report-embedders")
+
 func init() {
 	coreinit.RegisterInitializer(MCPServerInitializer)
+}
+
+// AddReportEmbedders appends extra report.Embedder implementations to InitContext before MCPServerInitializer runs.
+func AddReportEmbedders(ctx *coreinit.InitContext, embedders ...report.Embedder) {
+	existing, _ := coreinit.Get(ctx, mcpReportEmbeddersKey)
+	existing = append(existing, embedders...)
+	coreinit.Set(ctx, mcpReportEmbeddersKey, existing)
+}
+
+func buildReportRegistry(ctx *coreinit.InitContext) (*report.Registry, error) {
+	registry := report.NewDefaultRegistry()
+	extraEmbedders, _ := coreinit.Get(ctx, mcpReportEmbeddersKey)
+	for _, emb := range extraEmbedders {
+		if err := registry.Register(emb); err != nil {
+			return nil, err
+		}
+	}
+	return registry, nil
 }
 
 func localServerBaseURL(host string, port int, basePath string) string {
