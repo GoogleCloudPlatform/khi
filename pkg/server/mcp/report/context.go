@@ -17,7 +17,6 @@ package report
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 
 	"github.com/RoaringBitmap/roaring/v2"
@@ -32,14 +31,13 @@ type LogLoader interface {
 	LoadLogs(ctx context.Context, inspectionID string, logIDs *roaring.Bitmap) (*workbench.LogSource, error)
 }
 
-// EmbedContext caches prefetched and lazily loaded logs, metadata, and scenes for a single report request.
+// EmbedContext caches loaded logs, metadata, and scenes for a single report request.
 type EmbedContext struct {
 	inspectionIDs []string
 	allowed       map[string]struct{}
 	logLoader     LogLoader
 	sceneStore    *scene.Store
-	sources       map[string]*cachedLogSource
-	lazySources   map[logCacheKey]*workbench.LogSource
+	sources       map[logCacheKey]*workbench.LogSource
 	logs          map[logCacheKey]cachedRawLog
 	meta          map[logCacheKey]cachedLogMeta
 	scenes        map[string]cachedScene
@@ -48,11 +46,6 @@ type EmbedContext struct {
 type logCacheKey struct {
 	inspectionID string
 	logID        uint32
-}
-
-type cachedLogSource struct {
-	source    *workbench.LogSource
-	attempted *roaring.Bitmap
 }
 
 type cachedRawLog struct {
@@ -86,8 +79,7 @@ func NewEmbedContext(inspectionIDs []string, logLoader LogLoader, sceneStore *sc
 		allowed:       allowed,
 		logLoader:     logLoader,
 		sceneStore:    sceneStore,
-		sources:       make(map[string]*cachedLogSource),
-		lazySources:   make(map[logCacheKey]*workbench.LogSource),
+		sources:       make(map[logCacheKey]*workbench.LogSource),
 		logs:          make(map[logCacheKey]cachedRawLog),
 		meta:          make(map[logCacheKey]cachedLogMeta),
 		scenes:        make(map[string]cachedScene),
@@ -172,7 +164,6 @@ func (c *EmbedContext) Scene(sceneID string) (scene.Stored, error) {
 // Close releases all cached log sources, metadata entries, and scene snapshots held by this context.
 func (c *EmbedContext) Close() error {
 	clear(c.sources)
-	clear(c.lazySources)
 	clear(c.logs)
 	clear(c.meta)
 	clear(c.scenes)
@@ -198,85 +189,18 @@ func (c *EmbedContext) logSummary(ctx context.Context, inspectionID string, logI
 	return src.InternPool.ResolveStringFromID(entry.SummaryStringID), nil
 }
 
-func (c *EmbedContext) prefetch(ctx context.Context, refs []EmbedRef) error {
-	bitmapsByInspection := make(map[string]*roaring.Bitmap)
-	for _, ref := range refs {
-		switch ref.Kind {
-		case RefScene, RefSceneWithLogs:
-			c.collectScenePrefetchRefs(bitmapsByInspection, ref)
-		case RefLog, RefLogMeta:
-			c.addPrefetchLogRef(bitmapsByInspection, ref.InspectionID, ref.LogID)
-		}
-	}
-
-	for _, inspectionID := range slices.Sorted(maps.Keys(bitmapsByInspection)) {
-		bm := bitmapsByInspection[inspectionID]
-		src, err := c.logLoader.LoadLogs(ctx, inspectionID, bm)
-		if err != nil {
-			return err
-		}
-		c.sources[inspectionID] = &cachedLogSource{
-			source:    src,
-			attempted: bm.Clone(),
-		}
-	}
-	return nil
-}
-
-func (c *EmbedContext) collectScenePrefetchRefs(bitmapsByInspection map[string]*roaring.Bitmap, ref EmbedRef) {
-	stored, err := c.Scene(ref.SceneID)
-	if err != nil || ref.Kind != RefSceneWithLogs || !c.HasInspection(stored.Document.InspectionID) {
-		return
-	}
-	for _, row := range scene.BuildResolvedEvidenceRows(stored.Document.Overlay) {
-		c.addPrefetchLogRef(bitmapsByInspection, stored.Document.InspectionID, row.LogID)
-	}
-}
-
-func (c *EmbedContext) addPrefetchLogRef(bitmapsByInspection map[string]*roaring.Bitmap, inspectionID string, logID uint32) {
-	if logID == 0 || !c.HasInspection(inspectionID) {
-		return
-	}
-	if entry, ok := c.sources[inspectionID]; ok && (entry.attempted.Contains(logID) || entry.source.LookupLog(logID) != nil) {
-		return
-	}
-	bm, ok := bitmapsByInspection[inspectionID]
-	if !ok {
-		bm = roaring.New()
-		bitmapsByInspection[inspectionID] = bm
-	}
-	bm.Add(logID)
-}
-
 func (c *EmbedContext) sourceForLog(ctx context.Context, inspectionID string, logID uint32) (*workbench.LogSource, error) {
 	key := logCacheKey{
 		inspectionID: inspectionID,
 		logID:        logID,
 	}
-	if src, ok := c.lazySources[key]; ok {
+	if src, ok := c.sources[key]; ok {
 		return src, nil
 	}
-	if entry, ok := c.sources[inspectionID]; ok {
-		if entry.source.LookupLog(logID) != nil || entry.attempted.Contains(logID) {
-			return entry.source, nil
-		}
-	}
-	bm := roaring.BitmapOf(logID)
-	src, err := c.logLoader.LoadLogs(ctx, inspectionID, bm)
+	src, err := c.logLoader.LoadLogs(ctx, inspectionID, roaring.BitmapOf(logID))
 	if err != nil {
 		return nil, err
 	}
-	if entry, ok := c.sources[inspectionID]; ok {
-		// Retain lazily fetched sources per log without discarding an earlier prefetched batch source.
-		entry.attempted.Add(logID)
-		if src.LookupLog(logID) != nil {
-			c.lazySources[key] = src
-		}
-		return src, nil
-	}
-	c.sources[inspectionID] = &cachedLogSource{
-		source:    src,
-		attempted: bm,
-	}
+	c.sources[key] = src
 	return src, nil
 }

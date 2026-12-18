@@ -91,10 +91,7 @@ func (e *Engine) Render(ctx context.Context, ectx *EmbedContext, markdown string
 		return RenderResult{}, sortDiagnostics(diags), nil
 	}
 
-	prepared, err := e.prepareAndPrefetch(ctx, ectx, scan.Embeds)
-	if err != nil {
-		return RenderResult{}, nil, err
-	}
+	prepared := e.prepareDirectives(scan.Embeds)
 	diags = append(diags, collectRenderValidationErrors(ctx, ectx, prepared)...)
 	if len(diags) > 0 {
 		return RenderResult{}, sortDiagnostics(diags), nil
@@ -112,18 +109,15 @@ func (e *Engine) Render(ctx context.Context, ectx *EmbedContext, markdown string
 
 // Validate validates the pre-scanned embed directives in scan and collects paired body spans for downstream rules to skip.
 // Caller-supplied scan.Errors are not duplicated here so callers can report scanner syntax errors under their own rule ID.
-func (e *Engine) Validate(ctx context.Context, ectx *EmbedContext, scan md.ScanResult) (ValidationResult, error) {
+func (e *Engine) Validate(ctx context.Context, ectx *EmbedContext, scan md.ScanResult) ValidationResult {
 	if len(scan.Embeds) > MaxDirectives {
 		return ValidationResult{
 			Diagnostics: []DirectiveDiagnostic{
 				*newDiag(scan.Embeds[MaxDirectives].StartLine, CodeLimitExceeded, "", fmt.Sprintf("report contains %d directives, exceeding limit of %d", len(scan.Embeds), MaxDirectives)),
 			},
-		}, nil
+		}
 	}
-	prepared, err := e.prepareAndPrefetch(ctx, ectx, scan.Embeds)
-	if err != nil {
-		return ValidationResult{}, err
-	}
+	prepared := e.prepareDirectives(scan.Embeds)
 
 	var res ValidationResult
 	for _, item := range prepared {
@@ -143,12 +137,11 @@ func (e *Engine) Validate(ctx context.Context, ectx *EmbedContext, scan md.ScanR
 		}
 	}
 	res.Diagnostics = sortDiagnostics(res.Diagnostics)
-	return res, nil
+	return res
 }
 
-func (e *Engine) prepareAndPrefetch(ctx context.Context, ectx *EmbedContext, regions []md.EmbedRegion) ([]preparedDirective, error) {
+func (e *Engine) prepareDirectives(regions []md.EmbedRegion) []preparedDirective {
 	prepared := make([]preparedDirective, len(regions))
-	var refs []EmbedRef
 	for i, region := range regions {
 		item := preparedDirective{
 			region: region,
@@ -174,16 +167,8 @@ func (e *Engine) prepareAndPrefetch(ctx context.Context, ectx *EmbedContext, reg
 		item.req = req
 		item.embedder = emb
 		prepared[i] = item
-		if collector, implements := emb.(RefCollector); implements {
-			if collected, err := collector.CollectRefs(req); err == nil {
-				refs = append(refs, collected...)
-			}
-		}
 	}
-	if err := ectx.prefetch(ctx, refs); err != nil {
-		return nil, err
-	}
-	return prepared, nil
+	return prepared
 }
 
 func (e *Engine) renderOne(ctx context.Context, ectx *EmbedContext, item preparedDirective) (string, *DirectiveDiagnostic, error) {

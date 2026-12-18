@@ -27,11 +27,6 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 )
 
-type stubRefEmbedder struct {
-	stubEmbedder
-	refs []EmbedRef
-}
-
 // TestEngine_RenderIdempotent verifies paired marker rendering is idempotent, supports empty bodies, and ignores validation warnings.
 func TestEngine_RenderIdempotent(t *testing.T) {
 	reg := NewRegistry()
@@ -319,86 +314,6 @@ type: missing_type
 	if len(limitDiags) != 1 || limitDiags[0].Code != CodeLimitExceeded {
 		t.Errorf("limit diagnostics = %+v, want single %s", limitDiags, CodeLimitExceeded)
 	}
-}
-
-// TestEngine_RenderBatchesLogEmbeddersOnce verifies Engine.Render invokes LoadLogs once per inspection for multiple log directives.
-func TestEngine_RenderBatchesLogEmbeddersOnce(t *testing.T) {
-	loader := newTestLogLoader(t, map[string][]testLogSpec{
-		"insp-1": {
-			{
-				summary:  "one",
-				yamlBody: `insertId: "a"`,
-			},
-			{
-				summary:  "two",
-				yamlBody: `insertId: "b"`,
-			},
-		},
-	})
-	reg := NewRegistry()
-	for _, emb := range []Embedder{
-		&stubRefEmbedder{
-			stubEmbedder: stubEmbedder{
-				embedType: "stub_log",
-			},
-			refs: []EmbedRef{
-				{
-					Kind:         RefLog,
-					InspectionID: "insp-1",
-					LogID:        1,
-				},
-			},
-		},
-		&stubRefEmbedder{
-			stubEmbedder: stubEmbedder{
-				embedType: "stub_query",
-			},
-			refs: []EmbedRef{
-				{
-					Kind:         RefLogMeta,
-					InspectionID: "insp-1",
-					LogID:        2,
-				},
-			},
-		},
-	} {
-		if err := reg.Register(emb); err != nil {
-			t.Fatalf("Register(%q) unexpected error: %v", emb.Type(), err)
-		}
-	}
-	eng := NewEngine(reg)
-	ectx := NewEmbedContext([]string{
-		"insp-1",
-	}, loader, scene.NewStore(time.Hour))
-	input := `<!-- khi:embed
-type: stub_log
--->
-
-<!-- khi:embed
-type: stub_query
--->
-`
-
-	_, diags, err := eng.Render(context.Background(), ectx, input)
-
-	if err != nil {
-		t.Fatalf("Render() unexpected error: %v", err)
-	}
-	if len(diags) != 0 {
-		t.Fatalf("Render() unexpected diagnostics: %+v", diags)
-	}
-	wantCalls := []loadCall{
-		{
-			inspectionID: "insp-1",
-			logIDs: []uint32{
-				1,
-				2,
-			},
-		},
-	}
-	if diff := cmp.Diff(wantCalls, loader.calls, cmp.AllowUnexported(loadCall{})); diff != "" {
-		t.Errorf("LoadLogs calls mismatch (-want +got):\n%s", diff)
-	}
 	if msg := newDiagError(1, CodeTargetNotFound, "args.paths", "none").Error(); msg != "[EMBED_TARGET_NOT_FOUND] none" {
 		t.Errorf("DiagnosticError.Error() = %q, want \"[EMBED_TARGET_NOT_FOUND] none\"", msg)
 	}
@@ -558,11 +473,8 @@ type: echo
 			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
 			scan := md.Scan(tc.markdown)
 
-			res, err := eng.Validate(context.Background(), ectx, scan)
+			res := eng.Validate(context.Background(), ectx, scan)
 
-			if err != nil {
-				t.Fatalf("Validate() unexpected error: %v", err)
-			}
 			gotCodes := make([]string, len(res.Diagnostics))
 			gotSevs := make([]Severity, len(res.Diagnostics))
 			for i, d := range res.Diagnostics {
@@ -613,10 +525,6 @@ args:
 	if nonMap != "echo" {
 		t.Errorf("formatDirectiveTarget(non-mapping) = %q, want \"echo\"", nonMap)
 	}
-}
-
-func (s *stubRefEmbedder) CollectRefs(_ EmbedRequest) ([]EmbedRef, error) {
-	return s.refs, nil
 }
 
 func wrapTestEmbed(directive string, body string) string {

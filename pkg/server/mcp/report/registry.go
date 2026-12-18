@@ -44,20 +44,6 @@ const (
 	SeverityWarning Severity = "warning"
 )
 
-const (
-	// RefLog requests prefetching a log entry for body and metadata rendering.
-	RefLog RefKind = iota
-	// RefLogMeta requests prefetching a log entry for zero-YAML query metadata lookup.
-	RefLogMeta
-	// RefScene requests prefetching a timeline scene without loading its referenced logs.
-	RefScene
-	// RefSceneWithLogs requests prefetching a timeline scene and all non-zero log IDs referenced by its evidence rows.
-	RefSceneWithLogs
-)
-
-// RefKind identifies the category of inspection or scene reference returned by RefCollector.
-type RefKind int
-
 // Severity classifies a DirectiveDiagnostic as an error or a warning.
 type Severity string
 
@@ -120,18 +106,6 @@ type DiagnosticError struct {
 	Diagnostic DirectiveDiagnostic
 }
 
-// EmbedRef identifies a log or scene reference to batch-prefetch before running Validate and Render.
-type EmbedRef struct {
-	// Kind selects whether this reference targets a log, log metadata, or a timeline scene.
-	Kind RefKind
-	// InspectionID is the target inspection ID for log references.
-	InspectionID string
-	// LogID is the 1-based log ID for log references.
-	LogID uint32
-	// SceneID is the timeline scene ID for scene references.
-	SceneID string
-}
-
 // Embedder defines a pluggable, deterministic renderer for one khi:embed directive type.
 type Embedder interface {
 	// Type returns the unique directive type identifier.
@@ -142,13 +116,6 @@ type Embedder interface {
 	Validate(ctx context.Context, ectx *EmbedContext, req EmbedRequest) []DirectiveDiagnostic
 	// Render produces deterministic Markdown for a validated directive request.
 	Render(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error)
-}
-
-// RefCollector is an optional hook implemented by Embedders so the engine can batch-load cold logs once per inspection.
-type RefCollector interface {
-	// CollectRefs extracts best-effort log and scene references from req before Validate runs.
-	// Returning an error causes the engine to skip prefetching for that directive and surface diagnostics during Validate.
-	CollectRefs(req EmbedRequest) ([]EmbedRef, error)
 }
 
 // Registry stores registered Embedders.
