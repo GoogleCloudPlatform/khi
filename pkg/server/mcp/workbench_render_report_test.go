@@ -121,8 +121,18 @@ func TestWorkbenchHandler_ReadReportEmbeddersResource(t *testing.T) {
 	if resErr != nil {
 		t.Fatalf("ReadResource() unexpected error: %v", resErr)
 	}
-	if len(embeddersRes.Contents) != 1 || !strings.Contains(embeddersRes.Contents[0].Text, "## `log_query`") {
-		t.Errorf("ReadResource(khi://report-embedders) = %+v, want log_query section", embeddersRes)
+	if len(embeddersRes.Contents) != 1 {
+		t.Fatalf("len(ReadResource(khi://report-embedders).Contents) = %d, want 1", len(embeddersRes.Contents))
+	}
+	gotText := embeddersRes.Contents[0].Text
+	if !strings.Contains(gotText, "## `log_query`") {
+		t.Errorf("ReadResource(khi://report-embedders) missing log_query section:\n%s", gotText)
+	}
+	if !strings.Contains(gotText, "```json") {
+		t.Errorf("ReadResource(khi://report-embedders) missing json schema fence:\n%s", gotText)
+	}
+	if !strings.Contains(gotText, `"paddingSeconds"`) {
+		t.Errorf("ReadResource(khi://report-embedders) missing paddingSeconds property:\n%s", gotText)
 	}
 }
 

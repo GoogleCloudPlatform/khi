@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -66,6 +67,13 @@ type renderReportTemplateData struct {
 	ExpiresAt     time.Time
 	CurlCommand   string
 	InlineBody    string
+}
+
+type reportEmbedderTemplateData struct {
+	Type           string
+	Summary        string
+	ArgsSchemaJSON string
+	Example        string
 }
 
 func (h *WorkbenchHandler) handleRenderReport(ctx context.Context, _ *mcpsdk.CallToolRequest, input RenderReportInput) (*mcpsdk.CallToolResult, any, error) {
@@ -141,7 +149,25 @@ func (h *WorkbenchHandler) formatRenderedReportResult(
 }
 
 func (h *WorkbenchHandler) handleReportEmbeddersResource(_ context.Context, _ *mcpsdk.ReadResourceRequest) (*mcpsdk.ReadResourceResult, error) {
-	return h.templates.ResourceResult(reportEmbeddersResourceURI, "report_embedders.md.tmpl", h.reportRegistry.List())
+	specs := h.reportRegistry.List()
+	entries := make([]reportEmbedderTemplateData, len(specs))
+	for i, spec := range specs {
+		var schemaJSON string
+		if spec.ArgsSchema != nil {
+			raw, err := json.MarshalIndent(spec.ArgsSchema, "", "  ")
+			if err != nil {
+				return nil, fmt.Errorf("marshal args schema for %q: %w", spec.Type, err)
+			}
+			schemaJSON = string(raw)
+		}
+		entries[i] = reportEmbedderTemplateData{
+			Type:           spec.Type,
+			Summary:        spec.Summary,
+			ArgsSchemaJSON: schemaJSON,
+			Example:        spec.Example,
+		}
+	}
+	return h.templates.ResourceResult(reportEmbeddersResourceURI, "report_embedders.md.tmpl", entries)
 }
 
 func (h *WorkbenchHandler) verifyInspectionsReady(ctx context.Context, inspectionIDs []string) (*mcpsdk.CallToolResult, error) {
