@@ -382,7 +382,7 @@ describe('FeatureSelectorComponent', () => {
   it('should show error message and disable Next button when no feature is selected', () => {
     fixture.componentRef.setInput(
       'features',
-      mockSmallFeatures.map((f) => ({ ...f, enabled: false })),
+      mockSmallFeatures.map((feature) => ({ ...feature, enabled: false })),
     );
     fixture.componentRef.setInput('axes', mockAxes);
     fixture.detectChanges();
@@ -390,12 +390,16 @@ describe('FeatureSelectorComponent', () => {
     const errorMsg = fixture.debugElement.query(
       By.css('.errmsg-no-selected-feature'),
     );
+    const resetButton = fixture.debugElement.query(
+      By.css('.reset-default-button'),
+    );
     const nextButton = fixture.debugElement.query(By.css('.next-button'));
 
     expect(errorMsg).toBeTruthy();
     expect(errorMsg.nativeElement.textContent).toContain(
       'Select at least one feature',
     );
+    expect(resetButton).toBeTruthy();
     expect(nextButton.nativeElement.disabled).toBeTrue();
   });
 
@@ -427,14 +431,15 @@ describe('FeatureSelectorComponent', () => {
     expect(previousStepEmitted).toBeTrue();
   });
 
-  // Hides the toolbar and shows the explanatory small-target banner when three or fewer features exist.
+  // Hides the toolbar and shows the singular explanatory small-target banner when only one feature exists.
   it('should hide toolbar and show info banner for small targets with 3 or fewer features', () => {
     fixture.componentRef.setInput('features', [mockSmallFeatures[0]]);
     fixture.componentRef.setInput('axes', mockAxes);
     fixture.detectChanges();
 
-    expect(fixture.debugElement.query(By.css('.features-toolbar'))).toBeNull();
     const banner = fixture.debugElement.query(By.css('.small-target-banner'));
+
+    expect(fixture.debugElement.query(By.css('.features-toolbar'))).toBeNull();
     expect(banner.nativeElement.textContent).toContain(
       'Grouping and filters are hidden because this target has only 1 feature.',
     );
@@ -443,22 +448,80 @@ describe('FeatureSelectorComponent', () => {
     ).toBe(0);
   });
 
-  // Groups rows by the active axis, switches grouping axis, updates cross-axis facet counts, and renders the active filter strip.
-  it('should group rows, switch grouping axis, and apply cross-axis facet filters', () => {
+  // Hides the toolbar and keeps chips non-interactive at the exact 3-feature boundary even when axes have multiple distinct values.
+  it('should hide toolbar and render non-interactive chips for exactly 3 features with groupable axes', () => {
+    const threeMixedFeatures = [
+      mockLargeFeatures[0],
+      mockLargeFeatures[1],
+      mockLargeFeatures[3],
+    ];
+    fixture.componentRef.setInput('features', threeMixedFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+
+    const banner = fixture.debugElement.query(By.css('.small-target-banner'));
+
+    expect(fixture.debugElement.query(By.css('.features-toolbar'))).toBeNull();
+    expect(banner.nativeElement.textContent).toContain(
+      'Grouping and filters are hidden because this target has only 3 features.',
+    );
+    expect(
+      fixture.debugElement.queryAll(By.css('button.feature-chip')).length,
+    ).toBe(0);
+    expect(
+      fixture.debugElement.queryAll(By.css('span.feature-chip')).length,
+    ).toBeGreaterThan(0);
+  });
+
+  // Hides the toolbar and renders a flat row list without the small-target banner when 4 features have no groupable axis.
+  it('should hide toolbar and show a flat list when 4 features have no groupable axis', () => {
+    const singleValueFeatures: readonly InspectionFeature[] = [
+      'feat-1',
+      'feat-2',
+      'feat-3',
+      'feat-4',
+    ].map((id) => ({
+      ...mockSmallFeatures[0],
+      id,
+      label: `Feature ${id}`,
+    }));
+    fixture.componentRef.setInput('features', singleValueFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.css('.features-toolbar'))).toBeNull();
+    expect(
+      fixture.debugElement.query(By.css('.small-target-banner')),
+    ).toBeNull();
+    expect(fixture.debugElement.queryAll(By.css('.feature-row')).length).toBe(
+      4,
+    );
+  });
+
+  // Groups rows by the first groupable axis in axis value order on initial render.
+  it('should group rows by the first groupable axis by default', () => {
     fixture.componentRef.setInput('features', mockLargeFeatures);
     fixture.componentRef.setInput('axes', mockAxes);
     fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
     fixture.detectChanges();
 
-    const groupTitles = () =>
-      fixture.debugElement
-        .queryAll(By.css('.group-title'))
-        .map((el) => el.nativeElement.textContent.trim());
-    expect(groupTitles()).toEqual(['Kubernetes', 'Cloud Asset Inventory']);
+    const groupTitles = fixture.debugElement
+      .queryAll(By.css('.group-title'))
+      .map((el) => el.nativeElement.textContent.trim());
 
-    // Filter by product = Kubernetes using the facet pill.
-    const productPills = fixture.debugElement.queryAll(By.css('.facet-pill'));
-    productPills[1].nativeElement.click();
+    expect(groupTitles).toEqual(['Kubernetes', 'Cloud Asset Inventory']);
+  });
+
+  // Filters visible rows and shows the active filter summary when a facet pill is clicked.
+  it('should filter rows and show filter summary when a facet pill is clicked', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
     fixture.detectChanges();
 
     expect(fixture.debugElement.queryAll(By.css('.feature-row')).length).toBe(
@@ -468,10 +531,22 @@ describe('FeatureSelectorComponent', () => {
       fixture.debugElement.query(By.css('.filter-summary')).nativeElement
         .textContent,
     ).toContain('Showing 3 of 4');
+  });
 
-    // Switch grouping to By cost and verify facet counts reflect the product filter.
-    const segments = fixture.debugElement.queryAll(By.css('.segment-button'));
-    segments[2].nativeElement.click();
+  // Updates cross-axis facet counts to reflect an active filter on another axis when switching grouping.
+  it('should reflect existing axis filters in facet counts after switching grouping axis', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .queryAll(By.css('.segment-button'))[2]
+      .nativeElement.click();
     fixture.detectChanges();
 
     const costPills = fixture.debugElement
@@ -490,8 +565,23 @@ describe('FeatureSelectorComponent', () => {
       { label: 'Medium', count: '1' },
       { label: 'Heavy', count: '1' },
     ]);
+  });
 
-    // Filter by cost = Heavy to verify both filters appear in the active filter strip.
+  // Combines multiple axis filters across grouping switches in the active filter strip and narrows visible rows.
+  it('should combine active filter pills across axes when selecting a second facet', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.segment-button'))[2]
+      .nativeElement.click();
+    fixture.detectChanges();
+
     fixture.debugElement
       .queryAll(By.css('.facet-pill'))[3]
       .nativeElement.click();
@@ -506,7 +596,7 @@ describe('FeatureSelectorComponent', () => {
     );
   });
 
-  // Filters rows with plain-text search and key:value tokens including hidden defaulted labels.
+  // Filters rows with plain-text search and key:value tokens including hidden defaulted labels, and adds a search active-filter pill.
   it('should filter rows with search text and key:value tokens', () => {
     fixture.componentRef.setInput('features', mockLargeFeatures);
     fixture.componentRef.setInput('axes', mockAxes);
@@ -519,11 +609,15 @@ describe('FeatureSelectorComponent', () => {
     fixture.detectChanges();
 
     const rows = fixture.debugElement.queryAll(By.css('.feature-row'));
+    const activePills = fixture.debugElement
+      .queryAll(By.css('.active-filter-pill'))
+      .map((el) => el.nativeElement.children[0].textContent.trim());
     expect(rows.length).toBe(1);
     expect(rows[0].nativeElement.textContent).toContain('Kubernetes Node Logs');
+    expect(activePills).toEqual(['search: "channel:standard kubelet"']);
   });
 
-  // Deduplicates matching display labels into one chip and filters the active groupBy axis (then clears on second click) without toggling the row.
+  // Deduplicates matching display labels into one chip and targets the active groupBy axis on click without toggling the row.
   it('should deduplicate identical chips and click target the active groupBy axis without toggling row', () => {
     fixture.componentRef.setInput('features', mockLargeFeatures);
     fixture.componentRef.setInput('axes', mockAxes);
@@ -532,13 +626,10 @@ describe('FeatureSelectorComponent', () => {
     fixture.componentInstance.updateFeatureStates.subscribe((states) => {
       emitted.push(states);
     });
-
-    // Switch groupBy to By source so the merged Cloud Asset Inventory chip targets source.
     fixture.debugElement
       .queryAll(By.css('.segment-button'))[1]
       .nativeElement.click();
     fixture.detectChanges();
-
     const caiRow = fixture.debugElement
       .queryAll(By.css('.feature-row'))
       .find((el) =>
@@ -549,22 +640,39 @@ describe('FeatureSelectorComponent', () => {
       .filter((el) =>
         el.nativeElement.textContent.includes('Cloud Asset Inventory'),
       );
-    expect(caiChips.length).toBe(1);
 
     caiChips[0].nativeElement.click();
     fixture.detectChanges();
 
+    expect(caiChips.length).toBe(1);
     expect(emitted).toEqual([]);
     expect(
       fixture.debugElement.query(By.css('.active-filter-pill')).nativeElement
         .textContent,
     ).toContain('source: Cloud Asset Inventory');
+  });
 
-    // Switch back to By product; clicking the same merged chip clears the active source filter first.
+  // Clears the active filter on a merged chip before filtering the newly selected groupBy axis.
+  it('should clear an active merged-chip filter even after switching groupBy', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.segment-button'))[1]
+      .nativeElement.click();
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.feature-chip'))
+      .find((el) =>
+        el.nativeElement.textContent.includes('Cloud Asset Inventory'),
+      )!
+      .nativeElement.click();
+    fixture.detectChanges();
     fixture.debugElement
       .queryAll(By.css('.segment-button'))[0]
       .nativeElement.click();
     fixture.detectChanges();
+
     fixture.debugElement
       .queryAll(By.css('.feature-chip'))
       .find((el) =>
@@ -585,28 +693,69 @@ describe('FeatureSelectorComponent', () => {
     fixture.componentInstance.updateFeatureStates.subscribe((states) => {
       emitted.push(states);
     });
-
     const actionButtons = fixture.debugElement.queryAll(
       By.css('.group-action-button'),
     );
+
+    actionButtons[0].nativeElement.click();
+    actionButtons[1].nativeElement.click();
+
     expect(actionButtons[0].nativeElement.textContent.trim()).toBe(
       'Select group',
     );
     expect(actionButtons[1].nativeElement.textContent.trim()).toBe(
       'Deselect group',
     );
-
-    actionButtons[0].nativeElement.click();
-    actionButtons[1].nativeElement.click();
-
     expect(emitted).toEqual([
       { 'k8s-audit': true, 'k8s-events': true, 'k8s-node': true },
       { 'cai-snapshots': false },
     ]);
   });
 
-  // Opens the selected-features popover and handles Reset to defaults disabled state, remove button, and Clear all.
-  it('should open selected popover and support remove, Reset to defaults, and Clear all', () => {
+  // Opens the selected-features popover with the current count and disables Reset to defaults when selection matches defaults.
+  it('should open selected popover with Reset to defaults disabled when selection is default', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    const popover = document.querySelector('.selected-popover') as HTMLElement;
+    const resetButton = popover.querySelector(
+      '.popover-reset-button',
+    ) as HTMLButtonElement;
+    expect(popover).toBeTruthy();
+    expect(popover.textContent).toContain('Selected (3)');
+    expect(resetButton.disabled).toBeTrue();
+  });
+
+  // Emits a single-feature disable update when clicking a remove button inside the selected popover.
+  it('should emit disable state when clicking remove inside the selected popover', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const emitted: FeatureSelectionMap[] = [];
+    fixture.componentInstance.updateFeatureStates.subscribe((states) => {
+      emitted.push(states);
+    });
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    const removeButton = document.querySelector(
+      '.popover-remove-button',
+    ) as HTMLButtonElement;
+    removeButton.click();
+
+    expect(emitted).toEqual([{ 'k8s-audit': false }]);
+  });
+
+  // Enables Reset to defaults when selection diverges from defaults and emits the default state map on click.
+  it('should emit default selection states when clicking Reset to defaults in the popover', () => {
     const customFeatures = mockLargeFeatures.map((feature) =>
       feature.id === 'k8s-node' ? { ...feature, enabled: true } : feature,
     );
@@ -617,37 +766,48 @@ describe('FeatureSelectorComponent', () => {
     fixture.componentInstance.updateFeatureStates.subscribe((states) => {
       emitted.push(states);
     });
-
     fixture.debugElement
       .query(By.css('.selected-summary-button'))
       .nativeElement.click();
     fixture.detectChanges();
-
-    const popover = document.querySelector('.selected-popover') as HTMLElement;
-    expect(popover).toBeTruthy();
-    expect(popover.textContent).toContain('Selected (4)');
-
-    const removeButtons = popover.querySelectorAll('.popover-remove-button');
-    (removeButtons[0] as HTMLButtonElement).click();
-    const resetButton = popover.querySelector(
+    const resetButton = document.querySelector(
       '.popover-reset-button',
     ) as HTMLButtonElement;
-    expect(resetButton.disabled).toBeFalse();
-    resetButton.click();
-    const clearButton = popover.querySelector(
-      '.popover-clear-button',
-    ) as HTMLButtonElement;
-    clearButton.click();
-    fixture.detectChanges();
 
+    resetButton.click();
+
+    expect(resetButton.disabled).toBeFalse();
     expect(emitted).toEqual([
-      { 'k8s-audit': false },
       {
         'k8s-audit': true,
         'k8s-events': true,
         'k8s-node': false,
         'cai-snapshots': true,
       },
+    ]);
+  });
+
+  // Emits all-false states and closes the popover when clicking Clear all.
+  it('should emit all-false states and close the popover on Clear all', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const emitted: FeatureSelectionMap[] = [];
+    fixture.componentInstance.updateFeatureStates.subscribe((states) => {
+      emitted.push(states);
+    });
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    (
+      document.querySelector('.popover-clear-button') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(document.querySelector('.selected-popover')).toBeNull();
+    expect(emitted).toEqual([
       {
         'k8s-audit': false,
         'k8s-events': false,
@@ -657,19 +817,89 @@ describe('FeatureSelectorComponent', () => {
     ]);
   });
 
-  // Resets search, axis filters, grouping selection, and collapsed groups when inspectionTypeId changes.
+  // Closes the selected-features popover when clicking its Close button.
+  it('should close the selected popover when clicking Close', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    (
+      document.querySelector('.popover-close-button') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(document.querySelector('.selected-popover')).toBeNull();
+  });
+
+  // Keeps the selected popover open when selectedCount decreases while remaining above zero for the same inspection type.
+  it('should keep the selected popover open when selectedCount stays above zero', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
+    fixture.detectChanges();
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    const fewerSelected = mockLargeFeatures.map((feature) =>
+      feature.id === 'k8s-audit' ? { ...feature, enabled: false } : feature,
+    );
+    fixture.componentRef.setInput('features', fewerSelected);
+    fixture.detectChanges();
+
+    const popover = document.querySelector('.selected-popover') as HTMLElement;
+    expect(popover).toBeTruthy();
+    expect(popover.textContent).toContain('Selected (2)');
+  });
+
+  // Closes the selected popover when selectedCount drops to zero and keeps it closed if a feature is later re-enabled.
+  it('should close the popover when selectedCount drops to zero and stay closed on re-selection', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
+    fixture.detectChanges();
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    fixture.componentRef.setInput(
+      'features',
+      mockLargeFeatures.map((feature) => ({ ...feature, enabled: false })),
+    );
+    fixture.detectChanges();
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.detectChanges();
+
+    expect(document.querySelector('.selected-popover')).toBeNull();
+  });
+
+  // Resets search, axis filters, grouping selection, collapsed groups, and popover state when inspectionTypeId changes.
   it('should reset local state when inspectionTypeId changes', () => {
     fixture.componentRef.setInput('features', mockLargeFeatures);
     fixture.componentRef.setInput('axes', mockAxes);
     fixture.componentRef.setInput('inspectionTypeId', 'gcp-gke');
     fixture.detectChanges();
-
+    fixture.debugElement
+      .queryAll(By.css('.group-toggle'))[0]
+      .nativeElement.click();
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
     const inputEl = fixture.debugElement.query(By.css('.search-input'))
       .nativeElement as HTMLInputElement;
     inputEl.value = 'audit';
     inputEl.dispatchEvent(new Event('input'));
     fixture.debugElement
       .queryAll(By.css('.segment-button'))[2]
+      .nativeElement.click();
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
       .nativeElement.click();
     fixture.detectChanges();
 
@@ -685,5 +915,400 @@ describe('FeatureSelectorComponent', () => {
         .query(By.css('.segment-button.active'))
         .nativeElement.textContent.trim(),
     ).toBe('By product');
+    expect(
+      fixture.debugElement.queryAll(By.css('.group-chevron.collapsed')).length,
+    ).toBe(0);
+    expect(fixture.debugElement.queryAll(By.css('.feature-row')).length).toBe(
+      4,
+    );
+    expect(document.querySelector('.selected-popover')).toBeNull();
+  });
+
+  // Clears the search query and returns focus to the search input when clicking the inline clear button.
+  it('should clear search text and focus the input when clicking search-clear', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    inputEl.value = 'audit';
+    inputEl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    fixture.debugElement.query(By.css('.search-clear')).nativeElement.click();
+    fixture.detectChanges();
+
+    expect(inputEl.value).toBe('');
+    expect(document.activeElement).toBe(inputEl);
+  });
+
+  // Removes only the search filter when clicking its active filter pill while preserving axis filters.
+  it('should remove only the search filter when clicking the search active-filter pill', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    inputEl.value = 'audit';
+    inputEl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .queryAll(By.css('.active-filter-pill'))[0]
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    const remainingPills = fixture.debugElement
+      .queryAll(By.css('.active-filter-pill'))
+      .map((el) => el.nativeElement.children[0].textContent.trim());
+    expect(inputEl.value).toBe('');
+    expect(remainingPills).toEqual(['product: Kubernetes']);
+  });
+
+  // Removes only the clicked axis filter pill while preserving the active search query.
+  it('should remove only the axis filter when clicking its active-filter pill', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    inputEl.value = 'audit';
+    inputEl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .queryAll(By.css('.active-filter-pill'))[1]
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    const remainingPills = fixture.debugElement
+      .queryAll(By.css('.active-filter-pill'))
+      .map((el) => el.nativeElement.children[0].textContent.trim());
+    expect(remainingPills).toEqual(['search: "audit"']);
+  });
+
+  // Clears both search text and axis filters when clicking Clear all filters from the empty state.
+  it('should clear search and axis filters when clicking Clear all filters', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    fixture.debugElement
+      .queryAll(By.css('.facet-pill'))[1]
+      .nativeElement.click();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    inputEl.value = 'no-matching-feature';
+    inputEl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .query(By.css('.empty-clear-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    expect(inputEl.value).toBe('');
+    expect(fixture.debugElement.query(By.css('.active-filters'))).toBeNull();
+    expect(fixture.debugElement.queryAll(By.css('.feature-row')).length).toBe(
+      4,
+    );
+  });
+
+  // Collapses a group and hides its rows when clicking the group header toggle button.
+  it('should collapse a group when clicking its toggle button', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .queryAll(By.css('.group-toggle'))[0]
+      .nativeElement.click();
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.queryAll(By.css('.feature-row')).length).toBe(
+      1,
+    );
+    expect(
+      fixture.debugElement.queryAll(By.css('.group-chevron.collapsed')).length,
+    ).toBe(1);
+  });
+
+  // Re-expands a collapsed group when clicking its header toggle button a second time.
+  it('should expand a collapsed group when clicking its toggle button again', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const toggleButton = fixture.debugElement.queryAll(
+      By.css('.group-toggle'),
+    )[0].nativeElement as HTMLButtonElement;
+    toggleButton.click();
+    fixture.detectChanges();
+
+    toggleButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.queryAll(By.css('.feature-row')).length).toBe(
+      4,
+    );
+    expect(
+      fixture.debugElement.queryAll(By.css('.group-chevron.collapsed')).length,
+    ).toBe(0);
+  });
+
+  // Removes the nested mat-checkbox input from the tab order because the focusable row handles keyboard toggling.
+  it('should set tabIndex to -1 on the internal mat-checkbox input', () => {
+    fixture.componentRef.setInput('features', mockSmallFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+
+    const checkboxInput = fixture.debugElement.query(
+      By.css('mat-checkbox input[type="checkbox"]'),
+    ).nativeElement as HTMLInputElement;
+
+    expect(checkboxInput.tabIndex).toBe(-1);
+  });
+
+  // Emits toggled state and prevents default scrolling when pressing Space directly on a feature row.
+  it('should toggle the feature and prevent default on row Space keydown', () => {
+    fixture.componentRef.setInput('features', mockSmallFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const emitted: FeatureSelectionMap[] = [];
+    fixture.componentInstance.updateFeatureStates.subscribe((states) => {
+      emitted.push(states);
+    });
+    const rowEl = fixture.debugElement.queryAll(By.css('.feature-row'))[1]
+      .nativeElement as HTMLElement;
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    rowEl.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeTrue();
+    expect(emitted).toEqual([{ 'feature-event': true }]);
+  });
+
+  // Ignores row Enter keydown when the event originates from a nested span inside an interactive chip button.
+  it('should ignore row keydown originating inside a nested chip button element', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const emitted: FeatureSelectionMap[] = [];
+    fixture.componentInstance.updateFeatureStates.subscribe((states) => {
+      emitted.push(states);
+    });
+    const chipTextEl = fixture.debugElement.query(
+      By.css('button.feature-chip .chip-text'),
+    ).nativeElement as HTMLElement;
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    chipTextEl.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+    expect(emitted).toEqual([]);
+  });
+
+  // Ignores row Space keydown when the event originates from a mat-checkbox host element.
+  it('should ignore row keydown originating from mat-checkbox', () => {
+    fixture.componentRef.setInput('features', mockSmallFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const emitted: FeatureSelectionMap[] = [];
+    fixture.componentInstance.updateFeatureStates.subscribe((states) => {
+      emitted.push(states);
+    });
+    const checkboxEl = fixture.debugElement.query(By.css('mat-checkbox'))
+      .nativeElement as HTMLElement;
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    checkboxEl.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+    expect(emitted).toEqual([]);
+  });
+
+  // Focuses the search input and prevents default when pressing slash outside editable elements.
+  it('should focus the search input on document slash shortcut', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.body.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeTrue();
+    expect(document.activeElement).toBe(inputEl);
+  });
+
+  // Does not intercept the slash shortcut when the event target is inside an input element.
+  it('should ignore the slash shortcut inside an input element', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    inputEl.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+  });
+
+  // Does not intercept the slash shortcut when the event target is contentEditable.
+  it('should ignore the slash shortcut inside a contentEditable element', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const editableEl = document.createElement('div');
+    editableEl.contentEditable = 'true';
+    document.body.appendChild(editableEl);
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    editableEl.dispatchEvent(keyEvent);
+    editableEl.remove();
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+  });
+
+  // Does not prevent default on the slash shortcut when the toolbar is hidden for a small target.
+  it('should ignore the slash shortcut when the toolbar is hidden', () => {
+    fixture.componentRef.setInput('features', mockSmallFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.body.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+  });
+
+  // Does not prevent default on the slash shortcut when 4 features have no groupable axis and the toolbar is hidden.
+  it('should ignore the slash shortcut when 4 features have no groupable axis', () => {
+    const singleValueFeatures: readonly InspectionFeature[] = [
+      'feat-1',
+      'feat-2',
+      'feat-3',
+      'feat-4',
+    ].map((id) => ({
+      ...mockSmallFeatures[0],
+      id,
+      label: `Feature ${id}`,
+    }));
+    fixture.componentRef.setInput('features', singleValueFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: '/',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.body.dispatchEvent(keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+  });
+
+  // Closes the selected popover and prevents default when pressing Escape while the popover is open.
+  it('should close the selected popover on Escape keydown', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    fixture.debugElement
+      .query(By.css('.selected-summary-button'))
+      .nativeElement.click();
+    fixture.detectChanges();
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.dispatchEvent(keyEvent);
+    fixture.detectChanges();
+
+    expect(keyEvent.defaultPrevented).toBeTrue();
+    expect(document.querySelector('.selected-popover')).toBeNull();
+  });
+
+  // Clears the search query when pressing Escape while the focused search input is non-empty.
+  it('should clear the focused non-empty search input on Escape keydown', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    inputEl.value = 'audit';
+    inputEl.dispatchEvent(new Event('input'));
+    inputEl.focus();
+    fixture.detectChanges();
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.dispatchEvent(keyEvent);
+    fixture.detectChanges();
+
+    expect(keyEvent.defaultPrevented).toBeTrue();
+    expect(inputEl.value).toBe('');
+  });
+
+  // Preserves the non-empty search query and does not prevent default on Escape when the search input is not focused.
+  it('should keep the search query on Escape when the search input is not focused', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+    const inputEl = fixture.debugElement.query(By.css('.search-input'))
+      .nativeElement as HTMLInputElement;
+    inputEl.value = 'audit';
+    inputEl.dispatchEvent(new Event('input'));
+    inputEl.blur();
+    fixture.detectChanges();
+    const keyEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.dispatchEvent(keyEvent);
+    fixture.detectChanges();
+
+    expect(keyEvent.defaultPrevented).toBeFalse();
+    expect(inputEl.value).toBe('audit');
   });
 });

@@ -20,6 +20,8 @@
 @let currentTotalCount = features().length;
 @let currentHasFilters = hasActiveFilters();
 @let currentSearch = search();
+<!-- Evaluate outside the @else branch so selectedPopoverOpen's linkedSignal observes count === 0 and stays closed on re-selection. -->
+@let currentPopoverOpen = selectedPopoverOpen();
 
 <ng-template #featureRowTemplate let-row>
   <div
@@ -34,6 +36,7 @@
       <mat-checkbox
         color="primary"
         [checked]="row.feature.enabled"
+        [tabIndex]="-1"
         (click)="$event.stopPropagation()"
         (change)="toggleFeature(row.feature)"
       />
@@ -311,16 +314,14 @@
           >
           <mat-icon class="selected-caret">
             {{
-              isSelectedPopoverOpen()
-                ? "keyboard_arrow_down"
-                : "keyboard_arrow_up"
+              currentPopoverOpen ? "keyboard_arrow_down" : "keyboard_arrow_up"
             }}
           </mat-icon>
         </button>
         <ng-template
           cdkConnectedOverlay
           [cdkConnectedOverlayOrigin]="selectedTrigger"
-          [cdkConnectedOverlayOpen]="isSelectedPopoverOpen()"
+          [cdkConnectedOverlayOpen]="currentPopoverOpen"
           [cdkConnectedOverlayPositions]="popoverPositions"
           [cdkConnectedOverlayHasBackdrop]="true"
           cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
