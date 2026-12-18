@@ -255,6 +255,7 @@ export class TimelineEventsSharedResources {
 
   /**
    * Initializes shaders and buffers for event rendering.
+   * Marks styles dirty when a chart style is already set so UBOs rebuild after context restore.
    *
    * @param gl The WebGL2 rendering context.
    */
@@ -336,6 +337,10 @@ export class TimelineEventsSharedResources {
 
     this.eventStylesUBO = gl.createBuffer()!;
     this.layerStyleUBOs.clear();
+    if (this.chartStyle) {
+      // Rebuild style UBOs on the recreated context even if the chart style reference is unchanged.
+      this.styleUpdated = true;
+    }
   }
 
   /**
@@ -438,11 +443,14 @@ export class TimelineEventsSharedResources {
 
   /**
    * Updates the chart style to be used for rendering.
-   * This triggers a style update on the next frame.
+   * Schedules a style update on the next frame when the style reference changes.
    *
    * @param chartStyle The new timeline chart style.
    */
   updateChartStyle(chartStyle: TimelineChartStyle) {
+    if (this.chartStyle === chartStyle) {
+      return;
+    }
     this.chartStyle = chartStyle;
     this.styleUpdated = true;
   }
