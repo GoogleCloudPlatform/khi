@@ -121,29 +121,13 @@ func makeParamNilAdvisoryItem(relPath string, occ paramNilOccurrence, beforeCoun
 		"before_count": beforeCount,
 		"after_count":  afterCount,
 	}
-	item.ReviewPrompt = "Checking a receiver or parameter for nil implies nil is a meaningful part of this function's contract. In KHI's closed monorepo, remove unnecessary defensive nil checks unless nil is genuinely an intentional contract (and document nil semantics in GoDoc if kept)."
+	item.ReviewPrompt = "KHI is an application, not a library. Remove speculative nil checks on receivers or parameters (instead of converting them to panic guards) unless nil arrives from an API/loaded-data boundary or is an intentional optional parameter documented in GoDoc."
 	return item
 }
 
 func isErrorTypeExpr(expr ast.Expr) bool {
 	ident, ok := unwrapParenExpr(expr).(*ast.Ident)
 	return ok && ident.Name == "error"
-}
-
-func isPanicOnlyNilGuard(stmt *ast.IfStmt) bool {
-	if stmt.Else != nil || stmt.Body == nil || len(stmt.Body.List) != 1 {
-		return false
-	}
-	exprStmt, ok := stmt.Body.List[0].(*ast.ExprStmt)
-	if !ok || exprStmt.X == nil {
-		return false
-	}
-	call, ok := unwrapParenExpr(exprStmt.X).(*ast.CallExpr)
-	if !ok || call.Fun == nil {
-		return false
-	}
-	ident, ok := unwrapParenExpr(call.Fun).(*ast.Ident)
-	return ok && ident.Name == "panic"
 }
 
 func matchNilComparisonIdent(bin *ast.BinaryExpr) (string, bool) {

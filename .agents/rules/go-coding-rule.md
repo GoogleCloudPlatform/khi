@@ -31,7 +31,7 @@ func pruneExpiredEntries(timeoutMillis int64, entriesByKey map[string]string) ti
   - Order top-level declarations `const -> var -> type -> func`, exported before unexported (keeping `iota` blocks together), with compile-time interface checks (`var _ Iface = (*Impl)(nil)`) in `var` ahead of `type`.
   - Order functions as `init()`, exported functions and exported-receiver groups (`New*`/`new*` -> exported methods -> unexported methods), then unexported-receiver groups and unexported helpers.
 - **Error & Assertion Messages**: Start `fmt.Errorf`, `t.Error*`, and `t.Fatal*` messages lowercase (`"failed to ..."`) unless beginning with a capitalized identifier or acronym (`MyFunc() mismatch (-want +got)`).
-- **Monorepo Contracts**: Update all internal callers directly when changing signatures or behavior (`backward-compatibility-policy`). Reserve receiver or parameter `nil` checks for explicit contracts documented in GoDoc, or use a fail-fast `panic(...)` at construction boundaries when enforcing a non-nil invariant.
+- **Monorepo Contracts**: KHI is an application, not a library—update all callers directly (`backward-compatibility-policy`). Assume non-nil receivers/arguments and non-empty strings across internal code (including exported functions and `New*`); validate `nil`/`""` only at API or loaded-data boundaries (or for documented optional params/fields), without defensive `panic(...)` guards or fallbacks.
 - **Focused Diffs**: Scope edits to the target bug, feature contract, or reported finding so working algorithms and existing synchronization designs stay stable.
 
 ## Go Testing Practices

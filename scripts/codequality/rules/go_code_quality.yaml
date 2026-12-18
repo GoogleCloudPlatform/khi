@@ -13,8 +13,8 @@
 # limitations under the License.
 
 id: go_code_quality
-name: Go Comment-Logic Alignment & Identifier Naming
-description: Verifies that Go comments match actual implementation logic and that function, parameter, and variable names clearly and accurately reflect their role and usage.
+name: Go Comments, Naming & Defensive Checks
+description: Verifies that Go comments match actual implementation logic, identifiers clearly and accurately reflect their role and usage, and newly added or modified functions avoid excessive nil, empty-string, or empty-collection guards.
 enabled: true
 enforcement: advisory
 
@@ -33,6 +33,7 @@ target:
 
 context:
   line_numbers: true
+  include_diff: true
   include_go_ast_summary: true
 
 questions:
@@ -102,3 +103,66 @@ questions:
       expected_choice: aligned
       min_probability: 0.50
       min_confidence: 0.55
+
+  - id: excessive_defensive_checks
+    for_each: changed_go_funcs
+    type: choice
+    instructions: |
+      Inspect ONLY `nil`, empty-string, or empty-collection guards added or modified in the VCS
+      diff of {{.Kind}} "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}). Ignore untouched
+      pre-existing guards.
+
+      KHI is a single application, not a library. Non-nil receivers, non-nil arguments, and
+      non-empty strings are the default for ALL internal code (exported and unexported alike,
+      including `New*`). Validate `nil` or `""` only at API or loaded-data boundaries where
+      external input or stored data can be missing or malformed (API/RPC/CLI/MCP requests, env
+      vars, files, `.khi`, logs, JSON/YAML/Protobuf).
+
+      Flag:
+      - `unnecessary_panic_guard`: `panic(...)` on `nil`, `""`, `strings.TrimSpace(s) == ""`, or
+        `len(xs) == 0` for a receiver, parameter, or field (including `New*` and checks right
+        before dereference). Adding `// Panics if ...` in GoDoc does not justify it.
+      - `unnecessary_nil_or_empty_guard`: empty `if`, silent return, default fallback, or error
+        return for a `nil` pointer receiver (`func (a *A) M() { if a == nil { ... } }` — almost
+        never needed in KHI), a `nil` param/field, or `""` / whitespace-only string outside an
+        API or loaded-data boundary.
+      - `redundant_local_guard`: `nil` slice/map check before `len`/`range`/`append`/read,
+        `len(xs) == 0` before a plain loop returning the same zero value, duplicate check, or
+        check right after `&T{}`/`make`/`new`.
+
+      Mark `aligned` (do NOT flag):
+      - API or loaded-data boundaries (requests, env, files, `.khi`, logs, decoded payloads).
+      - Go idioms: `err != nil`, map/type/channel `ok`, lookup miss, lazy init (`if c != nil`),
+        optional AST/third-party fields, index bounds (`xs[0]`), or empty checks that skip I/O,
+        locking, allocation, or side effects.
+      - Documented optional params/fields (not `nil` receivers) whose `nil`/`""` carries distinct
+        meaning (e.g. optional callback or override), or non-trivial invariants (e.g. `<= 0`,
+        power-of-two, enum/state mismatch).
+    options:
+      aligned:
+        description: >-
+          No added/modified `nil` or empty guard in "{{.Name}}" is excessive.
+      unnecessary_panic_guard:
+        description: >-
+          Adds an unnecessary `panic(...)` on `nil` or empty input in "{{.Name}}".
+        fix_hint: >-
+          Remove the `panic` guard (and any test added only for it) in "{{.Name}}"
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}); trust internal callers.
+      unnecessary_nil_or_empty_guard:
+        description: >-
+          Adds a speculative `nil` receiver/value or empty-string guard in "{{.Name}}" outside an
+          API or loaded-data boundary.
+        fix_hint: >-
+          Remove the guard (and any test added only for it) in "{{.Name}}"
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}); validate once at the API/data boundary, or
+          document the contract only if it is an intentional optional param/field.
+      redundant_local_guard:
+        description: >-
+          Adds a `nil` or empty guard in "{{.Name}}" already guaranteed by Go semantics or local
+          control flow.
+        fix_hint: >-
+          Remove the redundant guard in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}).
+    pass:
+      expected_choice: aligned
+      min_probability: 0.50
+      min_confidence: 0.60

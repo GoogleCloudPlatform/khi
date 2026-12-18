@@ -153,9 +153,9 @@ func Process(cfg *Config, err error) error {
 			changedLines: map[string]map[int]struct{}{"pkg/svc/clean.go": {10: {}, 13: {}, 17: {}}},
 			want:         nil,
 		},
-		// Pure panic fail-fast guards emit zero findings while error-return guards trigger.
+		// Panic guards (including exported New* constructors), empty receiver nil checks, and error-return guards all trigger param_nil_check_added.
 		{
-			name: "panic guards do not trigger while error-return guard triggers",
+			name: "panic guards and empty receiver nil checks trigger",
 			targetFiles: map[string]string{
 				"pkg/svc/guard.go": `package svc
 
@@ -163,6 +163,21 @@ import "errors"
 
 type Config struct {
 	ID string
+}
+
+func New(cfg *Config) *Config {
+	if cfg == nil {
+		panic("nil cfg")
+	}
+	return cfg
+}
+
+func (c *Config) DoSomething() {
+	if c == nil {
+	}
+	if c == nil {
+		panic("nil receiver")
+	}
 }
 
 func Init(cfg *Config, other *Config) error {
@@ -181,8 +196,17 @@ func Init(cfg *Config, other *Config) error {
 			},
 			baseFiles:    map[string]string{"pkg/svc/guard.go": "package svc\n"},
 			changedFiles: []string{"pkg/svc/guard.go"},
-			changedLines: map[string]map[int]struct{}{"pkg/svc/guard.go": {10: {}, 13: {}, 16: {}}},
-			want:         []advisoryCheckSnapshot{{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"}},
+			changedLines: map[string]map[int]struct{}{
+				"pkg/svc/guard.go": {10: {}, 17: {}, 19: {}, 25: {}, 28: {}, 31: {}},
+			},
+			want: []advisoryCheckSnapshot{
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "New"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "DoSomething"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "DoSomething"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"},
+				{Check: checkParamNilCheckAdded, File: "pkg/svc/guard.go", Symbol: "Init"},
+			},
 		},
 		// Nil checks inside test helpers and test files emit zero param_nil_check_added findings.
 		{
