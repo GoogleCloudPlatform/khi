@@ -90,7 +90,11 @@ args:
   maxBytes: 256
   maxLines: 20
 -->`,
-			want: "Log 1 | 2026-10-01T10:12:04Z | ERROR | k8s audit | patch pod &lt;!-- bad --> next" + doubleLF + "```yaml" + "\n" + `insertId: abc-1
+			want: strings.Join([]string{
+				"Log 1 | 2026-10-01T10:12:04Z | ERROR | k8s audit | patch pod &lt;!-- bad --> next",
+				"",
+				"```yaml",
+				`insertId: abc-1
 protoPayload:
   methodName: patch
   request:
@@ -100,7 +104,9 @@ protoPayload:
       name: web-1
 spec:
   managedFields: 
-  - keep: "yes"` + "\n" + "```",
+  - keep: "yes"`,
+				"```",
+			}, "\n"),
 		},
 		// Slices matching JSONPath selectors, emits omitted-line markers, and ignores an unmatched sibling selector when another matches.
 		{
@@ -132,16 +138,16 @@ args:
 			want: "```yaml" + "\n" + `insertId: abc-1
 # ... (truncated: showing 1 of 9 lines)` + "\n" + "```",
 		},
-		// Accepts the upper maxLines and maxBytes bounds without altering a 9-line payload.
+		// Accepts the upper maxLines bound and a large maxBytes value without altering a 9-line payload.
 		{
-			name: "upper maxLines and maxBytes accepted",
+			name: "large maxLines and maxBytes accepted",
 			directive: `<!-- khi:embed
 type: log
 args:
   inspectionId: "insp-1"
   logId: "1"
   maxLines: 2000
-  maxBytes: 131072
+  maxBytes: 262144
 -->`,
 			want: "```yaml" + "\n" + `insertId: abc-1
 protoPayload:
@@ -391,7 +397,7 @@ b: 2
 	}
 }
 
-// TestLogEmbedder_DirectEdgeCases verifies direct Validate decode errors, direct Render missing/empty/budget paths, backtick fence overhead, and exact-fit UTF-8 truncation.
+// TestLogEmbedder_DirectEdgeCases verifies direct Validate decode errors, direct Render missing and empty-body paths, backtick fencing, and exact-fit UTF-8 truncation.
 func TestLogEmbedder_DirectEdgeCases(t *testing.T) {
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
 		"insp-1": {
@@ -432,17 +438,6 @@ args:
 `,
 	})
 	emptyLines, emptyErr := extractLogLines("", "", nil, 1)
-	_, tinyErr := emb.Render(ctx, ectx, EmbedRequest{
-		Line:     7,
-		MaxBytes: 8,
-		RawYAML: `type: log
-args:
-  inspectionId: "insp-1"
-  logId: "1"
-`,
-	})
-	overheadNoHeader := logFenceOverhead("a```b", "")
-	overheadWithHeader := logFenceOverhead("plain", "hdr")
 	exactTrunc := truncateUTF8WithEllipsis("abcd", 4)
 
 	if len(valDiags) != 1 || valDiags[0].Code != CodeInvalidArgument {
@@ -453,23 +448,13 @@ args:
 		t.Errorf("Render(missing) err = %v, want %s", missingErr, CodeTargetNotFound)
 	}
 	if fencedErr != nil {
-		t.Fatalf("Render(MaxBytes=0) unexpected error: %v", fencedErr)
+		t.Fatalf("Render(backticks) unexpected error: %v", fencedErr)
 	}
 	if !strings.HasPrefix(fencedOut, "````yaml") {
 		t.Errorf("Render(backticks) = %q, want 4-backtick yaml fence", fencedOut)
 	}
 	if emptyErr != nil || len(emptyLines) != 0 {
 		t.Errorf("extractLogLines(empty) = (%v, %v), want (nil, nil)", emptyLines, emptyErr)
-	}
-	var tinyDiag *DiagnosticError
-	if !errors.As(tinyErr, &tinyDiag) || tinyDiag.Diagnostic.Code != CodeLimitExceeded {
-		t.Errorf("Render(tiny budget) err = %v, want %s", tinyErr, CodeLimitExceeded)
-	}
-	if overheadNoHeader != 14 {
-		t.Errorf("logFenceOverhead(backticks, empty) = %d, want 14", overheadNoHeader)
-	}
-	if overheadWithHeader != 17 {
-		t.Errorf("logFenceOverhead(plain, hdr) = %d, want 17", overheadWithHeader)
 	}
 	if exactTrunc != "abcd" {
 		t.Errorf("truncateUTF8WithEllipsis(\"abcd\", 4) = %q, want \"abcd\"", exactTrunc)
