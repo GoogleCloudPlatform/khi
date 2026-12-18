@@ -106,6 +106,7 @@ describe('NewInspectionDialogTest', () => {
     );
   });
 
+  // Calls client.setFeatures with the toggled feature boolean map when toggleFeature is invoked.
   it('toggleFeature should call client.setFeatures with toggled boolean value', async () => {
     const mockInspectionClient = {
       featureCatalog: of({
@@ -162,6 +163,7 @@ describe('NewInspectionDialogTest', () => {
     });
   });
 
+  // Starts the inspection, notifies the extension store lifecycle hook, and closes the dialog when onRunButtonClick runs.
   it('onRunButtonClick should call client.run, extension.notifyLifecycleOnInspectionStart, and close dialog', async () => {
     const mockInspectionClient = {
       featureCatalog: of({ features: [], axes: [] }),

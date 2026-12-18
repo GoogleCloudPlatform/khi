@@ -1184,3 +1184,79 @@ func TestConvertFeatureChipTone(t *testing.T) {
 		})
 	}
 }
+
+// TestConvertFeatureAxes verifies that convertFeatureAxes preserves axis metadata and converts every nested FeatureAxisValue field.
+func TestConvertFeatureAxes(t *testing.T) {
+	testCases := []struct {
+		name string
+		axes []inspectioncore.FeatureAxis
+		want []*apiv1.FeatureAxis
+	}{
+		// Converts axis metadata and ordered axis values including tone, icon, description, and show_dot flags.
+		{
+			name: "axis with multiple values",
+			axes: []inspectioncore.FeatureAxis{
+				{
+					Key:                "cost",
+					Label:              "By cost",
+					Order:              300,
+					DefaultValue:       "Light",
+					ShowChipForDefault: true,
+					ShowHeaderIcon:     true,
+					Values: []inspectioncore.FeatureAxisValue{
+						{
+							Value:       "Light",
+							Description: "Low volume",
+							Tone:        inspectioncore.FeatureChipTonePositive,
+							Icon:        "signal_cellular_alt_1_bar",
+							ShowDot:     true,
+						},
+						{
+							Value:       "Heavy",
+							Description: "Can be very large",
+							Tone:        inspectioncore.FeatureChipToneDanger,
+							Icon:        "signal_cellular_alt",
+							ShowDot:     false,
+						},
+					},
+				},
+			},
+			want: []*apiv1.FeatureAxis{
+				{
+					Key:                proto.String("cost"),
+					Label:              proto.String("By cost"),
+					Order:              proto.Int32(300),
+					DefaultValue:       proto.String("Light"),
+					ShowChipForDefault: proto.Bool(true),
+					ShowHeaderIcon:     proto.Bool(true),
+					Values: []*apiv1.FeatureAxisValue{
+						{
+							Value:       proto.String("Light"),
+							Description: proto.String("Low volume"),
+							Tone:        apiv1.FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE.Enum(),
+							Icon:        proto.String("signal_cellular_alt_1_bar"),
+							ShowDot:     proto.Bool(true),
+						},
+						{
+							Value:       proto.String("Heavy"),
+							Description: proto.String("Can be very large"),
+							Tone:        apiv1.FeatureChipTone_FEATURE_CHIP_TONE_DANGER.Enum(),
+							Icon:        proto.String("signal_cellular_alt"),
+							ShowDot:     proto.Bool(false),
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := convertFeatureAxes(tc.axes)
+
+			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+				t.Errorf("convertFeatureAxes() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

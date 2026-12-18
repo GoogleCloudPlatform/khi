@@ -1129,6 +1129,7 @@ describe('new-inspection.utils', () => {
   });
 
   describe('buildTaskGraphDebugUrl', () => {
+    // Builds the DAG viewer debug URL containing the inspection type ID and comma-separated enabled feature IDs.
     it('should include tab, inspectionType, and enabled features', () => {
       const inspectionType: InspectionType = {
         id: 'gke',
@@ -1173,6 +1174,7 @@ describe('new-inspection.utils', () => {
       expect(url).toContain('features=feat-1%2Cfeat-3');
     });
 
+    // Omits the inspectionType parameter and sets an empty features list when inspectionType is null and no feature is enabled.
     it('should omit inspectionType and have empty features when inspectionType is null and no features are enabled', () => {
       const features: InspectionFeature[] = [
         {
