@@ -371,54 +371,6 @@ args:
 	}
 }
 
-// TestTimelineEvidenceEmbedder_CollectRefs verifies RefScene is emitted without includeQueries and RefSceneWithLogs when enabled.
-func TestTimelineEvidenceEmbedder_CollectRefs(t *testing.T) {
-	emb := &timelineEvidenceEmbedder{}
-
-	noQueryRefs, err1 := emb.CollectRefs(EmbedRequest{
-		RawYAML: `type: timeline_evidence
-args:
-  sceneId: "scn_1"
-`,
-	})
-	withQueryRefs, err2 := emb.CollectRefs(EmbedRequest{
-		RawYAML: `type: timeline_evidence
-args:
-  sceneId: "scn_1"
-  style: "details"
-  includeQueries: true
-`,
-	})
-	emptyRefs, err3 := emb.CollectRefs(EmbedRequest{
-		RawYAML: "type: timeline_evidence\n",
-	})
-
-	if err1 != nil || err2 != nil || err3 != nil {
-		t.Fatalf("CollectRefs() unexpected errors: %v / %v / %v", err1, err2, err3)
-	}
-	wantNoQuery := []EmbedRef{
-		{
-			Kind:    RefScene,
-			SceneID: "scn_1",
-		},
-	}
-	wantWithQuery := []EmbedRef{
-		{
-			Kind:    RefSceneWithLogs,
-			SceneID: "scn_1",
-		},
-	}
-	if diff := cmp.Diff(wantNoQuery, noQueryRefs); diff != "" {
-		t.Errorf("noQueryRefs mismatch (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff(wantWithQuery, withQueryRefs); diff != "" {
-		t.Errorf("withQueryRefs mismatch (-want +got):\n%s", diff)
-	}
-	if len(emptyRefs) != 0 {
-		t.Errorf("emptyRefs = %+v, want empty", emptyRefs)
-	}
-}
-
 // TestTimelineEvidenceEmbedder_DetailsFallbacks verifies unchanged diff lines, plain excerpt lines, missing external ID dash, and missing log query unavailability.
 func TestTimelineEvidenceEmbedder_DetailsFallbacks(t *testing.T) {
 	base := time.Date(2026, 1, 15, 10, 12, 0, 0, time.UTC)

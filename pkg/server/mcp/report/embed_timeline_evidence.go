@@ -97,23 +97,6 @@ args:
 	}
 }
 
-func (e *timelineEvidenceEmbedder) CollectRefs(req EmbedRequest) ([]EmbedRef, error) {
-	args, err := DecodeArgs[timelineEvidenceArgs](req.RawYAML)
-	if err != nil || args.SceneID == "" {
-		return nil, err
-	}
-	kind := RefScene
-	if ptrOrDefault(args.IncludeQueries, false) {
-		kind = RefSceneWithLogs
-	}
-	return []EmbedRef{
-		{
-			Kind:    kind,
-			SceneID: args.SceneID,
-		},
-	}, nil
-}
-
 func (e *timelineEvidenceEmbedder) Validate(_ context.Context, ectx *EmbedContext, req EmbedRequest) []DirectiveDiagnostic {
 	args, decodeDiag := decodeArgsWithLine[timelineEvidenceArgs](req)
 	if decodeDiag != nil {
