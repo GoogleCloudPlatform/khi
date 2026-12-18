@@ -20,7 +20,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
@@ -190,73 +189,20 @@ func mergeIntervals(intervals []lineInterval) []lineInterval {
 	return merged
 }
 
-func findQuerySpans(line string, w compiledWindow) []byteSpan {
+func findLiteralSpans(line, needle string) []byteSpan {
 	var spans []byteSpan
 	searchFrom := 0
 	for searchFrom <= len(line) {
-		rel := strings.Index(line[searchFrom:], w.query)
+		rel := strings.Index(line[searchFrom:], needle)
 		if rel < 0 {
 			break
 		}
 		start := searchFrom + rel
-		end := start + len(w.query)
+		end := start + len(needle)
 		spans = append(spans, byteSpan{start: start, end: end})
 		searchFrom = end
 	}
 	return spans
-}
-
-func buildLineParts(line string, spans []byteSpan) []LinePart {
-	if len(spans) == 0 {
-		return nil
-	}
-	var nonEmpty []byteSpan
-	for _, s := range spans {
-		start := max(0, min(len(line), s.start))
-		end := max(start, min(len(line), s.end))
-		for start > 0 && start < len(line) && !utf8.RuneStart(line[start]) {
-			start--
-		}
-		for end < len(line) && !utf8.RuneStart(line[end]) {
-			end++
-		}
-		if end > start {
-			nonEmpty = append(nonEmpty, byteSpan{start: start, end: end})
-		}
-	}
-	if len(nonEmpty) == 0 {
-		return nil
-	}
-
-	slices.SortFunc(nonEmpty, func(a, b byteSpan) int {
-		if c := cmp.Compare(a.start, b.start); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.end, b.end)
-	})
-	merged := []byteSpan{nonEmpty[0]}
-	for _, s := range nonEmpty[1:] {
-		last := &merged[len(merged)-1]
-		if s.start <= last.end {
-			last.end = max(last.end, s.end)
-			continue
-		}
-		merged = append(merged, s)
-	}
-
-	var parts []LinePart
-	cursor := 0
-	for _, s := range merged {
-		if s.start > cursor {
-			parts = append(parts, LinePart{Text: line[cursor:s.start]})
-		}
-		parts = append(parts, LinePart{Text: line[s.start:s.end], Matched: true})
-		cursor = s.end
-	}
-	if cursor < len(line) {
-		parts = append(parts, LinePart{Text: line[cursor:]})
-	}
-	return parts
 }
 
 func extractTopLevelYAMLKeys(yamlBody string) []string {

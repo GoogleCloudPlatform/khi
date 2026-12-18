@@ -16,22 +16,22 @@ package scene
 
 import "github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 
-func buildSelectedLineRoles(totalLines int, sels []yamlLineSelection, highlights map[int][]byteSpan) []sliceLineRole {
+func buildSelectedLineRoles(totalLines int, sels []yamlLineSelection) []sliceLineRole {
 	if len(sels) == 0 {
 		return nil
 	}
 	roles := make([]sliceLineRole, totalLines)
-	applySelectionsToRoles(roles, sels, highlights)
+	applySelectionsToRoles(roles, sels)
 	return roles
 }
 
-func applySelectionsToRoles(roles []sliceLineRole, sels []yamlLineSelection, highlights map[int][]byteSpan) {
+func applySelectionsToRoles(roles []sliceLineRole, sels []yamlLineSelection) {
 	for _, s := range sels {
-		applySingleSelectionToRoles(roles, s, highlights)
+		applySingleSelectionToRoles(roles, s)
 	}
 }
 
-func applySingleSelectionToRoles(roles []sliceLineRole, s yamlLineSelection, highlights map[int][]byteSpan) {
+func applySingleSelectionToRoles(roles []sliceLineRole, s yamlLineSelection) {
 	totalLines := len(roles)
 	lo := clampInt(s.startLine-1, 0, totalLines-1)
 	hi := clampInt(s.endLine-1, lo, totalLines-1)
@@ -40,10 +40,6 @@ func applySingleSelectionToRoles(roles []sliceLineRole, s yamlLineSelection, hig
 	}
 	markAncestorRoleLines(roles, s.leadingAncestorLines, lineRoleLeadingAncestor)
 	markAncestorRoleLines(roles, s.trailingAncestorLines, lineRoleTrailingAncestor)
-	if s.highlightLine != 0 {
-		hlIdx := s.highlightLine - 1
-		highlights[hlIdx] = append(highlights[hlIdx], s.highlightSpan)
-	}
 }
 
 func markAncestorRoleLines(roles []sliceLineRole, lines []int, role sliceLineRole) {

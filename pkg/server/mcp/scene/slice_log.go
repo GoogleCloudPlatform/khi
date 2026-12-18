@@ -30,6 +30,8 @@ type LogSliceOptions struct {
 	Windows []SliceWindow
 	// IncludeSummary controls whether the parser-distilled summary line is prepended when Windows is non-empty.
 	IncludeSummary *bool
+	// Callouts specifies optional inline underline-and-annotation callouts resolved against rendered log lines.
+	Callouts []ExcerptCallout
 }
 
 // LogSliceResult holds the sliced lines and total expanded line count for a log entry.
@@ -38,6 +40,8 @@ type LogSliceResult struct {
 	TotalLines int
 	// Lines contains the sliced excerpt lines including summary and omitted-gap markers.
 	Lines []ExcerptLine
+	// Callouts contains the resolved inline callouts attached to Lines.
+	Callouts []ResolvedExcerptCallout
 }
 
 // LogExcerptSlice combines log metadata and linked timelines with sliced log lines.
@@ -59,17 +63,16 @@ type LogExcerptSlice struct {
 }
 
 type logSlicer struct {
-	yamlBody         string
-	summary          string
-	expanded         []string
-	rawToExpStart    []int
-	rawToExpEnd      []int
-	expToRawLine     []int
-	parsedDoc        *indexedYAMLDocument
-	docParsed        bool
-	docErr           error
-	roles            []sliceLineRole
-	matchSpansByLine map[int][]byteSpan
+	yamlBody      string
+	summary       string
+	expanded      []string
+	rawToExpStart []int
+	rawToExpEnd   []int
+	expToRawLine  []int
+	parsedDoc     *indexedYAMLDocument
+	docParsed     bool
+	docErr        error
+	roles         []sliceLineRole
 }
 
 // SliceLogDetail fetches the untruncated YAML body for logID from wb and slices it according to opts.
@@ -100,14 +103,24 @@ func SliceLogBody(yamlBody, summary string, opts LogSliceOptions) (*LogSliceResu
 	if err != nil {
 		return nil, err
 	}
+	compiledCallouts, err := compileExcerptCallouts(opts.Callouts)
+	if err != nil {
+		return nil, err
+	}
 
 	expanded, rawToExpStart, rawToExpEnd := expandMultilineYAMLLinesWithMap(yamlBody)
 	totalLines := len(expanded)
 	if len(windows) == 0 {
 		if summary != "" {
+			lines := []ExcerptLine{{Kind: ExcerptLineKindSummary, Text: summary}}
+			callouts, err := resolveLogCallouts(lines, compiledCallouts, nil, rawToExpStart, rawToExpEnd)
+			if err != nil {
+				return nil, err
+			}
 			return &LogSliceResult{
 				TotalLines: totalLines,
-				Lines:      []ExcerptLine{{Kind: ExcerptLineKindSummary, Text: summary}},
+				Lines:      lines,
+				Callouts:   callouts,
 			}, nil
 		}
 		return nil, &InvalidSliceWindowError{
@@ -117,14 +130,13 @@ func SliceLogBody(yamlBody, summary string, opts LogSliceOptions) (*LogSliceResu
 	}
 
 	slicer := &logSlicer{
-		yamlBody:         yamlBody,
-		summary:          summary,
-		expanded:         expanded,
-		rawToExpStart:    rawToExpStart,
-		rawToExpEnd:      rawToExpEnd,
-		expToRawLine:     buildExpandedToRawLineMap(totalLines, rawToExpStart, rawToExpEnd),
-		roles:            make([]sliceLineRole, totalLines),
-		matchSpansByLine: make(map[int][]byteSpan),
+		yamlBody:      yamlBody,
+		summary:       summary,
+		expanded:      expanded,
+		rawToExpStart: rawToExpStart,
+		rawToExpEnd:   rawToExpEnd,
+		expToRawLine:  buildExpandedToRawLineMap(totalLines, rawToExpStart, rawToExpEnd),
+		roles:         make([]sliceLineRole, totalLines),
 	}
 	for _, w := range windows {
 		if err := slicer.applyWindow(w); err != nil {
@@ -136,9 +148,15 @@ func SliceLogBody(yamlBody, summary string, opts LogSliceOptions) (*LogSliceResu
 	if includeSummary && summary != "" {
 		prependedSummary = summary
 	}
+	lines := renderBodyLines(expanded, slicer.roles, prependedSummary)
+	callouts, err := resolveLogCallouts(lines, compiledCallouts, slicer.doc, rawToExpStart, rawToExpEnd)
+	if err != nil {
+		return nil, err
+	}
 	return &LogSliceResult{
 		TotalLines: totalLines,
-		Lines:      renderBodyLines(expanded, slicer.roles, slicer.matchSpansByLine, prependedSummary),
+		Lines:      lines,
+		Callouts:   callouts,
 	}, nil
 }
 
@@ -201,18 +219,6 @@ func (s *logSlicer) applyPathOnlySelections(selections []yamlLineSelection) {
 			s.roles[expIdx] = lineRoleSelected
 		}
 		s.markSelectionAncestors(sel)
-		s.recordSelectionHighlight(sel)
-	}
-}
-
-func (s *logSlicer) recordSelectionHighlight(sel yamlLineSelection) {
-	if sel.highlightLine == 0 {
-		return
-	}
-	expHL := s.rawToExpStart[sel.highlightLine-1]
-	hlLine, hlSpan := trimmedContentSpanOnLine(s.expanded, expHL+1)
-	if hlLine != 0 {
-		s.matchSpansByLine[expHL] = append(s.matchSpansByLine[expHL], hlSpan)
 	}
 }
 
@@ -274,11 +280,9 @@ func (s *logSlicer) findQueryIntervalsInScopes(w compiledWindow, scopes []lineIn
 	var intervals []lineInterval
 	for _, scope := range scopes {
 		for lineIdx := scope.start; lineIdx < scope.end; lineIdx++ {
-			spans := findQuerySpans(s.expanded[lineIdx], w)
-			if len(spans) == 0 {
+			if !strings.Contains(s.expanded[lineIdx], w.query) {
 				continue
 			}
-			s.matchSpansByLine[lineIdx] = append(s.matchSpansByLine[lineIdx], spans...)
 			intervals = append(intervals, lineInterval{
 				start: max(scope.start, lineIdx-w.before),
 				end:   min(scope.end, lineIdx+w.after+1),
@@ -300,7 +304,6 @@ func (s *logSlicer) findQueryIntervalsInScopes(w compiledWindow, scopes []lineIn
 func renderBodyLines(
 	lines []string,
 	roles []sliceLineRole,
-	matchSpansByLine map[int][]byteSpan,
 	prependedSummary string,
 ) []ExcerptLine {
 	var out []ExcerptLine
@@ -332,7 +335,6 @@ func renderBodyLines(
 			Kind:       ExcerptLineKindContext,
 			NewLineNum: lineIdx + 1,
 			Text:       text,
-			Parts:      buildLineParts(text, matchSpansByLine[lineIdx]),
 			Ancestor:   role != lineRoleSelected,
 		})
 		prevIdx = lineIdx

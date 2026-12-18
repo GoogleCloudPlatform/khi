@@ -119,11 +119,21 @@ export enum TimelineExcerptLineKind {
 }
 
 /**
- * Contiguous substring within an excerpt line with optional query match highlighting.
+ * Contiguous substring within an excerpt line with an optional attached callout identifier.
  */
-export interface TimelineExcerptLinePart {
+interface TimelineExcerptLinePart {
   readonly text: string;
-  readonly matched?: boolean;
+  readonly calloutId?: string;
+}
+
+/**
+ * Resolved inline underline callout attached to a rendered excerpt line.
+ */
+export interface TimelineResolvedExcerptCallout {
+  readonly id: string;
+  readonly lineIndex: number;
+  readonly label?: string;
+  readonly paletteId: string;
 }
 
 /**
@@ -200,6 +210,7 @@ export interface TimelineResolvedExcerptCard {
   readonly title: string;
   readonly subtitle: string;
   readonly lines: readonly TimelineExcerptLine[];
+  readonly callouts?: readonly TimelineResolvedExcerptCallout[];
   readonly note?: string;
   readonly logTimestamp?: string;
   readonly insertId?: string;

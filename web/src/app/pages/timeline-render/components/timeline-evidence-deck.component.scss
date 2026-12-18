@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+@use 'sass:color';
 @use '@angular/material' as mat;
 
 $deck-surface-bg: mat.m2-get-color-from-palette(mat.$m2-blue-gray-palette, 50);
@@ -45,11 +46,7 @@ $omitted-bg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 100);
 $omitted-fg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 600);
 $summary-bg: mat.m2-get-color-from-palette(mat.$m2-indigo-palette, 50);
 $summary-fg: mat.m2-get-color-from-palette(mat.$m2-indigo-palette, 800);
-$match-highlight-bg: mat.m2-get-color-from-palette(mat.$m2-amber-palette, 200);
-$match-highlight-border: mat.m2-get-color-from-palette(
-  mat.$m2-amber-palette,
-  600
-);
+$ann-summary-bg: color.mix($summary-bg, $card-bg, 50%);
 $note-bg: mat.m2-get-color-from-palette(mat.$m2-blue-gray-palette, 50);
 $manifest-tag-bg: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 50);
 $manifest-tag-border: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 700);
@@ -476,6 +473,11 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
       'tag code' auto
       / auto 1fr;
     padding: 3px 8px;
+
+    &.has-ann-band {
+      border-bottom: 0;
+      padding-bottom: 1px;
+    }
   }
 
   &.line-omitted {
@@ -544,13 +546,170 @@ $fallback-palette-surface: mat.m2-get-color-from-palette(
   white-space: pre-wrap;
 }
 
-.query-match {
-  background-color: $match-highlight-bg;
-  border-bottom: 1px solid $match-highlight-border;
-  border-radius: 2px;
-  color: inherit;
+.callout-target {
+  background-color: var(--ann-soft);
+  border-bottom: 2px solid var(--ann-main);
+  border-radius: 2px 2px 0 0;
+  box-decoration-break: clone;
+}
+
+.callout-inline-badge {
+  background-color: var(--ann-main);
+  border-radius: 7px;
+  color: var(--ann-on-main);
+  display: inline-block;
+  font-family: Roboto, sans-serif;
+  font-size: 9px;
   font-weight: 700;
-  padding: 0 1px;
+  line-height: 12px;
+  margin-left: 2px;
+  padding: 0 4px;
+  vertical-align: 1px;
+}
+
+.ann-band {
+  background-color: $card-bg;
+  box-sizing: border-box;
+  column-gap: 6px;
+  display: grid;
+  min-width: 0;
+  overflow: visible;
+  pointer-events: none;
+  position: relative;
+  z-index: 1;
+
+  &.ann-band-diff {
+    grid-template:
+      'old new prefix canvas' auto
+      / 28px 28px 10px 1fr;
+    padding: 0 8px 0 6px;
+  }
+
+  &.ann-band-single {
+    grid-template:
+      'num canvas' auto
+      / 28px 1fr;
+    padding: 0 8px 0 6px;
+  }
+
+  &.ann-band-summary {
+    background-color: $ann-summary-bg;
+    border-bottom: 1px solid $gutter-border;
+    grid-template:
+      'canvas' auto
+      / 1fr;
+    padding: 0 8px;
+  }
+}
+
+.ann-gutter {
+  align-self: stretch;
+  border-right: 1px solid $gutter-border;
+
+  &.old-num {
+    grid-area: old;
+  }
+
+  &.new-num {
+    grid-area: new;
+  }
+
+  &.single-num {
+    grid-area: num;
+  }
+}
+
+.ann-prefix {
+  grid-area: prefix;
+}
+
+.ann-canvas {
+  grid-area: canvas;
+  min-width: 0;
+  overflow: visible;
+  position: relative;
+  width: 100%;
+}
+
+.ann-svg {
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  width: 100%;
+  z-index: 1;
+}
+
+.ann-halo {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3.5;
+}
+
+.ann-stem {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.ann-chip {
+  align-items: center;
+  background-color: var(--ann-surface);
+  border: 1px solid var(--ann-main);
+  border-radius: 4px;
+  box-sizing: border-box;
+  color: $text-primary;
+  column-gap: 4px;
+  display: inline-grid;
+  font-family: Roboto, sans-serif;
+  font-size: 10.5px;
+  grid-template:
+    'marker label' auto
+    / auto 1fr;
+  line-height: 14px;
+  padding: 2px 6px;
+  pointer-events: auto;
+  position: absolute;
+  visibility: hidden;
+  white-space: normal;
+  width: max-content;
+  z-index: 2;
+
+  &.is-fallback {
+    border-left-width: 2.5px;
+  }
+
+  &.is-measured {
+    visibility: visible;
+  }
+}
+
+.ann-chip-dot {
+  background-color: var(--ann-main);
+  border-radius: 50%;
+  grid-area: marker;
+  height: 5px;
+  width: 5px;
+}
+
+.ann-chip-badge {
+  background-color: var(--ann-main);
+  border-radius: 6px;
+  color: var(--ann-on-main);
+  font-size: 9px;
+  font-weight: 700;
+  grid-area: marker;
+  line-height: 12px;
+  padding: 0 4px;
+}
+
+.ann-chip-label {
+  grid-area: label;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .card-note-footer {

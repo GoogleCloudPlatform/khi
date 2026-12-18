@@ -68,6 +68,14 @@ describe('TimelineEvidenceDeckComponent', () => {
             logTimestamp: '2026-10-01T00:16:50.123456789Z',
             insertId: '1abc2def3ghi',
             revisionIndex: 2,
+            callouts: [
+              {
+                id: 'c1',
+                lineIndex: 1,
+                label: 'Flipped to False',
+                paletteId: 'victim',
+              },
+            ],
             lines: [
               {
                 kind: TimelineExcerptLineKind.DELETED,
@@ -78,7 +86,10 @@ describe('TimelineEvidenceDeckComponent', () => {
                 kind: TimelineExcerptLineKind.ADDED,
                 newLineNum: 14,
                 text: 'status: False',
-                parts: [{ text: 'status: ' }, { text: 'False', matched: true }],
+                parts: [
+                  { text: 'status: ' },
+                  { text: 'False', calloutId: 'c1' },
+                ],
               },
               {
                 kind: TimelineExcerptLineKind.OMITTED,
@@ -101,6 +112,7 @@ describe('TimelineEvidenceDeckComponent', () => {
             subtitle: '29 lines',
             revisionIndex: 0,
             logId: 12,
+            callouts: [{ id: 'c1', lineIndex: 0, paletteId: 'victim' }],
             lines: [
               {
                 kind: TimelineExcerptLineKind.CONTEXT,
@@ -108,7 +120,7 @@ describe('TimelineEvidenceDeckComponent', () => {
                 text: '        averageUtilization: 40',
                 parts: [
                   { text: '        ' },
-                  { text: 'averageUtilization: 40', matched: true },
+                  { text: 'averageUtilization: 40', calloutId: 'c1' },
                 ],
               },
             ],
@@ -174,9 +186,11 @@ describe('TimelineEvidenceDeckComponent', () => {
       ).textContent?.trim(),
     ).toBe('13');
     expect(
-      (cards[1].query(By.css('mark.query-match')).nativeElement as HTMLElement)
+      (cards[1].query(By.css('.callout-target')).nativeElement as HTMLElement)
         .textContent,
     ).toBe('averageUtilization: 40');
+    expect(cards[1].query(By.css('.ann-band'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('mark.query-match'))).toBeNull();
 
     const cardEl = cards[0].nativeElement as HTMLElement;
     const tetherEl = fixture.debugElement.query(By.css('.tether-group'))
@@ -200,7 +214,7 @@ describe('TimelineEvidenceDeckComponent', () => {
     expect(cards[2].query(By.css('.header-query-row'))).toBeNull();
 
     expect(
-      fixture.debugElement.query(By.css('mark.query-match')).nativeElement
+      fixture.debugElement.query(By.css('.callout-target')).nativeElement
         .textContent,
     ).toBe('False');
     expect(
@@ -413,10 +427,6 @@ describe('TimelineEvidenceDeckComponent', () => {
                 kind: TimelineExcerptLineKind.ADDED,
                 newLineNum: 11,
                 text: '  - status: "False"',
-                parts: [
-                  { text: '  - ' },
-                  { text: 'status: "False"', matched: true },
-                ],
               },
             ],
           },
@@ -442,11 +452,6 @@ describe('TimelineEvidenceDeckComponent', () => {
                 kind: TimelineExcerptLineKind.CONTEXT,
                 newLineNum: 7,
                 text: '  panic: out of memory',
-                parts: [
-                  { text: '  ' },
-                  { text: 'panic', matched: true },
-                  { text: ': out of memory' },
-                ],
               },
             ],
           },
@@ -731,5 +736,251 @@ describe('TimelineEvidenceDeckComponent', () => {
     component.syncMeasuredAnchors();
     fixture.detectChanges();
     expect(curveEl.getAttribute('d') ?? '').toMatch(/^M 431\.4 0 /);
+  });
+
+  // Synchronously flushes annotation band heights, SVG stems, neutral backgrounds, and overridden palette colors on syncMeasuredAnchors without an extra detectChanges tick.
+  it('flushes inline callout bands synchronously with consistent override colors and neutral diff band background', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 420,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        palette: [
+          {
+            id: 'victim',
+            main: '#d32f2f',
+            onMain: '#fafafa',
+            soft: 'rgba(211, 47, 47, 0.13)',
+            surface: '#fbeaea',
+          },
+          {
+            id: 'trigger',
+            main: '#b45309',
+            onMain: '#fafafa',
+            soft: 'rgba(180, 83, 9, 0.13)',
+            surface: '#f8eee6',
+          },
+        ],
+        excerpts: [
+          {
+            id: 'ex-callout-diff',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'victim',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'deployment · default/web',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            callouts: [
+              {
+                id: 'c1',
+                lineIndex: 0,
+                label: 'Image name',
+                paletteId: 'victim',
+              },
+              {
+                id: 'c2',
+                lineIndex: 0,
+                label: 'New tag',
+                paletteId: 'trigger',
+              },
+              { id: 'c3', lineIndex: 1, paletteId: 'victim' },
+            ],
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.ADDED,
+                newLineNum: 12,
+                text: '  image: app:v2',
+                parts: [
+                  { text: '  image: ' },
+                  { text: 'app', calloutId: 'c1' },
+                  { text: ':' },
+                  { text: 'v2', calloutId: 'c2' },
+                ],
+              },
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                oldLineNum: 13,
+                newLineNum: 13,
+                text: '  replicas: 3',
+                parts: [
+                  { text: '  ' },
+                  { text: 'replicas: 3', calloutId: 'c3' },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'ex-callout-log',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E2',
+            paletteId: 'victim',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 10,
+            resourcePath: 'pod · default/web-0',
+            title: 'k8s-event · Warning',
+            subtitle: '1 line',
+            callouts: [
+              {
+                id: 'c1',
+                lineIndex: 0,
+                label: 'Exit 137',
+                paletteId: 'trigger',
+              },
+            ],
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.SUMMARY,
+                text: 'Container OOMKilled',
+                parts: [
+                  { text: 'Container ' },
+                  { text: 'OOMKilled', calloutId: 'c1' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const hostEl = fixture.nativeElement as HTMLElement;
+    hostEl.style.width = '900px';
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', 900);
+    fixture.detectChanges();
+
+    const deckRoot = fixture.debugElement.query(By.css('.evidence-deck-root'))
+      .nativeElement as HTMLElement;
+    const heightBeforeSync = deckRoot.getBoundingClientRect().height;
+
+    // Must flush band heights synchronously without calling fixture.detectChanges() again.
+    component.syncMeasuredAnchors();
+    const heightAfterSync = deckRoot.getBoundingClientRect().height;
+
+    expect(heightAfterSync).toBeGreaterThan(heightBeforeSync);
+    const cards = fixture.debugElement.queryAll(By.css('.evidence-card'));
+    const diffBands = cards[0].queryAll(By.css('.ann-band'));
+    // Line 1 is underline-only (c3) so only line 0 renders an annotation band.
+    expect(diffBands.length).toBe(1);
+
+    const addedLineEl = cards[0].query(By.css('.line-added'))
+      .nativeElement as HTMLElement;
+    const diffBandEl = diffBands[0].nativeElement as HTMLElement;
+    expect(getComputedStyle(diffBandEl).backgroundColor).not.toBe(
+      getComputedStyle(addedLineEl).backgroundColor,
+    );
+
+    const overrideTarget = cards[0].query(
+      By.css('.callout-target[data-callout-id="c2"]'),
+    ).nativeElement as HTMLElement;
+    const overrideChip = cards[0].query(
+      By.css('.ann-chip[data-callout-id="c2"]'),
+    ).nativeElement as HTMLElement;
+    const stems = cards[0]
+      .queryAll(By.css('path.ann-stem'))
+      .map((de) => (de.nativeElement as SVGPathElement).getAttribute('stroke'));
+    expect(overrideTarget.style.getPropertyValue('--ann-main')).toBe('#b45309');
+    expect(overrideChip.style.getPropertyValue('--ann-main')).toBe('#b45309');
+    expect(overrideChip.classList.contains('is-measured')).toBeTrue();
+    expect(stems).toContain('#b45309');
+    expect(stems).toContain('#d32f2f');
+
+    const chip1Top = Number.parseFloat(
+      (
+        cards[0].query(By.css('.ann-chip[data-callout-id="c1"]'))
+          .nativeElement as HTMLElement
+      ).style.top,
+    );
+    const chip2Top = Number.parseFloat(overrideChip.style.top);
+    expect(chip1Top).not.toBe(chip2Top);
+
+    const summaryBand = cards[1].query(By.css('.ann-band.ann-band-summary'));
+    expect(summaryBand).not.toBeNull();
+    expect(
+      (
+        summaryBand!.query(By.css('.ann-canvas')).nativeElement as HTMLElement
+      ).getBoundingClientRect().height,
+    ).toBeGreaterThan(0);
+  });
+
+  // Renders an inline base-26 fallback badge and matching fallback chip with no SVG stem when a callout lands on an upper wrapped visual line.
+  it('renders inline fallback badge and matching chip for upper wrapped visual line callouts', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: 300,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      overlay: {
+        palette: [
+          {
+            id: 'trigger',
+            main: '#b45309',
+            onMain: '#fafafa',
+            soft: 'rgba(180, 83, 9, 0.13)',
+            surface: '#f8eee6',
+          },
+        ],
+        excerpts: [
+          {
+            id: 'ex-wrap',
+            kind: TimelineExcerptKind.LOG,
+            badge: 'E1',
+            paletteId: 'trigger',
+            timeMs: 1_010_000,
+            timeLabel: '00:16:50',
+            timelineId: 10,
+            resourcePath: 'pod · default/web-0',
+            title: 'container · ERROR',
+            subtitle: '1 line',
+            callouts: [
+              {
+                id: 'c1',
+                lineIndex: 0,
+                label: 'Start token',
+                paletteId: 'trigger',
+              },
+            ],
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.CONTEXT,
+                newLineNum: 1,
+                text: `msg: START ${'longtoken_'.repeat(30)}`,
+                parts: [
+                  { text: 'msg: ' },
+                  { text: 'START', calloutId: 'c1' },
+                  { text: ` ${'longtoken_'.repeat(30)}` },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const hostEl = fixture.nativeElement as HTMLElement;
+    hostEl.style.width = '400px';
+    fixture.componentRef.setInput('deck', vm.deck);
+    fixture.componentRef.setInput('stageWidthPx', 400);
+    fixture.detectChanges();
+    component.syncMeasuredAnchors();
+
+    const inlineBadge = fixture.debugElement.query(
+      By.css('.callout-inline-badge'),
+    )?.nativeElement as HTMLElement | undefined;
+    const chip = fixture.debugElement.query(By.css('.ann-chip.is-fallback'))
+      ?.nativeElement as HTMLElement | undefined;
+    const chipBadge = fixture.debugElement.query(By.css('.ann-chip-badge'))
+      ?.nativeElement as HTMLElement | undefined;
+
+    expect(inlineBadge?.textContent?.trim()).toBe('a');
+    expect(inlineBadge?.style.getPropertyValue('--ann-main')).toBe('#b45309');
+    expect(chip).toBeDefined();
+    expect(chip?.style.getPropertyValue('--ann-main')).toBe('#b45309');
+    expect(chipBadge?.textContent?.trim()).toBe('a');
+    expect(fixture.debugElement.query(By.css('path.ann-stem'))).toBeNull();
   });
 });

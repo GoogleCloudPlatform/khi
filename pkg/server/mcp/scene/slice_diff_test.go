@@ -160,10 +160,6 @@ subsets:
 						OldLineNum: 18,
 						NewLineNum: 18,
 						Text:       "    type: MemoryPressure",
-						Parts: []LinePart{
-							{Text: "    "},
-							{Text: "type: MemoryPressure", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 8, Text: "8 unchanged lines omitted"},
 					{Kind: ExcerptLineKindContext, OldLineNum: 27, NewLineNum: 27, Text: "  - readyHeader: node-ready"},
@@ -176,10 +172,6 @@ subsets:
 						OldLineNum: 30,
 						NewLineNum: 30,
 						Text:       "    type: Ready",
-						Parts: []LinePart{
-							{Text: "    "},
-							{Text: "type: Ready", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 diff lines omitted"},
 				},
@@ -206,10 +198,6 @@ subsets:
 						OldLineNum: 6,
 						NewLineNum: 6,
 						Text:       "  podCIDR: 10.0.0.0/24",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "podCIDR: 10.0.0.0/24", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 unchanged lines omitted"},
 					{Kind: ExcerptLineKindContext, OldLineNum: 9, NewLineNum: 9, Text: "status:", Ancestor: true},
@@ -219,19 +207,11 @@ subsets:
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 28,
 						Text:       "    reason: KubeletReady",
-						Parts: []LinePart{
-							{Text: "    "},
-							{Text: "reason: KubeletReady", Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 28,
 						Text:       "    reason: KubeletNotReady",
-						Parts: []LinePart{
-							{Text: "    "},
-							{Text: "reason: KubeletNotReady", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 					{Kind: ExcerptLineKindContext, OldLineNum: 30, NewLineNum: 30, Text: "    type: Ready", Ancestor: true},
@@ -265,19 +245,11 @@ subsets:
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 3,
 						Text:       "  replicas: 2",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "replicas: 2", Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 3,
 						Text:       "  replicas: 4",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "replicas: 4", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 				},
@@ -308,20 +280,12 @@ subsets:
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 9,
 						Text:       "    ready: true",
-						Parts: []LinePart{
-							{Text: "    "},
-							{Text: "ready: true", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 diff line omitted"},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 11,
 						Text:       "  targetRef:",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "targetRef:", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindAdded, NewLineNum: 12, Text: "    kind: Pod"},
 					{Kind: ExcerptLineKindAdded, NewLineNum: 13, Text: "    name: frontend-pod-2"},
@@ -359,38 +323,22 @@ subsets:
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 3,
 						Text:       "  b: 2",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "b: 2", Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 3,
 						Text:       "  b: 20",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "b: 20", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 					{
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 5,
 						Text:       "  d: 4",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "d: 4", Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 5,
 						Text:       "  d: 40",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "d: 40", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
 				},
@@ -422,7 +370,7 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 	}{
 		// Retains the deleted oldOnly ancestor above the matched equal child when the path only exists in the old document.
 		{
-			name: "selects equal context line when path matches only old document and uses old highlight",
+			name: "selects equal context line when path matches only old document",
 			oldText: `oldOnly:
   shared: same
 `,
@@ -443,10 +391,6 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 						OldLineNum: 2,
 						NewLineNum: 2,
 						Text:       "  shared: same",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "shared: same", Matched: true},
-						},
 					},
 				},
 			},
@@ -474,10 +418,6 @@ func TestSliceUnifiedDiff_GapAndBoundarySlices(t *testing.T) {
 						OldLineNum: 2,
 						NewLineNum: 2,
 						Text:       "  shared: same",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "shared: same", Matched: true},
-						},
 					},
 				},
 			},
@@ -557,7 +497,6 @@ s: 19
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 1,
 						Text:       "a: 1",
-						Parts:      []LinePart{{Text: "a: 1", Matched: true}},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 5, Text: "5 unchanged lines omitted"},
 					{Kind: ExcerptLineKindOmitted, Omitted: 8, Text: "8 diff lines omitted"},
@@ -566,7 +505,6 @@ s: 19
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 19,
 						Text:       "s: 19",
-						Parts:      []LinePart{{Text: "s: 19", Matched: true}},
 					},
 				},
 			},
@@ -598,10 +536,6 @@ spec:
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 5,
 						Text:       "  deprecated: true",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "deprecated: true", Matched: true},
-						},
 					},
 				},
 			},
@@ -621,10 +555,10 @@ b: 20
 				Changes:        workbench.LineChangeCount{Added: 2, Deleted: 2},
 				TotalDiffLines: 4,
 				Lines: []ExcerptLine{
-					{Kind: ExcerptLineKindDeleted, OldLineNum: 1, Text: "a: 1", Parts: []LinePart{{Text: "a: 1", Matched: true}}},
-					{Kind: ExcerptLineKindDeleted, OldLineNum: 2, Text: "b: 2", Parts: []LinePart{{Text: "b: 2", Matched: true}}},
-					{Kind: ExcerptLineKindAdded, NewLineNum: 1, Text: "a: 10", Parts: []LinePart{{Text: "a: 10", Matched: true}}},
-					{Kind: ExcerptLineKindAdded, NewLineNum: 2, Text: "b: 20", Parts: []LinePart{{Text: "b: 20", Matched: true}}},
+					{Kind: ExcerptLineKindDeleted, OldLineNum: 1, Text: "a: 1"},
+					{Kind: ExcerptLineKindDeleted, OldLineNum: 2, Text: "b: 2"},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 1, Text: "a: 10"},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 2, Text: "b: 20"},
 				},
 			},
 		},
@@ -658,19 +592,11 @@ b: 20
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 4,
 						Text:       `  status: "False"`,
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: `status: "False"`, Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 4,
 						Text:       `  status: "True"`,
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: `status: "True"`, Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindContext, OldLineNum: 5, NewLineNum: 5, Text: "  type: Ready", Ancestor: true},
 				},

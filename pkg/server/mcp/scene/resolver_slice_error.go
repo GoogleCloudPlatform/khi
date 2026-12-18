@@ -59,6 +59,18 @@ func sliceErrorResult(ctx context.Context, err error, target sliceErrorTarget) (
 	if errors.As(err, &notFoundErr) {
 		return sliceQueryNotFoundErrorResult(ctx, notFoundErr, target.fieldPath), true
 	}
+	var calloutErr *InvalidExcerptCalloutError
+	if errors.As(err, &calloutErr) {
+		return invalidExcerptCalloutErrorResult(ctx, calloutErr, target.fieldPath), true
+	}
+	var calloutNotFoundErr *ExcerptCalloutNotFoundError
+	if errors.As(err, &calloutNotFoundErr) {
+		return excerptCalloutNotFoundErrorResult(ctx, calloutNotFoundErr, target.fieldPath), true
+	}
+	var ambiguousErr *AmbiguousExcerptCalloutError
+	if errors.As(err, &ambiguousErr) {
+		return ambiguousExcerptCalloutErrorResult(ctx, ambiguousErr, target.fieldPath), true
+	}
 	return nil, false
 }
 
@@ -117,4 +129,84 @@ func formatSliceNotFoundLead(notFoundErr *SliceQueryNotFoundError, fieldPath str
 	default:
 		return fmt.Sprintf("Query %s in `%s.windows[%d]` matched 0 lines.", md.Code(notFoundErr.Query), fieldPath, notFoundErr.WindowIndex)
 	}
+}
+
+func invalidExcerptCalloutErrorResult(ctx context.Context, calloutErr *InvalidExcerptCalloutError, fieldPath string) *mcpsdk.CallToolResult {
+	msg := fmt.Sprintf("Invalid `%s.callouts[%d]`: %s.", fieldPath, calloutErr.CalloutIndex, calloutErr.Reason)
+	res, _, _ := mdtemplate.ErrorResult(ctx, "INVALID_ARGUMENT", msg)
+	return res
+}
+
+func excerptCalloutNotFoundErrorResult(ctx context.Context, notFoundErr *ExcerptCalloutNotFoundError, fieldPath string) *mcpsdk.CallToolResult {
+	calloutRef := fmt.Sprintf("%s.callouts[%d]", fieldPath, notFoundErr.CalloutIndex)
+	isDiff := strings.HasPrefix(fieldPath, "annotations.diffExcerpts")
+	if notFoundErr.Occurrence > 0 && notFoundErr.MatchCount > 0 {
+		bullets := []string{
+			fmt.Sprintf("`%s` requested `occurrence` %d, but only %d match(es) were found inside the rendered excerpt.", calloutRef, notFoundErr.Occurrence, notFoundErr.MatchCount),
+			formatCalloutCandidateBullet(notFoundErr.Candidates, notFoundErr.MatchCount, isDiff),
+			fmt.Sprintf("Choose an `occurrence` in `1..%d` or adjust the selector.", notFoundErr.MatchCount),
+		}
+		res, _, _ := mdtemplate.ErrorResult(ctx, "EXCERPT_CALLOUT_NOT_FOUND", bullets...)
+		return res
+	}
+
+	selectorDesc := formatCalloutSelectorDesc(notFoundErr.Path, notFoundErr.Text, notFoundErr.Side)
+	bullets := []string{
+		fmt.Sprintf("Callout `%s` (%s) matched 0 spans inside the rendered excerpt. Only lines included by `paths`/`windows` (or log `SUMMARY` for `text`-only callouts) are eligible.", calloutRef, selectorDesc),
+	}
+	if notFoundErr.Preview != "" {
+		fenceLang := "yaml"
+		if isDiff {
+			fenceLang = "diff"
+		}
+		bullets = append(bullets, fmt.Sprintf("Rendered excerpt preview:\n%s", md.Fence(fenceLang, notFoundErr.Preview)))
+	}
+	res, _, _ := mdtemplate.ErrorResult(ctx, "EXCERPT_CALLOUT_NOT_FOUND", bullets...)
+	return res
+}
+
+func ambiguousExcerptCalloutErrorResult(ctx context.Context, ambiguousErr *AmbiguousExcerptCalloutError, fieldPath string) *mcpsdk.CallToolResult {
+	calloutRef := fmt.Sprintf("%s.callouts[%d]", fieldPath, ambiguousErr.CalloutIndex)
+	selectorDesc := formatCalloutSelectorDesc(ambiguousErr.Path, ambiguousErr.Text, ambiguousErr.Side)
+	bullets := []string{
+		fmt.Sprintf("Callout `%s` (%s) matched %d spans inside the rendered excerpt.", calloutRef, selectorDesc, ambiguousErr.MatchCount),
+		formatCalloutCandidateBullet(ambiguousErr.Candidates, ambiguousErr.MatchCount, ambiguousErr.IsDiff),
+	}
+	if ambiguousErr.IsDiff {
+		bullets = append(bullets, fmt.Sprintf("Disambiguate with `path`, `side` (`added`/`deleted`/`context`), longer `text`, or 1-based `occurrence` (`1..%d`).", ambiguousErr.MatchCount))
+	} else {
+		bullets = append(bullets, fmt.Sprintf("Disambiguate with `path`, longer `text`, or 1-based `occurrence` (`1..%d`).", ambiguousErr.MatchCount))
+	}
+	res, _, _ := mdtemplate.ErrorResult(ctx, "AMBIGUOUS_EXCERPT_CALLOUT", bullets...)
+	return res
+}
+
+func formatCalloutSelectorDesc(path, text string, side ExcerptCalloutSide) string {
+	var parts []string
+	if path != "" {
+		parts = append(parts, fmt.Sprintf("path %s", md.Code(path)))
+	}
+	if text != "" {
+		parts = append(parts, fmt.Sprintf("text %s", md.Code(text)))
+	}
+	if side != "" {
+		parts = append(parts, fmt.Sprintf("side %s", md.Code(string(side))))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func formatCalloutCandidateBullet(candidates []ExcerptCalloutCandidate, totalMatches int, isDiff bool) string {
+	lines := make([]string, 0, len(candidates)+1)
+	for i, cand := range candidates {
+		ref := formatCalloutLineRef(ExcerptLine{
+			Kind:       cand.Kind,
+			OldLineNum: cand.OldLineNum,
+			NewLineNum: cand.NewLineNum,
+		}, isDiff)
+		lines = append(lines, fmt.Sprintf("%d. %s: %s", i+1, ref, strings.TrimSpace(cand.Text)))
+	}
+	if totalMatches > len(candidates) {
+		lines = append(lines, fmt.Sprintf("... and %d more match(es)", totalMatches-len(candidates)))
+	}
+	return fmt.Sprintf("Candidate matches:\n%s", md.Fence("text", strings.Join(lines, "\n")))
 }

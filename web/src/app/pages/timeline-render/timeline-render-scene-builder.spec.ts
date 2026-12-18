@@ -537,7 +537,10 @@ describe('buildTimelineSceneViewModel', () => {
                 kind: TimelineExcerptLineKind.ADDED,
                 newLineNum: 12,
                 text: 'status: False',
-                parts: [{ text: 'status: ' }, { text: 'False', matched: true }],
+                parts: [
+                  { text: 'status: ' },
+                  { text: 'False', calloutId: 'c1' },
+                ],
               },
             ],
             note: 'Node readiness flipped to False',
@@ -630,7 +633,7 @@ describe('buildTimelineSceneViewModel', () => {
                 text: '        averageUtilization: 40',
                 parts: [
                   { text: '        ' },
-                  { text: 'averageUtilization: 40', matched: true },
+                  { text: 'averageUtilization: 40', calloutId: 'c1' },
                 ],
               },
             ],
@@ -685,7 +688,7 @@ describe('buildTimelineSceneViewModel', () => {
                 text: '  nodeName: gke-node-1',
                 parts: [
                   { text: '  ' },
-                  { text: 'nodeName: gke-node-1', matched: true },
+                  { text: 'nodeName: gke-node-1', calloutId: 'c1' },
                 ],
               },
             ],
@@ -697,6 +700,74 @@ describe('buildTimelineSceneViewModel', () => {
     expect(vm.deck.cards[0].lines.map((l) => l.isAncestor)).toEqual([
       true,
       false,
+    ]);
+  });
+
+  // Attaches underline-only callouts to line parts while excluding them from labeledCallouts, and resolves overridden callout palette colors.
+  it('maps excerpt callouts onto line parts and excludes underline-only callouts from labeledCallouts', () => {
+    const vm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      overlay: {
+        palette: [victimPalette, triggerPalette],
+        excerpts: [
+          {
+            id: 'ex-callouts',
+            kind: TimelineExcerptKind.DIFF,
+            badge: 'E1',
+            paletteId: 'victim',
+            timeMs: 1_020_000,
+            timeLabel: '00:17:00',
+            timelineId: 20,
+            resourcePath: 'deployment · default/web',
+            title: 'Patch · Resource exists',
+            subtitle: '+1 / -1 · 2 diff lines',
+            callouts: [
+              {
+                id: 'c1',
+                lineIndex: 0,
+                label: 'Scaled up',
+                paletteId: 'trigger',
+              },
+              {
+                id: 'c2',
+                lineIndex: 0,
+                paletteId: 'victim',
+              },
+            ],
+            lines: [
+              {
+                kind: TimelineExcerptLineKind.ADDED,
+                newLineNum: 12,
+                text: '  replicas: 5',
+                parts: [
+                  { text: '  ' },
+                  { text: 'replicas', calloutId: 'c2' },
+                  { text: ': ' },
+                  { text: '5', calloutId: 'c1' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const line = vm.deck.cards[0].lines[0];
+    expect(line.parts[0].callout).toBeNull();
+    expect(line.parts[1].callout?.id).toBe('c2');
+    expect(line.parts[1].callout?.colors).toEqual(victimPalette);
+    expect(line.parts[3].callout?.id).toBe('c1');
+    expect(line.parts[3].callout?.colors).toEqual(triggerPalette);
+    expect(line.labeledCallouts).toEqual([
+      {
+        id: 'c1',
+        label: 'Scaled up',
+        paletteId: 'trigger',
+        colors: triggerPalette,
+      },
     ]);
   });
 

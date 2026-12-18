@@ -130,12 +130,35 @@
                   <span class="omitted-label">&#8942; {{ line.text }}</span>
                 </div>
               } @else if (line.kind === TimelineExcerptLineKind.SUMMARY) {
-                <div class="excerpt-line line-summary">
+                <div
+                  class="excerpt-line line-summary"
+                  [class.has-ann-band]="line.labeledCallouts.length > 0"
+                >
                   <span class="summary-tag">SUMMARY</span>
                   <span class="line-code">
                     @for (part of line.parts; track $index) {
-                      @if (part.matched) {
-                        <mark class="query-match">{{ part.text }}</mark>
+                      @if (part.callout; as callout) {
+                        @let fallbackBadge =
+                          calloutFallbackBadge(card.id, line.index, callout.id);
+                        <span
+                          class="callout-target"
+                          [attr.data-callout-id]="callout.id"
+                          [style.--ann-main]="callout.colors.main"
+                          [style.--ann-on-main]="callout.colors.onMain"
+                          [style.--ann-soft]="callout.colors.soft"
+                          [style.--ann-surface]="callout.colors.surface"
+                          >{{ part.text }}</span
+                        >
+                        @if (fallbackBadge) {
+                          <span
+                            class="callout-inline-badge"
+                            [style.--ann-main]="callout.colors.main"
+                            [style.--ann-on-main]="callout.colors.onMain"
+                            [style.--ann-soft]="callout.colors.soft"
+                            [style.--ann-surface]="callout.colors.surface"
+                            >{{ fallbackBadge }}</span
+                          >
+                        }
                       } @else {
                         <span>{{ part.text }}</span>
                       }
@@ -163,13 +186,114 @@
                   }
                   <span class="line-code">
                     @for (part of line.parts; track $index) {
-                      @if (part.matched) {
-                        <mark class="query-match">{{ part.text }}</mark>
+                      @if (part.callout; as callout) {
+                        @let fallbackBadge =
+                          calloutFallbackBadge(card.id, line.index, callout.id);
+                        <span
+                          class="callout-target"
+                          [attr.data-callout-id]="callout.id"
+                          [style.--ann-main]="callout.colors.main"
+                          [style.--ann-on-main]="callout.colors.onMain"
+                          [style.--ann-soft]="callout.colors.soft"
+                          [style.--ann-surface]="callout.colors.surface"
+                          >{{ part.text }}</span
+                        >
+                        @if (fallbackBadge) {
+                          <span
+                            class="callout-inline-badge"
+                            [style.--ann-main]="callout.colors.main"
+                            [style.--ann-on-main]="callout.colors.onMain"
+                            [style.--ann-soft]="callout.colors.soft"
+                            [style.--ann-surface]="callout.colors.surface"
+                            >{{ fallbackBadge }}</span
+                          >
+                        }
                       } @else {
                         <span>{{ part.text }}</span>
                       }
                     }
                   </span>
+                </div>
+              }
+              @if (
+                line.kind !== TimelineExcerptLineKind.OMITTED &&
+                line.labeledCallouts.length > 0
+              ) {
+                @let bandLayout = calloutBandLayout(card.id, line.index);
+                <div
+                  #annBand
+                  class="ann-band"
+                  [attr.data-card-id]="card.id"
+                  [attr.data-line-index]="line.index"
+                  [class.ann-band-diff]="card.kind === TimelineExcerptKind.DIFF"
+                  [class.ann-band-single]="
+                    card.kind !== TimelineExcerptKind.DIFF &&
+                    line.kind !== TimelineExcerptLineKind.SUMMARY
+                  "
+                  [class.ann-band-summary]="
+                    line.kind === TimelineExcerptLineKind.SUMMARY
+                  "
+                >
+                  @if (card.kind === TimelineExcerptKind.DIFF) {
+                    <span class="ann-gutter old-num"></span>
+                    <span class="ann-gutter new-num"></span>
+                    <span class="ann-prefix"></span>
+                  } @else if (line.kind !== TimelineExcerptLineKind.SUMMARY) {
+                    <span class="ann-gutter single-num"></span>
+                  }
+                  <div
+                    class="ann-canvas"
+                    [style.height.px]="bandLayout ? bandLayout.heightPx : 0"
+                  >
+                    @if (bandLayout && bandLayout.connectors.length > 0) {
+                      <svg class="ann-svg" [attr.height]="bandLayout.heightPx">
+                        @for (conn of bandLayout.connectors; track conn.id) {
+                          <path
+                            class="ann-halo"
+                            [attr.d]="conn.haloPath"
+                            [attr.stroke]="conn.haloColor"
+                          />
+                          <path
+                            class="ann-stem"
+                            [attr.d]="conn.stemPath"
+                            [attr.stroke]="conn.colorMain"
+                          />
+                          <circle
+                            class="ann-dot"
+                            [attr.cx]="conn.anchorDotXPx"
+                            [attr.cy]="conn.anchorDotYPx"
+                            [attr.fill]="conn.colorMain"
+                            r="1.75"
+                          />
+                        }
+                      </svg>
+                    }
+                    @for (callout of line.labeledCallouts; track callout.id) {
+                      @let chip = placedCalloutChip(bandLayout, callout.id);
+                      <div
+                        class="ann-chip"
+                        [attr.data-callout-id]="callout.id"
+                        [class.is-fallback]="chip ? chip.isFallback : false"
+                        [class.is-measured]="chip !== null"
+                        [style.--ann-main]="callout.colors.main"
+                        [style.--ann-on-main]="callout.colors.onMain"
+                        [style.--ann-soft]="callout.colors.soft"
+                        [style.--ann-surface]="callout.colors.surface"
+                        [style.left.px]="chip ? chip.leftPx : 0"
+                        [style.max-width.px]="chip ? chip.maxWidthPx : null"
+                        [style.top.px]="chip ? chip.topPx : 0"
+                      >
+                        @if (chip && chip.isFallback) {
+                          <span class="ann-chip-badge">{{
+                            chip.fallbackBadge
+                          }}</span>
+                        } @else {
+                          <span class="ann-chip-dot"></span>
+                        }
+                        <span class="ann-chip-label">{{ callout.label }}</span>
+                      </div>
+                    }
+                  </div>
                 </div>
               }
             }
