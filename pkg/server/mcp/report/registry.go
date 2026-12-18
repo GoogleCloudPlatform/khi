@@ -24,19 +24,10 @@ import (
 )
 
 const (
-	// MaxDirectives caps the number of embed directives allowed in a single Markdown report.
-	MaxDirectives = 200
-	// MaxEmbedOutputBytes caps the UTF-8 byte length of a single rendered embed body.
-	MaxEmbedOutputBytes = 128 * 1024
-	// MaxRenderedReportBytes caps the total UTF-8 byte length of a rendered Markdown report.
-	MaxRenderedReportBytes = 16 * 1024 * 1024
-
 	// CodeInvalidArgument indicates malformed directive syntax/YAML, invalid or missing arguments, an unknown embed type, or an unsupported target.
 	CodeInvalidArgument = "INVALID_ARGUMENT"
 	// CodeTargetNotFound indicates the referenced log ID, badge, or JSONPath selection did not match any item.
 	CodeTargetNotFound = "EMBED_TARGET_NOT_FOUND"
-	// CodeLimitExceeded indicates the directive count, single embed output, or rendered report exceeded its configured byte/count limit.
-	CodeLimitExceeded = "EMBED_LIMIT_EXCEEDED"
 
 	// SeverityError identifies a blocking directive validation finding.
 	SeverityError Severity = "error"
@@ -47,7 +38,7 @@ const (
 // Severity classifies a DirectiveDiagnostic as an error or a warning.
 type Severity string
 
-// EmbedRequest carries the parsed directive type, raw YAML body, source line, and byte budget for one embed.
+// EmbedRequest carries the parsed directive type, raw YAML body, and source line for one embed.
 type EmbedRequest struct {
 	// Type is the directive envelope "type" value (for example, "log").
 	Type string
@@ -55,8 +46,6 @@ type EmbedRequest struct {
 	RawYAML string
 	// Line is the 1-based starting line number of the directive in the source Markdown.
 	Line int
-	// MaxBytes is the maximum allowed rendered byte size for this directive.
-	MaxBytes int
 }
 
 // ParamSpec documents a single parameter accepted by an Embedder for discovery resources.
@@ -87,7 +76,7 @@ type EmbedderSpec struct {
 
 // DirectiveDiagnostic describes a single validation or rendering problem attributed to a directive.
 type DirectiveDiagnostic struct {
-	// Line is the 1-based line number of the offending directive, or 0 for whole-report limits.
+	// Line is the 1-based line number of the offending directive.
 	Line int
 	// Code is the UPPER_SNAKE_CASE error or warning code.
 	Code string

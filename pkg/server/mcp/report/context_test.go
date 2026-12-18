@@ -172,46 +172,42 @@ func TestEmbedContext_SourceSharedAcrossMetadataAndLog(t *testing.T) {
 	sourcesBeforeClose := len(ectx.sources)
 	closeErr := ectx.Close()
 
-	if metaErr != nil {
-		t.Fatalf("LogQueryMetadata(2) unexpected error: %v", metaErr)
+	if err := errors.Join(metaErr, logErr, missMetaErr, missLogErr, closeErr); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if logErr != nil {
-		t.Fatalf("Log(2) unexpected error: %v", logErr)
+	type sourceShareResult struct {
+		metaFound          bool
+		metaInsertID       string
+		logFound           bool
+		logSummary         string
+		missMetaFound      bool
+		missLogFound       bool
+		sourcesBeforeClose int
+		sourcesAfterClose  int
+		loadCalls          int
 	}
-	if missMetaErr != nil {
-		t.Fatalf("LogQueryMetadata(99) unexpected error: %v", missMetaErr)
+	got := sourceShareResult{
+		metaFound:          metaFound,
+		metaInsertID:       meta.InsertID,
+		logFound:           logFound,
+		missMetaFound:      missMetaFound,
+		missLogFound:       missLogFound,
+		sourcesBeforeClose: sourcesBeforeClose,
+		sourcesAfterClose:  len(ectx.sources),
+		loadCalls:          len(loader.calls),
 	}
-	if missLogErr != nil {
-		t.Fatalf("Log(99) unexpected error: %v", missLogErr)
+	if detail != nil {
+		got.logSummary = detail.Summary
 	}
-	if closeErr != nil {
-		t.Fatalf("Close() unexpected error: %v", closeErr)
+	want := sourceShareResult{
+		metaFound:          true,
+		metaInsertID:       "id-2",
+		logFound:           true,
+		logSummary:         "second",
+		sourcesBeforeClose: 2,
+		loadCalls:          2,
 	}
-	if !metaFound {
-		t.Errorf("LogQueryMetadata(2) found = false, want true")
-	}
-	if meta.InsertID != "id-2" {
-		t.Errorf("LogQueryMetadata(2).InsertID = %q, want \"id-2\"", meta.InsertID)
-	}
-	if !logFound {
-		t.Fatalf("Log(2) found = false, want true")
-	}
-	if detail.Summary != "second" {
-		t.Errorf("Log(2).Summary = %q, want \"second\"", detail.Summary)
-	}
-	if missMetaFound {
-		t.Errorf("LogQueryMetadata(99) found = true, want false")
-	}
-	if missLogFound {
-		t.Errorf("Log(99) found = true, want false")
-	}
-	if sourcesBeforeClose != 2 {
-		t.Errorf("len(sources) before Close = %d, want 2", sourcesBeforeClose)
-	}
-	if len(ectx.sources) != 0 {
-		t.Errorf("len(sources) after Close = %d, want 0", len(ectx.sources))
-	}
-	if len(loader.calls) != 2 {
-		t.Errorf("len(LoadLogs calls) = %d, want 2", len(loader.calls))
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(sourceShareResult{})); diff != "" {
+		t.Errorf("EmbedContext source sharing mismatch (-want +got):\n%s", diff)
 	}
 }

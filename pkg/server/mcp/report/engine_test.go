@@ -17,6 +17,7 @@ package report
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -133,66 +134,6 @@ After
 	}
 }
 
-// TestEngine_RenderEmbedSizeLimit verifies per-embed output byte limits are enforced at MaxEmbedOutputBytes.
-func TestEngine_RenderEmbedSizeLimit(t *testing.T) {
-	testCases := []struct {
-		name     string
-		payload  string
-		wantCode string
-	}{
-		// Allows rendered output whose byte length matches MaxEmbedOutputBytes exactly.
-		{
-			name:    "output at exact limit succeeds",
-			payload: strings.Repeat("x", MaxEmbedOutputBytes),
-		},
-		// Rejects rendered output exceeding MaxEmbedOutputBytes by one byte.
-		{
-			name:     "output exceeding limit fails",
-			payload:  strings.Repeat("x", MaxEmbedOutputBytes+1),
-			wantCode: CodeLimitExceeded,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			reg := NewRegistry()
-			if err := reg.Register(&stubEmbedder{
-				embedType: "echo",
-				renderFn: func(_ context.Context, _ *EmbedContext, _ EmbedRequest) (string, error) {
-					return tc.payload, nil
-				},
-			}); err != nil {
-				t.Fatalf("Register() unexpected error: %v", err)
-			}
-			eng := NewEngine(reg)
-			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
-			input := `<!-- khi:embed
-type: echo
--->
-`
-
-			res, diags, err := eng.Render(context.Background(), ectx, input)
-
-			if err != nil {
-				t.Fatalf("Render() unexpected error: %v", err)
-			}
-			if tc.wantCode != "" {
-				if len(diags) != 1 || diags[0].Code != tc.wantCode {
-					t.Fatalf("Render() diags = %+v, want single %s", diags, tc.wantCode)
-				}
-				return
-			}
-			if len(diags) != 0 {
-				t.Fatalf("Render() unexpected diagnostics: %+v", diags)
-			}
-			wantMarkdown := wrapTestEmbed(strings.TrimSuffix(input, "\n"), tc.payload) + "\n"
-			if diff := cmp.Diff(wantMarkdown, res.Markdown); diff != "" {
-				t.Errorf("Markdown mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
 // TestEngine_RenderPostConditionAndErrorPropagation verifies unsafe rendered Markdown and infrastructure errors abort immediately while DiagnosticError values are collected fail-all.
 func TestEngine_RenderPostConditionAndErrorPropagation(t *testing.T) {
 	testCases := []struct {
@@ -277,8 +218,8 @@ type: echo
 	}
 }
 
-// TestEngine_RenderFailAllAndDirectiveLimit verifies scanner errors, unknown types, and the MaxDirectives cap are reported.
-func TestEngine_RenderFailAllAndDirectiveLimit(t *testing.T) {
+// TestEngine_RenderFailAll verifies scanner errors, unknown types, and DiagnosticError formatting are reported.
+func TestEngine_RenderFailAll(t *testing.T) {
 	eng := NewEngine(NewRegistry())
 	ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
 	input := `  <!-- khi:embed
@@ -289,16 +230,11 @@ type: nope
 type: missing_type
 -->
 `
-	many := strings.Repeat(`<!-- khi:embed
-type: missing_type
--->
-`, MaxDirectives+1)
 
 	_, diags, err := eng.Render(context.Background(), ectx, input)
-	_, limitDiags, limitErr := eng.Render(context.Background(), ectx, many)
 
-	if err != nil || limitErr != nil {
-		t.Fatalf("Render() unexpected errors: %v / %v", err, limitErr)
+	if err != nil {
+		t.Fatalf("Render() unexpected error: %v", err)
 	}
 	gotCodes := make([]string, len(diags))
 	for i, d := range diags {
@@ -311,9 +247,6 @@ type: missing_type
 	if diff := cmp.Diff(wantCodes, gotCodes); diff != "" {
 		t.Errorf("fail-all codes mismatch (-want +got):\n%s", diff)
 	}
-	if len(limitDiags) != 1 || limitDiags[0].Code != CodeLimitExceeded {
-		t.Errorf("limit diagnostics = %+v, want single %s", limitDiags, CodeLimitExceeded)
-	}
 	if msg := newDiagError(1, CodeTargetNotFound, "args.paths", "none").Error(); msg != "[EMBED_TARGET_NOT_FOUND] none" {
 		t.Errorf("DiagnosticError.Error() = %q, want \"[EMBED_TARGET_NOT_FOUND] none\"", msg)
 	}
@@ -325,7 +258,7 @@ type validateOutcome struct {
 	skippedCount int
 }
 
-// TestEngine_Validate verifies single and paired directive validation, SkippedRanges tracking, parse errors, severity normalization, and the directive cap.
+// TestEngine_Validate verifies single and paired directive validation, SkippedRanges tracking, parse errors, and severity normalization.
 func TestEngine_Validate(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -429,22 +362,6 @@ type: echo
 				},
 			},
 		},
-		// Reports EMBED_LIMIT_EXCEEDED when Validate receives more than MaxDirectives.
-		{
-			name: "validate enforces MaxDirectives limit",
-			markdown: strings.Repeat(`<!-- khi:embed
-type: echo
--->
-`, MaxDirectives+1),
-			want: validateOutcome{
-				codes: []string{
-					CodeLimitExceeded,
-				},
-				severities: []Severity{
-					SeverityError,
-				},
-			},
-		},
 	}
 
 	for _, tc := range testCases {
@@ -529,9 +446,5 @@ args:
 
 func wrapTestEmbed(directive string, body string) string {
 	begin := strings.Replace(directive, "<!-- khi:embed", "<!-- khi:embed:begin", 1)
-	return strings.Join([]string{
-		begin,
-		body,
-		"<!-- khi:embed:end -->",
-	}, doubleLF)
+	return fmt.Sprintf("%s\n\n%s\n\n<!-- khi:embed:end -->", begin, body)
 }

@@ -27,8 +27,6 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 )
 
-const doubleLF = "\n" + "\n"
-
 // Engine validates and deterministically expands khi:embed directives using a Registry.
 type Engine struct {
 	registry *Registry
@@ -86,10 +84,6 @@ func (e *Engine) Render(ctx context.Context, ectx *EmbedContext, markdown string
 	for _, scanErr := range scan.Errors {
 		diags = append(diags, *newDiag(scanErr.Line, CodeInvalidArgument, "", scanErr.Message))
 	}
-	if len(scan.Embeds) > MaxDirectives {
-		diags = append(diags, *newDiag(scan.Embeds[MaxDirectives].StartLine, CodeLimitExceeded, "", fmt.Sprintf("report contains %d directives, exceeding limit of %d", len(scan.Embeds), MaxDirectives)))
-		return RenderResult{}, sortDiagnostics(diags), nil
-	}
 
 	prepared := e.prepareDirectives(scan.Embeds)
 	diags = append(diags, collectRenderValidationErrors(ctx, ectx, prepared)...)
@@ -104,19 +98,12 @@ func (e *Engine) Render(ctx context.Context, ectx *EmbedContext, markdown string
 	if len(renderDiags) > 0 {
 		return RenderResult{}, sortDiagnostics(renderDiags), nil
 	}
-	return spliceRenderedReport(markdown, prepared, bodies)
+	return spliceRenderedReport(markdown, prepared, bodies), nil, nil
 }
 
 // Validate validates the pre-scanned embed directives in scan and collects paired body spans for downstream rules to skip.
 // Caller-supplied scan.Errors are not duplicated here so callers can report scanner syntax errors under their own rule ID.
 func (e *Engine) Validate(ctx context.Context, ectx *EmbedContext, scan md.ScanResult) ValidationResult {
-	if len(scan.Embeds) > MaxDirectives {
-		return ValidationResult{
-			Diagnostics: []DirectiveDiagnostic{
-				*newDiag(scan.Embeds[MaxDirectives].StartLine, CodeLimitExceeded, "", fmt.Sprintf("report contains %d directives, exceeding limit of %d", len(scan.Embeds), MaxDirectives)),
-			},
-		}
-	}
 	prepared := e.prepareDirectives(scan.Embeds)
 
 	var res ValidationResult
@@ -159,10 +146,9 @@ func (e *Engine) prepareDirectives(regions []md.EmbedRegion) []preparedDirective
 			continue
 		}
 		req := EmbedRequest{
-			Type:     embedType,
-			RawYAML:  region.RawYAML,
-			Line:     region.StartLine,
-			MaxBytes: MaxEmbedOutputBytes,
+			Type:    embedType,
+			RawYAML: region.RawYAML,
+			Line:    region.StartLine,
 		}
 		item.req = req
 		item.embedder = emb
@@ -184,9 +170,6 @@ func (e *Engine) renderOne(ctx context.Context, ectx *EmbedContext, item prepare
 			return "", &d, nil
 		}
 		return "", nil, err
-	}
-	if len(body) > MaxEmbedOutputBytes {
-		return "", newDiag(item.region.StartLine, CodeLimitExceeded, item.req.Type, fmt.Sprintf("rendered output is %d bytes, exceeding limit of %d", len(body), MaxEmbedOutputBytes)), nil
 	}
 	return body, nil, nil
 }
@@ -225,18 +208,13 @@ func collectRenderValidationErrors(ctx context.Context, ectx *EmbedContext, prep
 	return diags
 }
 
-func spliceRenderedReport(markdown string, prepared []preparedDirective, bodies []string) (RenderResult, []DirectiveDiagnostic, error) {
+func spliceRenderedReport(markdown string, prepared []preparedDirective, bodies []string) RenderResult {
 	var out strings.Builder
 	expanded := make([]ExpandedDirective, len(prepared))
 	cursor := 0
 	for i, item := range prepared {
 		out.WriteString(markdown[cursor:item.region.Start])
-		out.WriteString("<!-- khi:embed:begin")
-		out.WriteByte('\n')
-		out.WriteString(item.region.RawYAML)
-		out.WriteString("-->" + doubleLF)
-		out.WriteString(bodies[i])
-		out.WriteString(doubleLF + "<!-- khi:embed:end -->")
+		fmt.Fprintf(&out, "<!-- khi:embed:begin\n%s-->\n\n%s\n\n<!-- khi:embed:end -->", item.region.RawYAML, bodies[i])
 		cursor = item.region.End
 		expanded[i] = ExpandedDirective{
 			Line:        item.region.StartLine,
@@ -246,16 +224,10 @@ func spliceRenderedReport(markdown string, prepared []preparedDirective, bodies 
 		}
 	}
 	out.WriteString(markdown[cursor:])
-	rendered := out.String()
-	if len(rendered) > MaxRenderedReportBytes {
-		return RenderResult{}, []DirectiveDiagnostic{
-			*newDiag(0, CodeLimitExceeded, "", fmt.Sprintf("rendered report is %d bytes, exceeding limit of %d", len(rendered), MaxRenderedReportBytes)),
-		}, nil
-	}
 	return RenderResult{
-		Markdown: rendered,
+		Markdown: out.String(),
 		Expanded: expanded,
-	}, nil, nil
+	}
 }
 
 func normalizeSeverity(s Severity) Severity {
@@ -267,13 +239,11 @@ func normalizeSeverity(s Severity) Severity {
 
 func sortDiagnostics(diags []DirectiveDiagnostic) []DirectiveDiagnostic {
 	slices.SortStableFunc(diags, func(a, b DirectiveDiagnostic) int {
-		if c := cmp.Compare(a.Line, b.Line); c != 0 {
-			return c
-		}
-		if c := cmp.Compare(a.Code, b.Code); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Target, b.Target)
+		return cmp.Or(
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Code, b.Code),
+			cmp.Compare(a.Target, b.Target),
+		)
 	})
 	return diags
 }
