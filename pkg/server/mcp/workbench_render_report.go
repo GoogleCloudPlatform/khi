@@ -38,6 +38,7 @@ const (
 	markdownAssetExtension        = ".md"
 	markdownAssetContentType      = "text/markdown; charset=utf-8"
 	codeEmbedValidationFailed     = "EMBED_VALIDATION_FAILED"
+	codeEmbedLimitExceeded        = "EMBED_LIMIT_EXCEEDED"
 	codeRenderedTooLargeForInline = "RENDERED_REPORT_TOO_LARGE_FOR_INLINE"
 )
 
@@ -127,7 +128,7 @@ func (h *WorkbenchHandler) formatRenderedReportResult(
 	fileName := sanitizeFileName(input.FileName, "", defaultRenderedReportStem, markdownAssetExtension)
 	grant, err := h.assetStore.Issue([]byte(rendered.Markdown), markdownAssetContentType, markdownAssetExtension, fileName)
 	if errors.Is(err, ErrAssetTooLarge) {
-		return mdtemplate.ErrorResult(ctx, report.CodeLimitExceeded, "Rendered report exceeds the asset store byte limit; no artifact was issued.")
+		return mdtemplate.ErrorResult(ctx, codeEmbedLimitExceeded, "Rendered report exceeds the asset store byte limit; no artifact was issued.")
 	}
 	if err != nil {
 		return nil, nil, err
