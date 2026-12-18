@@ -214,7 +214,7 @@ func TestWorkbenchHandler_RenderReportErrorsAndInline(t *testing.T) {
 			},
 			maxAssetBytes: 4,
 			wantIsError:   true,
-			wantPart:      "Error: " + report.CodeLimitExceeded,
+			wantPart:      "Error: " + codeEmbedLimitExceeded,
 		},
 		// Returns EMBED_VALIDATION_FAILED without issuing an artifact when any directive fails validation.
 		{
