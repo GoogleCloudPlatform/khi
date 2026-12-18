@@ -92,6 +92,60 @@ func TestRegisterTimelineType(t *testing.T) {
 	}
 }
 
+// TestMustSetTimelineTypeDefaultCollapsed verifies MustSetTimelineTypeDefaultCollapsed enables DefaultCollapsed on the returned and registered timeline type.
+func TestMustSetTimelineTypeDefaultCollapsed(t *testing.T) {
+	reset()
+	t.Cleanup(reset)
+	registered := MustRegisterTimelineType("Container", "Desc", "icon", 1.0, ColorWhite, ColorBlack, ColorBlack, ColorWhite, true, 1, nil)
+	initialDefaultCollapsed := registered.GetDefaultCollapsed()
+
+	got := MustSetTimelineTypeDefaultCollapsed(registered)
+	chunk := GenerateChunkWithoutIconAtlas()
+
+	if initialDefaultCollapsed {
+		t.Errorf("initial GetDefaultCollapsed() = true, want false")
+	}
+	if got != registered {
+		t.Errorf("MustSetTimelineTypeDefaultCollapsed() returned a different pointer")
+	}
+	if !got.GetDefaultCollapsed() {
+		t.Errorf("got.GetDefaultCollapsed() = false, want true")
+	}
+	if len(chunk.TimelineTypes) != 1 {
+		t.Fatalf("len(chunk.TimelineTypes) = %d, want 1", len(chunk.TimelineTypes))
+	}
+	if !chunk.TimelineTypes[0].GetDefaultCollapsed() {
+		t.Errorf("chunk.TimelineTypes[0].GetDefaultCollapsed() = false, want true")
+	}
+}
+
+// TestMustSetTimelineTypeDefaultCollapsedPanicsWhenLocked verifies MustSetTimelineTypeDefaultCollapsed panics after LockRegistry without mutating the timeline type.
+func TestMustSetTimelineTypeDefaultCollapsedPanicsWhenLocked(t *testing.T) {
+	reset()
+	t.Cleanup(reset)
+	registered := MustRegisterTimelineType("Container", "Desc", "icon", 1.0, ColorWhite, ColorBlack, ColorBlack, ColorWhite, true, 1, nil)
+	LockRegistry()
+	wantPanic := `failed to register timeline type style "Container": style-related registrations must be done in task/inspection/**/contract packages during package initialization. Did you call it from outside of the contract or not at package initialization timing?`
+
+	gotPanic := capturePanic(func() {
+		MustSetTimelineTypeDefaultCollapsed(registered)
+	})
+
+	if gotPanic == nil {
+		t.Fatalf("expected panic, but did not panic")
+	}
+	msg, ok := gotPanic.(string)
+	if !ok {
+		t.Fatalf("expected panic message to be a string, got %T", gotPanic)
+	}
+	if msg != wantPanic {
+		t.Errorf("panic message = %q, want %q", msg, wantPanic)
+	}
+	if registered.GetDefaultCollapsed() {
+		t.Errorf("registered.GetDefaultCollapsed() = true after panic, want false")
+	}
+}
+
 // TestRegisterConcurrent verifies thread-safe sequential 1-based verb ID allocation under concurrent registration.
 func TestRegisterConcurrent(t *testing.T) {
 	reset()

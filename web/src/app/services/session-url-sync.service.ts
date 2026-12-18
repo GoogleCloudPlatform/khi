@@ -295,7 +295,7 @@ export class SessionUrlSyncService {
 
       const timelineView = this.dataStore.timelineView();
       if (timelineView) {
-        timelineView.expandAllTimelines();
+        timelineView.resetCollapseToDefaults();
         const timelineQuery = params.get('timelineQuery') ?? '';
         const logQuery = params.get('logQuery') ?? '';
         if (timelineQuery || logQuery) {
@@ -323,6 +323,14 @@ export class SessionUrlSyncService {
           targetTimeline = data.timelineStore.getTimeline(timelineId);
         } catch {
           targetTimeline = null;
+        }
+      }
+
+      if (targetTimeline && timelineView) {
+        timelineView.expandAncestors(targetTimeline);
+        await this.waitForFilteringComplete(timelineView);
+        if (this.destroyRef.destroyed) {
+          return;
         }
       }
 

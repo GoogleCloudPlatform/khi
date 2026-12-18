@@ -95,6 +95,8 @@ export interface TimelineType {
   readonly visible: boolean;
   readonly sortPriority: number;
   readonly height: number;
+  /** Whether timelines of this type start collapsed when they have children. */
+  readonly defaultCollapsed?: boolean;
 }
 
 /**

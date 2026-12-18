@@ -165,6 +165,17 @@ func MustRegisterTimelineType(label string, description string, icon string, hei
 	return timelineType
 }
 
+// MustSetTimelineTypeDefaultCollapsed marks timelineType as collapsed by default when it has children and returns it.
+// Panics if called after LockRegistry, matching the initialization-only contract of MustRegisterTimelineType.
+func MustSetTimelineTypeDefaultCollapsed(timelineType *pb.TimelineType) *pb.TimelineType {
+	mu.Lock()
+	defer mu.Unlock()
+
+	mustEnsureRegistryUnlocked("timeline type", timelineType.GetLabel())
+	timelineType.DefaultCollapsed = proto.Bool(true)
+	return timelineType
+}
+
 // MustRegisterSeverity registers a Severity, assigns a unique ID to it,
 // and returns the generated pointer.
 func MustRegisterSeverity(label string, shortLabel string, backgroundColor Color, foregroundColor Color, order int32) *pb.Severity {

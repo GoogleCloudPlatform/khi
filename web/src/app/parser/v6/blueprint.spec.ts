@@ -41,6 +41,7 @@ import {
   IconAtlasSchema,
   SeveritySchema,
   TimelineStyleChunkSchema,
+  TimelineTypeSchema,
 } from 'src/app/generated/khifile/v6/style_pb';
 import { InspectionDataBuilder } from 'src/app/parser/core/builder';
 import { InternedStructSchema } from 'src/app/generated/khifile/shared_pb';
@@ -245,6 +246,44 @@ describe('V6StyleAssembler', () => {
       new Uint8Array([6, 7, 8, 9]),
     );
     expect(passedAtlas.nameToCodepoints.get('testIcon')).toBe('e001');
+  });
+
+  // Maps defaultCollapsed as true when enabled and false when omitted on timeline types.
+  it('preserves defaultCollapsed on assembled timeline types', () => {
+    const builder = jasmine.createSpyObj<InspectionDataBuilder>(
+      'InspectionDataBuilder',
+      ['addTimelineTypes'],
+    );
+    const assembler = new V6StyleAssembler(builder);
+    const mockChunk = create(TimelineStyleChunkSchema, {
+      timelineTypes: [
+        create(TimelineTypeSchema, {
+          id: 1,
+          label: 'container',
+          defaultCollapsed: true,
+        }),
+        create(TimelineTypeSchema, {
+          id: 2,
+          label: 'pod',
+        }),
+      ],
+    });
+
+    assembler.ingest(mockChunk);
+
+    expect(builder.addTimelineTypes).toHaveBeenCalledTimes(1);
+    const passedTypes = Array.from(
+      builder.addTimelineTypes.calls.mostRecent().args[0],
+    );
+    expect(
+      passedTypes.map((tt) => ({
+        id: tt.id,
+        defaultCollapsed: tt.defaultCollapsed,
+      })),
+    ).toEqual([
+      { id: 1, defaultCollapsed: true },
+      { id: 2, defaultCollapsed: false },
+    ]);
   });
 });
 
