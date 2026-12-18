@@ -6,7 +6,7 @@ Adding a new semantic check requires **no Go code changes**: create a `*.yaml` f
 
 ## Built-in Rules
 
-- **`go_code_quality.yaml`**: Verifies comment-to-logic alignment, clear and accurate function/parameter/variable naming, and (via diff hunks) absence of excessive newly added nil, empty-string, empty-collection, or panic guards on modified Go production files.
+- **`go_code_quality.yaml`**: Verifies comment-to-logic alignment, accurate naming, and (via diff hunks) absence of excessive `nil` (including receiver), empty-string, empty-collection, or `panic` guards on modified Go production files.
 - **`go_refactor_safety.yaml`**: Verifies via diff hunks that modified Go production functions do not silently alter lock ordering, lock scope, or documented concurrency/error invariants.
 - **`go_test_quality.yaml`**: Verifies preceding test-case explanation comments and logic alignment, linear Arrange-Act-Assert structure, callback testing practices (recording inside callbacks and asserting outside), whole-struct `want` and `cmp.Diff`/scalar assertion conventions, inline-first assertions (flagging newly added trivial `assert*` helpers via diff hunks), clear naming, and independent expectations without mirror tests or logic-free static declaration copies on modified Go `*_test.go` files.
 - **`ts_code_quality.yaml`**: Verifies TSDoc and inline comment-to-logic alignment and clear, accurate function/method/parameter/variable naming on modified TypeScript production files (`web/src/**/*.ts`).

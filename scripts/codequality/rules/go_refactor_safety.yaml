@@ -44,19 +44,18 @@ questions:
       Inspect the diff hunks for {{.Kind}} "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
       to verify that synchronization ordering, lock scope, and exported error/fallback semantics
       were not altered silently or inconsistently with the rest of the file. Removing speculative
-      internal nil/empty checks (including redundant nil/empty panic guards) that are not part of
-      a documented contract or external boundary is allowed and MUST be marked safe.
+      `nil`/empty guards (including `panic` guards) outside API/loaded-data boundaries is `safe`.
     options:
       safe:
         description: >-
           Lock acquisition/unlock ordering, error returns, and observable edge-case behavior remain
-          consistent and sound across the function and its sibling methods, or the diff only
-          removes speculative internal nil/empty checks outside a documented contract.
+          consistent and sound, or the diff only removes speculative `nil`/empty guards outside
+          API/loaded-data boundaries.
       unsafe_behavior_or_lock_change:
         description: >-
           Mutex locking/unlocking scope, defer placement, or error/fallback semantics changed in a
           way that risks a race, panic, or unannounced behavioral regression (excluding removal of
-          speculative internal nil/empty checks outside a documented contract).
+          speculative `nil`/empty guards).
         fix_hint: >-
           Audit synchronization and error semantics in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
           and align all sibling mutex/error paths consistently.

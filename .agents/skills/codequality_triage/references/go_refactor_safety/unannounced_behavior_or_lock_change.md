@@ -12,7 +12,7 @@ Restore the established lock ordering and scope, audit sibling methods touching 
 
 ### Error wrapping, nil/empty returns, or fallback semantics changed silently
 
-Restore the original contract unless the task explicitly calls for the change (or the removed branch was a speculative internal nil/empty check outside a documented contract), keeping caller-visible semantics stable across refactors.
+Restore the original contract unless the task explicitly calls for the change (or the removed branch was a speculative `nil`/empty guard outside an API/loaded-data boundary), keeping caller-visible semantics stable across refactors.
 
 ### Intentional behavioral or locking improvement required by the task
 

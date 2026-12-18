@@ -108,113 +108,60 @@ questions:
     for_each: changed_go_funcs
     type: choice
     instructions: |
-      Inspect ONLY nil, empty-string, or empty-collection guards newly added or modified in the
-      VCS diff inside {{.Kind}} "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}). Ignore
-      untouched pre-existing guards. KHI is a closed monorepo where internal callers are known;
-      do NOT guess unseen callers or callees in other files — if a guard's necessity depends on
-      unseen code, choose `aligned`.
+      Inspect ONLY `nil`, empty-string, or empty-collection guards added or modified in the VCS
+      diff of {{.Kind}} "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}). Ignore untouched
+      pre-existing guards.
 
-      Flag ONLY these three failure modes:
-      (1) unnecessary_panic_guard: adds `if x == nil { panic(...) }`, `if s == "" { panic(...) }`,
-          `if strings.TrimSpace(s) == "" { panic(...) }`, or `if len(xs) == 0 { panic(...) }` on a
-          non-boundary function, unexported helper, unexported `new*` constructor, method, or
-          parameter dereferenced immediately on the same path (where Go already panics on nil
-          dereference). Merely adding `// Panics if x is nil.` to GoDoc does NOT justify a
-          redundant panic guard on an internal contract.
-      (2) speculative_nil_or_empty_guard: adds a silent fallback, no-op early return, default
-          injection (e.g. `if s == "" { s = "default" }` or `if x == nil { x = newDefault() }`),
-          or synthetic error return (e.g. `if x == nil { return errors.New("x is nil") }`) for an
-          internal receiver, parameter, struct field, or internal value with no optional contract
-          and no external boundary.
-      (3) redundant_local_guard: adds a guard already guaranteed by Go semantics or visible local
-          flow — such as checking a nil slice/map before `len`, `range`, `append`, or map read
-          (`if m == nil`, `if xs == nil || len(xs) == 0`), `if len(xs) == 0 { return nil }`
-          immediately before a side-effect-free loop over `xs` that already returns the same zero
-          value, duplicate checks on the same path, checks right after `&T{}`/`make(...)`/`new(...)`,
-          or checks on an unexported helper whose visible callers in this file all pass
-          non-nil/non-empty values.
+      KHI is a single application, not a library. Non-nil receivers, non-nil arguments, and
+      non-empty strings are the default for ALL internal code (exported and unexported alike,
+      including `New*`). Validate `nil` or `""` only at API or loaded-data boundaries where
+      external input or stored data can be missing or malformed (API/RPC/CLI/MCP requests, env
+      vars, files, `.khi`, logs, JSON/YAML/Protobuf).
 
-      Do NOT flag (MUST mark `aligned`):
-      - External, untrusted, or semi-structured boundaries (HTTP/gRPC/Connect/MCP requests, CLI
-        flags, env vars, config files, `.khi` files, JSON/YAML/Protobuf, `regexp` captures, or
-        raw log fields such as defaulting an empty namespace to `"unknown"`).
-      - Standard Go contract checks (`err != nil`, map/type-assertion/channel `ok`, lookup miss,
-        lazy initialization such as `if s.cache != nil`, or optional AST/third-party fields).
-      - Early returns on empty input that genuinely skip I/O, RPCs, locking, allocation, or side
-        effects, return a distinct boolean/sentinel (such as `false`), or prevent
-        index-out-of-bounds (`xs[0]`, `s[len(s)-1]`).
-      - Framework/DSL registration checks (such as task DAG wiring) or non-trivial invariants
-        (such as power-of-two, `<= 0`, or enum/type mismatch).
-      - Documented optional inputs whose nil/empty value is an intentional caller-used contract
-        (such as an optional callback or optional override).
-      - Exported `New*` constructors (no receiver) storing a required dependency or config value
-        whose nil/absence would otherwise fail much later in another method or goroutine.
+      Flag:
+      - `unnecessary_panic_guard`: `panic(...)` on `nil`, `""`, `strings.TrimSpace(s) == ""`, or
+        `len(xs) == 0` for a receiver, parameter, or field (including `New*` and checks right
+        before dereference). Adding `// Panics if ...` in GoDoc does not justify it.
+      - `unnecessary_nil_or_empty_guard`: empty `if`, silent return, default fallback, or error
+        return for a `nil` pointer receiver (`func (a *A) M() { if a == nil { ... } }` — almost
+        never needed in KHI), a `nil` param/field, or `""` / whitespace-only string outside an
+        API or loaded-data boundary.
+      - `redundant_local_guard`: `nil` slice/map check before `len`/`range`/`append`/read,
+        `len(xs) == 0` before a plain loop returning the same zero value, duplicate check, or
+        check right after `&T{}`/`make`/`new`.
 
-      Example BAD (unnecessary_panic_guard):
-        func formatNode(node *Node) string {
-            if node == nil {
-                panic("node must not be nil")
-            }
-            return node.Name
-        }
-
-      Example BAD (speculative_nil_or_empty_guard):
-        func (s *session) run(ctx context.Context) error {
-            if s == nil {
-                return nil
-            }
-            return s.execute(ctx)
-        }
-
-      Example BAD (redundant_local_guard):
-        func collectNames(items []Item) []string {
-            if len(items) == 0 {
-                return nil
-            }
-            var out []string
-            for _, item := range items {
-                out = append(out, item.Name)
-            }
-            return out
-        }
-
-      Example GOOD (aligned — exported constructor storing a required dependency):
-        func NewManager(store Store) *Manager {
-            if store == nil {
-                panic("store is required")
-            }
-            return &Manager{store: store}
-        }
+      Mark `aligned` (do NOT flag):
+      - API or loaded-data boundaries (requests, env, files, `.khi`, logs, decoded payloads).
+      - Go idioms: `err != nil`, map/type/channel `ok`, lookup miss, lazy init (`if c != nil`),
+        optional AST/third-party fields, index bounds (`xs[0]`), or empty checks that skip I/O,
+        locking, allocation, or side effects.
+      - Documented optional params/fields (not `nil` receivers) whose `nil`/`""` carries distinct
+        meaning (e.g. optional callback or override), or non-trivial invariants (e.g. `<= 0`,
+        power-of-two, enum/state mismatch).
     options:
       aligned:
         description: >-
-          No newly added or modified nil/empty check in the diff of "{{.Name}}" is excessive,
-          or its necessity cannot be refuted from visible code.
+          No added/modified `nil` or empty guard in "{{.Name}}" is excessive.
       unnecessary_panic_guard:
         description: >-
-          Adds an unnecessary nil or empty panic guard in "{{.Name}}" for an internal non-nil or
-          non-empty contract, unexported helper, method, or immediately dereferenced value.
+          Adds an unnecessary `panic(...)` on `nil` or empty input in "{{.Name}}".
         fix_hint: >-
-          Remove the unnecessary panic guard (and any test added solely to assert that panic) in
-          "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}); trust the internal contract,
-          let Go panic naturally on impossible nil dereference, or validate once at the outer
-          boundary.
-      speculative_nil_or_empty_guard:
+          Remove the `panic` guard (and any test added only for it) in "{{.Name}}"
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}); trust internal callers.
+      unnecessary_nil_or_empty_guard:
         description: >-
-          Adds a speculative nil/empty fallback, no-op early return, default injection, or
-          synthetic error return in "{{.Name}}" without an external boundary or intentional
-          optional contract.
+          Adds a speculative `nil` receiver/value or empty-string guard in "{{.Name}}" outside an
+          API or loaded-data boundary.
         fix_hint: >-
-          Remove the speculative nil/empty guard (and any test written solely to cover it) in
-          "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}), or document the exact optional
-          nil/empty behavior in GoDoc if callers genuinely rely on it.
+          Remove the guard (and any test added only for it) in "{{.Name}}"
+          ({{.File}}:L{{.StartLine}}-L{{.EndLine}}); validate once at the API/data boundary, or
+          document the contract only if it is an intentional optional param/field.
       redundant_local_guard:
         description: >-
-          Adds a nil or empty guard in "{{.Name}}" already guaranteed by Go zero-value semantics,
-          prior checks, allocation, or all visible callers in the same file.
+          Adds a `nil` or empty guard in "{{.Name}}" already guaranteed by Go semantics or local
+          control flow.
         fix_hint: >-
-          Delete the redundant guard in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
-          and rely on Go's nil-safe zero-value semantics or the existing upstream guarantee.
+          Remove the redundant guard in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}).
     pass:
       expected_choice: aligned
       min_probability: 0.50

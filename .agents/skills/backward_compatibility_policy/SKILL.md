@@ -65,41 +65,28 @@ func ProcessLogEntry(entry *log.Log, opt ProcessOption) error {
 
 ---
 
-### Anti-Pattern 2: Defensive Fallback / Default Injection for Non-Nil Fields
+### Anti-Pattern 2: Defensive `nil` / Empty Checks for Internal Code
 
-Do not insert nil checks, empty-string checks, fallback default assignments, or boilerplate `panic(...)` guards for struct fields or parameters that are never nil or empty in the application. Such checks obscure bugs, add dead execution paths, and mislead readers.
+Assume non-nil receivers/parameters/fields and non-empty strings inside KHI (including exported functions and `New*`). Do not add fallbacks, empty `if` blocks, or `panic(...)` guards for internal callers; validate only at API or loaded-data boundaries.
 
 **Bad:**
 
 ```go
-// BAD: Injects a fallback default even though WorkerPool is always provided by the caller.
-func runTask(cfg *TaskRunnerConfig) {
- pool := cfg.WorkerPool
- if pool == nil {
-  pool = workerpool.NewDefaultPool() // Unnecessary fallback for a non-nil internal contract
+func (r *TaskRunner) Run(name string, cfg *Config) {
+ if r == nil || cfg == nil || name == "" {
+  panic("invalid args") // Or silent return / default fallback
  }
- pool.Submit(...)
-}
-
-// BAD: Converting the speculative check into a panic guard before immediate dereference.
-func runTask(cfg *TaskRunnerConfig) {
- if cfg == nil || cfg.WorkerPool == nil {
-  panic("worker pool must not be nil")
- }
- cfg.WorkerPool.Submit(...)
+ cfg.Pool.Submit(name)
 }
 ```
 
 **Good:**
 
 ```go
-// GOOD: Trust the application contract directly.
-func runTask(cfg *TaskRunnerConfig) {
- cfg.WorkerPool.Submit(...)
+func (r *TaskRunner) Run(name string, cfg *Config) {
+ cfg.Pool.Submit(name)
 }
 ```
-
-Reserve fail-fast `panic(...)` guards strictly for exported `New*` constructors storing a required dependency whose absence would otherwise fail much later in another method or goroutine (or for framework registration / non-trivial invariants).
 
 ---
 
