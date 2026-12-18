@@ -242,7 +242,7 @@ func TestRawLogEmbedRule(t *testing.T) {
 	}
 }
 
-// TestRawLogEmbedRule_TrigramAndHelpers verifies rule metadata, trigram candidate lookup and inspection, nil-pool tolerance, candidate capping, and range boundaries.
+// TestRawLogEmbedRule_TrigramAndHelpers verifies rule metadata, trigram candidate lookup and inspection, candidate capping, and range boundaries.
 func TestRawLogEmbedRule_TrigramAndHelpers(t *testing.T) {
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
 		"insp-1": {
@@ -293,7 +293,6 @@ func TestRawLogEmbedRule_TrigramAndHelpers(t *testing.T) {
 
 	unresolvedBefore := session.HasUnresolved()
 	candidatesBefore, scanAllBefore := session.CandidateLogs(trigramIdx, 10, nil)
-	nilPoolErr := session.Inspect(context.Background(), &workbench.LogSource{})
 	trigramErr := session.Inspect(context.Background(), src)
 	unresolvedAfter := session.HasUnresolved()
 	candidatesAfter, scanAllAfter := session.CandidateLogs(trigramIdx, 10, nil)
@@ -316,9 +315,6 @@ func TestRawLogEmbedRule_TrigramAndHelpers(t *testing.T) {
 	}
 	if scanAllBefore || candidatesBefore == nil || !candidatesBefore.Contains(1) {
 		t.Errorf("CandidateLogs() before Inspect = (%v, %v), want bitmap containing 1", candidatesBefore, scanAllBefore)
-	}
-	if nilPoolErr != nil {
-		t.Fatalf("Inspect(nil pool) unexpected error: %v", nilPoolErr)
 	}
 	if trigramErr != nil {
 		t.Fatalf("Inspect(trigram) unexpected error: %v", trigramErr)

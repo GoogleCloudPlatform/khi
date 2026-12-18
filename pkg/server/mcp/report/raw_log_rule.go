@@ -31,7 +31,7 @@ import (
 const (
 	// RuleIDEmbedSyntax identifies the validation rule reporting khi:embed scanner syntax errors.
 	RuleIDEmbedSyntax = "embed-syntax"
-	// RuleIDEmbedDirective identifies the validation rule checking khi:embed directive semantics and final-mode equality.
+	// RuleIDEmbedDirective identifies the validation rule checking khi:embed directive semantics.
 	RuleIDEmbedDirective = "embed-directive"
 	// RuleIDRawLogEmbed identifies the warning rule flagging raw log or LQL fenced blocks outside expanded embeds.
 	RuleIDRawLogEmbed = "raw-log-embed"
@@ -243,9 +243,6 @@ func (s *rawLogEmbedSession) inspectWithTrigram(ctx context.Context, source *wor
 }
 
 func (s *rawLogEmbedSession) inspectLinearly(ctx context.Context, source *workbench.LogSource) error {
-	if source.InternPool == nil {
-		return nil
-	}
 	serializer := khifilev6model.NewDirectYAMLSerializer()
 	yamlCache := make(map[uint32]string)
 	for _, entry := range source.Logs {
