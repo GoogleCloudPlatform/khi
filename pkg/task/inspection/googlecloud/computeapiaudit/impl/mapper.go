@@ -64,10 +64,15 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "Compute API Logs",
-		Description:    "Gather Compute API audit logs to visualize the provisioning of infrastructure resources (e.g., GCE VM creation/deletion, Persistent Disk mounting) on associated timelines.",
+		Title:          "Compute Engine Audit Logs",
+		Description:    "VM and Persistent Disk changes (such as creation, deletion, and disk mounts) for cluster nodes.",
 		Order:          6000,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNodesAndCompute,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostMedium.WithTooltip("Query count grows with cluster node count (excludes read-only calls). Cannot be filtered in Step 3. Use a short time range."),
+		},
 	}),
 )
 

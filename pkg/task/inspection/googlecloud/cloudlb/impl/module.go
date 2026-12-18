@@ -75,3 +75,9 @@ var Module = coreinspection.Module{
 		},
 	},
 }
+
+var noteAlsoUsesCAI = inspectioncore.FeatureNote{
+	Icon:    "layers",
+	Label:   "Also uses CAI",
+	Tooltip: "Queries Cloud Asset Inventory to resolve load balancer topology. Requires Cloud Asset Inventory read permission.",
+}

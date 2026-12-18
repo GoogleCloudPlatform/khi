@@ -1066,19 +1066,6 @@ func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
 								{Value: "Unused", Order: 30},
 							},
 						},
-						{
-							Key:                "domain",
-							Label:              "By domain",
-							Order:              100,
-							ShowChipForDefault: true,
-							Values: []inspectioncore.FeatureAxisValue{
-								{
-									Value: "Core Kubernetes",
-									Color: "#43a047",
-									Order: 200,
-								},
-							},
-						},
 					},
 					Tasks: []coretask.UntypedTask{
 						coretask.DefineConstant[any](
@@ -1153,9 +1140,10 @@ func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
 						ShowChipForDefault: true,
 						Values: []inspectioncore.FeatureAxisValue{
 							{
-								Value: "Core Kubernetes",
-								Color: "#43a047",
-								Order: 200,
+								Value:       "Core Kubernetes",
+								Description: "Audit logs, events, container output, and initial resource snapshots",
+								Icon:        "deployed_code",
+								Order:       200,
 							},
 						},
 					},

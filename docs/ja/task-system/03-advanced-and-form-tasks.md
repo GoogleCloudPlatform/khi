@@ -67,9 +67,20 @@ var Module = coreinspection.Module{
 
 FeatureTask ラベルは、そのタスクを KHI の「New Inspection」画面におけるトグル可能な機能として公開するための特別なラベルです。
 マッパータスクなどの主機能となるタスクに指定することで、ユーザーは機能の有効/無効を選択できます。
+表示メタデータ、並び順、デフォルトの有効状態、および分類用の `Labels` を設定した `inspectioncore.FeatureTaskSpec` を渡します。
 
 ```go
-inspectioncore.FeatureTaskLabel("機能ラベル", "機能詳細の説明文", 1000, true)
+inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+    Title:          "機能ラベル",
+    Description:    "機能詳細の説明文",
+    Order:          1000,
+    DefaultEnabled: true,
+    Labels: []inspectioncore.FeatureLabel{
+        inspectioncore.DomainCoreKubernetes,
+        gcpcommon.SourceCloudLogging,
+        inspectioncore.CostLight,
+    },
+})
 ```
 
 ## 3. ログから情報を発見するためのタスクユーティリティ (`Inventory` と `Discovery` タスク)

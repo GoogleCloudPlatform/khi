@@ -65,10 +65,15 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		return &multiCloudAuditTimelineMapper{}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          `Multi-Cloud API Logs`,
-		Description:    `Gather Anthos Multi-Cloud audit logs to visualize cluster lifecycle events (creation, deletion, and upgrades) on timelines.`,
+		Title:          "GKE Multi-Cloud Audit Logs",
+		Description:    "Cluster and node pool creation, upgrade, and deletion events for GKE on AWS and Azure.",
 		Order:          5000,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainControlPlaneAndLifecycle,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostLight,
+		},
 	}),
 )
 

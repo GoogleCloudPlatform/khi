@@ -116,10 +116,18 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "GCE Node Serial Port Logs",
-		Description:    `Gather serial port logs from GCE instances to troubleshoot VM bootstrapping and OS initialization issues.`,
-		Order:          10000,
+		Title:          "Compute Engine Serial Port Logs",
+		Description:    "Serial console output from node VMs for inspecting boot and OS startup.",
+		Order:          9800,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNodesAndCompute,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Can be very large on clusters with many nodes. Filter by "Node names" in Step 3.`),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			gcpcommon.NewOptInLogNote("Requires serial-port-logging-enable metadata to be set on Compute Engine node instances."),
+		},
 	}),
 )
 

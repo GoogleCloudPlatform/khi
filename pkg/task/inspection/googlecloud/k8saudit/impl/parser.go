@@ -17,6 +17,7 @@ package k8saudit_impl
 import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	commonk8saudit "github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
@@ -48,8 +49,13 @@ var gcpK8sAuditLogParserTailTask = coretask.DefineTailTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Kubernetes Audit Logs",
-		Description:    `Gather Kubernetes audit logs to visualize resource modifications and API call histories on associated timelines.`,
+		Description:    "API requests, errors, and resource changes (such as create, update, and delete) for each cluster resource.",
 		Order:          1001,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainCoreKubernetes,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostMedium.WithTooltip(`Volume grows with cluster API activity. Filter by "Kind" and "Namespaces" in Step 3.`),
+		},
 	}),
 )
