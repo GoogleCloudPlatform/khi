@@ -87,41 +87,41 @@ function mapProtoFeatureChipTone(tone?: ProtoFeatureChipTone): FeatureChipTone {
  * Converts proto GetInspectionFeaturesResponse to frontend GetInspectionFeatureResponse.
  */
 export function convertProtoGetInspectionFeaturesResponse(
-  res: GetInspectionFeaturesResponse,
+  response: GetInspectionFeaturesResponse,
 ): GetInspectionFeatureResponse {
   return {
-    features: res.features.map((f) => ({
-      id: f.id,
-      label: f.label,
-      description: f.description,
-      enabled: f.enabled,
-      defaultEnabled: f.defaultEnabled,
-      labels: f.labels.map((lbl) => ({
-        axisKey: lbl.axisKey,
-        value: lbl.value,
-        displayLabel: lbl.displayLabel,
-        tooltip: lbl.tooltip,
-        defaulted: lbl.defaulted,
+    features: response.features.map((feature) => ({
+      id: feature.id,
+      label: feature.label,
+      description: feature.description,
+      enabled: feature.enabled,
+      defaultEnabled: feature.defaultEnabled,
+      labels: feature.labels.map((label) => ({
+        axisKey: label.axisKey,
+        value: label.value,
+        displayLabel: label.displayLabel,
+        tooltip: label.tooltip,
+        defaulted: label.defaulted,
       })),
-      notes: f.notes.map((note) => ({
+      notes: feature.notes.map((note) => ({
         icon: note.icon,
         label: note.label,
         tooltip: note.tooltip,
       })),
     })),
-    axes: res.axes.map((axis) => ({
+    axes: response.axes.map((axis) => ({
       key: axis.key,
       label: axis.label,
       order: axis.order,
       defaultValue: axis.defaultValue,
       showChipForDefault: axis.showChipForDefault,
       showHeaderIcon: axis.showHeaderIcon,
-      values: axis.values.map((val) => ({
-        value: val.value,
-        description: val.description,
-        tone: mapProtoFeatureChipTone(val.tone),
-        icon: val.icon,
-        showDot: val.showDot,
+      values: axis.values.map((axisValue) => ({
+        value: axisValue.value,
+        description: axisValue.description,
+        tone: mapProtoFeatureChipTone(axisValue.tone),
+        icon: axisValue.icon,
+        showDot: axisValue.showDot,
       })),
     })),
   };

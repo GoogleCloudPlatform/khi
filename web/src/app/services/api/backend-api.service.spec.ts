@@ -183,6 +183,7 @@ describe('BackendAPIImpl testing', () => {
     });
   });
 
+  // Calls getInspectionFeatures for the given inspection ID and returns an empty catalog when no features are returned.
   it('can call downloadFeatureList', async () => {
     mockInspectionClient.getInspectionFeatures.and.returnValue(
       Promise.resolve(
@@ -714,33 +715,33 @@ describe('InspectionTaskClient testing', () => {
     );
   });
 
-  it('loads the features list at the beginning', (done) => {
+  // Requests the feature catalog on construction and emits the initial mapped features and axes.
+  it('loads the features list at the beginning', async () => {
+    const catalog = await firstValueFrom(taskClient.featureCatalog);
+
     expect(backendAPISpy.getFeatureList).toHaveBeenCalledWith('test');
-    taskClient.featureCatalog.subscribe((catalog) => {
-      expect(catalog).toEqual({
-        features: [
-          {
-            id: 'feat1',
-            description: 'feat1',
-            label: 'feat1',
-            enabled: true,
-            defaultEnabled: true,
-            labels: [],
-            notes: [],
-          },
-          {
-            id: 'feat2',
-            description: 'feat2',
-            label: 'feat2',
-            enabled: false,
-            defaultEnabled: false,
-            labels: [],
-            notes: [],
-          },
-        ],
-        axes: [],
-      });
-      done();
+    expect(catalog).toEqual({
+      features: [
+        {
+          id: 'feat1',
+          description: 'feat1',
+          label: 'feat1',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [],
+          notes: [],
+        },
+        {
+          id: 'feat2',
+          description: 'feat2',
+          label: 'feat2',
+          enabled: false,
+          defaultEnabled: false,
+          labels: [],
+          notes: [],
+        },
+      ],
+      axes: [],
     });
   });
 
