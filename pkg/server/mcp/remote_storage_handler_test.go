@@ -1306,10 +1306,9 @@ func TestRemoteStorageHandler_WaitAndCancelErrors(t *testing.T) {
 // TestRemoteStorageHandler_CallerContextCanceled verifies handler methods return protocol context errors when the caller context is canceled.
 func TestRemoteStorageHandler_CallerContextCanceled(t *testing.T) {
 	validArchive := createRemoteTestKHIBytes(t, "ctx-cluster", "ctx-cluster.khi")
+	downloadStarted := make(chan struct{}, 2)
+	uploadStarted := make(chan struct{}, 1)
 	unblock := make(chan struct{})
-	t.Cleanup(func() {
-		close(unblock)
-	})
 	provider := &stubRemoteStorageProvider{
 		info: remotestorage.ProviderInfo{
 			Capabilities: remotestorage.Capabilities{
@@ -1322,10 +1321,12 @@ func TestRemoteStorageHandler_CallerContextCanceled(t *testing.T) {
 			return nil, ctx.Err()
 		},
 		downloadFn: func(ctx context.Context, req remotestorage.DownloadRequest, dest io.Writer, onProgress remotestorage.ProgressFunc) (*remotestorage.Entry, error) {
+			downloadStarted <- struct{}{}
 			<-unblock
 			return nil, context.Canceled
 		},
 		uploadFn: func(ctx context.Context, req remotestorage.UploadRequest, src io.Reader, onProgress remotestorage.ProgressFunc) (*remotestorage.UploadResult, error) {
+			uploadStarted <- struct{}{}
 			<-unblock
 			return nil, context.Canceled
 		},
@@ -1338,6 +1339,13 @@ func TestRemoteStorageHandler_CallerContextCanceled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartImportTransfer() failed: %v", err)
 	}
+	// Register cleanup after newRemoteStorageTestEnv so LIFO unblocks and drains the transfer before t.TempDir removal.
+	t.Cleanup(func() {
+		close(unblock)
+		_, _ = env.manager.CancelTransfer(context.Background(), status.TransferID)
+	})
+	// Wait until the import goroutine passes os.CreateTemp so t.TempDir removal cannot race with temp file creation.
+	<-downloadStarted
 
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -1381,11 +1389,19 @@ func TestRemoteStorageHandler_CallerContextCanceled(t *testing.T) {
 			case "list_remote_files":
 				_, _, gotErr = env.handler.handleListRemoteFiles(canceledCtx, nil, ListRemoteFilesInput{})
 			case "import_remote_inspection":
+				// Drain downloadStarted before parent cleanup so the detached import goroutine finishes os.CreateTemp first.
+				t.Cleanup(func() {
+					<-downloadStarted
+				})
 				_, _, gotErr = env.handler.handleImportRemoteInspection(canceledCtx, nil, ImportRemoteInspectionInput{
 					EntryID:     "slow-entry",
 					WaitSeconds: &waitTen,
 				})
 			case "save_inspection_to_remote":
+				// Drain uploadStarted before parent cleanup so the detached save goroutine stops reading dataDir first.
+				t.Cleanup(func() {
+					<-uploadStarted
+				})
 				_, _, gotErr = env.handler.handleSaveInspectionToRemote(canceledCtx, nil, SaveInspectionToRemoteInput{
 					InspectionID: "insp-ctx",
 					WaitSeconds:  &waitTen,
