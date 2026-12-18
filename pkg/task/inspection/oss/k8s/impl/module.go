@@ -60,5 +60,5 @@ var Module = coreinspection.Module{
 
 var (
 	sourceLogFile = inspectioncore.FeatureAxisSource.NewLabel("Log file")
-	costLogFile   = inspectioncore.CostMedium.WithTooltip("Processing time and memory grow with uploaded JSONL file size.")
+	costLogFile   = inspectioncore.CostMedium.WithTooltip("Processing time and memory grow with uploaded JSONL file size. Cannot be filtered in Step 3.")
 )
