@@ -19,7 +19,10 @@ import {
   FeatureChipTone,
   InspectionFeature,
 } from 'src/app/common/schema/api-types';
-import { FeatureRowViewModel } from 'src/app/dialogs/new-inspection/types/feature-selector.types';
+import {
+  FeatureRowViewModel,
+  ResolvedFeatureLabel,
+} from 'src/app/dialogs/new-inspection/types/feature-selector.types';
 import {
   areDefaultFeaturesSelected,
   buildClearAllStates,
@@ -541,5 +544,312 @@ describe('feature-selector.utils', () => {
       'k8s-events': false,
       'cai-snapshots': false,
     });
+  });
+
+  // Returns false when a key:value search token matches an existing axis key whose resolved value does not contain the queried text.
+  it('rejects a feature when a key:value token does not match the resolved label value', () => {
+    const eventLabels = resolveFeatureLabels(sampleFeatures[0], sampleAxes);
+
+    const matched = matchesFeatureSearch(
+      sampleFeatures[0],
+      eventLabels,
+      'cost:heavy',
+    );
+
+    expect(matched).toBe(false);
+  });
+
+  // Skips labels with showChip=false and omits an extra tooltip line when a single-member chip has an empty tooltip.
+  it('omits hidden defaulted chips and formats single-member tooltips with and without tooltip text', () => {
+    const feature: InspectionFeature = {
+      ...sampleFeatures[0],
+      labels: [
+        {
+          axisKey: 'product',
+          value: 'Kubernetes',
+          displayLabel: '',
+          tooltip: '',
+          defaulted: false,
+        },
+        {
+          axisKey: 'source',
+          value: 'CustomSource',
+          displayLabel: '',
+          tooltip: '',
+          defaulted: false,
+        },
+        {
+          axisKey: 'channel',
+          value: 'Standard',
+          displayLabel: '',
+          tooltip: '',
+          defaulted: true,
+        },
+      ],
+    };
+    const resolvedLabels = resolveFeatureLabels(feature, sampleAxes);
+
+    const chips = buildVisibleChipGroups(
+      resolvedLabels,
+      {},
+      'product',
+      new Set(['product', 'source']),
+    );
+
+    expect(chips).toEqual([
+      {
+        key: 'product:Kubernetes',
+        displayLabel: 'Kubernetes',
+        tone: FeatureChipTone.Neutral,
+        icon: 'deployed_code',
+        tooltip:
+          'product: Kubernetes\nCore Kubernetes telemetry\n(Click to filter)',
+        targetAxisKey: 'product',
+        targetValue: 'Kubernetes',
+        filtered: false,
+        interactive: true,
+      },
+      {
+        key: 'source:CustomSource',
+        displayLabel: 'CustomSource',
+        tone: FeatureChipTone.Neutral,
+        icon: '',
+        tooltip: 'source: CustomSource\n(Click to filter)',
+        targetAxisKey: 'source',
+        targetValue: 'CustomSource',
+        filtered: false,
+        interactive: true,
+      },
+    ]);
+  });
+
+  // Selects the first interactive merged member when no filter is active and activeGroupByKey is null.
+  it('targets the first interactive member when activeGroupByKey is null', () => {
+    const caiLabels = resolveFeatureLabels(sampleFeatures[1], sampleAxes);
+
+    const chips = buildVisibleChipGroups(
+      caiLabels,
+      {},
+      null,
+      new Set(['source']),
+    );
+
+    expect(chips[0].targetAxisKey).toBe('source');
+    expect(chips[0].targetValue).toBe('Cloud Asset Inventory');
+    expect(chips[0].interactive).toBe(true);
+  });
+
+  // Falls back to the first merged member and omits the click hint when no member axis is interactive.
+  it('falls back to the first member without a click hint when non-interactive', () => {
+    const caiLabels = resolveFeatureLabels(sampleFeatures[1], sampleAxes);
+
+    const chips = buildVisibleChipGroups(caiLabels, {}, null, new Set());
+
+    expect(chips[0]).toEqual({
+      key: 'product|source:Cloud Asset Inventory',
+      displayLabel: 'Cloud Asset Inventory',
+      tone: FeatureChipTone.Neutral,
+      icon: 'layers',
+      tooltip:
+        'product / source: Cloud Asset Inventory\nInitial resource snapshot history\nResource snapshot history API',
+      targetAxisKey: 'product',
+      targetValue: 'Cloud Asset Inventory',
+      filtered: false,
+      interactive: false,
+    });
+  });
+
+  // Deduplicates identical non-empty tooltip bodies and skips empty tooltips when merging chips.
+  it('deduplicates repeated tooltips and skips empty tooltips on merged chips', () => {
+    const mergedLabels: readonly ResolvedFeatureLabel[] = [
+      {
+        axisKey: 'first',
+        value: 'Shared',
+        displayLabel: 'Shared',
+        tooltip: 'Shared detail.',
+        tone: FeatureChipTone.Neutral,
+        icon: '',
+        showChip: true,
+        defaulted: false,
+      },
+      {
+        axisKey: 'second',
+        value: 'Shared',
+        displayLabel: 'Shared',
+        tooltip: '',
+        tone: FeatureChipTone.Neutral,
+        icon: '',
+        showChip: true,
+        defaulted: false,
+      },
+      {
+        axisKey: 'third',
+        value: 'Shared',
+        displayLabel: 'Shared',
+        tooltip: 'Shared detail.',
+        tone: FeatureChipTone.Neutral,
+        icon: '',
+        showChip: true,
+        defaulted: false,
+      },
+    ];
+
+    const chips = buildVisibleChipGroups(mergedLabels, {}, null, new Set());
+
+    expect(chips[0].tooltip).toBe(
+      'first / second / third: Shared\nShared detail.',
+    );
+  });
+
+  // Preserves registered facet pill tones, falls back to neutral for unlisted values, and sorts registered values ahead of unlisted values in definition order.
+  it('assigns facet pill tones and sorts three registered values before unlisted values', () => {
+    const tierAxis: FeatureAxis = {
+      key: 'tier',
+      label: 'By tier',
+      order: 100,
+      defaultValue: '',
+      showChipForDefault: true,
+      showHeaderIcon: false,
+      values: [
+        {
+          value: 'Gold',
+          description: 'Top tier',
+          tone: FeatureChipTone.Positive,
+          icon: '',
+          showDot: true,
+        },
+        {
+          value: 'Silver',
+          description: 'Middle tier',
+          tone: FeatureChipTone.Caution,
+          icon: '',
+          showDot: true,
+        },
+        {
+          value: 'Bronze',
+          description: 'Base tier',
+          tone: FeatureChipTone.Danger,
+          icon: '',
+          showDot: false,
+        },
+      ],
+    };
+    const tierFeatures: readonly InspectionFeature[] = [
+      'Zeta',
+      'Bronze',
+      'Alpha',
+      'Silver',
+      'Gold',
+    ].map((tierValue) => ({
+      ...sampleFeatures[0],
+      id: `feat-${tierValue.toLowerCase()}`,
+      labels: [
+        {
+          axisKey: 'tier',
+          value: tierValue,
+          displayLabel: '',
+          tooltip: '',
+          defaulted: false,
+        },
+      ],
+    }));
+    const rows = buildRows(tierFeatures, [tierAxis]);
+
+    const pills = buildFacetPills(rows, tierAxis, {}, '');
+
+    expect(
+      pills.map((pill) => ({
+        label: pill.label,
+        tone: pill.tone,
+        showDot: pill.showDot,
+        count: pill.count,
+      })),
+    ).toEqual([
+      { label: 'All', tone: FeatureChipTone.Neutral, showDot: false, count: 5 },
+      {
+        label: 'Gold',
+        tone: FeatureChipTone.Positive,
+        showDot: true,
+        count: 1,
+      },
+      {
+        label: 'Silver',
+        tone: FeatureChipTone.Caution,
+        showDot: true,
+        count: 1,
+      },
+      {
+        label: 'Bronze',
+        tone: FeatureChipTone.Danger,
+        showDot: false,
+        count: 1,
+      },
+      {
+        label: 'Alpha',
+        tone: FeatureChipTone.Neutral,
+        showDot: false,
+        count: 1,
+      },
+      {
+        label: 'Zeta',
+        tone: FeatureChipTone.Neutral,
+        showDot: false,
+        count: 1,
+      },
+    ]);
+  });
+
+  // Combines multiple rows sharing an axis value into one group and places unlabeled rows into an Other group with empty metadata and neutral tone.
+  it('groups multiple matching rows together and falls back to Other for unlabeled rows', () => {
+    const secondLight: InspectionFeature = {
+      ...sampleFeatures[0],
+      id: 'k8s-events-2',
+    };
+    const unlabeled: InspectionFeature = {
+      ...sampleFeatures[0],
+      id: 'no-cost',
+      labels: [],
+    };
+    const rows = buildRows(
+      [unlabeled, sampleFeatures[0], secondLight],
+      sampleAxes,
+    );
+
+    const groups = buildFeatureGroups(rows, sampleAxes[2], new Set(), false);
+
+    expect(
+      groups.map((group) => ({
+        title: group.title,
+        description: group.description,
+        headerIcon: group.headerIcon,
+        headerTone: group.headerTone,
+        rowIds: group.rows.map((row) => row.feature.id),
+      })),
+    ).toEqual([
+      {
+        title: 'Light',
+        description: 'Low volume',
+        headerIcon: 'signal_cellular_alt_1_bar',
+        headerTone: FeatureChipTone.Positive,
+        rowIds: ['k8s-events', 'k8s-events-2'],
+      },
+      {
+        title: 'Other',
+        description: '',
+        headerIcon: '',
+        headerTone: FeatureChipTone.Neutral,
+        rowIds: ['no-cost'],
+      },
+    ]);
+  });
+
+  // Leaves headerIcon empty when showHeaderIcon is false even if the axis value defines an icon.
+  it('omits group header icons when showHeaderIcon is false', () => {
+    const rows = buildRows([sampleFeatures[0]], sampleAxes);
+
+    const groups = buildFeatureGroups(rows, sampleAxes[0], new Set(), false);
+
+    expect(groups[0].headerIcon).toBe('');
+    expect(groups[0].description).toBe('Core Kubernetes telemetry');
   });
 });
