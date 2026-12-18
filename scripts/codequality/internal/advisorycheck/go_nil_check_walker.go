@@ -203,7 +203,7 @@ func (w *paramNilWalker) walkIfStmt(stmt *ast.IfStmt) {
 	if stmt.Init != nil {
 		w.walkStmt(stmt.Init)
 	}
-	if !isPanicOnlyNilGuard(stmt) && stmt.Cond != nil {
+	if stmt.Cond != nil {
 		w.walkExpr(stmt.Cond)
 	}
 	var branches []func()

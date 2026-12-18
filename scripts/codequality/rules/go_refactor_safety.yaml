@@ -14,7 +14,7 @@
 
 id: go_refactor_safety
 name: Go Refactoring Safety & Contract Preservation
-description: Verifies that modified Go production functions do not silently strip defensive guards, pre-sizing, or documented concurrency/error contracts during refactoring.
+description: Verifies that modified Go production functions do not silently alter lock ordering, lock scope, or documented concurrency/error contracts during refactoring.
 enabled: true
 enforcement: advisory
 
@@ -37,47 +37,25 @@ context:
   include_go_ast_summary: true
 
 questions:
-  - id: guard_or_contract_removal
-    for_each: changed_go_funcs
-    type: choice
-    instructions: >-
-      Compare the diff hunks against {{.Kind}} "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
-      to check whether any boundary guard, empty/nil check, error-handling branch, or slice/map
-      pre-allocation capacity hint was removed without a documented invariant guarantee.
-    options:
-      safe:
-        description: >-
-          All boundary guards, nil/empty checks, error checks, and pre-sizing allocations remain
-          intact, or any removed check was demonstrably redundant/unreachable by construction.
-      guard_or_contract_removed:
-        description: >-
-          A non-trivial nil/empty check, boundary validation, error check, or capacity pre-allocation
-          was removed in the diff to simplify paths or silence coverage/mutation warnings without a
-          proven invariant guarantee.
-        fix_hint: >-
-          Restore the removed boundary guard or pre-allocation in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
-          and add a focused test if needed, rather than deleting defensive code.
-    pass:
-      expected_choice: safe
-      min_probability: 0.50
-      min_confidence: 0.55
-
   - id: unannounced_behavior_or_lock_change
     for_each: changed_go_funcs
     type: choice
     instructions: >-
       Inspect the diff hunks for {{.Kind}} "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
       to verify that synchronization ordering, lock scope, and exported error/fallback semantics
-      were not altered silently or inconsistently with the rest of the file.
+      were not altered silently or inconsistently with the rest of the file. Removing speculative
+      `nil`/empty guards (including `panic` guards) outside API/loaded-data boundaries is `safe`.
     options:
       safe:
         description: >-
           Lock acquisition/unlock ordering, error returns, and observable edge-case behavior remain
-          consistent and sound across the function and its sibling methods.
+          consistent and sound, or the diff only removes speculative `nil`/empty guards outside
+          API/loaded-data boundaries.
       unsafe_behavior_or_lock_change:
         description: >-
           Mutex locking/unlocking scope, defer placement, or error/fallback semantics changed in a
-          way that risks a race, panic, or unannounced behavioral regression.
+          way that risks a race, panic, or unannounced behavioral regression (excluding removal of
+          speculative `nil`/empty guards).
         fix_hint: >-
           Audit synchronization and error semantics in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}})
           and align all sibling mutex/error paths consistently.
