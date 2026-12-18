@@ -53,12 +53,12 @@ var tailTask = coretask.DefineTailTask(
 		k8snode.KubeletLogLogToTimelineMapperTaskID.Ref(),
 		k8snode.OtherLogLogToTimelineMapperTaskID.Ref(),
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Kubernetes Node Logs",
-		"Gather logs from Kubernetes node components (e.g., Docker, containerd, or Kubelet) to troubleshoot node-level issues. Note: The log volume can be very large if the cluster contains many nodes.",
-		3000,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Node Logs",
+		Description:    "Gather logs from Kubernetes node components (e.g., Docker, containerd, or Kubelet) to troubleshoot node-level issues. Note: The log volume can be very large if the cluster contains many nodes.",
+		Order:          3000,
+		DefaultEnabled: false,
+	}),
 )
 
 // summaryReference represents a resolved pod, container, or resource name for a log ID.

@@ -57,7 +57,11 @@ func TestInspectionHandler_SummaryGolden(t *testing.T) {
 	formTask := newTestTask("form-cluster-name", inspectioncore.NewFormTaskLabelOpt("Cluster Name", "Form field"))
 	listAuditTask := newTestTask("list-audit-logs", coretask.WithTitle("List Audit Logs"))
 	auditMapperTask := newTestTask("audit-log-mapper", coretask.WithTitle("Audit Log Mapper"))
-	featureAuditTask := newTestTask("feature-audit", inspectioncore.FeatureTaskLabel("Kubernetes Audit Logs", "", 1, true))
+	featureAuditTask := newTestTask("feature-audit", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Audit Logs",
+		Order:          1,
+		DefaultEnabled: true,
+	}))
 	inventoryTask := newTestTask("inventory-node-names")
 
 	tasks := []coretask.UntypedTask{
@@ -188,10 +192,18 @@ func TestInspectionHandler_E2E(t *testing.T) {
 		t.Fatalf("failed to add oss-kubernetes-from-files inspection type: %v", err)
 	}
 
-	if err := server.AddTask(newTestTask("k8s-audit-log", inspectioncore.FeatureTaskLabel("Kubernetes Audit Logs", "", 1, true))); err != nil {
+	if err := server.AddTask(newTestTask("k8s-audit-log", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Audit Logs",
+		Order:          1,
+		DefaultEnabled: true,
+	}))); err != nil {
 		t.Fatalf("failed to add k8s-audit-log task: %v", err)
 	}
-	if err := server.AddTask(newTestTask("k8s-event-log", inspectioncore.FeatureTaskLabel("Kubernetes Event Logs", "", 2, true))); err != nil {
+	if err := server.AddTask(newTestTask("k8s-event-log", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Event Logs",
+		Order:          2,
+		DefaultEnabled: true,
+	}))); err != nil {
 		t.Fatalf("failed to add k8s-event-log task: %v", err)
 	}
 

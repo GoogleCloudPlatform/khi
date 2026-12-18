@@ -63,11 +63,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 			clusterIdentity: coretask.Use(b, computeapiaudit.ClusterIdentityTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel("Compute API Logs",
-		"Gather Compute API audit logs to visualize the provisioning of infrastructure resources (e.g., GCE VM creation/deletion, Persistent Disk mounting) on associated timelines.",
-		6000,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Compute API Logs",
+		Description:    "Gather Compute API audit logs to visualize the provisioning of infrastructure resources (e.g., GCE VM creation/deletion, Persistent Disk mounting) on associated timelines.",
+		Order:          6000,
+		DefaultEnabled: true,
+	}),
 )
 
 // Explicit interface compliance assertion.

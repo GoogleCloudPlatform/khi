@@ -61,12 +61,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] {
 		return &onPremAuditTimelineMapper{}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"On-Premises API Logs",
-		"Gather Anthos On-Premises audit logs to visualize cluster lifecycle events (creation, deletion, enrollment, unenrollment, and upgrades) on timelines.",
-		9500,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "On-Premises API Logs",
+		Description:    "Gather Anthos On-Premises audit logs to visualize cluster lifecycle events (creation, deletion, enrollment, unenrollment, and upgrades) on timelines.",
+		Order:          9500,
+		DefaultEnabled: true,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] = (*onPremAuditTimelineMapper)(nil)

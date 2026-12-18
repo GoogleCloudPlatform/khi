@@ -98,12 +98,12 @@ var tailTask = coretask.DefineTailTask(
 		k8scontainer.PodPhaseTimelineMapperTaskID.Ref(),
 		csmcp.LogToTimelineMapperTaskID.Ref(),
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Kubernetes Container Logs",
-		"Gather stdout/stderr logs of containers to visualize application runtime behaviors under associated Pod timelines. Note: The log volume can be very large if the cluster contains many Pods.",
-		4000,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Container Logs",
+		Description:    "Gather stdout/stderr logs of containers to visualize application runtime behaviors under associated Pod timelines. Note: The log volume can be very large if the cluster contains many Pods.",
+		Order:          4000,
+		DefaultEnabled: false,
+	}),
 )
 
 var (

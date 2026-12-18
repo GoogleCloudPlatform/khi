@@ -64,11 +64,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] {
 		return &multiCloudAuditTimelineMapper{}
 	},
-	inspectioncore.FeatureTaskLabel(`Multi-Cloud API Logs`,
-		`Gather Anthos Multi-Cloud audit logs to visualize cluster lifecycle events (creation, deletion, and upgrades) on timelines.`,
-		5000,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          `Multi-Cloud API Logs`,
+		Description:    `Gather Anthos Multi-Cloud audit logs to visualize cluster lifecycle events (creation, deletion, and upgrades) on timelines.`,
+		Order:          5000,
+		DefaultEnabled: true,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] = (*multiCloudAuditTimelineMapper)(nil)

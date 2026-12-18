@@ -65,12 +65,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 			clusterIdentity: coretask.Use(b, csm.ClusterIdentityTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"CSM Traffic Logs",
-		"Gather CSM traffic logs to visualize network traffic flows and latency under client or server Pod timelines.",
-		10000,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "CSM Traffic Logs",
+		Description:    "Gather CSM traffic logs to visualize network traffic flows and latency under client or server Pod timelines.",
+		Order:          10000,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*csmTrafficLogTimelineMapper)(nil)

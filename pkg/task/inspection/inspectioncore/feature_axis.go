@@ -1,0 +1,106 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package inspectioncore
+
+// FeatureChipTone specifies the semantic visual tone of a feature label chip or group header accent.
+type FeatureChipTone string
+
+// FeatureAxisValue defines a registered value within a FeatureAxis.
+type FeatureAxisValue struct {
+	// Value is the canonical identifier for this axis entry.
+	Value string
+	// Description explains the value in group headers and fallback chip tooltips.
+	Description string
+	// Tone selects the semantic chip tone rendered for this value.
+	Tone FeatureChipTone
+	// Icon names the Material Symbols Outlined glyph to render, or stays empty for no icon.
+	Icon string
+	// Order sets the ascending display order within the axis.
+	Order int
+	// ShowDot reports whether facet pills show a leading tone indicator dot.
+	ShowDot bool
+	// RequireTooltip instructs conformance validation to reject features using this value without a custom tooltip.
+	RequireTooltip bool
+}
+
+// FeatureAxis defines a provider-agnostic classification dimension shared across inspection features.
+type FeatureAxis struct {
+	// Key uniquely identifies the axis across registered modules.
+	Key string
+	// Label is the human-readable switcher text shown for the axis.
+	Label string
+	// Order sets the ascending display order among axes.
+	Order int
+	// DefaultValue supplies the value assigned when a feature omits this axis, or stays empty when required.
+	DefaultValue string
+	// ShowChipForDefault reports whether labels synthesized from DefaultValue render as visible chips.
+	ShowChipForDefault bool
+	// ShowHeaderIcon reports whether group headers show the axis value icon.
+	ShowHeaderIcon bool
+	// Values lists the initial values registered alongside the axis definition.
+	Values []FeatureAxisValue
+}
+
+// FeatureAxisValueGroup contributes additional FeatureAxisValue entries to an existing axis from another module.
+type FeatureAxisValueGroup struct {
+	// AxisKey identifies the target FeatureAxis to extend.
+	AxisKey string
+	// Values holds the values appended to the target axis regardless of module registration order.
+	Values []FeatureAxisValue
+}
+
+// FeatureLabel attaches a classification value for a single axis to a feature task.
+type FeatureLabel struct {
+	// AxisKey identifies the axis this label belongs to.
+	AxisKey string `json:"axisKey"`
+	// Value holds the canonical value registered under AxisKey.
+	Value string `json:"value"`
+	// DisplayLabel overrides the rendered chip text when non-empty.
+	DisplayLabel string `json:"displayLabel,omitempty"`
+	// Tooltip overrides the axis value description in the chip tooltip when non-empty.
+	Tooltip string `json:"tooltip,omitempty"`
+	// Defaulted reports whether the runner synthesized this label from the axis DefaultValue.
+	Defaulted bool `json:"defaulted,omitempty"`
+}
+
+// FeatureNote attaches a supplementary advisory badge to a feature task.
+type FeatureNote struct {
+	// Icon names the Material Symbols Outlined glyph rendered inside the note chip.
+	Icon string `json:"icon"`
+	// Label is the concise advisory text rendered inside the note chip.
+	Label string `json:"label"`
+	// Tooltip explains the advisory caveat in detail when hovering the note chip.
+	Tooltip string `json:"tooltip"`
+}
+
+// NewLabel creates a FeatureLabel bound to this axis with the given canonical value.
+func (a FeatureAxis) NewLabel(value string) FeatureLabel {
+	return FeatureLabel{
+		AxisKey: a.Key,
+		Value:   value,
+	}
+}
+
+// WithDisplay returns a copy of the label with DisplayLabel set to displayLabel.
+func (l FeatureLabel) WithDisplay(displayLabel string) FeatureLabel {
+	l.DisplayLabel = displayLabel
+	return l
+}
+
+// WithTooltip returns a copy of the label with Tooltip set to tooltip.
+func (l FeatureLabel) WithTooltip(tooltip string) FeatureLabel {
+	l.Tooltip = tooltip
+	return l
+}

@@ -29,10 +29,10 @@ var composerLogsTailTask = coretask.DefineTailTask(
 		composerairflow.AirflowDagProcessorManagerLogToTimelineMapperTaskID.Ref(),
 		composerairflow.AirflowOtherLogToTimelineMapperTaskID.Ref(),
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Managed Service for Apache Airflow Logs",
-		"Gather Managed Service for Apache Airflow logs, including airflow-worker, airflow-scheduler, and airflow-dag-processor-manager, to visualize general environment operations on timelines.",
-		2500,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Managed Service for Apache Airflow Logs",
+		Description:    "Gather Managed Service for Apache Airflow logs, including airflow-worker, airflow-scheduler, and airflow-dag-processor-manager, to visualize general environment operations on timelines.",
+		Order:          2500,
+		DefaultEnabled: true,
+	}),
 )

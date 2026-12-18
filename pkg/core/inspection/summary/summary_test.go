@@ -25,10 +25,19 @@ import (
 )
 
 func TestCollector_SnapshotOrdering(t *testing.T) {
-	featC := newTestTask("feature-c", inspectioncore.FeatureTaskLabel("Feature C", "", 1, false))
-	featA := newTestTask("feature-a", inspectioncore.FeatureTaskLabel("Feature A", "", 1, false))
-	featB := newTestTask("feature-b", inspectioncore.FeatureTaskLabel("Feature B", "", 2, false))
-	featEmpty := newTestTask("feature-empty", inspectioncore.FeatureTaskLabel("Feature Empty", "", 0, false))
+	featC := newTestTask("feature-c", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title: "Feature C",
+		Order: 1,
+	}))
+	featA := newTestTask("feature-a", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title: "Feature A",
+		Order: 1,
+	}))
+	featB := newTestTask("feature-b", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title: "Feature B",
+		Order: 2,
+	}))
+	featEmpty := newTestTask("feature-empty", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "Feature Empty"}))
 
 	memberA2 := newTestTask("task-a-2", coretask.WithTitle("Task A 2"))
 	memberA1 := newTestTask("task-a-1", coretask.WithTitle("Task A 1"))

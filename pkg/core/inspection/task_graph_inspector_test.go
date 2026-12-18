@@ -321,16 +321,31 @@ func TestInspectResolution(t *testing.T) {
 
 				taskA1 := createTestTask("feature.a", "impl1", nil,
 					coretask.WithSelectionPriority(10),
-					inspectioncore.FeatureTaskLabel("Feature A", "Description A", 1, true),
+					inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+						Title:          "Feature A",
+						Description:    "Description A",
+						Order:          1,
+						DefaultEnabled: true,
+					}),
 				)
 				taskA2 := createTestTask("feature.a", "impl2", nil,
 					coretask.WithSelectionPriority(20),
-					inspectioncore.FeatureTaskLabel("Feature A", "Description A", 1, true),
+					inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+						Title:          "Feature A",
+						Description:    "Description A",
+						Order:          1,
+						DefaultEnabled: true,
+					}),
 				)
 				taskB := createTestTask("task.b", "impl1", nil)
 				refA := taskid.NewTaskReference[any]("feature.a")
 				taskC := createTestTask("task.c", "impl1", []coretask.Dependency{refA},
-					inspectioncore.FeatureTaskLabel("Feature C", "Description C", 2, true),
+					inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+						Title:          "Feature C",
+						Description:    "Description C",
+						Order:          2,
+						DefaultEnabled: true,
+					}),
 				)
 
 				if err := server.AddModules(
@@ -421,7 +436,12 @@ func TestInspectResolution(t *testing.T) {
 				refX := taskid.NewTaskReference[any]("task.x")
 
 				taskX := createTestTask("task.x", "impl", []coretask.Dependency{refY},
-					inspectioncore.FeatureTaskLabel("Feature X", "Desc", 1, true),
+					inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+						Title:          "Feature X",
+						Description:    "Desc",
+						Order:          1,
+						DefaultEnabled: true,
+					}),
 				)
 				taskY := createTestTask("task.y", "impl", []coretask.Dependency{refX})
 

@@ -49,21 +49,27 @@ func ConformanceTestForInspectionTypes(t *testing.T) {
 	}
 	style.LockRegistry()
 
+	t.Run("feature-axis-values-are-valid", func(t *testing.T) {
+		if err := testServer.ValidateFeatureAxisValues(); err != nil {
+			t.Errorf("ValidateFeatureAxisValues() failed: %v", err)
+		}
+	})
+
 	for _, inspectionType := range testServer.GetAllInspectionTypes() {
 		t.Run(fmt.Sprintf("%s-contains-at-least-one-feature", inspectionType.Name), func(t *testing.T) {
 			taskId, err := testServer.CreateInspection(inspectionType.Id)
 			if err != nil {
 				t.Errorf("unexpected error\n%v", err)
 			}
-			features, err := testServer.GetInspection(taskId).FeatureList()
+			catalog, err := testServer.GetInspection(taskId).FeatureList()
 			if err != nil {
 				t.Errorf("unexpected error\n%v", err)
 			}
-			if len(features) == 0 {
+			if len(catalog.Features) == 0 {
 				t.Errorf("feature=`%s` had no feature", inspectionType.Name)
 			}
 			result := ""
-			for _, feature := range features {
+			for _, feature := range catalog.Features {
 				result += fmt.Sprintf("* %s", feature.Label)
 			}
 			fmt.Printf("Feature=%s\n%s\n", inspectionType.Id, result)
@@ -82,12 +88,12 @@ func ConformanceTestForInspectionTypes(t *testing.T) {
 				t.Fatalf("unexpected error creating inspection: %v", err)
 			}
 			runner := testServer.GetInspection(taskId)
-			features, err := runner.FeatureList()
+			catalog, err := runner.FeatureList()
 			if err != nil {
 				t.Fatalf("unexpected error getting feature list: %v", err)
 			}
-			allFeatureIds := make([]string, len(features))
-			for i, feature := range features {
+			allFeatureIds := make([]string, len(catalog.Features))
+			for i, feature := range catalog.Features {
 				allFeatureIds[i] = feature.Id
 			}
 			if err := runner.SetFeatureList(allFeatureIds); err != nil {

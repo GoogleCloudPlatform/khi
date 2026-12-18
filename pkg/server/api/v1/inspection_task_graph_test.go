@@ -146,11 +146,21 @@ func TestInspectionTaskGraphServer_ResolveInspectionTaskGraph(t *testing.T) {
 	}
 
 	taskA := createServerTestTask("feature.a", "impl1", nil,
-		inspectioncore.FeatureTaskLabel("Feature A", "Description A", 1, true),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Feature A",
+			Description:    "Description A",
+			Order:          1,
+			DefaultEnabled: true,
+		}),
 	)
 	refA := taskid.NewTaskReference[any]("feature.a")
 	taskB := createServerTestTask("task.b", "impl1", []coretask.Dependency{refA},
-		inspectioncore.FeatureTaskLabel("Feature B", "Description B", 2, true),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Feature B",
+			Description:    "Description B",
+			Order:          2,
+			DefaultEnabled: true,
+		}),
 	)
 
 	if err := inspectionServer.AddModules(coreinspection.Module{

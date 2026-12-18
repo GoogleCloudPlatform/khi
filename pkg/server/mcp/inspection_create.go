@@ -61,10 +61,11 @@ type inspectionFeaturesData struct {
 // inspectionFeaturesResult renders the inspection header and the current enabled state of every feature.
 // create_inspection and update_inspection_features share it so both return the same template.
 func (h *InspectionHandler) inspectionFeaturesResult(id string, runner *coreinspection.InspectionTaskRunner) (*mcpsdk.CallToolResult, any, error) {
-	features, err := runner.FeatureList()
+	catalog, err := runner.FeatureList()
 	if err != nil {
 		return nil, nil, err
 	}
+	features := catalog.Features
 
 	name, _ := h.server.InspectionNameRegistry().NameOf(id)
 
@@ -152,10 +153,11 @@ func (h *InspectionHandler) handleUpdateInspectionFeatures(ctx context.Context, 
 	slices.Sort(featureIDs)
 	featureIDs = slices.Compact(featureIDs)
 
-	features, err := runner.FeatureList()
+	catalog, err := runner.FeatureList()
 	if err != nil {
 		return nil, nil, err
 	}
+	features := catalog.Features
 
 	validMap := make(map[string]bool, len(features))
 	for _, f := range features {

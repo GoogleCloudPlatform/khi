@@ -72,11 +72,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 			negToBackendService: coretask.Use(b, k8scommon.NEGToBackendServiceInventoryTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(`GCE Network Logs`,
-		`Gather GCE Network API logs to visualize the provisioning and status transitions of Network Endpoint Groups (NEGs) on timelines.`,
-		7000,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          `GCE Network Logs`,
+		Description:    `Gather GCE Network API logs to visualize the provisioning and status transitions of Network Endpoint Groups (NEGs) on timelines.`,
+		Order:          7000,
+		DefaultEnabled: true,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*perNEGHistoryModificationStatus] = (*networkAuditTimelineMapper)(nil)

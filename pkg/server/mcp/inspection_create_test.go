@@ -297,7 +297,12 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 				}
 			}
 		},
-		inspectioncore.FeatureTaskLabel("Kubernetes Audit Logs", "Audit logs", 1, true),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Kubernetes Audit Logs",
+			Description:    "Audit logs",
+			Order:          1,
+			DefaultEnabled: true,
+		}),
 		coretask.WithTitle("Query K8s audit logs"),
 	)
 
@@ -309,13 +314,21 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 				return nil, status.Error(codes.Unauthenticated, "transport: per-RPC creds failed due to error: auth: cannot fetch token: 400\nResponse: {\"error\":\"invalid_grant\"}")
 			}
 		},
-		inspectioncore.FeatureTaskLabel("Auth Fail Feature", "Fails with auth error", 3, false),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Auth Fail Feature",
+			Description: "Fails with auth error",
+			Order:       3,
+		}),
 	)
 
 	doneFeatureTask := coretask.DefineConstant[any](
 		taskid.NewDefaultImplementationID[any]("done-feature"),
 		"done",
-		inspectioncore.FeatureTaskLabel("Done Feature", "Succeeds immediately", 4, false),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Done Feature",
+			Description: "Succeeds immediately",
+			Order:       4,
+		}),
 	)
 
 	failFeatureTask := coretask.Define(
@@ -329,7 +342,11 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 				return nil, errors.New("network connection lost")
 			}
 		},
-		inspectioncore.FeatureTaskLabel("Fail Feature", "Fails in run mode", 5, false),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Fail Feature",
+			Description: "Fails in run mode",
+			Order:       5,
+		}),
 		coretask.WithTitle("Fail task"),
 	)
 
@@ -344,7 +361,11 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 				return nil, errors.New("disk quota exceeded")
 			}
 		},
-		inspectioncore.FeatureTaskLabel("Untitled Fail Feature", "Fails in run mode without a title", 6, false),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Untitled Fail Feature",
+			Description: "Fails in run mode without a title",
+			Order:       6,
+		}),
 		coretask.WithTitle(""),
 	)
 
@@ -364,7 +385,11 @@ func newToolsTestEnv(t *testing.T) *toolsTestEnv {
 				return nil, nil
 			}
 		},
-		inspectioncore.FeatureTaskLabel("File Feature", "Reads an uploaded JSONL file", 7, false),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "File Feature",
+			Description: "Reads an uploaded JSONL file",
+			Order:       7,
+		}),
 	)
 
 	for _, task := range []coretask.UntypedTask{clusterNameTask, blockingFeatureTask, authFailTask, doneFeatureTask, failFeatureTask, untitledFailFeatureTask, logFileTask, fileFeatureTask} {

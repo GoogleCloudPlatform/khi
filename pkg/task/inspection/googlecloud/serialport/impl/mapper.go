@@ -115,12 +115,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 			timelineCreationTimes:     coretask.Use(b, k8saudit.TimelineCreationTimeInventoryTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"GCE Node Serial Port Logs",
-		`Gather serial port logs from GCE instances to troubleshoot VM bootstrapping and OS initialization issues.`,
-		10000,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "GCE Node Serial Port Logs",
+		Description:    `Gather serial port logs from GCE instances to troubleshoot VM bootstrapping and OS initialization issues.`,
+		Order:          10000,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*serialPortMapperState] = (*serialPortLogToTimelineMapper)(nil)

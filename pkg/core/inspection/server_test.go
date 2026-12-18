@@ -140,6 +140,15 @@ func TestInspectionTaskServer_AddModules(t *testing.T) {
 			}},
 			wantErrSubstr: "module parent/child: scope condition",
 		},
+		// Rejects a duplicate feature axis key and prefixes the error with the offending module name.
+		{
+			name: "duplicated feature axis key returns error with module name",
+			modules: []Module{
+				{Name: "first", FeatureAxes: []inspectioncore.FeatureAxis{{Key: "tier", Label: "By tier", Order: 400}}},
+				{Name: "second", FeatureAxes: []inspectioncore.FeatureAxis{{Key: "tier", Label: "By tier duplicate", Order: 500}}},
+			},
+			wantErrSubstr: "module second: feature axis key:tier is duplicated",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,6 +183,189 @@ func TestInspectionTaskServer_AddModules(t *testing.T) {
 			}
 			if diff := cmp.Diff(tc.wantSelectors, selectorsByReferenceID(moduleTasks)); diff != "" {
 				t.Errorf("registered task selectors mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestInspectionTaskServer_FeatureAxesMerging verifies that FeatureAxisValues merge across modules regardless of registration order and sort deterministically.
+func TestInspectionTaskServer_FeatureAxesMerging(t *testing.T) {
+	server, err := NewServer(&inspectioncore.IOConfig{})
+	if err != nil {
+		t.Fatalf("failed to create inspection task server: %v", err)
+	}
+
+	err = server.AddModules(
+		Module{
+			Name: "values-first",
+			FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+				{
+					AxisKey: "channel",
+					Values: []inspectioncore.FeatureAxisValue{
+						{Value: "Zeta", Order: 20},
+						{Value: "Alpha", Order: 20},
+					},
+				},
+			},
+		},
+		Module{
+			Name: "axis-later",
+			SubModules: []Module{
+				{
+					Name:  "nested",
+					Scope: Scope{"env": "custom"},
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key:   "channel",
+							Label: "By channel",
+							Order: 50,
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Standard", Order: 10},
+							},
+						},
+					},
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatalf("AddModules() unexpected error: %v", err)
+	}
+
+	gotAxes := server.GetAllFeatureAxes()
+
+	if len(gotAxes) != 1 {
+		t.Fatalf("len(GetAllFeatureAxes()) = %d, want 1", len(gotAxes))
+	}
+	wantAxis := inspectioncore.FeatureAxis{
+		Key:   "channel",
+		Label: "By channel",
+		Order: 50,
+		Values: []inspectioncore.FeatureAxisValue{
+			{Value: "Standard", Order: 10},
+			{Value: "Alpha", Order: 20},
+			{Value: "Zeta", Order: 20},
+		},
+	}
+	if diff := cmp.Diff(wantAxis, gotAxes[0]); diff != "" {
+		t.Errorf("first axis mismatch (-want +got):\n%s", diff)
+	}
+	gotKeys := []string{gotAxes[0].Key}
+	wantKeys := []string{"channel"}
+	if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
+		t.Errorf("axis keys mismatch (-want +got):\n%s", diff)
+	}
+	if err := server.ValidateFeatureAxisValues(); err != nil {
+		t.Errorf("ValidateFeatureAxisValues() unexpected error: %v", err)
+	}
+}
+
+// TestInspectionTaskServer_ValidateFeatureAxisValues verifies that unknown axis keys and duplicate values are rejected.
+func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
+	testCases := []struct {
+		name          string
+		modules       []Module
+		wantErrSubstr string
+	}{
+		// Succeeds when every value group matches a registered axis and all values are unique.
+		{
+			name: "valid axis value group",
+			modules: []Module{
+				{
+					Name:        "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{{Key: "source", Label: "By source"}},
+					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+						{
+							AxisKey: "source",
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Custom Stream", Order: 10}},
+						},
+					},
+				},
+			},
+		},
+		// Rejects a value group referencing an axis key that was never registered.
+		{
+			name: "unknown axis key",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+						{
+							AxisKey: "missing",
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Foo", Order: 10}},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `unknown axis "missing"`,
+		},
+		// Rejects a duplicate value declared inside a single axis definition.
+		{
+			name: "duplicate value in axis definition",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key: "tier",
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Gold", Order: 10},
+								{Value: "Gold", Order: 20},
+							},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "tier" has duplicate value "Gold"`,
+		},
+		// Rejects a value group duplicating a value already declared on the target axis.
+		{
+			name: "duplicate value across axis and value group",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key:    "domain",
+							Label:  "By domain",
+							Values: []inspectioncore.FeatureAxisValue{{Value: "Core Kubernetes", Order: 200}},
+						},
+					},
+					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+						{
+							AxisKey: "domain",
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Core Kubernetes", Order: 999}},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "domain" has duplicate value "Core Kubernetes"`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, err := NewServer(&inspectioncore.IOConfig{})
+			if err != nil {
+				t.Fatalf("failed to create inspection task server: %v", err)
+			}
+			if err := server.AddModules(tc.modules...); err != nil {
+				t.Fatalf("AddModules() unexpected error: %v", err)
+			}
+
+			err = server.ValidateFeatureAxisValues()
+
+			if tc.wantErrSubstr == "" {
+				if err != nil {
+					t.Fatalf("ValidateFeatureAxisValues() unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("ValidateFeatureAxisValues() = nil, want error containing %q", tc.wantErrSubstr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErrSubstr) {
+				t.Errorf("ValidateFeatureAxisValues() error = %q, want substring %q", err.Error(), tc.wantErrSubstr)
 			}
 		})
 	}

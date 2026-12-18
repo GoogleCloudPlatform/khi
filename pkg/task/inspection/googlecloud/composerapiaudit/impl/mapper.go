@@ -64,12 +64,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] {
 		return &composerAuditTimelineMapper{}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Managed Airflow API Logs",
-		"Gather Managed Airflow API audit logs to visualize environment operations (creation, update, and deletion) on timelines.",
-		5500,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Managed Airflow API Logs",
+		Description:    "Gather Managed Airflow API audit logs to visualize environment operations (creation, update, and deletion) on timelines.",
+		Order:          5500,
+		DefaultEnabled: true,
+	}),
 )
 
 var pathEnvironment = structured.CompileFieldPath("environment")

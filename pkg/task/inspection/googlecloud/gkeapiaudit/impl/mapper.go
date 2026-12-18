@@ -73,10 +73,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(g
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] {
 		return &gkeAuditTimelineMapper{initialStateProvider: coretask.Use(b, gkeapiaudit.InitialResourceStateProviderRef)}
 	},
-	inspectioncore.FeatureTaskLabel(`GKE Audit Logs`,
-		`Gather GKE audit logs to visualize the creation, upgrade, and deletion of clusters and node pools on timelines.`,
-		5000,
-		true),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          `GKE Audit Logs`,
+		Description:    `Gather GKE audit logs to visualize the creation, upgrade, and deletion of clusters and node pools on timelines.`,
+		Order:          5000,
+		DefaultEnabled: true,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] = (*gkeAuditTimelineMapper)(nil)
