@@ -48,8 +48,13 @@ var ossK8sAuditLogParserTailTask = coretask.DefineTailTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Kubernetes Audit Logs",
-		Description:    `Gather Kubernetes audit logs to visualize resource modifications and API call histories on associated timelines.`,
+		Description:    "API requests, errors, and resource changes parsed from uploaded JSONL audit log files.",
 		Order:          1001,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainCoreKubernetes,
+			sourceLogFile,
+			costLogFile,
+		},
 	}),
 )

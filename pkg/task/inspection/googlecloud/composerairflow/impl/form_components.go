@@ -24,12 +24,12 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 )
 
-// inputComposerComponentsTask allows the user to select which Composer V3 components to fetch logs from.
+// inputComposerComponentsTask allows the user to select which Managed Airflow components to fetch logs from.
 var inputComposerComponentsTask = formtask.DefineSetForm(
 	composerairflow.InputComposerComponentsTaskID,
 	gcpcommon.FormBasePriority+3000,
-	"Composer Components",
-	"Select which Composer V3 components to fetch logs from.",
+	"Managed Airflow Components",
+	"Select which Managed Airflow components to fetch logs from.",
 	func(b *coretask.Binder) formtask.SetFormSpec[[]string] {
 		components := coretask.Use(b, composerairflow.AutocompleteComposerComponentsTaskID.Ref())
 		return formtask.SetFormSpec[[]string]{

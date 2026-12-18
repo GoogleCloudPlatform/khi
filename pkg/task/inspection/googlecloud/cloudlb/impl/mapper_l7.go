@@ -74,9 +74,18 @@ var l7LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Cloud LB L7 Access Logs",
-		Description:    "Gather Google Cloud Application Load Balancer (L7) access logs to visualize requests on Gateway, Ingress, Service, Pod, and Node timelines. Note: Queries Cloud Asset Inventory for load balancer topology and can be large when 2xx traffic is included.",
+		Description:    "HTTP and HTTPS request logs from Application Load Balancers (L7) across Gateways, Ingresses, Services, Pods, and Nodes.",
 		Order:          3600,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNetworking,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Can be very large if 2xx traffic is included. Excludes 2xx by default. Filter by "Cloud LB L7 HTTP status" in Step 3.`),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			noteAlsoUsesCAI,
+			gcpcommon.NewOptInLogNote("Requires logging to be enabled on the target BackendService."),
+		},
 	}),
 )
 

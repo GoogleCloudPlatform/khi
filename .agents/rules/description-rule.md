@@ -52,21 +52,40 @@ When registering a `RevisionState`, both `label` and `description` must be provi
 
 - **Intent**: Clearly state the role and entity the timeline represents. Avoid using the word `Container` to describe grouping elements, as it can be confused with Kubernetes containers.
 
-## 3. FeatureTask Descriptions
+## 3. FeatureTask Title and Description
 
-- **Grammar Style**: Imperative verb phrase (starting with a capitalized base verb such as `Gather`, `Parse`, etc., and ending with a period).
-- **UX Requirements**: To help users decide whether to enable the feature, clearly include:
-  1. **Log Source**: What specific log types are required.
-  2. **Troubleshooting Value**: What operations or issues it helps investigate (e.g., autoscaling decisions, network status).
-  3. **Caveats (If any)**: Any specific prerequisites, configuration needs, or performance impact.
-- **Format**: `Gather [log type] logs to visualize [troubleshooting value]. [Caveats if any].`
-- **Example**:
+Keep user-facing feature metadata cleanly separated across `Title`, `Description`, `Labels`, and `Notes` so caveats are never duplicated. Both the Step 2 feature selector UI and the MCP `inspection_features.md.tmpl` table surface `Cost` and `Notes` alongside `Description`.
+
+### Feature Title
+
+- **Style**: Title Case, **without** a trailing period, targeting 2–5 words (ideally `<= 35` characters).
+- **Format**: `[Product or Scope] [Subject] [Kind]`, where `Kind` is `Audit Logs`, `Logs`, or `Snapshots`.
+- **Self-Contained**: Always keep the product or scope prefix because titles also appear outside grouped headers (for example, in the selected-features popover, under `By source` / `By cost`, and in MCP output).
+- **Naming**: Use `Managed Airflow` (avoid legacy `Cloud Composer`; formally Managed Service for Apache Airflow), `Compute Engine`, and `GDCV` (avoid legacy `Anthos`). Do not embed status or category markers in brackets (use an axis or note instead) or redundant `OSS` prefixes when the inspection type already distinguishes the environment. Only add a parenthetical qualifier when disambiguating an identical title.
+
+### Feature Description
+
+- **Grammar Style**: Front-loaded, concrete **noun phrase** describing what data the feature contains and which resources it covers, starting with a capital letter and ending **with** a period.
+- **Format Constraints**: Single-line plain text (no leading/trailing whitespace, no newlines, no Markdown syntax, and no raw internal constant names). Prefer Go double-quoted string literals (`"`), using raw strings only when the text contains `"`.
+- **Length**: Prefer 1 sentence (50–130 characters). Use a second sentence (at most 200 characters total) only for conditional timeline additions (such as optional fields or cross-feature enrichment).
+- **Avoid**:
+  - Repetitive boilerplate such as `Gather ... to visualize ... on timelines.` and repeating the title verbatim.
+  - Vague words (`associated`), heavy nominalizations (`the provisioning of`), unnatural plurals (`behaviors`, `histories`), and internal implementation terms (`Parser`, `timeline mapping`).
+  - `Note:` suffixes, volume warnings, opt-in prerequisites, or secondary API notices (place those in `cost` label tooltips or `Notes`).
+- **Examples**:
 
   ```go
-  "Gather Cluster Autoscaler logs to visualize autoscaling decisions and actions on the timelines of the affected resources."
+  "API requests, errors, and resource changes (such as create, update, and delete) for each cluster resource."
+  "Application stdout and stderr output from containers, shown per Pod."
+  "Snapshot of existing Kubernetes and GKE resources at the inspection start time, so unchanged resources still appear."
   ```
 
-- **Intent**: Help users determine whether the feature is relevant to their current debugging task and what log prerequisites apply.
+### Terminology
+
+- Write `kubelet` and `containerd` in lowercase (do not list `Docker`); never start a sentence with a lowercase identifier.
+- Spell out `Kubernetes` (not `K8s`) and `HTTP and HTTPS` (not `HTTP(S)`).
+- Capitalize Kubernetes resource kinds (`Pod`, `Node`, `Service`, `Namespace`, `NetworkPolicy`).
+- Use `and` (not `&`) inside prose and descriptions, and `such as` for examples (at most 3 items).
 
 ## 4. InspectionType Descriptions
 
@@ -79,3 +98,27 @@ When registering a `RevisionState`, both `label` and `description` must be provi
   ```
 
 - **Intent**: Describe the full scope of gathered log sources and the primary visualization goal of the inspection.
+
+## 5. FeatureAxis, FeatureLabel, and FeatureNote
+
+### FeatureAxis and FeatureAxisValue
+
+- **`FeatureAxis.Label`**: `By [singular noun]` in sentence case without a trailing period (for example, `By domain`, `By source`, `By cost`).
+- **`FeatureAxisValue.Value`**: Proper noun or Title Case without a trailing period (1–3 words).
+- **`FeatureAxisValue.Description`**: Short sentence-case noun phrase (15–60 characters), single-line, **without** a trailing period. Use `and` instead of `&`, and put brief guidance in parentheses instead of comma splices. **Never** include an em-dash (`—`), because the UI automatically prefixes group-header descriptions with `—`.
+  - Good: `"Low volume and fast (safe to leave on)"`
+
+### FeatureLabel.Tooltip
+
+- **Scope**: For `cost` (`Medium` / `Heavy`), explain only volume or fetch-time drivers, default exclusions, and how to narrow the query in Step 3. Do not repeat secondary sources or opt-in requirements covered by `Notes`.
+- **Style**: 1–3 short plain-text sentences (at most 180 characters), single-line, separated by periods (no semicolons or em-dashes), ending with a period. Do not repeat `axis: value` or `(Click to filter)`, which the UI adds automatically.
+- **Template**:
+  1. Driver: `Volume grows with ...`, `Can be very large ...`, `Volume depends on ...`, or `Fetch time grows with ...`.
+  2. Default exclusion (if any): `Excludes ... by default.`
+  3. Filtering: `Filter by "<exact Step 3 form label>" in Step 3.` (or `Cannot be filtered in Step 3. Use a short time range.` when no filter exists).
+- **Accuracy**: Always verify quoted filter names and default exclusions against the package's `DefineSetForm` / `DefineTextForm` and `query.go` implementation before writing a tooltip.
+
+### FeatureNote
+
+- **`Label`**: Short sentence-case phrase (2–4 words, `<= 24` characters), single-line, without a trailing period. Reuse shared helpers/icons for recurring concepts (for example, `gcpcommon.NewOptInLogNote` for `Opt-in log` / `tune`, and `Also uses CAI` / `layers`). Do not add notes that only duplicate a `cost` tooltip.
+- **`Tooltip`**: 1–2 standalone single-line sentences (`<= 130` characters), starting with a third-person singular verb (`Requires ... to be enabled ...`, `Queries ...`), ending with a period. Avoid `Please` and `may` for possibility.

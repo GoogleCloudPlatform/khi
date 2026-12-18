@@ -35,10 +35,15 @@ var tailTask = coretask.DefineTailTask(
 		caik8s.GKEResourceTaskIDs.TimelineMapper.Ref(),
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "Cloud Asset Inventory Resource Snapshots",
-		Description:    "Query Cloud Asset Inventory for pre-existing resource snapshots to populate initial resource manifests and revisions before the inspection start time. Note: Querying asset history can take a long time on large clusters.",
+		Title:          "GKE Cluster Resource Snapshots",
+		Description:    "Snapshot of existing Kubernetes and GKE resources at the inspection start time, so unchanged resources still appear.",
 		Order:          8500,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainCoreKubernetes,
+			gcpcommon.SourceCloudAssetInventory,
+			inspectioncore.CostMedium.WithTooltip(`Fetch time grows with the number of resources in the project (uses ListAssets). Filter by "Kind" and "Namespaces" in Step 3.`),
+		},
 	}),
 )
 
