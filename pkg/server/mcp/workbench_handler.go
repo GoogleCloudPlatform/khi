@@ -145,7 +145,7 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 		}, h.handleRequestReportUpload)
 	}
 
-	if h.assetStore != nil && h.reportRegistry != nil {
+	if h.assetStore != nil {
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{
 			Name:        "render_report",
 			Description: "Expand HTML-comment YAML embed directives (<!-- khi:embed ... -->) in a Markdown report deterministically using KHI inspection logs and timeline scenes, preserving khi:embed:begin and khi:embed:end markers so repeated runs are idempotent. Read khi://report-embedders for supported directive types and parameters. Pass all consulted inspectionIds and either reportUploadId (reusable from request_report_upload / validate_report) or short inline report. Returns a download URL for the rendered Markdown by default (outputMode=\"artifact\") or inline Markdown up to 64 KiB (outputMode=\"inline\"). Fails all directives and issues no artifact if any directive has an error.",
