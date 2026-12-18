@@ -53,6 +53,7 @@ func taskContext(c *summary.Collector, taskImplID taskid.UntypedTaskImplementati
 	return ctx
 }
 
+// TestInspectionHandler_SummaryGolden verifies rendered inspection summary Markdown against the golden file with and without filter vocabulary metadata.
 func TestInspectionHandler_SummaryGolden(t *testing.T) {
 	formTask := newTestTask("form-cluster-name", inspectioncore.NewFormTaskLabelOpt("Cluster Name", "Form field"))
 	listAuditTask := newTestTask("list-audit-logs", coretask.WithTitle("List Audit Logs"))

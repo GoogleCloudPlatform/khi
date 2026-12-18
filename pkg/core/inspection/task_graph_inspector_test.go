@@ -310,6 +310,7 @@ func TestInspectResolution(t *testing.T) {
 			inspectionTypeID: "nonexistent",
 			wantErr:          true,
 		},
+		// Resolves competing feature implementations by selection priority, excludes out-of-scope tasks, and preserves DAG dependency edges.
 		{
 			name: "successful resolution with priority competition and features",
 			setupServer: func(t *testing.T) *InspectionTaskServer {
@@ -424,6 +425,7 @@ func TestInspectResolution(t *testing.T) {
 				}
 			},
 		},
+		// Reports is_success=false with a diagnostic message and filtering evaluations when selected feature tasks form a dependency cycle.
 		{
 			name: "resolution failure due to cycle returns is_success=false and diagnostic message without HTTP error",
 			setupServer: func(t *testing.T) *InspectionTaskServer {

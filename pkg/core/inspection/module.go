@@ -48,7 +48,7 @@ type Module struct {
 	SubModules []Module
 }
 
-// flattenedModule holds the tasks and inspection types of a module tree with the scopes applied to the tasks.
+// flattenedModule holds the tasks, inspection types, feature axes, and feature axis value groups of a module tree with the scopes applied to the tasks.
 type flattenedModule struct {
 	tasks             []coretask.UntypedTask
 	inspectionTypes   []InspectionType
