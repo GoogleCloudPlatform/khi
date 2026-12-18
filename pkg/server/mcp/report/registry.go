@@ -37,6 +37,9 @@ const (
 	SeverityWarning Severity = "warning"
 )
 
+var (
+	_ Embedder = (*logEmbedder)(nil)
+)
 // Severity classifies a DirectiveDiagnostic as an error or a warning.
 type Severity string
 
@@ -119,7 +122,15 @@ func NewRegistry() *Registry {
 
 // NewDefaultRegistry returns a Registry populated with built-in report embedders.
 func NewDefaultRegistry() *Registry {
-	return NewRegistry()
+	r := NewRegistry()
+	for _, emb := range []Embedder{
+		&logEmbedder{},
+	} {
+		if err := r.Register(emb); err != nil {
+			panic(fmt.Sprintf("report: failed to register built-in embedder %q: %v", emb.Type(), err))
+		}
+	}
+	return r
 }
 
 // Register adds embedder to the registry and returns an error if its type name is already registered.
