@@ -1308,3 +1308,32 @@ func BenchmarkValidateReportColdTrigram(b *testing.B) {
 		}
 	}
 }
+
+// TestReportValidationResult_SeverityCounts verifies ErrorCount treats empty severity as error while WarningCount counts only warning findings.
+func TestReportValidationResult_SeverityCounts(t *testing.T) {
+	res := &ReportValidationResult{
+		Findings: []ValidationFinding{
+			{
+				RuleID: "r1",
+			},
+			{
+				RuleID:   "r2",
+				Severity: ValidationSeverityError,
+			},
+			{
+				RuleID:   "r3",
+				Severity: ValidationSeverityWarning,
+			},
+		},
+	}
+
+	gotErrors := res.ErrorCount()
+	gotWarnings := res.WarningCount()
+
+	if gotErrors != 2 {
+		t.Errorf("ErrorCount() = %d, want 2", gotErrors)
+	}
+	if gotWarnings != 1 {
+		t.Errorf("WarningCount() = %d, want 1", gotWarnings)
+	}
+}
