@@ -29,12 +29,18 @@ describe('FeatureSelectorComponent', () => {
       label: 'Kubernetes Audit Log',
       description: 'Ingest Kubernetes API audit logs.',
       enabled: true,
+      defaultEnabled: true,
+      labels: [],
+      notes: [],
     },
     {
       id: 'feature-event',
       label: 'Kubernetes Event Log',
       description: 'Ingest Kubernetes events.',
       enabled: false,
+      defaultEnabled: false,
+      labels: [],
+      notes: [],
     },
   ];
 

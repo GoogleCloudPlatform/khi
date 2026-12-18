@@ -1137,9 +1137,33 @@ describe('new-inspection.utils', () => {
         icon: '',
       };
       const features: InspectionFeature[] = [
-        { id: 'feat-1', label: 'Feature 1', description: '', enabled: true },
-        { id: 'feat-2', label: 'Feature 2', description: '', enabled: false },
-        { id: 'feat-3', label: 'Feature 3', description: '', enabled: true },
+        {
+          id: 'feat-1',
+          label: 'Feature 1',
+          description: '',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [],
+          notes: [],
+        },
+        {
+          id: 'feat-2',
+          label: 'Feature 2',
+          description: '',
+          enabled: false,
+          defaultEnabled: false,
+          labels: [],
+          notes: [],
+        },
+        {
+          id: 'feat-3',
+          label: 'Feature 3',
+          description: '',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [],
+          notes: [],
+        },
       ];
 
       const url = buildTaskGraphDebugUrl(inspectionType, features);
@@ -1151,7 +1175,15 @@ describe('new-inspection.utils', () => {
 
     it('should omit inspectionType and have empty features when inspectionType is null and no features are enabled', () => {
       const features: InspectionFeature[] = [
-        { id: 'feat-1', label: 'Feature 1', description: '', enabled: false },
+        {
+          id: 'feat-1',
+          label: 'Feature 1',
+          description: '',
+          enabled: false,
+          defaultEnabled: false,
+          labels: [],
+          notes: [],
+        },
       ];
 
       const url = buildTaskGraphDebugUrl(null, features);

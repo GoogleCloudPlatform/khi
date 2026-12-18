@@ -36,6 +36,102 @@ message InspectionType {
   map<string, string> labels = 5;
 }
 
+// FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
+enum FeatureChipTone {
+  // Default unspecified chip tone.
+  FEATURE_CHIP_TONE_UNSPECIFIED = 0;
+
+  // Neutral filled chip tone for general classification values.
+  FEATURE_CHIP_TONE_NEUTRAL = 1;
+
+  // Outlined chip tone for secondary classification values.
+  FEATURE_CHIP_TONE_OUTLINED = 2;
+
+  // Positive tone indicating low impact or safe defaults.
+  FEATURE_CHIP_TONE_POSITIVE = 3;
+
+  // Caution tone indicating moderate impact or caveats.
+  FEATURE_CHIP_TONE_CAUTION = 4;
+
+  // Danger tone indicating heavy volume or high impact.
+  FEATURE_CHIP_TONE_DANGER = 5;
+
+  // Accent tone for highlighted or specialized classification values.
+  FEATURE_CHIP_TONE_ACCENT = 6;
+}
+
+// FeatureAxisValue describes a single allowed value within a FeatureAxis.
+message FeatureAxisValue {
+  // Canonical label value identifier.
+  string value = 1;
+
+  // Short explanation shown in group headers and fallback chip tooltips.
+  string description = 2;
+
+  // Semantic visual tone used when rendering chips for this value.
+  FeatureChipTone tone = 3;
+
+  // Material Symbols Outlined icon name, or empty when no icon is rendered.
+  string icon = 4;
+
+  // Whether to render a leading tone dot inside facet pills for this value.
+  bool show_dot = 5;
+}
+
+// FeatureAxis defines a classification dimension shared across inspection features.
+message FeatureAxis {
+  // Unique machine-readable axis identifier.
+  string key = 1;
+
+  // Human-readable axis switcher label.
+  string label = 2;
+
+  // Ascending display order among axes.
+  int32 order = 3;
+
+  // Implicit value assigned when a feature omits an explicit label on this axis, or empty when required.
+  string default_value = 4;
+
+  // Whether chips are shown for labels synthesized from default_value.
+  bool show_chip_for_default = 5;
+
+  // Whether group headers display the value icon alongside the heading.
+  bool show_header_icon = 6;
+
+  // Pre-sorted active axis values present among the returned features.
+  repeated FeatureAxisValue values = 7;
+}
+
+// FeatureLabel attaches a resolved axis value to an inspection feature.
+message FeatureLabel {
+  // Key of the FeatureAxis this label belongs to.
+  string axis_key = 1;
+
+  // Canonical value within the referenced axis.
+  string value = 2;
+
+  // Optional alternate text rendered inside the chip instead of value.
+  string display_label = 3;
+
+  // Optional feature-specific tooltip overriding the axis value description.
+  string tooltip = 4;
+
+  // Whether this label was synthesized from the axis default_value.
+  bool defaulted = 5;
+}
+
+// FeatureNote attaches a supplementary advisory badge to an inspection feature.
+message FeatureNote {
+  // Material Symbols Outlined icon name displayed in the note chip.
+  string icon = 1;
+
+  // Short advisory text rendered inside the note chip.
+  string label = 2;
+
+  // Detailed tooltip text explaining the advisory note.
+  string tooltip = 3;
+}
+
 // InspectionFeature represents a toggleable log source or analysis feature within an inspection runner.
 message InspectionFeature {
   // Unique identifier for the feature.
@@ -49,6 +145,15 @@ message InspectionFeature {
 
   // Whether this feature is currently enabled.
   bool enabled = 4;
+
+  // Whether this feature is enabled by default for the inspection type.
+  bool default_enabled = 5;
+
+  // Resolved classification labels ordered by axis order.
+  repeated FeatureLabel labels = 6;
+
+  // Supplementary non-filterable advisory notes attached to the feature.
+  repeated FeatureNote notes = 7;
 }
 
 // InspectionPhase indicates the high-level execution state of an inspection run.
@@ -499,6 +604,9 @@ message GetInspectionFeaturesRequest {
 message GetInspectionFeaturesResponse {
   // List of available inspection features.
   repeated InspectionFeature features = 1;
+
+  // Active classification axes populated for the returned features, sorted by order.
+  repeated FeatureAxis axes = 2;
 }
 
 // Request to update enabled features for an inspection.

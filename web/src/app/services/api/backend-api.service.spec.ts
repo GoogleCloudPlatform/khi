@@ -29,6 +29,7 @@ import {
 import { ViewStateService } from '../view-state.service';
 import { ProgressDialogStatusUpdator } from 'src/app/services/progress/progress-interface';
 import {
+  FeatureChipTone,
   InspectionDryRunRequest,
   InspectionDryRunResponse,
   InspectionRunRequest,
@@ -41,6 +42,7 @@ import {
   CancelInspectionResponseSchema,
   CreateInspectionResponseSchema,
   DryRunInspectionResponseSchema,
+  FeatureChipTone as ProtoFeatureChipTone,
   GetInspectionDataChunkResponseSchema,
   GetInspectionFeaturesResponseSchema,
   GetInspectionMetadataResponseSchema,
@@ -191,9 +193,210 @@ describe('BackendAPIImpl testing', () => {
     );
 
     const data = await firstValueFrom(api.getFeatureList('test'));
-    expect(data).toEqual({ features: [] });
+    expect(data).toEqual({ features: [], axes: [] });
     expect(mockInspectionClient.getInspectionFeatures).toHaveBeenCalledWith({
       inspectionId: 'test',
+    });
+  });
+
+  // Converts protobuf axes, chip tones, labels, defaultEnabled, and notes into frontend feature catalog models.
+  it('converts getFeatureList axes, tones, labels, and notes from proto', async () => {
+    mockInspectionClient.getInspectionFeatures.and.returnValue(
+      Promise.resolve(
+        create(GetInspectionFeaturesResponseSchema, {
+          features: [
+            {
+              id: 'feat-1',
+              label: 'Feature 1',
+              description: 'Desc 1',
+              enabled: true,
+              defaultEnabled: true,
+              labels: [
+                {
+                  axisKey: 'channel',
+                  value: 'Preview',
+                  displayLabel: 'Preview (opt-in)',
+                  tooltip: 'Optional preview.',
+                  defaulted: false,
+                },
+                {
+                  axisKey: 'cost',
+                  value: 'Light',
+                  displayLabel: '',
+                  tooltip: '',
+                  defaulted: true,
+                },
+              ],
+              notes: [
+                {
+                  icon: 'tune',
+                  label: 'Opt-in log',
+                  tooltip: 'Enable on cluster.',
+                },
+              ],
+            },
+          ],
+          axes: [
+            {
+              key: 'channel',
+              label: 'By channel',
+              order: 10,
+              defaultValue: 'Standard',
+              showChipForDefault: false,
+              showHeaderIcon: false,
+              values: [
+                {
+                  value: 'Standard',
+                  description: 'Default',
+                  tone: ProtoFeatureChipTone.UNSPECIFIED,
+                  icon: '',
+                  showDot: false,
+                },
+                {
+                  value: 'Preview',
+                  description: 'Preview',
+                  tone: ProtoFeatureChipTone.ACCENT,
+                  icon: 'science',
+                  showDot: true,
+                },
+                {
+                  value: 'OutlinedVal',
+                  description: 'Outlined',
+                  tone: ProtoFeatureChipTone.OUTLINED,
+                  icon: '',
+                  showDot: false,
+                },
+                {
+                  value: 'PositiveVal',
+                  description: 'Positive',
+                  tone: ProtoFeatureChipTone.POSITIVE,
+                  icon: '',
+                  showDot: false,
+                },
+                {
+                  value: 'CautionVal',
+                  description: 'Caution',
+                  tone: ProtoFeatureChipTone.CAUTION,
+                  icon: '',
+                  showDot: false,
+                },
+                {
+                  value: 'DangerVal',
+                  description: 'Danger',
+                  tone: ProtoFeatureChipTone.DANGER,
+                  icon: '',
+                  showDot: false,
+                },
+                {
+                  value: 'NeutralVal',
+                  description: 'Neutral',
+                  tone: ProtoFeatureChipTone.NEUTRAL,
+                  icon: '',
+                  showDot: false,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    const data = await firstValueFrom(api.getFeatureList('test'));
+
+    expect(data).toEqual({
+      features: [
+        {
+          id: 'feat-1',
+          label: 'Feature 1',
+          description: 'Desc 1',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [
+            {
+              axisKey: 'channel',
+              value: 'Preview',
+              displayLabel: 'Preview (opt-in)',
+              tooltip: 'Optional preview.',
+              defaulted: false,
+            },
+            {
+              axisKey: 'cost',
+              value: 'Light',
+              displayLabel: '',
+              tooltip: '',
+              defaulted: true,
+            },
+          ],
+          notes: [
+            {
+              icon: 'tune',
+              label: 'Opt-in log',
+              tooltip: 'Enable on cluster.',
+            },
+          ],
+        },
+      ],
+      axes: [
+        {
+          key: 'channel',
+          label: 'By channel',
+          order: 10,
+          defaultValue: 'Standard',
+          showChipForDefault: false,
+          showHeaderIcon: false,
+          values: [
+            {
+              value: 'Standard',
+              description: 'Default',
+              tone: FeatureChipTone.Neutral,
+              icon: '',
+              showDot: false,
+            },
+            {
+              value: 'Preview',
+              description: 'Preview',
+              tone: FeatureChipTone.Accent,
+              icon: 'science',
+              showDot: true,
+            },
+            {
+              value: 'OutlinedVal',
+              description: 'Outlined',
+              tone: FeatureChipTone.Outlined,
+              icon: '',
+              showDot: false,
+            },
+            {
+              value: 'PositiveVal',
+              description: 'Positive',
+              tone: FeatureChipTone.Positive,
+              icon: '',
+              showDot: false,
+            },
+            {
+              value: 'CautionVal',
+              description: 'Caution',
+              tone: FeatureChipTone.Caution,
+              icon: '',
+              showDot: false,
+            },
+            {
+              value: 'DangerVal',
+              description: 'Danger',
+              tone: FeatureChipTone.Danger,
+              icon: '',
+              showDot: false,
+            },
+            {
+              value: 'NeutralVal',
+              description: 'Neutral',
+              tone: FeatureChipTone.Neutral,
+              icon: '',
+              showDot: false,
+            },
+          ],
+        },
+      ],
     });
   });
 
@@ -477,14 +680,21 @@ describe('InspectionTaskClient testing', () => {
             description: 'feat1',
             label: 'feat1',
             enabled: true,
+            defaultEnabled: true,
+            labels: [],
+            notes: [],
           },
           {
             id: 'feat2',
             description: 'feat2',
             label: 'feat2',
             enabled: false,
+            defaultEnabled: false,
+            labels: [],
+            notes: [],
           },
         ],
+        axes: [],
       }),
     );
     backendAPISpy.setEnabledFeatures.and.returnValue(of(undefined));
@@ -506,21 +716,30 @@ describe('InspectionTaskClient testing', () => {
 
   it('loads the features list at the beginning', (done) => {
     expect(backendAPISpy.getFeatureList).toHaveBeenCalledWith('test');
-    taskClient.features.subscribe((features) => {
-      expect(features).toEqual([
-        {
-          id: 'feat1',
-          description: 'feat1',
-          label: 'feat1',
-          enabled: true,
-        },
-        {
-          id: 'feat2',
-          description: 'feat2',
-          label: 'feat2',
-          enabled: false,
-        },
-      ]);
+    taskClient.featureCatalog.subscribe((catalog) => {
+      expect(catalog).toEqual({
+        features: [
+          {
+            id: 'feat1',
+            description: 'feat1',
+            label: 'feat1',
+            enabled: true,
+            defaultEnabled: true,
+            labels: [],
+            notes: [],
+          },
+          {
+            id: 'feat2',
+            description: 'feat2',
+            label: 'feat2',
+            enabled: false,
+            defaultEnabled: false,
+            labels: [],
+            notes: [],
+          },
+        ],
+        axes: [],
+      });
       done();
     });
   });

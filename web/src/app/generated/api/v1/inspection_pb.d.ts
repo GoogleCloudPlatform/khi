@@ -80,6 +80,198 @@ export declare type InspectionType = Message<'api.v1.InspectionType'> & {
 export declare const InspectionTypeSchema: GenMessage<InspectionType>;
 
 /**
+ * FeatureAxisValue describes a single allowed value within a FeatureAxis.
+ *
+ * @generated from message api.v1.FeatureAxisValue
+ */
+export declare type FeatureAxisValue = Message<'api.v1.FeatureAxisValue'> & {
+  /**
+   * Canonical label value identifier.
+   *
+   * @generated from field: string value = 1;
+   */
+  value: string;
+
+  /**
+   * Short explanation shown in group headers and fallback chip tooltips.
+   *
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * Semantic visual tone used when rendering chips for this value.
+   *
+   * @generated from field: api.v1.FeatureChipTone tone = 3;
+   */
+  tone: FeatureChipTone;
+
+  /**
+   * Material Symbols Outlined icon name, or empty when no icon is rendered.
+   *
+   * @generated from field: string icon = 4;
+   */
+  icon: string;
+
+  /**
+   * Whether to render a leading tone dot inside facet pills for this value.
+   *
+   * @generated from field: bool show_dot = 5;
+   */
+  showDot: boolean;
+};
+
+/**
+ * Describes the message api.v1.FeatureAxisValue.
+ * Use `create(FeatureAxisValueSchema)` to create a new message.
+ */
+export declare const FeatureAxisValueSchema: GenMessage<FeatureAxisValue>;
+
+/**
+ * FeatureAxis defines a classification dimension shared across inspection features.
+ *
+ * @generated from message api.v1.FeatureAxis
+ */
+export declare type FeatureAxis = Message<'api.v1.FeatureAxis'> & {
+  /**
+   * Unique machine-readable axis identifier.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * Human-readable axis switcher label.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * Ascending display order among axes.
+   *
+   * @generated from field: int32 order = 3;
+   */
+  order: number;
+
+  /**
+   * Implicit value assigned when a feature omits an explicit label on this axis, or empty when required.
+   *
+   * @generated from field: string default_value = 4;
+   */
+  defaultValue: string;
+
+  /**
+   * Whether chips are shown for labels synthesized from default_value.
+   *
+   * @generated from field: bool show_chip_for_default = 5;
+   */
+  showChipForDefault: boolean;
+
+  /**
+   * Whether group headers display the value icon alongside the heading.
+   *
+   * @generated from field: bool show_header_icon = 6;
+   */
+  showHeaderIcon: boolean;
+
+  /**
+   * Pre-sorted active axis values present among the returned features.
+   *
+   * @generated from field: repeated api.v1.FeatureAxisValue values = 7;
+   */
+  values: FeatureAxisValue[];
+};
+
+/**
+ * Describes the message api.v1.FeatureAxis.
+ * Use `create(FeatureAxisSchema)` to create a new message.
+ */
+export declare const FeatureAxisSchema: GenMessage<FeatureAxis>;
+
+/**
+ * FeatureLabel attaches a resolved axis value to an inspection feature.
+ *
+ * @generated from message api.v1.FeatureLabel
+ */
+export declare type FeatureLabel = Message<'api.v1.FeatureLabel'> & {
+  /**
+   * Key of the FeatureAxis this label belongs to.
+   *
+   * @generated from field: string axis_key = 1;
+   */
+  axisKey: string;
+
+  /**
+   * Canonical value within the referenced axis.
+   *
+   * @generated from field: string value = 2;
+   */
+  value: string;
+
+  /**
+   * Optional alternate text rendered inside the chip instead of value.
+   *
+   * @generated from field: string display_label = 3;
+   */
+  displayLabel: string;
+
+  /**
+   * Optional feature-specific tooltip overriding the axis value description.
+   *
+   * @generated from field: string tooltip = 4;
+   */
+  tooltip: string;
+
+  /**
+   * Whether this label was synthesized from the axis default_value.
+   *
+   * @generated from field: bool defaulted = 5;
+   */
+  defaulted: boolean;
+};
+
+/**
+ * Describes the message api.v1.FeatureLabel.
+ * Use `create(FeatureLabelSchema)` to create a new message.
+ */
+export declare const FeatureLabelSchema: GenMessage<FeatureLabel>;
+
+/**
+ * FeatureNote attaches a supplementary advisory badge to an inspection feature.
+ *
+ * @generated from message api.v1.FeatureNote
+ */
+export declare type FeatureNote = Message<'api.v1.FeatureNote'> & {
+  /**
+   * Material Symbols Outlined icon name displayed in the note chip.
+   *
+   * @generated from field: string icon = 1;
+   */
+  icon: string;
+
+  /**
+   * Short advisory text rendered inside the note chip.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * Detailed tooltip text explaining the advisory note.
+   *
+   * @generated from field: string tooltip = 3;
+   */
+  tooltip: string;
+};
+
+/**
+ * Describes the message api.v1.FeatureNote.
+ * Use `create(FeatureNoteSchema)` to create a new message.
+ */
+export declare const FeatureNoteSchema: GenMessage<FeatureNote>;
+
+/**
  * InspectionFeature represents a toggleable log source or analysis feature within an inspection runner.
  *
  * @generated from message api.v1.InspectionFeature
@@ -112,6 +304,27 @@ export declare type InspectionFeature = Message<'api.v1.InspectionFeature'> & {
    * @generated from field: bool enabled = 4;
    */
   enabled: boolean;
+
+  /**
+   * Whether this feature is enabled by default for the inspection type.
+   *
+   * @generated from field: bool default_enabled = 5;
+   */
+  defaultEnabled: boolean;
+
+  /**
+   * Resolved classification labels ordered by axis order.
+   *
+   * @generated from field: repeated api.v1.FeatureLabel labels = 6;
+   */
+  labels: FeatureLabel[];
+
+  /**
+   * Supplementary non-filterable advisory notes attached to the feature.
+   *
+   * @generated from field: repeated api.v1.FeatureNote notes = 7;
+   */
+  notes: FeatureNote[];
 };
 
 /**
@@ -1254,6 +1467,13 @@ export declare type GetInspectionFeaturesResponse =
      * @generated from field: repeated api.v1.InspectionFeature features = 1;
      */
     features: InspectionFeature[];
+
+    /**
+     * Active classification axes populated for the returned features, sorted by order.
+     *
+     * @generated from field: repeated api.v1.FeatureAxis axes = 2;
+     */
+    axes: FeatureAxis[];
   };
 
 /**
@@ -1583,6 +1803,67 @@ export declare type GetInspectionDataChunkResponse =
  * Use `create(GetInspectionDataChunkResponseSchema)` to create a new message.
  */
 export declare const GetInspectionDataChunkResponseSchema: GenMessage<GetInspectionDataChunkResponse>;
+
+/**
+ * FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
+ *
+ * @generated from enum api.v1.FeatureChipTone
+ */
+export enum FeatureChipTone {
+  /**
+   * Default unspecified chip tone.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Neutral filled chip tone for general classification values.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_NEUTRAL = 1;
+   */
+  NEUTRAL = 1,
+
+  /**
+   * Outlined chip tone for secondary classification values.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_OUTLINED = 2;
+   */
+  OUTLINED = 2,
+
+  /**
+   * Positive tone indicating low impact or safe defaults.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_POSITIVE = 3;
+   */
+  POSITIVE = 3,
+
+  /**
+   * Caution tone indicating moderate impact or caveats.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_CAUTION = 4;
+   */
+  CAUTION = 4,
+
+  /**
+   * Danger tone indicating heavy volume or high impact.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_DANGER = 5;
+   */
+  DANGER = 5,
+
+  /**
+   * Accent tone for highlighted or specialized classification values.
+   *
+   * @generated from enum value: FEATURE_CHIP_TONE_ACCENT = 6;
+   */
+  ACCENT = 6,
+}
+
+/**
+ * Describes the enum api.v1.FeatureChipTone.
+ */
+export declare const FeatureChipToneSchema: GenEnum<FeatureChipTone>;
 
 /**
  * InspectionPhase indicates the high-level execution state of an inspection run.

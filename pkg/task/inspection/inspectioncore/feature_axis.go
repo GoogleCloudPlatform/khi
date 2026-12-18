@@ -38,6 +38,9 @@ const (
 
 	// FeatureChipToneDanger renders a danger tone for heavy-volume or high-impact values.
 	FeatureChipToneDanger FeatureChipTone = "danger"
+
+	// FeatureChipToneAccent renders an accent tone for specialized classification values.
+	FeatureChipToneAccent FeatureChipTone = "accent"
 )
 
 var (
