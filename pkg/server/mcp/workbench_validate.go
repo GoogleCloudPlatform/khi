@@ -66,10 +66,7 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 	defer func() {
 		_ = ectx.Close()
 	}()
-	embedRes, err := report.NewEngine(h.reportRegistry).Validate(ctx, ectx, scan)
-	if err != nil {
-		return nil, nil, err
-	}
+	embedRes := report.NewEngine(h.reportRegistry).Validate(ctx, ectx, scan)
 
 	filteredSpans := filterInlineSpansOutsideRanges(scan.InlineCodeSpans, embedRes.SkippedRanges)
 	res, err := h.manager.ValidateReport(
