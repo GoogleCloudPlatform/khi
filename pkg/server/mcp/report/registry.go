@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 )
 
@@ -48,28 +50,14 @@ type EmbedRequest struct {
 	Line int
 }
 
-// ParamSpec documents a single parameter accepted by an Embedder for discovery resources.
-type ParamSpec struct {
-	// Name is the camelCase YAML key inside args.
-	Name string
-	// Type is the human-readable YAML type name (for example, "string", "int", "bool", "[]string").
-	Type string
-	// Required reports whether callers must supply this parameter.
-	Required bool
-	// Default is the formatted default value, or empty when no default applies.
-	Default string
-	// Description explains the parameter contract, bounds, and behavior.
-	Description string
-}
-
 // EmbedderSpec describes a registered Embedder for sorted discovery output.
 type EmbedderSpec struct {
 	// Type is the unique directive type identifier.
 	Type string
 	// Summary is a concise single-sentence summary of what the embedder renders.
 	Summary string
-	// Params lists all accepted parameters and their metadata.
-	Params []ParamSpec
+	// ArgsSchema is the JSON Schema describing the directive's args object.
+	ArgsSchema *jsonschema.Schema
 	// Example holds a Markdown snippet illustrating how to invoke this embedder.
 	Example string
 }
@@ -99,7 +87,7 @@ type DiagnosticError struct {
 type Embedder interface {
 	// Type returns the unique directive type identifier.
 	Type() string
-	// Describe returns static metadata documenting this embedder's parameters and example usage.
+	// Describe returns static metadata documenting this embedder's args schema and example usage.
 	Describe() EmbedderSpec
 	// Validate checks directive arguments and target availability without performing full rendering.
 	Validate(ctx context.Context, ectx *EmbedContext, req EmbedRequest) []DirectiveDiagnostic
@@ -110,6 +98,16 @@ type Embedder interface {
 // Registry stores registered Embedders.
 type Registry struct {
 	embedders map[string]Embedder
+}
+
+// MustArgsSchema derives the JSON Schema for an embedder's args struct T from its json and jsonschema tags.
+// It panics when T cannot be represented as a JSON Schema.
+func MustArgsSchema[T any]() *jsonschema.Schema {
+	schema, err := jsonschema.For[T](nil)
+	if err != nil {
+		panic(fmt.Sprintf("report: derive args schema for %T: %v", *new(T), err))
+	}
+	return schema
 }
 
 // NewRegistry returns an empty Registry with no embedders registered.

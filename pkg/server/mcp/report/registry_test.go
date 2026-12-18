@@ -150,14 +150,61 @@ func TestNewDefaultRegistry(t *testing.T) {
 		if spec.Example == "" {
 			t.Errorf("spec %q has empty example", spec.Type)
 		}
-		if len(spec.Params) == 0 {
-			t.Errorf("spec %q has no documented params", spec.Type)
+		if spec.ArgsSchema == nil || len(spec.ArgsSchema.Properties) == 0 {
+			t.Errorf("spec %q has empty args schema", spec.Type)
 		}
 	}
 	wantTypes := []string{}
 	if diff := cmp.Diff(wantTypes, gotTypes); diff != "" {
 		t.Errorf("default registry types mismatch (-want +got):\n%s", diff)
 	}
+}
+
+// TestMustArgsSchema verifies MustArgsSchema derives JSON Schema metadata from json and jsonschema tags.
+func TestMustArgsSchema(t *testing.T) {
+	type sampleArgs struct {
+		ID    string `json:"id" jsonschema:"Required identifier."`
+		Limit *int   `json:"limit,omitempty" jsonschema:"Optional limit."`
+	}
+	type schemaSummary struct {
+		schemaType string
+		required   []string
+		idType     string
+		idDesc     string
+		limitDesc  string
+	}
+
+	schema := MustArgsSchema[sampleArgs]()
+
+	got := schemaSummary{
+		schemaType: schema.Type,
+		required:   schema.Required,
+		idType:     schema.Properties["id"].Type,
+		idDesc:     schema.Properties["id"].Description,
+		limitDesc:  schema.Properties["limit"].Description,
+	}
+	want := schemaSummary{
+		schemaType: "object",
+		required:   []string{"id"},
+		idType:     "string",
+		idDesc:     "Required identifier.",
+		limitDesc:  "Optional limit.",
+	}
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(schemaSummary{})); diff != "" {
+		t.Errorf("MustArgsSchema() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestMustArgsSchema_UnsupportedTypePanics verifies MustArgsSchema panics on types that cannot produce a JSON Schema.
+func TestMustArgsSchema_UnsupportedTypePanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Errorf("MustArgsSchema[chan int]() did not panic")
+		}
+	}()
+
+	got := MustArgsSchema[chan int]()
+	t.Errorf("MustArgsSchema[chan int]() = %+v, want panic", got)
 }
 
 func (l *recordingLogLoader) LoadLogs(ctx context.Context, inspectionID string, logIDs *roaring.Bitmap) (*workbench.LogSource, error) {
