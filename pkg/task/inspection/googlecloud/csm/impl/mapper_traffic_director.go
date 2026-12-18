@@ -63,9 +63,14 @@ var csmTrafficDirectorLogToTimelineMapperTask = inspectiontaskbase.DefineLogToTi
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "CSM Resource Audit Logs",
-		Description:    "Gather audit logs for Traffic Director resources created by the TD-based CSM to map them to timelines alongside associated Kubernetes resource logs.",
+		Description:    "Changes to Traffic Director resources backing Cloud Service Mesh.",
 		Order:          10100,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainServiceMesh,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostLight,
+		},
 	}),
 )
 

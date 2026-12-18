@@ -126,8 +126,12 @@ func NewServer(ioConfig *inspectioncore.IOConfig) (*InspectionTaskServer, error)
 		inspectionNameRegistry: inspectioncore.NewInMemoryInspectionNameRegistry(),
 	}
 
-	// Register mandatory tasks for inspection task
-	err = server.AddModules(Module{Name: "inspectioncore", Tasks: inspectioncore_impl.Tasks})
+	// Register mandatory tasks and core feature axes for inspection.
+	err = server.AddModules(Module{
+		Name:        "inspectioncore",
+		FeatureAxes: inspectioncore_impl.FeatureAxes,
+		Tasks:       inspectioncore_impl.Tasks,
+	})
 	if err != nil {
 		return nil, err
 	}

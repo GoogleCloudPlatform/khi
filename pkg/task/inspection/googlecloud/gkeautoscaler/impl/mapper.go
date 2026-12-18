@@ -64,10 +64,15 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		return &autoscalerTimelineMapper{}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          `GKE Autoscaler Logs`,
-		Description:    `Gather Cluster Autoscaler logs to visualize autoscaling decisions and actions on the timelines of the affected resources.`,
+		Title:          "GKE Autoscaler Logs",
+		Description:    "Cluster Autoscaler scale-up and scale-down decisions for clusters, node pools, and MIGs.",
 		Order:          8000,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainControlPlaneAndLifecycle,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostMedium.WithTooltip("Volume grows with scaling and unschedulable Pod activity. Cannot be filtered in Step 3. Use a short time range."),
+		},
 	}),
 )
 

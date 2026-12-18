@@ -61,9 +61,17 @@ var csmControlPlaneLogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimel
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "CSM Control Plane Logs",
-		Description:    "Gather Managed Cloud Service Mesh control plane (istiod) logs to visualize xDS configuration pushes and proxy connections on associated Pod timelines.",
+		Description:    "Managed istiod logs showing xDS updates and proxy connections for the control plane and Pods.",
 		Order:          10200,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainServiceMesh,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip("Volume depends on mesh size and xDS push frequency across the entire Fleet project. Cannot be filtered in Step 3. Use a short time range."),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			gcpcommon.NewOptInLogNote("Requires managed Cloud Service Mesh control plane logging to be enabled."),
+		},
 	}),
 )
 

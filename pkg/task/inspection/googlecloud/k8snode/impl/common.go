@@ -27,6 +27,7 @@ import (
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8snode"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
@@ -55,9 +56,14 @@ var tailTask = coretask.DefineTailTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Kubernetes Node Logs",
-		Description:    "Gather logs from Kubernetes node components (e.g., Docker, containerd, or Kubelet) to troubleshoot node-level issues. Note: The log volume can be very large if the cluster contains many nodes.",
+		Description:    "Node daemon logs (such as containerd and kubelet) for each Node.",
 		Order:          3000,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNodesAndCompute,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Volume grows with node count and can be very large. Filter by "Node names" in Step 3.`),
+		},
 	}),
 )
 

@@ -74,10 +74,15 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(g
 		return &gkeAuditTimelineMapper{initialStateProvider: coretask.Use(b, gkeapiaudit.InitialResourceStateProviderRef)}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          `GKE Audit Logs`,
-		Description:    `Gather GKE audit logs to visualize the creation, upgrade, and deletion of clusters and node pools on timelines.`,
+		Title:          "GKE Audit Logs",
+		Description:    "Cluster and node pool creation, upgrade, and deletion events from the GKE API.",
 		Order:          5000,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainControlPlaneAndLifecycle,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostLight,
+		},
 	}),
 )
 

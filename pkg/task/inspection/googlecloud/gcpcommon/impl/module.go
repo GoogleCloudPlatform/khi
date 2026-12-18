@@ -17,6 +17,7 @@ package gcpcommon_impl
 import (
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -26,6 +27,7 @@ var Module = coreinspection.Module{
 	Scope: coreinspection.Scope{
 		inspectioncore.InspectionTypeLabelKeyEnvironment: "googlecloud",
 	},
+	FeatureAxisValues: gcpcommon.FeatureAxisValues,
 	Tasks: []coretask.UntypedTask{
 		autocompleteLocationTask,
 		inputProjectIDTask,

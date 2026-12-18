@@ -234,8 +234,8 @@ func TestInspectionTaskServer_FeatureAxesMerging(t *testing.T) {
 
 	gotAxes := server.GetAllFeatureAxes()
 
-	if len(gotAxes) != 1 {
-		t.Fatalf("len(GetAllFeatureAxes()) = %d, want 1", len(gotAxes))
+	if len(gotAxes) != 4 {
+		t.Fatalf("len(GetAllFeatureAxes()) = %d, want 4", len(gotAxes))
 	}
 	wantAxis := inspectioncore.FeatureAxis{
 		Key:   "channel",
@@ -250,8 +250,8 @@ func TestInspectionTaskServer_FeatureAxesMerging(t *testing.T) {
 	if diff := cmp.Diff(wantAxis, gotAxes[0]); diff != "" {
 		t.Errorf("first axis mismatch (-want +got):\n%s", diff)
 	}
-	gotKeys := []string{gotAxes[0].Key}
-	wantKeys := []string{"channel"}
+	gotKeys := []string{gotAxes[0].Key, gotAxes[1].Key, gotAxes[2].Key, gotAxes[3].Key}
+	wantKeys := []string{"channel", "domain", "source", "cost"}
 	if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
 		t.Errorf("axis keys mismatch (-want +got):\n%s", diff)
 	}
@@ -272,8 +272,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 			name: "valid axis value group",
 			modules: []Module{
 				{
-					Name:        "custom",
-					FeatureAxes: []inspectioncore.FeatureAxis{{Key: "source", Label: "By source"}},
+					Name: "custom",
 					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
 						{
 							AxisKey: "source",
@@ -324,13 +323,6 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 			modules: []Module{
 				{
 					Name: "custom",
-					FeatureAxes: []inspectioncore.FeatureAxis{
-						{
-							Key:    "domain",
-							Label:  "By domain",
-							Values: []inspectioncore.FeatureAxisValue{{Value: "Core Kubernetes", Order: 200}},
-						},
-					},
 					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
 						{
 							AxisKey: "domain",

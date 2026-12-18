@@ -28,6 +28,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/cloudlb"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
@@ -70,9 +71,18 @@ var l4LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Cloud LB L4 Logs",
-		Description:    "Gather Google Cloud Passthrough and Proxy Network Load Balancer (L4) logs to visualize traffic on Gateway and Service timelines, plus Ingress Node timelines (when INCLUDE_ALL_OPTIONAL is enabled) and backend Pod timelines (when Dataplane V2 Network Policy Logs are also selected) for Passthrough NLBs. Note: Queries Cloud Asset Inventory for load balancer topology.",
+		Description:    "Passthrough and Proxy L4 load balancer traffic for Gateways and Services. Passthrough load balancers also cover Ingress Nodes (all optional fields) and backend Pods (with Dataplane V2 logs).",
 		Order:          3650,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNetworking,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip("Can be very large depending on L4 traffic and sampling rate. Cannot be filtered in Step 3. Use a short time range."),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			noteAlsoUsesCAI,
+			gcpcommon.NewOptInLogNote("Requires L4 load balancer logging to be enabled. Enable all optional fields for Ingress Node timelines."),
+		},
 	}),
 )
 

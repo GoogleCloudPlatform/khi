@@ -36,10 +36,18 @@ var tailTask = coretask.DefineTailTask(
 		k8scontrolplane.OtherLogToTimelineMapperTaskID.Ref(),
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "Kubernetes Control Plane Component Logs",
-		Description:    "Gather logs from Kubernetes control plane components (e.g., kube-scheduler, kube-controller-manager, and kube-apiserver) to troubleshoot control plane behavior.",
+		Title:          "Kubernetes Control Plane Logs",
+		Description:    "Control plane logs from kube-apiserver, kube-scheduler, kube-controller-manager, and the HPA controller.",
 		Order:          9000,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainControlPlaneAndLifecycle,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Can be very large on active clusters, especially with apiserver included. Excludes apiserver by default. Filter by "Control plane component names" in Step 3.`),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			gcpcommon.NewOptInLogNote("Requires APISERVER, SCHEDULER, CONTROLLER_MANAGER, or HPA logging to be enabled on the GKE cluster."),
+		},
 	}),
 )
 

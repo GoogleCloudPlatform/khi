@@ -100,9 +100,14 @@ var tailTask = coretask.DefineTailTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Kubernetes Container Logs",
-		Description:    "Gather stdout/stderr logs of containers to visualize application runtime behaviors under associated Pod timelines. Note: The log volume can be very large if the cluster contains many Pods.",
+		Description:    "Application stdout and stderr output from containers, shown per Pod.",
 		Order:          4000,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainCoreKubernetes,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Volume grows with Pod count and is often the largest source. Filter by "Namespaces(Container logs)" and "Pod names(Container logs)" in Step 3.`),
+		},
 	}),
 )
 

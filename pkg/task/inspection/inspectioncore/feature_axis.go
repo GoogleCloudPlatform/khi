@@ -14,6 +14,153 @@
 
 package inspectioncore
 
+const (
+	// FeatureAxisKeyDomain identifies the classification axis describing the investigation domain of a feature.
+	FeatureAxisKeyDomain = "domain"
+
+	// FeatureAxisKeySource identifies the classification axis describing the telemetry or data source of a feature.
+	FeatureAxisKeySource = "source"
+
+	// FeatureAxisKeyCost identifies the classification axis describing expected query volume or latency cost of a feature.
+	FeatureAxisKeyCost = "cost"
+
+	// FeatureChipToneNeutral renders a neutral filled chip for general classification values.
+	FeatureChipToneNeutral FeatureChipTone = "neutral"
+
+	// FeatureChipToneOutlined renders an outlined chip for secondary classification values.
+	FeatureChipToneOutlined FeatureChipTone = "outlined"
+
+	// FeatureChipTonePositive renders a positive tone for low-impact values.
+	FeatureChipTonePositive FeatureChipTone = "positive"
+
+	// FeatureChipToneCaution renders a caution tone for moderate-impact values.
+	FeatureChipToneCaution FeatureChipTone = "caution"
+
+	// FeatureChipToneDanger renders a danger tone for heavy-volume or high-impact values.
+	FeatureChipToneDanger FeatureChipTone = "danger"
+)
+
+var (
+	// FeatureAxisDomain groups features by investigation domain.
+	FeatureAxisDomain = FeatureAxis{
+		Key:                FeatureAxisKeyDomain,
+		Label:              "By domain",
+		Order:              100,
+		DefaultValue:       "",
+		ShowChipForDefault: true,
+		ShowHeaderIcon:     false,
+		Values: []FeatureAxisValue{
+			{
+				Value:       "Core Kubernetes",
+				Description: "Audit logs, events, container output, and initial resource snapshots",
+				Tone:        FeatureChipToneNeutral,
+				Icon:        "deployed_code",
+				Order:       200,
+			},
+			{
+				Value:       "Control Plane & Lifecycle",
+				Description: "Control plane components, cluster lifecycle, and autoscaling",
+				Tone:        FeatureChipToneNeutral,
+				Icon:        "settings",
+				Order:       300,
+			},
+			{
+				Value:       "Nodes & Compute",
+				Description: "Node daemons, VM lifecycle, disks, and serial console output",
+				Tone:        FeatureChipToneNeutral,
+				Icon:        "dns",
+				Order:       400,
+			},
+			{
+				Value:       "Networking",
+				Description: "Load balancers, network policies, and Network Endpoint Groups",
+				Tone:        FeatureChipToneNeutral,
+				Icon:        "hub",
+				Order:       500,
+			},
+			{
+				Value:       "Service Mesh",
+				Description: "Mesh request traffic, Traffic Director, and istiod control plane",
+				Tone:        FeatureChipToneNeutral,
+				Icon:        "language",
+				Order:       600,
+			},
+		},
+	}
+
+	// FeatureAxisSource groups features by underlying data or log source.
+	FeatureAxisSource = FeatureAxis{
+		Key:                FeatureAxisKeySource,
+		Label:              "By source",
+		Order:              200,
+		DefaultValue:       "",
+		ShowChipForDefault: true,
+		ShowHeaderIcon:     false,
+	}
+
+	// FeatureAxisCost groups features by relative query volume and API latency impact.
+	FeatureAxisCost = FeatureAxis{
+		Key:                FeatureAxisKeyCost,
+		Label:              "By cost",
+		Order:              300,
+		DefaultValue:       "",
+		ShowChipForDefault: true,
+		ShowHeaderIcon:     true,
+		Values: []FeatureAxisValue{
+			{
+				Value:       "Light",
+				Description: "Low volume and fast (safe to leave on)",
+				Tone:        FeatureChipTonePositive,
+				Icon:        "signal_cellular_alt_1_bar",
+				Order:       100,
+				ShowDot:     true,
+			},
+			{
+				Value:          "Medium",
+				Description:    "Moderate volume or fetch time on large clusters",
+				Tone:           FeatureChipToneCaution,
+				Icon:           "signal_cellular_alt_2_bar",
+				Order:          200,
+				ShowDot:        true,
+				RequireTooltip: true,
+			},
+			{
+				Value:          "Heavy",
+				Description:    "Can be very large (filter in Step 3)",
+				Tone:           FeatureChipToneDanger,
+				Icon:           "signal_cellular_alt",
+				Order:          300,
+				ShowDot:        true,
+				RequireTooltip: true,
+			},
+		},
+	}
+
+	// DomainCoreKubernetes labels a feature belonging to core Kubernetes telemetry and initial resource snapshots.
+	DomainCoreKubernetes = FeatureAxisDomain.NewLabel("Core Kubernetes")
+
+	// DomainControlPlaneAndLifecycle labels a feature covering control plane components, cluster lifecycle, or autoscaling.
+	DomainControlPlaneAndLifecycle = FeatureAxisDomain.NewLabel("Control Plane & Lifecycle")
+
+	// DomainNodesAndCompute labels a feature covering node daemons, VM lifecycle, disks, or serial console logs.
+	DomainNodesAndCompute = FeatureAxisDomain.NewLabel("Nodes & Compute")
+
+	// DomainNetworking labels a feature covering load balancers, network policies, or Network Endpoint Groups.
+	DomainNetworking = FeatureAxisDomain.NewLabel("Networking")
+
+	// DomainServiceMesh labels a feature covering service mesh traffic, configuration, or control plane telemetry.
+	DomainServiceMesh = FeatureAxisDomain.NewLabel("Service Mesh")
+
+	// CostLight labels a feature with low expected volume and fast execution.
+	CostLight = FeatureAxisCost.NewLabel("Light")
+
+	// CostMedium labels a feature with moderate expected volume or latency.
+	CostMedium = FeatureAxisCost.NewLabel("Medium")
+
+	// CostHeavy labels a feature that can produce very large log volumes.
+	CostHeavy = FeatureAxisCost.NewLabel("Heavy")
+)
+
 // FeatureChipTone specifies the semantic visual tone of a feature label chip or group header accent.
 type FeatureChipTone string
 
