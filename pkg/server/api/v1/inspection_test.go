@@ -1072,3 +1072,115 @@ func TestConvertFormFields_Callout(t *testing.T) {
 		})
 	}
 }
+
+// TestInspectionServiceServer_GetInspectionFeaturesCatalog verifies that GetInspectionFeatures returns sorted axes along with default_enabled, labels, and notes for registered inspection types.
+func TestInspectionServiceServer_GetInspectionFeaturesCatalog(t *testing.T) {
+	testCases := []struct {
+		name           string
+		typeID         string
+		wantAxisKeys   []string
+		wantNoteExists bool
+	}{
+		// Returns domain, source, and cost axes sorted by order and populates labels and advisory notes on GKE features.
+		{
+			name:           "gcp-gke includes sorted axes labels and notes",
+			typeID:         "gcp-gke",
+			wantAxisKeys:   []string{"domain", "source", "cost"},
+			wantNoteExists: true,
+		},
+		// Returns all active axes for OSS Kubernetes log files where features share domain, source, and cost values.
+		{
+			name:           "oss-kubernetes-from-files includes sorted axes and labels",
+			typeID:         "oss-kubernetes-from-files",
+			wantAxisKeys:   []string{"domain", "source", "cost"},
+			wantNoteExists: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts, client, _ := setupTestInspectionServer(t, 30*time.Second, 1*time.Second)
+			defer ts.Close()
+			createRes, err := client.CreateInspection(context.Background(), connect.NewRequest(&apiv1.CreateInspectionRequest{
+				InspectionTypeId: proto.String(tc.typeID),
+			}))
+			if err != nil {
+				t.Fatalf("CreateInspection(%q) unexpected error: %v", tc.typeID, err)
+			}
+
+			res, err := client.GetInspectionFeatures(context.Background(), connect.NewRequest(&apiv1.GetInspectionFeaturesRequest{
+				InspectionId: proto.String(createRes.Msg.GetInspectionId()),
+			}))
+
+			if err != nil {
+				t.Fatalf("GetInspectionFeatures() unexpected error: %v", err)
+			}
+			gotAxisKeys := make([]string, 0, len(res.Msg.GetAxes()))
+			for i, axis := range res.Msg.GetAxes() {
+				gotAxisKeys = append(gotAxisKeys, axis.GetKey())
+				if i > 0 && axis.GetOrder() < res.Msg.GetAxes()[i-1].GetOrder() {
+					t.Errorf("axes[%d].order (%d) < axes[%d].order (%d)", i, axis.GetOrder(), i-1, res.Msg.GetAxes()[i-1].GetOrder())
+				}
+			}
+			if diff := cmp.Diff(tc.wantAxisKeys, gotAxisKeys); diff != "" {
+				t.Errorf("axis keys mismatch (-want +got):\n%s", diff)
+			}
+			hasDefault := false
+			hasNote := false
+			for _, feature := range res.Msg.GetFeatures() {
+				if len(feature.GetLabels()) != len(tc.wantAxisKeys) {
+					t.Errorf("feature %q has %d labels, want %d", feature.GetId(), len(feature.GetLabels()), len(tc.wantAxisKeys))
+				}
+				if feature.GetDefaultEnabled() != feature.GetEnabled() {
+					t.Errorf("feature %q default_enabled = %v, enabled = %v", feature.GetId(), feature.GetDefaultEnabled(), feature.GetEnabled())
+				}
+				if feature.GetDefaultEnabled() {
+					hasDefault = true
+				}
+				if len(feature.GetNotes()) > 0 {
+					hasNote = true
+				}
+			}
+			if !hasDefault {
+				t.Errorf("expected at least one default-enabled feature for %q", tc.typeID)
+			}
+			if hasNote != tc.wantNoteExists {
+				t.Errorf("hasNote = %v, want %v", hasNote, tc.wantNoteExists)
+			}
+		})
+	}
+}
+
+// TestConvertFeatureChipTone verifies that every FeatureChipTone value maps to its corresponding protobuf enum value.
+func TestConvertFeatureChipTone(t *testing.T) {
+	testCases := []struct {
+		name string
+		tone inspectioncore.FeatureChipTone
+		want apiv1.FeatureChipTone
+	}{
+		// Maps neutral tone.
+		{name: "neutral", tone: inspectioncore.FeatureChipToneNeutral, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_NEUTRAL},
+		// Maps outlined tone.
+		{name: "outlined", tone: inspectioncore.FeatureChipToneOutlined, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_OUTLINED},
+		// Maps positive tone.
+		{name: "positive", tone: inspectioncore.FeatureChipTonePositive, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE},
+		// Maps caution tone.
+		{name: "caution", tone: inspectioncore.FeatureChipToneCaution, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_CAUTION},
+		// Maps danger tone.
+		{name: "danger", tone: inspectioncore.FeatureChipToneDanger, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_DANGER},
+		// Maps accent tone.
+		{name: "accent", tone: inspectioncore.FeatureChipToneAccent, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_ACCENT},
+		// Maps unknown tones to unspecified.
+		{name: "unknown", tone: inspectioncore.FeatureChipTone("custom"), want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := convertFeatureChipTone(tc.tone)
+
+			if got != tc.want {
+				t.Errorf("convertFeatureChipTone(%q) = %v, want %v", tc.tone, got, tc.want)
+			}
+		})
+	}
+}

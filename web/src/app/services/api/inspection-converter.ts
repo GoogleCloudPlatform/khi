@@ -27,6 +27,8 @@ import {
   UploadStatus as ProtoUploadStatus,
   InspectionPhase as ProtoInspectionPhase,
   EstimatedCountPreset as ProtoEstimatedCountPreset,
+  FeatureChipTone as ProtoFeatureChipTone,
+  GetInspectionFeaturesResponse,
   ParameterValue,
   ParameterValueSchema,
   InspectionListItem,
@@ -48,6 +50,8 @@ import {
   UploadStatus,
 } from 'src/app/common/schema/form-types';
 import {
+  FeatureChipTone,
+  GetInspectionFeatureResponse,
   InspectionMetadataInInspectionList,
   InspectionMetadataOfRunResult,
   InspectionDryRunResponse,
@@ -56,6 +60,72 @@ import {
   InspectionMetadataProgressPhase,
   EstimatedCountPreset,
 } from 'src/app/common/schema/metadata-types';
+
+/**
+ * Maps proto FeatureChipTone to frontend FeatureChipTone enum.
+ */
+function mapProtoFeatureChipTone(tone?: ProtoFeatureChipTone): FeatureChipTone {
+  switch (tone) {
+    case ProtoFeatureChipTone.OUTLINED:
+      return FeatureChipTone.Outlined;
+    case ProtoFeatureChipTone.POSITIVE:
+      return FeatureChipTone.Positive;
+    case ProtoFeatureChipTone.CAUTION:
+      return FeatureChipTone.Caution;
+    case ProtoFeatureChipTone.DANGER:
+      return FeatureChipTone.Danger;
+    case ProtoFeatureChipTone.ACCENT:
+      return FeatureChipTone.Accent;
+    case ProtoFeatureChipTone.NEUTRAL:
+    case ProtoFeatureChipTone.UNSPECIFIED:
+    default:
+      return FeatureChipTone.Neutral;
+  }
+}
+
+/**
+ * Converts proto GetInspectionFeaturesResponse to frontend GetInspectionFeatureResponse.
+ */
+export function convertProtoGetInspectionFeaturesResponse(
+  res: GetInspectionFeaturesResponse,
+): GetInspectionFeatureResponse {
+  return {
+    features: res.features.map((f) => ({
+      id: f.id,
+      label: f.label,
+      description: f.description,
+      enabled: f.enabled,
+      defaultEnabled: f.defaultEnabled,
+      labels: f.labels.map((lbl) => ({
+        axisKey: lbl.axisKey,
+        value: lbl.value,
+        displayLabel: lbl.displayLabel,
+        tooltip: lbl.tooltip,
+        defaulted: lbl.defaulted,
+      })),
+      notes: f.notes.map((note) => ({
+        icon: note.icon,
+        label: note.label,
+        tooltip: note.tooltip,
+      })),
+    })),
+    axes: res.axes.map((axis) => ({
+      key: axis.key,
+      label: axis.label,
+      order: axis.order,
+      defaultValue: axis.defaultValue,
+      showChipForDefault: axis.showChipForDefault,
+      showHeaderIcon: axis.showHeaderIcon,
+      values: axis.values.map((val) => ({
+        value: val.value,
+        description: val.description,
+        tone: mapProtoFeatureChipTone(val.tone),
+        icon: val.icon,
+        showDot: val.showDot,
+      })),
+    })),
+  };
+}
 
 /**
  * Maps proto EstimatedCountPreset to frontend EstimatedCountPreset enum.

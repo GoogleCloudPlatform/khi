@@ -170,7 +170,10 @@ export class NewInspectionDialogComponent implements OnDestroy {
    * Signal containing the inspection features of the active inspection type.
    */
   readonly currentInspectionFeatures = toSignal(
-    this.currentInspectionClient$.pipe(switchMap((client) => client.features)),
+    this.currentInspectionClient$.pipe(
+      switchMap((client) => client.featureCatalog),
+      map((catalog) => catalog.features),
+    ),
     { initialValue: [] },
   );
 
