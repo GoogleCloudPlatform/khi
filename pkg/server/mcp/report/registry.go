@@ -30,6 +30,8 @@ const (
 	CodeInvalidArgument = "INVALID_ARGUMENT"
 	// CodeTargetNotFound indicates the referenced log ID, badge, or JSONPath selection did not match any item.
 	CodeTargetNotFound = "EMBED_TARGET_NOT_FOUND"
+	// CodeSceneUnavailable indicates the referenced scene ID does not exist or has expired.
+	CodeSceneUnavailable = "SCENE_UNAVAILABLE"
 
 	// SeverityError identifies a blocking directive validation finding.
 	SeverityError Severity = "error"
@@ -40,6 +42,7 @@ const (
 var (
 	_ Embedder = (*logEmbedder)(nil)
 	_ Embedder = (*logQueryEmbedder)(nil)
+	_ Embedder = (*timelineEvidenceEmbedder)(nil)
 )
 
 // Severity classifies a DirectiveDiagnostic as an error or a warning.
@@ -122,12 +125,13 @@ func NewRegistry() *Registry {
 	}
 }
 
-// NewDefaultRegistry returns a Registry populated with built-in report embedders.
+// NewDefaultRegistry returns a Registry populated with the built-in log, log_query, and timeline_evidence embedders.
 func NewDefaultRegistry() *Registry {
 	r := NewRegistry()
 	for _, emb := range []Embedder{
 		&logEmbedder{},
 		&logQueryEmbedder{},
+		&timelineEvidenceEmbedder{},
 	} {
 		if err := r.Register(emb); err != nil {
 			panic(fmt.Sprintf("report: failed to register built-in embedder %q: %v", emb.Type(), err))
