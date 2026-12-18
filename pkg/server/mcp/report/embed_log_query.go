@@ -97,14 +97,6 @@ args:
 	}
 }
 
-func (e *logQueryEmbedder) CollectRefs(req EmbedRequest) ([]EmbedRef, error) {
-	args, err := DecodeArgs[logQueryArgs](req.RawYAML)
-	if err != nil {
-		return nil, err
-	}
-	return collectSingleLogRef(RefLogMeta, args.InspectionID, args.LogID), nil
-}
-
 func (e *logQueryEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req EmbedRequest) []DirectiveDiagnostic {
 	args, decodeDiag := decodeArgsWithLine[logQueryArgs](req)
 	if decodeDiag != nil {
