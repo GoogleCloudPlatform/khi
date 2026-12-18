@@ -40,6 +40,7 @@ const (
 var (
 	_ Embedder = (*logEmbedder)(nil)
 )
+
 // Severity classifies a DirectiveDiagnostic as an error or a warning.
 type Severity string
 

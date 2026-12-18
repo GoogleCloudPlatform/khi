@@ -112,14 +112,6 @@ args:
 	}
 }
 
-func (e *logEmbedder) CollectRefs(req EmbedRequest) ([]EmbedRef, error) {
-	args, err := DecodeArgs[logArgs](req.RawYAML)
-	if err != nil {
-		return nil, err
-	}
-	return collectSingleLogRef(RefLog, args.InspectionID, args.LogID), nil
-}
-
 func (e *logEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req EmbedRequest) []DirectiveDiagnostic {
 	args, decodeDiag := decodeArgsWithLine[logArgs](req)
 	if decodeDiag != nil {
@@ -333,20 +325,6 @@ func logFenceOverhead(body string, header string) int {
 		overhead += len(header) + 2
 	}
 	return overhead
-}
-
-func collectSingleLogRef(kind RefKind, inspectionID string, logIDStr string) []EmbedRef {
-	logID, err := parsePositiveUint32(logIDStr)
-	if inspectionID == "" || err != nil {
-		return nil
-	}
-	return []EmbedRef{
-		{
-			Kind:         kind,
-			InspectionID: inspectionID,
-			LogID:        logID,
-		},
-	}
 }
 
 func lookupValidatedLogMeta(ctx context.Context, ectx *EmbedContext, line int, inspectionID string, logID uint32) (workbench.LogQueryMetadata, *DirectiveDiagnostic) {
