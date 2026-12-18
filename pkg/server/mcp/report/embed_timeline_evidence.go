@@ -260,7 +260,7 @@ func renderEvidenceDetails(ctx context.Context, ectx *EmbedContext, inspectionID
 		}
 		sections = append(sections, formatEvidenceDetailSection(headingPrefix, row, includeExcerpts, queryFence, queryUnavailable))
 	}
-	return strings.Join(sections, doubleLF), nil
+	return strings.Join(sections, strings.Repeat("\n", 2)), nil
 }
 
 func formatEvidenceDetailSection(headingPrefix string, row scene.ResolvedEvidenceRow, includeExcerpts bool, queryFence string, queryUnavailable bool) string {
@@ -296,7 +296,7 @@ func formatEvidenceDetailSection(headingPrefix string, row scene.ResolvedEvidenc
 	if queryFence != "" {
 		blocks = append(blocks, queryFence)
 	}
-	return strings.Join(blocks, doubleLF)
+	return strings.Join(blocks, strings.Repeat("\n", 2))
 }
 
 func formatExcerptLines(kind string, lines []scene.ExcerptLine) string {
