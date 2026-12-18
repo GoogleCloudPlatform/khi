@@ -19,7 +19,6 @@ import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   computed,
-  effect,
   ElementRef,
   input,
   linkedSignal,
@@ -70,7 +69,10 @@ const SELECTED_POPOVER_POSITIONS: readonly ConnectedPosition[] = [
   },
 ];
 
-const IGNORED_SHORTCUT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+interface PopoverStateSource {
+  readonly typeId: string | null;
+  readonly count: number;
+}
 
 /**
  * Dumb component for searching, grouping, filtering, and selecting features in Step 2 of the new inspection dialog.
@@ -150,12 +152,25 @@ export class FeatureSelectorComponent {
     computation: () => new Set<string>(),
   });
 
-  protected readonly selectedPopoverOpen = linkedSignal<string | null, boolean>(
-    {
-      source: () => this.inspectionTypeId(),
-      computation: () => false,
+  protected readonly selectedPopoverOpen = linkedSignal<
+    PopoverStateSource,
+    boolean
+  >({
+    source: () => ({
+      typeId: this.inspectionTypeId(),
+      count: this.selectedCount(),
+    }),
+    computation: (newSource, previous) => {
+      if (
+        newSource.count === 0 ||
+        !previous ||
+        previous.source.typeId !== newSource.typeId
+      ) {
+        return false;
+      }
+      return previous.value;
     },
-  );
+  });
 
   protected readonly selectedGroupByKey = linkedSignal<
     string | null,
@@ -293,7 +308,7 @@ export class FeatureSelectorComponent {
    */
   protected readonly facetPills = computed(() => {
     const axis = this.activeAxis();
-    if (!axis || !this.showToolbar()) {
+    if (!axis) {
       return [];
     }
     return buildFacetPills(this.allRows(), axis, this.filters(), this.search());
@@ -305,7 +320,7 @@ export class FeatureSelectorComponent {
   protected readonly featureGroups = computed<readonly FeatureGroupSection[]>(
     () => {
       const axis = this.activeAxis();
-      if (!axis || this.isSmallTarget()) {
+      if (!axis) {
         return [];
       }
       return buildFeatureGroups(
@@ -344,21 +359,6 @@ export class FeatureSelectorComponent {
   protected readonly isDefaultSelection = computed(() =>
     areDefaultFeaturesSelected(this.features()),
   );
-
-  /**
-   * Whether the selected-features overlay popover is open.
-   */
-  protected readonly isSelectedPopoverOpen = computed(
-    () => this.selectedPopoverOpen() && this.selectedCount() > 0,
-  );
-
-  constructor() {
-    effect(() => {
-      if (this.selectedCount() === 0 && this.selectedPopoverOpen()) {
-        this.selectedPopoverOpen.set(false);
-      }
-    });
-  }
 
   protected onSearchInput(event: Event): void {
     const target = event.target as HTMLInputElement;
@@ -424,7 +424,7 @@ export class FeatureSelectorComponent {
 
   protected onRowKeydown(event: Event, feature: InspectionFeature): void {
     const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === 'BUTTON' || target.tagName === 'INPUT')) {
+    if (target?.closest('button, input, mat-checkbox')) {
       return;
     }
     event.preventDefault();
@@ -433,16 +433,10 @@ export class FeatureSelectorComponent {
 
   protected onChipClick(event: Event, chip: FeatureChipViewModel): void {
     event.stopPropagation();
-    if (!chip.interactive) {
-      return;
-    }
     this.selectFacetValue(chip.targetAxisKey, chip.targetValue);
   }
 
   protected toggleSelectedPopover(): void {
-    if (this.selectedCount() === 0) {
-      return;
-    }
     this.selectedPopoverOpen.update((open) => !open);
   }
 
@@ -471,7 +465,10 @@ export class FeatureSelectorComponent {
       !event.altKey
     ) {
       const target = event.target as HTMLElement | null;
-      if (target && IGNORED_SHORTCUT_TAGS.has(target.tagName)) {
+      if (
+        target &&
+        (target.closest('input, textarea, select') || target.isContentEditable)
+      ) {
         return;
       }
       if (!this.showToolbar()) {
@@ -482,7 +479,7 @@ export class FeatureSelectorComponent {
       return;
     }
     if (event.key === 'Escape') {
-      if (this.isSelectedPopoverOpen()) {
+      if (this.selectedPopoverOpen()) {
         event.preventDefault();
         this.selectedPopoverOpen.set(false);
         return;

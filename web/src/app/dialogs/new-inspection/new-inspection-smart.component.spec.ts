@@ -106,7 +106,7 @@ describe('NewInspectionDialogTest', () => {
     );
   });
 
-  // Calls client.setFeatures with a cloned feature state map when updateFeatureStates is invoked.
+  // Calls client.setFeatures with the provided single-feature state map when updateFeatureStates is invoked.
   it('updateFeatureStates should call client.setFeatures with the provided state map', async () => {
     const mockInspectionClient = {
       featureCatalog: of({
@@ -142,7 +142,6 @@ describe('NewInspectionDialogTest', () => {
     mockApi.createInspection = jasmine
       .createSpy('createInspection')
       .and.returnValue(of(mockInspectionClient));
-
     component.setInspectionType({
       id: 'test-gke',
       name: 'Test GKE',
@@ -153,11 +152,59 @@ describe('NewInspectionDialogTest', () => {
     await fixture.whenStable();
 
     component.updateFeatureStates({ 'feat-1': false });
+
     expect(mockInspectionClient.setFeatures).toHaveBeenCalledWith({
       'feat-1': false,
     });
+  });
+
+  // Calls client.setFeatures with a multi-feature bulk state map when updateFeatureStates receives several entries.
+  it('updateFeatureStates should forward multi-feature state maps to client.setFeatures', async () => {
+    const mockInspectionClient = {
+      featureCatalog: of({
+        features: [
+          {
+            id: 'feat-1',
+            label: 'Feature 1',
+            description: '',
+            enabled: true,
+            defaultEnabled: true,
+            labels: [],
+            notes: [],
+          },
+          {
+            id: 'feat-2',
+            label: 'Feature 2',
+            description: '',
+            enabled: false,
+            defaultEnabled: false,
+            labels: [],
+            notes: [],
+          },
+        ],
+        axes: [],
+      }),
+      setFeatures: jasmine.createSpy('setFeatures'),
+      dryrunDirect: jasmine.createSpy('dryrunDirect').and.returnValue(of({})),
+      run: jasmine.createSpy('run').and.returnValue(of({})),
+    };
+    const mockApi = TestBed.inject(BACKEND_API) as unknown as {
+      createInspection: jasmine.Spy;
+    };
+    mockApi.createInspection = jasmine
+      .createSpy('createInspection')
+      .and.returnValue(of(mockInspectionClient));
+    component.setInspectionType({
+      id: 'test-gke',
+      name: 'Test GKE',
+      icon: '',
+      description: '',
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
 
     component.updateFeatureStates({ 'feat-1': false, 'feat-2': true });
+
     expect(mockInspectionClient.setFeatures).toHaveBeenCalledWith({
       'feat-1': false,
       'feat-2': true,
