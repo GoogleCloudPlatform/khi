@@ -421,7 +421,12 @@ func TestMetadataMiddleware_ErrorCodes(t *testing.T) {
 				return nil, status.Error(codes.Unauthenticated, "expired credentials")
 			}
 		},
-		inspectioncore.FeatureTaskLabel("Auth Fail Feature", "Fails with auth error", 1, true),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Auth Fail Feature",
+			Description:    "Fails with auth error",
+			Order:          1,
+			DefaultEnabled: true,
+		}),
 	)
 	if err := inspServer.AddTask(authFailTask); err != nil {
 		t.Fatalf("failed to add auth fail task: %v", err)

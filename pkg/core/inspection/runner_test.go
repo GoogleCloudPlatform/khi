@@ -368,7 +368,7 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 						coretask.DefineConstant[any](
 							taskid.NewImplementationID(taskid.NewTaskReference[any]("audit-log-parser"), "generic"),
 							nil,
-							inspectioncore.FeatureTaskLabel("Generic Audit Logs", "Generic description", 100, true),
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "Generic Audit Logs", Description: "Generic description", Order: 100, DefaultEnabled: true}),
 							coretask.WithSelectionPriority(0),
 						),
 					},
@@ -381,7 +381,7 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 						coretask.DefineConstant[any](
 							taskid.NewImplementationID(taskid.NewTaskReference[any]("audit-log-parser"), "gke"),
 							nil,
-							inspectioncore.FeatureTaskLabel("GKE Audit Logs", "GKE description", 100, true),
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "GKE Audit Logs", Description: "GKE description", Order: 100, DefaultEnabled: true}),
 							coretask.WithSelectionPriority(100),
 						),
 					},
@@ -406,7 +406,7 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 						coretask.DefineConstant[any](
 							taskid.NewImplementationID(taskid.NewTaskReference[any]("custom-feature"), "generic"),
 							nil,
-							inspectioncore.FeatureTaskLabel("Generic Feature", "Generic description", 100, true),
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "Generic Feature", Description: "Generic description", Order: 100, DefaultEnabled: true}),
 							coretask.WithSelectionPriority(0),
 						),
 					},
@@ -419,7 +419,7 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 						coretask.DefineConstant[any](
 							taskid.NewImplementationID(taskid.NewTaskReference[any]("custom-feature"), "gke"),
 							nil,
-							inspectioncore.FeatureTaskLabel("GKE Feature", "GKE description", 100, false),
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "GKE Feature", Description: "GKE description", Order: 100, DefaultEnabled: false}),
 							coretask.WithSelectionPriority(50),
 						),
 					},
@@ -468,12 +468,12 @@ func TestSetInspectionType_SelectionPriority(t *testing.T) {
 			}
 
 			// Verify FeatureList
-			featureList, err := runner.FeatureList()
+			catalog, err := runner.FeatureList()
 			if err != nil {
 				t.Fatalf("FeatureList failed: %v", err)
 			}
 			gotFeatureListIDs := []string{}
-			for _, f := range featureList {
+			for _, f := range catalog.Features {
 				gotFeatureListIDs = append(gotFeatureListIDs, f.Id)
 			}
 			if diff := cmp.Diff(tc.wantFeatureListIDs, gotFeatureListIDs, cmpopts.SortSlices(func(a, b string) bool { return a < b })); diff != "" {
@@ -945,5 +945,248 @@ func TestInspectionTaskRunner_RunContextErrorDoesNotCorruptState(t *testing.T) {
 	<-runner.Wait()
 	if _, err := runner.Result(); err != nil {
 		t.Errorf("runner.Result() after retry = %v, want nil", err)
+	}
+}
+
+// TestInspectionTaskRunner_FeatureListCatalog verifies default label synthesis, axis inclusion/omission, value trimming, and deterministic ordering.
+func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
+	testCases := []struct {
+		name    string
+		modules []Module
+		want    FeatureCatalog
+	}{
+		// Leaves labels and axes empty when features omit labels and no axis defines a default.
+		{
+			name: "unlabeled features yield empty labels and axes",
+			modules: []Module{
+				{
+					Name: "test",
+					Tasks: []coretask.UntypedTask{
+						coretask.DefineConstant[any](
+							taskid.NewDefaultImplementationID[any]("feat-a"),
+							nil,
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "A"}),
+						),
+					},
+				},
+			},
+			want: FeatureCatalog{
+				Features: []FeatureListItem{
+					{
+						Id:    "feat-a#default",
+						Label: "A",
+					},
+				},
+				Axes: []inspectioncore.FeatureAxis{},
+			},
+		},
+		// Omits a single-value defaulted axis with ShowChipForDefault=false and keeps a single-value axis with a visible chip while trimming unused values.
+		{
+			name: "omits hidden single-value default axis and keeps visible single-value axis",
+			modules: []Module{
+				{
+					Name: "test",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key:                "hidden",
+							Label:              "By hidden",
+							Order:              10,
+							DefaultValue:       "Standard",
+							ShowChipForDefault: false,
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Standard", Order: 1},
+								{Value: "Special", Order: 2},
+							},
+						},
+						{
+							Key:                "visible",
+							Label:              "By visible",
+							Order:              20,
+							DefaultValue:       "DefaultShown",
+							ShowChipForDefault: true,
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "DefaultShown", Order: 1},
+								{Value: "Unused", Order: 2},
+							},
+						},
+					},
+					Tasks: []coretask.UntypedTask{
+						coretask.DefineConstant[any](
+							taskid.NewDefaultImplementationID[any]("feat-a"),
+							nil,
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{Title: "A", DefaultEnabled: true}),
+						),
+					},
+				},
+			},
+			want: FeatureCatalog{
+				Features: []FeatureListItem{
+					{
+						Id:             "feat-a#default",
+						Label:          "A",
+						Enabled:        true,
+						DefaultEnabled: true,
+						Labels: []inspectioncore.FeatureLabel{
+							{AxisKey: "visible", Value: "DefaultShown", Defaulted: true},
+						},
+					},
+				},
+				Axes: []inspectioncore.FeatureAxis{
+					{
+						Key:                "visible",
+						Label:              "By visible",
+						Order:              20,
+						DefaultValue:       "DefaultShown",
+						ShowChipForDefault: true,
+						Values: []inspectioncore.FeatureAxisValue{
+							{Value: "DefaultShown", Order: 1},
+						},
+					},
+				},
+			},
+		},
+		// Keeps an axis with ShowChipForDefault=false when features span two distinct values, fills defaulted labels, trims unused values, orders labels by axis order, and tie-breaks equal Order by Id.
+		{
+			name: "fills defaults keeps multi-value axis and sorts ties by id",
+			modules: []Module{
+				{
+					Name: "test",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key:                "channel",
+							Label:              "By channel",
+							Order:              50,
+							DefaultValue:       "Standard",
+							ShowChipForDefault: false,
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Standard", Order: 10},
+								{Value: "Preview", Order: 20},
+								{Value: "Unused", Order: 30},
+							},
+						},
+						{
+							Key:                "domain",
+							Label:              "By domain",
+							Order:              100,
+							ShowChipForDefault: true,
+							Values: []inspectioncore.FeatureAxisValue{
+								{
+									Value: "Core Kubernetes",
+									Tone:  inspectioncore.FeatureChipTone("neutral"),
+									Order: 200,
+								},
+							},
+						},
+					},
+					Tasks: []coretask.UntypedTask{
+						coretask.DefineConstant[any](
+							taskid.NewDefaultImplementationID[any]("feat-b"),
+							nil,
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+								Title: "B",
+								Order: 100,
+								Labels: []inspectioncore.FeatureLabel{
+									{AxisKey: "domain", Value: "Core Kubernetes"},
+								},
+							}),
+						),
+						coretask.DefineConstant[any](
+							taskid.NewDefaultImplementationID[any]("feat-a"),
+							nil,
+							inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+								Title: "A",
+								Order: 100,
+								Labels: []inspectioncore.FeatureLabel{
+									{AxisKey: "domain", Value: "Core Kubernetes"},
+									{AxisKey: "channel", Value: "Preview"},
+								},
+								Notes: []inspectioncore.FeatureNote{
+									{Icon: "tune", Label: "Opt-in", Tooltip: "Enable first."},
+								},
+							}),
+						),
+					},
+				},
+			},
+			want: FeatureCatalog{
+				Features: []FeatureListItem{
+					{
+						Id:    "feat-a#default",
+						Label: "A",
+						Order: 100,
+						Labels: []inspectioncore.FeatureLabel{
+							{AxisKey: "channel", Value: "Preview"},
+							{AxisKey: "domain", Value: "Core Kubernetes"},
+						},
+						Notes: []inspectioncore.FeatureNote{
+							{Icon: "tune", Label: "Opt-in", Tooltip: "Enable first."},
+						},
+					},
+					{
+						Id:    "feat-b#default",
+						Label: "B",
+						Order: 100,
+						Labels: []inspectioncore.FeatureLabel{
+							{AxisKey: "channel", Value: "Standard", Defaulted: true},
+							{AxisKey: "domain", Value: "Core Kubernetes"},
+						},
+					},
+				},
+				Axes: []inspectioncore.FeatureAxis{
+					{
+						Key:                "channel",
+						Label:              "By channel",
+						Order:              50,
+						DefaultValue:       "Standard",
+						ShowChipForDefault: false,
+						Values: []inspectioncore.FeatureAxisValue{
+							{Value: "Standard", Order: 10},
+							{Value: "Preview", Order: 20},
+						},
+					},
+					{
+						Key:                "domain",
+						Label:              "By domain",
+						Order:              100,
+						ShowChipForDefault: true,
+						Values: []inspectioncore.FeatureAxisValue{
+							{
+								Value: "Core Kubernetes",
+								Tone:  inspectioncore.FeatureChipTone("neutral"),
+								Order: 200,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, err := NewServer(&inspectioncore.IOConfig{TemporaryFolder: t.TempDir()})
+			if err != nil {
+				t.Fatalf("NewServer() unexpected error: %v", err)
+			}
+			if err := server.AddInspectionType(InspectionType{Id: "test-type", Name: "Test"}); err != nil {
+				t.Fatalf("AddInspectionType() unexpected error: %v", err)
+			}
+			if err := server.AddModules(tc.modules...); err != nil {
+				t.Fatalf("AddModules() unexpected error: %v", err)
+			}
+			inspectionID, err := server.CreateInspection("test-type")
+			if err != nil {
+				t.Fatalf("CreateInspection() unexpected error: %v", err)
+			}
+
+			got, err := server.GetInspection(inspectionID).FeatureList()
+
+			if err != nil {
+				t.Fatalf("FeatureList() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("FeatureList() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

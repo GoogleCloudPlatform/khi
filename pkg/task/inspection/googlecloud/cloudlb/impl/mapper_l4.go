@@ -68,12 +68,12 @@ var l4LogToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask
 			dpv2Index:               coretask.Use(b, dpv2IngressPodIndexTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Cloud LB L4 Logs",
-		"Gather Google Cloud Passthrough and Proxy Network Load Balancer (L4) logs to visualize traffic on Gateway and Service timelines, plus Ingress Node timelines (when INCLUDE_ALL_OPTIONAL is enabled) and backend Pod timelines (when Dataplane V2 Network Policy Logs are also selected) for Passthrough NLBs. Note: Queries Cloud Asset Inventory for load balancer topology.",
-		3650,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Cloud LB L4 Logs",
+		Description:    "Gather Google Cloud Passthrough and Proxy Network Load Balancer (L4) logs to visualize traffic on Gateway and Service timelines, plus Ingress Node timelines (when INCLUDE_ALL_OPTIONAL is enabled) and backend Pod timelines (when Dataplane V2 Network Policy Logs are also selected) for Passthrough NLBs. Note: Queries Cloud Asset Inventory for load balancer topology.",
+		Order:          3650,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*l4FlowLogTimelineMapper)(nil)

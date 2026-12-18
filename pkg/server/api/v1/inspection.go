@@ -207,12 +207,12 @@ func (s *InspectionServiceServer) GetInspectionFeatures(
 	if task == nil {
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("inspection %s was not found", inspectionID))
 	}
-	features, err := task.FeatureList()
+	catalog, err := task.FeatureList()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	resFeatures := make([]*apiv1.InspectionFeature, 0, len(features))
-	for _, f := range features {
+	resFeatures := make([]*apiv1.InspectionFeature, 0, len(catalog.Features))
+	for _, f := range catalog.Features {
 		resFeatures = append(resFeatures, &apiv1.InspectionFeature{
 			Id:          proto.String(f.Id),
 			Label:       proto.String(f.Label),

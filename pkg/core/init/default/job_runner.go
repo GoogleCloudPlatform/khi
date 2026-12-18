@@ -61,12 +61,12 @@ var JobRunnerInitializer = &coreinit.Initializer{
 			features := strings.Split(*jobParams.InspectionFeatures, ",")
 			t := inspectionServer.GetInspection(inspectionID)
 			if len(features) == 1 && strings.ToUpper(features[0]) == "ALL" {
-				availableFeatures, err := t.FeatureList()
+				catalog, err := t.FeatureList()
 				if err != nil {
 					return fmt.Errorf("failed to obtain feature list: %w", err)
 				}
 				allFeatures := []string{}
-				for _, af := range availableFeatures {
+				for _, af := range catalog.Features {
 					allFeatures = append(allFeatures, af.Id)
 				}
 				features = allFeatures

@@ -15,6 +15,7 @@
 package coreinspection
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,8 +58,22 @@ type FeatureListItem struct {
 	Description string `json:"description"`
 	// Enabled reports whether the feature is currently enabled in the runner.
 	Enabled bool `json:"enabled"`
+	// DefaultEnabled reports whether the feature is enabled by default for the inspection type.
+	DefaultEnabled bool `json:"defaultEnabled"`
+	// Labels holds resolved classification labels ordered by axis order.
+	Labels []inspectioncore.FeatureLabel `json:"labels,omitempty"`
+	// Notes holds supplementary advisory badges declared on the feature task.
+	Notes []inspectioncore.FeatureNote `json:"notes,omitempty"`
 	// Order is the criteria of sorting []FeatureListItem.
 	Order int `json:"-"`
+}
+
+// FeatureCatalog holds the ordered features and active classification axes for an inspection runner.
+type FeatureCatalog struct {
+	// Features lists available features sorted by Order and then Id.
+	Features []FeatureListItem
+	// Axes lists active feature axes sorted by Order and then Key, with Values trimmed to values present in Features.
+	Axes []inspectioncore.FeatureAxis
 }
 
 // InspectionDryRunResult holds the serializable metadata produced by a dry-run execution.
@@ -80,7 +95,9 @@ type InspectionTaskServer struct {
 	// RootTaskSet is the set of the all tasks in KHI.
 	RootTaskSet *coretask.TaskSet
 	// inspectionTypes are kinds of tasks. Users will select this at first to filter togglable feature tasks.
-	inspectionTypes []*InspectionType
+	inspectionTypes   []*InspectionType
+	featureAxes       []inspectioncore.FeatureAxis
+	featureAxisValues []inspectioncore.FeatureAxisValueGroup
 	// inspections are generated inspection task runers
 	inspections           map[string]*InspectionTaskRunner
 	inspectionsMu         sync.RWMutex
@@ -136,13 +153,37 @@ func (s *InspectionTaskServer) AddInspectionType(newInspectionType InspectionTyp
 	return nil
 }
 
+// AddFeatureAxis registers a feature classification axis with the server and keeps axes sorted by Order and then Key.
+func (s *InspectionTaskServer) AddFeatureAxis(axis inspectioncore.FeatureAxis) error {
+	for _, existing := range s.featureAxes {
+		if existing.Key == axis.Key {
+			return fmt.Errorf("feature axis key:%s is duplicated", axis.Key)
+		}
+	}
+	axis.Values = slices.Clone(axis.Values)
+	s.featureAxes = append(s.featureAxes, axis)
+	slices.SortFunc(s.featureAxes, func(a, b inspectioncore.FeatureAxis) int {
+		if orderCmp := cmp.Compare(a.Order, b.Order); orderCmp != 0 {
+			return orderCmp
+		}
+		return strings.Compare(a.Key, b.Key)
+	})
+	return nil
+}
+
+// AddFeatureAxisValueGroup appends a cloned group of additional values for a feature axis regardless of registration order.
+func (s *InspectionTaskServer) AddFeatureAxisValueGroup(group inspectioncore.FeatureAxisValueGroup) {
+	group.Values = slices.Clone(group.Values)
+	s.featureAxisValues = append(s.featureAxisValues, group)
+}
+
 // AddTask registers a task usable for the inspection task graph execution.
 func (s *InspectionTaskServer) AddTask(task coretask.UntypedTask) error {
 	return s.RootTaskSet.Add(task)
 }
 
-// AddModules registers the inspection types and the scoped tasks of the given modules.
-// It returns an error when a module scope conflicts with its parent scope, or when a task ID or an inspection type ID is duplicated.
+// AddModules registers the inspection types, feature axes, feature axis value groups, and scoped tasks of the given modules.
+// It returns an error when a module scope conflicts with its parent scope, or when a task ID, inspection type ID, or feature axis key is duplicated.
 func (s *InspectionTaskServer) AddModules(modules ...Module) error {
 	for _, module := range modules {
 		flattened, err := module.flatten()
@@ -153,6 +194,14 @@ func (s *InspectionTaskServer) AddModules(modules ...Module) error {
 			if err := s.AddInspectionType(inspectionType); err != nil {
 				return fmt.Errorf("module %s: %w", module.Name, err)
 			}
+		}
+		for _, axis := range flattened.featureAxes {
+			if err := s.AddFeatureAxis(axis); err != nil {
+				return fmt.Errorf("module %s: %w", module.Name, err)
+			}
+		}
+		for _, valueGroup := range flattened.featureAxisValues {
+			s.AddFeatureAxisValueGroup(valueGroup)
 		}
 		for _, task := range flattened.tasks {
 			if err := s.AddTask(task); err != nil {
@@ -200,6 +249,56 @@ func (s *InspectionTaskServer) GetInspectionType(inspectionTypeId string) *Inspe
 	for _, registeredType := range s.inspectionTypes {
 		if registeredType.Id == inspectionTypeId {
 			return registeredType
+		}
+	}
+	return nil
+}
+
+// GetAllFeatureAxes returns cloned feature axes merged with registered FeatureAxisValueGroups, with each axis's Values sorted by Order and then Value.
+func (s *InspectionTaskServer) GetAllFeatureAxes() []inspectioncore.FeatureAxis {
+	axes := make([]inspectioncore.FeatureAxis, 0, len(s.featureAxes))
+	for _, axis := range s.featureAxes {
+		merged := axis
+		merged.Values = slices.Clone(axis.Values)
+		for _, group := range s.featureAxisValues {
+			if group.AxisKey == axis.Key {
+				merged.Values = append(merged.Values, group.Values...)
+			}
+		}
+		slices.SortFunc(merged.Values, func(a, b inspectioncore.FeatureAxisValue) int {
+			if orderCmp := cmp.Compare(a.Order, b.Order); orderCmp != 0 {
+				return orderCmp
+			}
+			return strings.Compare(a.Value, b.Value)
+		})
+		axes = append(axes, merged)
+	}
+	return axes
+}
+
+// ValidateFeatureAxisValues checks that every registered FeatureAxisValueGroup targets a known axis and that no axis contains duplicate values.
+func (s *InspectionTaskServer) ValidateFeatureAxisValues() error {
+	seenByAxis := make(map[string]map[string]struct{}, len(s.featureAxes))
+	for _, axis := range s.featureAxes {
+		seen := make(map[string]struct{}, len(axis.Values))
+		for _, val := range axis.Values {
+			if _, exists := seen[val.Value]; exists {
+				return fmt.Errorf("feature axis %q has duplicate value %q", axis.Key, val.Value)
+			}
+			seen[val.Value] = struct{}{}
+		}
+		seenByAxis[axis.Key] = seen
+	}
+	for _, group := range s.featureAxisValues {
+		seen, exists := seenByAxis[group.AxisKey]
+		if !exists {
+			return fmt.Errorf("feature axis value group references unknown axis %q", group.AxisKey)
+		}
+		for _, val := range group.Values {
+			if _, dup := seen[val.Value]; dup {
+				return fmt.Errorf("feature axis %q has duplicate value %q", group.AxisKey, val.Value)
+			}
+			seen[val.Value] = struct{}{}
 		}
 	}
 	return nil

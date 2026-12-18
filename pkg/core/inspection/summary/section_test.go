@@ -85,7 +85,11 @@ func TestSectionResolver_ExampleDAGFromIssue1039(t *testing.T) {
 	})
 	featureAuditTask := newTestTaskWithBind("feature-audit", func(b *coretask.Binder) {
 		_ = coretask.Use(b, auditMapperTask.ID().Ref())
-	}, inspectioncore.FeatureTaskLabel("Kubernetes Audit Logs", "", 1, true))
+	}, inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Audit Logs",
+		Order:          1,
+		DefaultEnabled: true,
+	}))
 
 	listEventTask := newTestTaskWithBind("list-event-logs", func(b *coretask.Binder) {
 		_ = coretask.Use(b, formTask.ID().Ref())
@@ -96,7 +100,11 @@ func TestSectionResolver_ExampleDAGFromIssue1039(t *testing.T) {
 	})
 	featureEventTask := newTestTaskWithBind("feature-event", func(b *coretask.Binder) {
 		_ = coretask.Use(b, eventMapperTask.ID().Ref())
-	}, inspectioncore.FeatureTaskLabel("Kubernetes Event Logs", "", 2, true))
+	}, inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Event Logs",
+		Order:          2,
+		DefaultEnabled: true,
+	}))
 
 	available := []coretask.UntypedTask{
 		formTask,
@@ -247,7 +255,11 @@ func TestSectionResolver_BoundariesAndMultiFeatureFanOut(t *testing.T) {
 	featureAuditTask := newTestTaskWithBind("feature-audit", func(b *coretask.Binder) {
 		_ = coretask.Use(b, auditMapperTask.ID().Ref())
 		_ = coretask.Use(b, featureAuditConsumerTask.ID().Ref())
-	}, inspectioncore.FeatureTaskLabel("Kubernetes Audit Logs", "", 10, true))
+	}, inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Audit Logs",
+		Order:          10,
+		DefaultEnabled: true,
+	}))
 
 	gatedDiscoveryTask := newTestTaskWithBind("discovery-node-names", func(b *coretask.Binder) {
 		_ = coretask.Use(b, listAuditTask.ID().Ref())
@@ -263,7 +275,11 @@ func TestSectionResolver_BoundariesAndMultiFeatureFanOut(t *testing.T) {
 	featureEventTask := newTestTaskWithBind("feature-event", func(b *coretask.Binder) {
 		_ = coretask.Use(b, eventMapperTask.ID().Ref())
 		_ = coretask.Use(b, sharedPatternFinderTask.ID().Ref())
-	}, inspectioncore.FeatureTaskLabel("Kubernetes Event Logs", "", 1, true))
+	}, inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Event Logs",
+		Order:          1,
+		DefaultEnabled: true,
+	}))
 
 	serializerTask := newTestTaskWithBind("serializer", func(b *coretask.Binder) {
 		_ = coretask.UseOptional(b, featureAuditTask.ID().Ref(coretask.FromActiveGraph))
@@ -411,7 +427,12 @@ func TestSectionResolver_PanicsOnUnknownTaskID(t *testing.T) {
 
 func TestSectionResolver_TitleOf(t *testing.T) {
 	taskWithTitle := newTestTask("task-with-title", coretask.WithTitle("Custom Title"))
-	featureTask := newTestTask("feature-task", inspectioncore.FeatureTaskLabel("Feature Title", "desc", 1, true))
+	featureTask := newTestTask("feature-task", inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Feature Title",
+		Description:    "desc",
+		Order:          1,
+		DefaultEnabled: true,
+	}))
 	taskWithoutTitle := newTestTask("task-without-title")
 	taskWithEmptyTitle := newTestTask("task-with-empty-title", coretask.WithTitle(""))
 

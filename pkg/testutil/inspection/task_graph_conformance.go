@@ -245,10 +245,11 @@ func runFeatureCombinationsConformance(
 		t.Fatalf("failed to create inspection for %q: %v", it.Id, err)
 	}
 	runner := server.GetInspection(inspectionID)
-	features, err := runner.FeatureList()
+	catalog, err := runner.FeatureList()
 	if err != nil {
 		t.Fatalf("failed to get feature list for %q: %v", it.Id, err)
 	}
+	features := catalog.Features
 
 	allFeatureIDs := make([]string, len(features))
 	for i, f := range features {

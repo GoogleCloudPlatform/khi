@@ -61,12 +61,12 @@ var csmTrafficDirectorLogToTimelineMapperTask = inspectiontaskbase.DefineLogToTi
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] {
 		return &csmTrafficDirectorTimelineMapper{}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"CSM Resource Audit Logs",
-		"Gather audit logs for Traffic Director resources created by the TD-based CSM to map them to timelines alongside associated Kubernetes resource logs.",
-		10100,
-		false,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "CSM Resource Audit Logs",
+		Description:    "Gather audit logs for Traffic Director resources created by the TD-based CSM to map them to timelines alongside associated Kubernetes resource logs.",
+		Order:          10100,
+		DefaultEnabled: false,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[*gcpcommon.GCPOperationTracker] = (*csmTrafficDirectorTimelineMapper)(nil)
