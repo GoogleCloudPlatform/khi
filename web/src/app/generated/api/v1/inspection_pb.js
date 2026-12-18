@@ -32,7 +32,7 @@ import {
 export const file_api_v1_inspection =
   /*@__PURE__*/
   fileDesc(
-    "ChdhcGkvdjEvaW5zcGVjdGlvbi5wcm90bxIGYXBpLnYxIrABCg5JbnNwZWN0aW9uVHlwZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEgwKBGljb24YBCABKAkSMgoGbGFiZWxzGAUgAygLMiIuYXBpLnYxLkluc3BlY3Rpb25UeXBlLkxhYmVsc0VudHJ5Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiVAoRSW5zcGVjdGlvbkZlYXR1cmUSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDwoHZW5hYmxlZBgEIAEoCCJsChNUYXNrUHJvZ3Jlc3NFbGVtZW50EgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSEgoKcGVyY2VudGFnZRgEIAEoAhIVCg1pbmRldGVybWluYXRlGAUgASgIIqIBChJJbnNwZWN0aW9uUHJvZ3Jlc3MSJgoFcGhhc2UYASABKA4yFy5hcGkudjEuSW5zcGVjdGlvblBoYXNlEjMKDnRvdGFsX3Byb2dyZXNzGAIgASgLMhsuYXBpLnYxLlRhc2tQcm9ncmVzc0VsZW1lbnQSLwoKcHJvZ3Jlc3NlcxgDIAMoCzIbLmFwaS52MS5UYXNrUHJvZ3Jlc3NFbGVtZW50IvkBChBJbnNwZWN0aW9uSGVhZGVyEhcKD2luc3BlY3Rpb25fdHlwZRgBIAEoCRIXCg9pbnNwZWN0aW9uX25hbWUYAiABKAkSIQoZaW5zcGVjdGlvbl90eXBlX2ljb25fcGF0aBgDIAEoCRIhChlpbnNwZWN0X3RpbWVfdW5peF9zZWNvbmRzGAQgASgDEh8KF3N0YXJ0X3RpbWVfdW5peF9zZWNvbmRzGAUgASgDEh0KFWVuZF90aW1lX3VuaXhfc2Vjb25kcxgGIAEoAxIaChJzdWdnZXN0ZWRfZmlsZW5hbWUYByABKAkSEQoJZmlsZV9zaXplGAggASgDIkIKD0luc3BlY3Rpb25FcnJvchIQCghlcnJvcl9pZBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgwKBGxpbmsYAyABKAkiRQoSSW5zcGVjdGlvbkVycm9yU2V0Ei8KDmVycm9yX21lc3NhZ2VzGAEgAygLMhcuYXBpLnYxLkluc3BlY3Rpb25FcnJvciKjAQoSSW5zcGVjdGlvbkxpc3RJdGVtEgoKAmlkGAEgASgJEigKBmhlYWRlchgCIAEoCzIYLmFwaS52MS5JbnNwZWN0aW9uSGVhZGVyEiwKCHByb2dyZXNzGAMgASgLMhouYXBpLnYxLkluc3BlY3Rpb25Qcm9ncmVzcxIpCgVlcnJvchgEIAEoCzIaLmFwaS52MS5JbnNwZWN0aW9uRXJyb3JTZXQiaAoOR3JvdXBGb3JtRmllbGQSIwoIY2hpbGRyZW4YASADKAsyES5hcGkudjEuRm9ybUZpZWxkEhMKC2NvbGxhcHNpYmxlGAIgASgIEhwKFGNvbGxhcHNlZF9ieV9kZWZhdWx0GAMgASgIIoIBCg1UZXh0Rm9ybUZpZWxkEhAKCHJlYWRvbmx5GAEgASgIEhUKDWRlZmF1bHRfdmFsdWUYAiABKAkSEwoLc3VnZ2VzdGlvbnMYAyADKAkSMwoRdmFsaWRhdGlvbl90aW1pbmcYBCABKA4yGC5hcGkudjEuVmFsaWRhdGlvblRpbWluZyJHCg1GaWxlRm9ybUZpZWxkEhAKCHRva2VuX2lkGAEgASgJEiQKBnN0YXR1cxgCIAEoDjIULmFwaS52MS5VcGxvYWRTdGF0dXMiLAoJU2V0T3B0aW9uEgoKAmlkGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIpcBCgxTZXRGb3JtRmllbGQSIgoHb3B0aW9ucxgBIAMoCzIRLmFwaS52MS5TZXRPcHRpb24SFgoOZGVmYXVsdF92YWx1ZXMYAiADKAkSGgoSYWxsb3dfY3VzdG9tX3ZhbHVlGAMgASgIEhUKDWFsbG93X2FkZF9hbGwYBCABKAgSGAoQYWxsb3dfcmVtb3ZlX2FsbBgFIAEoCCI8ChFDaGVja2JveEZvcm1GaWVsZBIQCghyZWFkb25seRgBIAEoCBIVCg1kZWZhdWx0X3ZhbHVlGAIgASgIIhIKEENhbGxvdXRGb3JtRmllbGQiiAMKCUZvcm1GaWVsZBIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIsCgloaW50X3R5cGUYBCABKA4yGS5hcGkudjEuUGFyYW1ldGVySGludFR5cGUSDAoEaGludBgFIAEoCRInCgVncm91cBgGIAEoCzIWLmFwaS52MS5Hcm91cEZvcm1GaWVsZEgAEiUKBHRleHQYByABKAsyFS5hcGkudjEuVGV4dEZvcm1GaWVsZEgAEiUKBGZpbGUYCCABKAsyFS5hcGkudjEuRmlsZUZvcm1GaWVsZEgAEiMKA3NldBgJIAEoCzIULmFwaS52MS5TZXRGb3JtRmllbGRIABItCghjaGVja2JveBgKIAEoCzIZLmFwaS52MS5DaGVja2JveEZvcm1GaWVsZEgAEisKB2NhbGxvdXQYDCABKAsyGC5hcGkudjEuQ2FsbG91dEZvcm1GaWVsZEgAEg8KB3BlbmRpbmcYCyABKAhCBgoEa2luZCK2AQoPSW5zcGVjdGlvblF1ZXJ5EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFcXVlcnkYAyABKAkSFwoPZXN0aW1hdGVkX2NvdW50GAQgASgDEhIKCmluY29tcGxldGUYBSABKAgSDwoHcGVuZGluZxgGIAEoCBI8ChZlc3RpbWF0ZWRfY291bnRfcHJlc2V0GAcgASgOMhwuYXBpLnYxLkVzdGltYXRlZENvdW50UHJlc2V0IjYKDUluc3BlY3Rpb25Mb2cSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRILCgNsb2cYAyABKAkiJwoUSW5zcGVjdGlvbkpvYkNvbW1hbmQSDwoHY29tbWFuZBgBIAEoCSIjChJUZXh0UGFyYW1ldGVyVmFsdWUSDQoFdmFsdWUYASABKAkiIwoRU2V0UGFyYW1ldGVyVmFsdWUSDgoGdmFsdWVzGAEgAygJIiMKEkZpbGVQYXJhbWV0ZXJWYWx1ZRINCgV0b2tlbhgBIAEoCSInChZDaGVja2JveFBhcmFtZXRlclZhbHVlEg0KBXZhbHVlGAEgASgIIvMBCg5QYXJhbWV0ZXJWYWx1ZRIKCgJpZBgBIAEoCRIwCgp0ZXh0X3ZhbHVlGAIgASgLMhouYXBpLnYxLlRleHRQYXJhbWV0ZXJWYWx1ZUgAEi4KCXNldF92YWx1ZRgDIAEoCzIZLmFwaS52MS5TZXRQYXJhbWV0ZXJWYWx1ZUgAEjAKCmZpbGVfdmFsdWUYBCABKAsyGi5hcGkudjEuRmlsZVBhcmFtZXRlclZhbHVlSAASOAoOY2hlY2tib3hfdmFsdWUYBSABKAsyHi5hcGkudjEuQ2hlY2tib3hQYXJhbWV0ZXJWYWx1ZUgAQgcKBXZhbHVlImAKFEluc3BlY3Rpb25QYXJhbWV0ZXJzEioKCnBhcmFtZXRlcnMYASADKAsyFi5hcGkudjEuUGFyYW1ldGVyVmFsdWUSHAoUdGltZXpvbmVfc2hpZnRfaG91cnMYAiABKAEiGwoZR2V0SW5zcGVjdGlvblR5cGVzUmVxdWVzdCJDChpHZXRJbnNwZWN0aW9uVHlwZXNSZXNwb25zZRIlCgV0eXBlcxgBIAMoCzIWLmFwaS52MS5JbnNwZWN0aW9uVHlwZSIXChVHZXRJbnNwZWN0aW9uc1JlcXVlc3QiSQoWR2V0SW5zcGVjdGlvbnNSZXNwb25zZRIvCgtpbnNwZWN0aW9ucxgBIAMoCzIaLmFwaS52MS5JbnNwZWN0aW9uTGlzdEl0ZW0iGQoXV2F0Y2hJbnNwZWN0aW9uc1JlcXVlc3QiSwoYV2F0Y2hJbnNwZWN0aW9uc1Jlc3BvbnNlEi8KC2luc3BlY3Rpb25zGAEgAygLMhouYXBpLnYxLkluc3BlY3Rpb25MaXN0SXRlbSIYChZQdWxsSW5zcGVjdGlvbnNSZXF1ZXN0IkoKF1B1bGxJbnNwZWN0aW9uc1Jlc3BvbnNlEi8KC2luc3BlY3Rpb25zGAEgAygLMhouYXBpLnYxLkluc3BlY3Rpb25MaXN0SXRlbSI1ChdDcmVhdGVJbnNwZWN0aW9uUmVxdWVzdBIaChJpbnNwZWN0aW9uX3R5cGVfaWQYASABKAkiMQoYQ3JlYXRlSW5zcGVjdGlvblJlc3BvbnNlEhUKDWluc3BlY3Rpb25faWQYASABKAkiPgoXVXBkYXRlSW5zcGVjdGlvblJlcXVlc3QSFQoNaW5zcGVjdGlvbl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJIhoKGFVwZGF0ZUluc3BlY3Rpb25SZXNwb25zZSI1ChxHZXRJbnNwZWN0aW9uRmVhdHVyZXNSZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkiTAodR2V0SW5zcGVjdGlvbkZlYXR1cmVzUmVzcG9uc2USKwoIZmVhdHVyZXMYASADKAsyGS5hcGkudjEuSW5zcGVjdGlvbkZlYXR1cmUi3wEKH1VwZGF0ZUluc3BlY3Rpb25GZWF0dXJlc1JlcXVlc3QSFQoNaW5zcGVjdGlvbl9pZBgBIAEoCRJSCg5mZWF0dXJlX3N0YXRlcxgCIAMoCzI6LmFwaS52MS5VcGRhdGVJbnNwZWN0aW9uRmVhdHVyZXNSZXF1ZXN0LkZlYXR1cmVTdGF0ZXNFbnRyeRIbChNlbmFibGVkX2ZlYXR1cmVfaWRzGAMgAygJGjQKEkZlYXR1cmVTdGF0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAg6AjgBIiIKIFVwZGF0ZUluc3BlY3Rpb25GZWF0dXJlc1Jlc3BvbnNlImIKF0RyeVJ1bkluc3BlY3Rpb25SZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSMAoKcGFyYW1ldGVycxgCIAEoCzIcLmFwaS52MS5JbnNwZWN0aW9uUGFyYW1ldGVycyKYAQoYRHJ5UnVuSW5zcGVjdGlvblJlc3BvbnNlEh8KBGZvcm0YASADKAsyES5hcGkudjEuRm9ybUZpZWxkEigKB3F1ZXJpZXMYAiADKAsyFy5hcGkudjEuSW5zcGVjdGlvblF1ZXJ5EjEKC2pvYl9jb21tYW5kGAMgASgLMhwuYXBpLnYxLkluc3BlY3Rpb25Kb2JDb21tYW5kIl8KFFJ1bkluc3BlY3Rpb25SZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSMAoKcGFyYW1ldGVycxgCIAEoCzIcLmFwaS52MS5JbnNwZWN0aW9uUGFyYW1ldGVycyIXChVSdW5JbnNwZWN0aW9uUmVzcG9uc2UiMAoXQ2FuY2VsSW5zcGVjdGlvblJlcXVlc3QSFQoNaW5zcGVjdGlvbl9pZBgBIAEoCSIaChhDYW5jZWxJbnNwZWN0aW9uUmVzcG9uc2UiNQocR2V0SW5zcGVjdGlvbk1ldGFkYXRhUmVxdWVzdBIVCg1pbnNwZWN0aW9uX2lkGAEgASgJIvYBCh1HZXRJbnNwZWN0aW9uTWV0YWRhdGFSZXNwb25zZRIoCgZoZWFkZXIYASABKAsyGC5hcGkudjEuSW5zcGVjdGlvbkhlYWRlchIoCgdxdWVyaWVzGAIgAygLMhcuYXBpLnYxLkluc3BlY3Rpb25RdWVyeRIjCgRsb2dzGAMgAygLMhUuYXBpLnYxLkluc3BlY3Rpb25Mb2cSKQoFZXJyb3IYBCABKAsyGi5hcGkudjEuSW5zcGVjdGlvbkVycm9yU2V0EjEKC2pvYl9jb21tYW5kGAUgASgLMhwuYXBpLnYxLkluc3BlY3Rpb25Kb2JDb21tYW5kImQKHUdldEluc3BlY3Rpb25EYXRhQ2h1bmtSZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSFAoMb2Zmc2V0X2J5dGVzGAIgASgDEhYKDm1heF9zaXplX2J5dGVzGAMgASgDIk0KHkdldEluc3BlY3Rpb25EYXRhQ2h1bmtSZXNwb25zZRIMCgRkYXRhGAEgASgMEh0KFXRvdGFsX2ZpbGVfc2l6ZV9ieXRlcxgCIAEoAyqoAQoPSW5zcGVjdGlvblBoYXNlEiAKHElOU1BFQ1RJT05fUEhBU0VfVU5TUEVDSUZJRUQQABIcChhJTlNQRUNUSU9OX1BIQVNFX1JVTk5JTkcQARIZChVJTlNQRUNUSU9OX1BIQVNFX0RPTkUQAhIaChZJTlNQRUNUSU9OX1BIQVNFX0VSUk9SEAMSHgoaSU5TUEVDVElPTl9QSEFTRV9DQU5DRUxMRUQQBCq0AQoRUGFyYW1ldGVySGludFR5cGUSIwofUEFSQU1FVEVSX0hJTlRfVFlQRV9VTlNQRUNJRklFRBAAEhwKGFBBUkFNRVRFUl9ISU5UX1RZUEVfTk9ORRABEh0KGVBBUkFNRVRFUl9ISU5UX1RZUEVfRVJST1IQAhIfChtQQVJBTUVURVJfSElOVF9UWVBFX1dBUk5JTkcQAxIcChhQQVJBTUVURVJfSElOVF9UWVBFX0lORk8QBCpvChBWYWxpZGF0aW9uVGltaW5nEiEKHVZBTElEQVRJT05fVElNSU5HX1VOU1BFQ0lGSUVEEAASHAoYVkFMSURBVElPTl9USU1JTkdfQ0hBTkdFEAESGgoWVkFMSURBVElPTl9USU1JTkdfQkxVUhACKpoBCgxVcGxvYWRTdGF0dXMSHQoZVVBMT0FEX1NUQVRVU19VTlNQRUNJRklFRBAAEhkKFVVQTE9BRF9TVEFUVVNfV0FJVElORxABEhsKF1VQTE9BRF9TVEFUVVNfVVBMT0FESU5HEAISGwoXVVBMT0FEX1NUQVRVU19WRVJJRllJTkcQAxIWChJVUExPQURfU1RBVFVTX0RPTkUQBCpeChRFc3RpbWF0ZWRDb3VudFByZXNldBImCiJFU1RJTUFURURfQ09VTlRfUFJFU0VUX1VOU1BFQ0lGSUVEEAASHgoaRVNUSU1BVEVEX0NPVU5UX1BSRVNFVF9GRVcQATK8CQoRSW5zcGVjdGlvblNlcnZpY2USWwoSR2V0SW5zcGVjdGlvblR5cGVzEiEuYXBpLnYxLkdldEluc3BlY3Rpb25UeXBlc1JlcXVlc3QaIi5hcGkudjEuR2V0SW5zcGVjdGlvblR5cGVzUmVzcG9uc2USTwoOR2V0SW5zcGVjdGlvbnMSHS5hcGkudjEuR2V0SW5zcGVjdGlvbnNSZXF1ZXN0Gh4uYXBpLnYxLkdldEluc3BlY3Rpb25zUmVzcG9uc2USVwoQV2F0Y2hJbnNwZWN0aW9ucxIfLmFwaS52MS5XYXRjaEluc3BlY3Rpb25zUmVxdWVzdBogLmFwaS52MS5XYXRjaEluc3BlY3Rpb25zUmVzcG9uc2UwARJSCg9QdWxsSW5zcGVjdGlvbnMSHi5hcGkudjEuUHVsbEluc3BlY3Rpb25zUmVxdWVzdBofLmFwaS52MS5QdWxsSW5zcGVjdGlvbnNSZXNwb25zZRJVChBDcmVhdGVJbnNwZWN0aW9uEh8uYXBpLnYxLkNyZWF0ZUluc3BlY3Rpb25SZXF1ZXN0GiAuYXBpLnYxLkNyZWF0ZUluc3BlY3Rpb25SZXNwb25zZRJVChBVcGRhdGVJbnNwZWN0aW9uEh8uYXBpLnYxLlVwZGF0ZUluc3BlY3Rpb25SZXF1ZXN0GiAuYXBpLnYxLlVwZGF0ZUluc3BlY3Rpb25SZXNwb25zZRJkChVHZXRJbnNwZWN0aW9uRmVhdHVyZXMSJC5hcGkudjEuR2V0SW5zcGVjdGlvbkZlYXR1cmVzUmVxdWVzdBolLmFwaS52MS5HZXRJbnNwZWN0aW9uRmVhdHVyZXNSZXNwb25zZRJtChhVcGRhdGVJbnNwZWN0aW9uRmVhdHVyZXMSJy5hcGkudjEuVXBkYXRlSW5zcGVjdGlvbkZlYXR1cmVzUmVxdWVzdBooLmFwaS52MS5VcGRhdGVJbnNwZWN0aW9uRmVhdHVyZXNSZXNwb25zZRJVChBEcnlSdW5JbnNwZWN0aW9uEh8uYXBpLnYxLkRyeVJ1bkluc3BlY3Rpb25SZXF1ZXN0GiAuYXBpLnYxLkRyeVJ1bkluc3BlY3Rpb25SZXNwb25zZRJMCg1SdW5JbnNwZWN0aW9uEhwuYXBpLnYxLlJ1bkluc3BlY3Rpb25SZXF1ZXN0Gh0uYXBpLnYxLlJ1bkluc3BlY3Rpb25SZXNwb25zZRJVChBDYW5jZWxJbnNwZWN0aW9uEh8uYXBpLnYxLkNhbmNlbEluc3BlY3Rpb25SZXF1ZXN0GiAuYXBpLnYxLkNhbmNlbEluc3BlY3Rpb25SZXNwb25zZRJkChVHZXRJbnNwZWN0aW9uTWV0YWRhdGESJC5hcGkudjEuR2V0SW5zcGVjdGlvbk1ldGFkYXRhUmVxdWVzdBolLmFwaS52MS5HZXRJbnNwZWN0aW9uTWV0YWRhdGFSZXNwb25zZRJnChZHZXRJbnNwZWN0aW9uRGF0YUNodW5rEiUuYXBpLnYxLkdldEluc3BlY3Rpb25EYXRhQ2h1bmtSZXF1ZXN0GiYuYXBpLnYxLkdldEluc3BlY3Rpb25EYXRhQ2h1bmtSZXNwb25zZUI/Wj1naXRodWIuY29tL0dvb2dsZUNsb3VkUGxhdGZvcm0va2hpL3BrZy9nZW5lcmF0ZWQvYXBpL3YxO2FwaXYxYghlZGl0aW9uc3DoBw",
+    "ChdhcGkvdjEvaW5zcGVjdGlvbi5wcm90bxIGYXBpLnYxIrABCg5JbnNwZWN0aW9uVHlwZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEgwKBGljb24YBCABKAkSMgoGbGFiZWxzGAUgAygLMiIuYXBpLnYxLkluc3BlY3Rpb25UeXBlLkxhYmVsc0VudHJ5Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEifQoQRmVhdHVyZUF4aXNWYWx1ZRINCgV2YWx1ZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIlCgR0b25lGAMgASgOMhcuYXBpLnYxLkZlYXR1cmVDaGlwVG9uZRIMCgRpY29uGAQgASgJEhAKCHNob3dfZG90GAUgASgIIrIBCgtGZWF0dXJlQXhpcxILCgNrZXkYASABKAkSDQoFbGFiZWwYAiABKAkSDQoFb3JkZXIYAyABKAUSFQoNZGVmYXVsdF92YWx1ZRgEIAEoCRIdChVzaG93X2NoaXBfZm9yX2RlZmF1bHQYBSABKAgSGAoQc2hvd19oZWFkZXJfaWNvbhgGIAEoCBIoCgZ2YWx1ZXMYByADKAsyGC5hcGkudjEuRmVhdHVyZUF4aXNWYWx1ZSJqCgxGZWF0dXJlTGFiZWwSEAoIYXhpc19rZXkYASABKAkSDQoFdmFsdWUYAiABKAkSFQoNZGlzcGxheV9sYWJlbBgDIAEoCRIPCgd0b29sdGlwGAQgASgJEhEKCWRlZmF1bHRlZBgFIAEoCCI7CgtGZWF0dXJlTm90ZRIMCgRpY29uGAEgASgJEg0KBWxhYmVsGAIgASgJEg8KB3Rvb2x0aXAYAyABKAkitwEKEUluc3BlY3Rpb25GZWF0dXJlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEg8KB2VuYWJsZWQYBCABKAgSFwoPZGVmYXVsdF9lbmFibGVkGAUgASgIEiQKBmxhYmVscxgGIAMoCzIULmFwaS52MS5GZWF0dXJlTGFiZWwSIgoFbm90ZXMYByADKAsyEy5hcGkudjEuRmVhdHVyZU5vdGUibAoTVGFza1Byb2dyZXNzRWxlbWVudBIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIPCgdtZXNzYWdlGAMgASgJEhIKCnBlcmNlbnRhZ2UYBCABKAISFQoNaW5kZXRlcm1pbmF0ZRgFIAEoCCKiAQoSSW5zcGVjdGlvblByb2dyZXNzEiYKBXBoYXNlGAEgASgOMhcuYXBpLnYxLkluc3BlY3Rpb25QaGFzZRIzCg50b3RhbF9wcm9ncmVzcxgCIAEoCzIbLmFwaS52MS5UYXNrUHJvZ3Jlc3NFbGVtZW50Ei8KCnByb2dyZXNzZXMYAyADKAsyGy5hcGkudjEuVGFza1Byb2dyZXNzRWxlbWVudCL5AQoQSW5zcGVjdGlvbkhlYWRlchIXCg9pbnNwZWN0aW9uX3R5cGUYASABKAkSFwoPaW5zcGVjdGlvbl9uYW1lGAIgASgJEiEKGWluc3BlY3Rpb25fdHlwZV9pY29uX3BhdGgYAyABKAkSIQoZaW5zcGVjdF90aW1lX3VuaXhfc2Vjb25kcxgEIAEoAxIfChdzdGFydF90aW1lX3VuaXhfc2Vjb25kcxgFIAEoAxIdChVlbmRfdGltZV91bml4X3NlY29uZHMYBiABKAMSGgoSc3VnZ2VzdGVkX2ZpbGVuYW1lGAcgASgJEhEKCWZpbGVfc2l6ZRgIIAEoAyJCCg9JbnNwZWN0aW9uRXJyb3ISEAoIZXJyb3JfaWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCRIMCgRsaW5rGAMgASgJIkUKEkluc3BlY3Rpb25FcnJvclNldBIvCg5lcnJvcl9tZXNzYWdlcxgBIAMoCzIXLmFwaS52MS5JbnNwZWN0aW9uRXJyb3IiowEKEkluc3BlY3Rpb25MaXN0SXRlbRIKCgJpZBgBIAEoCRIoCgZoZWFkZXIYAiABKAsyGC5hcGkudjEuSW5zcGVjdGlvbkhlYWRlchIsCghwcm9ncmVzcxgDIAEoCzIaLmFwaS52MS5JbnNwZWN0aW9uUHJvZ3Jlc3MSKQoFZXJyb3IYBCABKAsyGi5hcGkudjEuSW5zcGVjdGlvbkVycm9yU2V0ImgKDkdyb3VwRm9ybUZpZWxkEiMKCGNoaWxkcmVuGAEgAygLMhEuYXBpLnYxLkZvcm1GaWVsZBITCgtjb2xsYXBzaWJsZRgCIAEoCBIcChRjb2xsYXBzZWRfYnlfZGVmYXVsdBgDIAEoCCKCAQoNVGV4dEZvcm1GaWVsZBIQCghyZWFkb25seRgBIAEoCBIVCg1kZWZhdWx0X3ZhbHVlGAIgASgJEhMKC3N1Z2dlc3Rpb25zGAMgAygJEjMKEXZhbGlkYXRpb25fdGltaW5nGAQgASgOMhguYXBpLnYxLlZhbGlkYXRpb25UaW1pbmciRwoNRmlsZUZvcm1GaWVsZBIQCgh0b2tlbl9pZBgBIAEoCRIkCgZzdGF0dXMYAiABKA4yFC5hcGkudjEuVXBsb2FkU3RhdHVzIiwKCVNldE9wdGlvbhIKCgJpZBgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCSKXAQoMU2V0Rm9ybUZpZWxkEiIKB29wdGlvbnMYASADKAsyES5hcGkudjEuU2V0T3B0aW9uEhYKDmRlZmF1bHRfdmFsdWVzGAIgAygJEhoKEmFsbG93X2N1c3RvbV92YWx1ZRgDIAEoCBIVCg1hbGxvd19hZGRfYWxsGAQgASgIEhgKEGFsbG93X3JlbW92ZV9hbGwYBSABKAgiPAoRQ2hlY2tib3hGb3JtRmllbGQSEAoIcmVhZG9ubHkYASABKAgSFQoNZGVmYXVsdF92YWx1ZRgCIAEoCCISChBDYWxsb3V0Rm9ybUZpZWxkIogDCglGb3JtRmllbGQSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSLAoJaGludF90eXBlGAQgASgOMhkuYXBpLnYxLlBhcmFtZXRlckhpbnRUeXBlEgwKBGhpbnQYBSABKAkSJwoFZ3JvdXAYBiABKAsyFi5hcGkudjEuR3JvdXBGb3JtRmllbGRIABIlCgR0ZXh0GAcgASgLMhUuYXBpLnYxLlRleHRGb3JtRmllbGRIABIlCgRmaWxlGAggASgLMhUuYXBpLnYxLkZpbGVGb3JtRmllbGRIABIjCgNzZXQYCSABKAsyFC5hcGkudjEuU2V0Rm9ybUZpZWxkSAASLQoIY2hlY2tib3gYCiABKAsyGS5hcGkudjEuQ2hlY2tib3hGb3JtRmllbGRIABIrCgdjYWxsb3V0GAwgASgLMhguYXBpLnYxLkNhbGxvdXRGb3JtRmllbGRIABIPCgdwZW5kaW5nGAsgASgIQgYKBGtpbmQitgEKD0luc3BlY3Rpb25RdWVyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBXF1ZXJ5GAMgASgJEhcKD2VzdGltYXRlZF9jb3VudBgEIAEoAxISCgppbmNvbXBsZXRlGAUgASgIEg8KB3BlbmRpbmcYBiABKAgSPAoWZXN0aW1hdGVkX2NvdW50X3ByZXNldBgHIAEoDjIcLmFwaS52MS5Fc3RpbWF0ZWRDb3VudFByZXNldCI2Cg1JbnNwZWN0aW9uTG9nEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSCwoDbG9nGAMgASgJIicKFEluc3BlY3Rpb25Kb2JDb21tYW5kEg8KB2NvbW1hbmQYASABKAkiIwoSVGV4dFBhcmFtZXRlclZhbHVlEg0KBXZhbHVlGAEgASgJIiMKEVNldFBhcmFtZXRlclZhbHVlEg4KBnZhbHVlcxgBIAMoCSIjChJGaWxlUGFyYW1ldGVyVmFsdWUSDQoFdG9rZW4YASABKAkiJwoWQ2hlY2tib3hQYXJhbWV0ZXJWYWx1ZRINCgV2YWx1ZRgBIAEoCCLzAQoOUGFyYW1ldGVyVmFsdWUSCgoCaWQYASABKAkSMAoKdGV4dF92YWx1ZRgCIAEoCzIaLmFwaS52MS5UZXh0UGFyYW1ldGVyVmFsdWVIABIuCglzZXRfdmFsdWUYAyABKAsyGS5hcGkudjEuU2V0UGFyYW1ldGVyVmFsdWVIABIwCgpmaWxlX3ZhbHVlGAQgASgLMhouYXBpLnYxLkZpbGVQYXJhbWV0ZXJWYWx1ZUgAEjgKDmNoZWNrYm94X3ZhbHVlGAUgASgLMh4uYXBpLnYxLkNoZWNrYm94UGFyYW1ldGVyVmFsdWVIAEIHCgV2YWx1ZSJgChRJbnNwZWN0aW9uUGFyYW1ldGVycxIqCgpwYXJhbWV0ZXJzGAEgAygLMhYuYXBpLnYxLlBhcmFtZXRlclZhbHVlEhwKFHRpbWV6b25lX3NoaWZ0X2hvdXJzGAIgASgBIhsKGUdldEluc3BlY3Rpb25UeXBlc1JlcXVlc3QiQwoaR2V0SW5zcGVjdGlvblR5cGVzUmVzcG9uc2USJQoFdHlwZXMYASADKAsyFi5hcGkudjEuSW5zcGVjdGlvblR5cGUiFwoVR2V0SW5zcGVjdGlvbnNSZXF1ZXN0IkkKFkdldEluc3BlY3Rpb25zUmVzcG9uc2USLwoLaW5zcGVjdGlvbnMYASADKAsyGi5hcGkudjEuSW5zcGVjdGlvbkxpc3RJdGVtIhkKF1dhdGNoSW5zcGVjdGlvbnNSZXF1ZXN0IksKGFdhdGNoSW5zcGVjdGlvbnNSZXNwb25zZRIvCgtpbnNwZWN0aW9ucxgBIAMoCzIaLmFwaS52MS5JbnNwZWN0aW9uTGlzdEl0ZW0iGAoWUHVsbEluc3BlY3Rpb25zUmVxdWVzdCJKChdQdWxsSW5zcGVjdGlvbnNSZXNwb25zZRIvCgtpbnNwZWN0aW9ucxgBIAMoCzIaLmFwaS52MS5JbnNwZWN0aW9uTGlzdEl0ZW0iNQoXQ3JlYXRlSW5zcGVjdGlvblJlcXVlc3QSGgoSaW5zcGVjdGlvbl90eXBlX2lkGAEgASgJIjEKGENyZWF0ZUluc3BlY3Rpb25SZXNwb25zZRIVCg1pbnNwZWN0aW9uX2lkGAEgASgJIj4KF1VwZGF0ZUluc3BlY3Rpb25SZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSDAoEbmFtZRgCIAEoCSIaChhVcGRhdGVJbnNwZWN0aW9uUmVzcG9uc2UiNQocR2V0SW5zcGVjdGlvbkZlYXR1cmVzUmVxdWVzdBIVCg1pbnNwZWN0aW9uX2lkGAEgASgJIm8KHUdldEluc3BlY3Rpb25GZWF0dXJlc1Jlc3BvbnNlEisKCGZlYXR1cmVzGAEgAygLMhkuYXBpLnYxLkluc3BlY3Rpb25GZWF0dXJlEiEKBGF4ZXMYAiADKAsyEy5hcGkudjEuRmVhdHVyZUF4aXMi3wEKH1VwZGF0ZUluc3BlY3Rpb25GZWF0dXJlc1JlcXVlc3QSFQoNaW5zcGVjdGlvbl9pZBgBIAEoCRJSCg5mZWF0dXJlX3N0YXRlcxgCIAMoCzI6LmFwaS52MS5VcGRhdGVJbnNwZWN0aW9uRmVhdHVyZXNSZXF1ZXN0LkZlYXR1cmVTdGF0ZXNFbnRyeRIbChNlbmFibGVkX2ZlYXR1cmVfaWRzGAMgAygJGjQKEkZlYXR1cmVTdGF0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAg6AjgBIiIKIFVwZGF0ZUluc3BlY3Rpb25GZWF0dXJlc1Jlc3BvbnNlImIKF0RyeVJ1bkluc3BlY3Rpb25SZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSMAoKcGFyYW1ldGVycxgCIAEoCzIcLmFwaS52MS5JbnNwZWN0aW9uUGFyYW1ldGVycyKYAQoYRHJ5UnVuSW5zcGVjdGlvblJlc3BvbnNlEh8KBGZvcm0YASADKAsyES5hcGkudjEuRm9ybUZpZWxkEigKB3F1ZXJpZXMYAiADKAsyFy5hcGkudjEuSW5zcGVjdGlvblF1ZXJ5EjEKC2pvYl9jb21tYW5kGAMgASgLMhwuYXBpLnYxLkluc3BlY3Rpb25Kb2JDb21tYW5kIl8KFFJ1bkluc3BlY3Rpb25SZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSMAoKcGFyYW1ldGVycxgCIAEoCzIcLmFwaS52MS5JbnNwZWN0aW9uUGFyYW1ldGVycyIXChVSdW5JbnNwZWN0aW9uUmVzcG9uc2UiMAoXQ2FuY2VsSW5zcGVjdGlvblJlcXVlc3QSFQoNaW5zcGVjdGlvbl9pZBgBIAEoCSIaChhDYW5jZWxJbnNwZWN0aW9uUmVzcG9uc2UiNQocR2V0SW5zcGVjdGlvbk1ldGFkYXRhUmVxdWVzdBIVCg1pbnNwZWN0aW9uX2lkGAEgASgJIvYBCh1HZXRJbnNwZWN0aW9uTWV0YWRhdGFSZXNwb25zZRIoCgZoZWFkZXIYASABKAsyGC5hcGkudjEuSW5zcGVjdGlvbkhlYWRlchIoCgdxdWVyaWVzGAIgAygLMhcuYXBpLnYxLkluc3BlY3Rpb25RdWVyeRIjCgRsb2dzGAMgAygLMhUuYXBpLnYxLkluc3BlY3Rpb25Mb2cSKQoFZXJyb3IYBCABKAsyGi5hcGkudjEuSW5zcGVjdGlvbkVycm9yU2V0EjEKC2pvYl9jb21tYW5kGAUgASgLMhwuYXBpLnYxLkluc3BlY3Rpb25Kb2JDb21tYW5kImQKHUdldEluc3BlY3Rpb25EYXRhQ2h1bmtSZXF1ZXN0EhUKDWluc3BlY3Rpb25faWQYASABKAkSFAoMb2Zmc2V0X2J5dGVzGAIgASgDEhYKDm1heF9zaXplX2J5dGVzGAMgASgDIk0KHkdldEluc3BlY3Rpb25EYXRhQ2h1bmtSZXNwb25zZRIMCgRkYXRhGAEgASgMEh0KFXRvdGFsX2ZpbGVfc2l6ZV9ieXRlcxgCIAEoAyruAQoPRmVhdHVyZUNoaXBUb25lEiEKHUZFQVRVUkVfQ0hJUF9UT05FX1VOU1BFQ0lGSUVEEAASHQoZRkVBVFVSRV9DSElQX1RPTkVfTkVVVFJBTBABEh4KGkZFQVRVUkVfQ0hJUF9UT05FX09VVExJTkVEEAISHgoaRkVBVFVSRV9DSElQX1RPTkVfUE9TSVRJVkUQAxIdChlGRUFUVVJFX0NISVBfVE9ORV9DQVVUSU9OEAQSHAoYRkVBVFVSRV9DSElQX1RPTkVfREFOR0VSEAUSHAoYRkVBVFVSRV9DSElQX1RPTkVfQUNDRU5UEAYqqAEKD0luc3BlY3Rpb25QaGFzZRIgChxJTlNQRUNUSU9OX1BIQVNFX1VOU1BFQ0lGSUVEEAASHAoYSU5TUEVDVElPTl9QSEFTRV9SVU5OSU5HEAESGQoVSU5TUEVDVElPTl9QSEFTRV9ET05FEAISGgoWSU5TUEVDVElPTl9QSEFTRV9FUlJPUhADEh4KGklOU1BFQ1RJT05fUEhBU0VfQ0FOQ0VMTEVEEAQqtAEKEVBhcmFtZXRlckhpbnRUeXBlEiMKH1BBUkFNRVRFUl9ISU5UX1RZUEVfVU5TUEVDSUZJRUQQABIcChhQQVJBTUVURVJfSElOVF9UWVBFX05PTkUQARIdChlQQVJBTUVURVJfSElOVF9UWVBFX0VSUk9SEAISHwobUEFSQU1FVEVSX0hJTlRfVFlQRV9XQVJOSU5HEAMSHAoYUEFSQU1FVEVSX0hJTlRfVFlQRV9JTkZPEAQqbwoQVmFsaWRhdGlvblRpbWluZxIhCh1WQUxJREFUSU9OX1RJTUlOR19VTlNQRUNJRklFRBAAEhwKGFZBTElEQVRJT05fVElNSU5HX0NIQU5HRRABEhoKFlZBTElEQVRJT05fVElNSU5HX0JMVVIQAiqaAQoMVXBsb2FkU3RhdHVzEh0KGVVQTE9BRF9TVEFUVVNfVU5TUEVDSUZJRUQQABIZChVVUExPQURfU1RBVFVTX1dBSVRJTkcQARIbChdVUExPQURfU1RBVFVTX1VQTE9BRElORxACEhsKF1VQTE9BRF9TVEFUVVNfVkVSSUZZSU5HEAMSFgoSVVBMT0FEX1NUQVRVU19ET05FEAQqXgoURXN0aW1hdGVkQ291bnRQcmVzZXQSJgoiRVNUSU1BVEVEX0NPVU5UX1BSRVNFVF9VTlNQRUNJRklFRBAAEh4KGkVTVElNQVRFRF9DT1VOVF9QUkVTRVRfRkVXEAEyvAkKEUluc3BlY3Rpb25TZXJ2aWNlElsKEkdldEluc3BlY3Rpb25UeXBlcxIhLmFwaS52MS5HZXRJbnNwZWN0aW9uVHlwZXNSZXF1ZXN0GiIuYXBpLnYxLkdldEluc3BlY3Rpb25UeXBlc1Jlc3BvbnNlEk8KDkdldEluc3BlY3Rpb25zEh0uYXBpLnYxLkdldEluc3BlY3Rpb25zUmVxdWVzdBoeLmFwaS52MS5HZXRJbnNwZWN0aW9uc1Jlc3BvbnNlElcKEFdhdGNoSW5zcGVjdGlvbnMSHy5hcGkudjEuV2F0Y2hJbnNwZWN0aW9uc1JlcXVlc3QaIC5hcGkudjEuV2F0Y2hJbnNwZWN0aW9uc1Jlc3BvbnNlMAESUgoPUHVsbEluc3BlY3Rpb25zEh4uYXBpLnYxLlB1bGxJbnNwZWN0aW9uc1JlcXVlc3QaHy5hcGkudjEuUHVsbEluc3BlY3Rpb25zUmVzcG9uc2USVQoQQ3JlYXRlSW5zcGVjdGlvbhIfLmFwaS52MS5DcmVhdGVJbnNwZWN0aW9uUmVxdWVzdBogLmFwaS52MS5DcmVhdGVJbnNwZWN0aW9uUmVzcG9uc2USVQoQVXBkYXRlSW5zcGVjdGlvbhIfLmFwaS52MS5VcGRhdGVJbnNwZWN0aW9uUmVxdWVzdBogLmFwaS52MS5VcGRhdGVJbnNwZWN0aW9uUmVzcG9uc2USZAoVR2V0SW5zcGVjdGlvbkZlYXR1cmVzEiQuYXBpLnYxLkdldEluc3BlY3Rpb25GZWF0dXJlc1JlcXVlc3QaJS5hcGkudjEuR2V0SW5zcGVjdGlvbkZlYXR1cmVzUmVzcG9uc2USbQoYVXBkYXRlSW5zcGVjdGlvbkZlYXR1cmVzEicuYXBpLnYxLlVwZGF0ZUluc3BlY3Rpb25GZWF0dXJlc1JlcXVlc3QaKC5hcGkudjEuVXBkYXRlSW5zcGVjdGlvbkZlYXR1cmVzUmVzcG9uc2USVQoQRHJ5UnVuSW5zcGVjdGlvbhIfLmFwaS52MS5EcnlSdW5JbnNwZWN0aW9uUmVxdWVzdBogLmFwaS52MS5EcnlSdW5JbnNwZWN0aW9uUmVzcG9uc2USTAoNUnVuSW5zcGVjdGlvbhIcLmFwaS52MS5SdW5JbnNwZWN0aW9uUmVxdWVzdBodLmFwaS52MS5SdW5JbnNwZWN0aW9uUmVzcG9uc2USVQoQQ2FuY2VsSW5zcGVjdGlvbhIfLmFwaS52MS5DYW5jZWxJbnNwZWN0aW9uUmVxdWVzdBogLmFwaS52MS5DYW5jZWxJbnNwZWN0aW9uUmVzcG9uc2USZAoVR2V0SW5zcGVjdGlvbk1ldGFkYXRhEiQuYXBpLnYxLkdldEluc3BlY3Rpb25NZXRhZGF0YVJlcXVlc3QaJS5hcGkudjEuR2V0SW5zcGVjdGlvbk1ldGFkYXRhUmVzcG9uc2USZwoWR2V0SW5zcGVjdGlvbkRhdGFDaHVuaxIlLmFwaS52MS5HZXRJbnNwZWN0aW9uRGF0YUNodW5rUmVxdWVzdBomLmFwaS52MS5HZXRJbnNwZWN0aW9uRGF0YUNodW5rUmVzcG9uc2VCP1o9Z2l0aHViLmNvbS9Hb29nbGVDbG91ZFBsYXRmb3JtL2toaS9wa2cvZ2VuZXJhdGVkL2FwaS92MTthcGl2MWIIZWRpdGlvbnNw6Ac",
   );
 
 /**
@@ -44,12 +44,44 @@ export const InspectionTypeSchema =
   messageDesc(file_api_v1_inspection, 0);
 
 /**
+ * Describes the message api.v1.FeatureAxisValue.
+ * Use `create(FeatureAxisValueSchema)` to create a new message.
+ */
+export const FeatureAxisValueSchema =
+  /*@__PURE__*/
+  messageDesc(file_api_v1_inspection, 1);
+
+/**
+ * Describes the message api.v1.FeatureAxis.
+ * Use `create(FeatureAxisSchema)` to create a new message.
+ */
+export const FeatureAxisSchema =
+  /*@__PURE__*/
+  messageDesc(file_api_v1_inspection, 2);
+
+/**
+ * Describes the message api.v1.FeatureLabel.
+ * Use `create(FeatureLabelSchema)` to create a new message.
+ */
+export const FeatureLabelSchema =
+  /*@__PURE__*/
+  messageDesc(file_api_v1_inspection, 3);
+
+/**
+ * Describes the message api.v1.FeatureNote.
+ * Use `create(FeatureNoteSchema)` to create a new message.
+ */
+export const FeatureNoteSchema =
+  /*@__PURE__*/
+  messageDesc(file_api_v1_inspection, 4);
+
+/**
  * Describes the message api.v1.InspectionFeature.
  * Use `create(InspectionFeatureSchema)` to create a new message.
  */
 export const InspectionFeatureSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 1);
+  messageDesc(file_api_v1_inspection, 5);
 
 /**
  * Describes the message api.v1.TaskProgressElement.
@@ -57,7 +89,7 @@ export const InspectionFeatureSchema =
  */
 export const TaskProgressElementSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 2);
+  messageDesc(file_api_v1_inspection, 6);
 
 /**
  * Describes the message api.v1.InspectionProgress.
@@ -65,7 +97,7 @@ export const TaskProgressElementSchema =
  */
 export const InspectionProgressSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 3);
+  messageDesc(file_api_v1_inspection, 7);
 
 /**
  * Describes the message api.v1.InspectionHeader.
@@ -73,7 +105,7 @@ export const InspectionProgressSchema =
  */
 export const InspectionHeaderSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 4);
+  messageDesc(file_api_v1_inspection, 8);
 
 /**
  * Describes the message api.v1.InspectionError.
@@ -81,7 +113,7 @@ export const InspectionHeaderSchema =
  */
 export const InspectionErrorSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 5);
+  messageDesc(file_api_v1_inspection, 9);
 
 /**
  * Describes the message api.v1.InspectionErrorSet.
@@ -89,7 +121,7 @@ export const InspectionErrorSchema =
  */
 export const InspectionErrorSetSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 6);
+  messageDesc(file_api_v1_inspection, 10);
 
 /**
  * Describes the message api.v1.InspectionListItem.
@@ -97,7 +129,7 @@ export const InspectionErrorSetSchema =
  */
 export const InspectionListItemSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 7);
+  messageDesc(file_api_v1_inspection, 11);
 
 /**
  * Describes the message api.v1.GroupFormField.
@@ -105,7 +137,7 @@ export const InspectionListItemSchema =
  */
 export const GroupFormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 8);
+  messageDesc(file_api_v1_inspection, 12);
 
 /**
  * Describes the message api.v1.TextFormField.
@@ -113,7 +145,7 @@ export const GroupFormFieldSchema =
  */
 export const TextFormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 9);
+  messageDesc(file_api_v1_inspection, 13);
 
 /**
  * Describes the message api.v1.FileFormField.
@@ -121,7 +153,7 @@ export const TextFormFieldSchema =
  */
 export const FileFormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 10);
+  messageDesc(file_api_v1_inspection, 14);
 
 /**
  * Describes the message api.v1.SetOption.
@@ -129,7 +161,7 @@ export const FileFormFieldSchema =
  */
 export const SetOptionSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 11);
+  messageDesc(file_api_v1_inspection, 15);
 
 /**
  * Describes the message api.v1.SetFormField.
@@ -137,7 +169,7 @@ export const SetOptionSchema =
  */
 export const SetFormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 12);
+  messageDesc(file_api_v1_inspection, 16);
 
 /**
  * Describes the message api.v1.CheckboxFormField.
@@ -145,7 +177,7 @@ export const SetFormFieldSchema =
  */
 export const CheckboxFormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 13);
+  messageDesc(file_api_v1_inspection, 17);
 
 /**
  * Describes the message api.v1.CalloutFormField.
@@ -153,7 +185,7 @@ export const CheckboxFormFieldSchema =
  */
 export const CalloutFormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 14);
+  messageDesc(file_api_v1_inspection, 18);
 
 /**
  * Describes the message api.v1.FormField.
@@ -161,7 +193,7 @@ export const CalloutFormFieldSchema =
  */
 export const FormFieldSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 15);
+  messageDesc(file_api_v1_inspection, 19);
 
 /**
  * Describes the message api.v1.InspectionQuery.
@@ -169,7 +201,7 @@ export const FormFieldSchema =
  */
 export const InspectionQuerySchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 16);
+  messageDesc(file_api_v1_inspection, 20);
 
 /**
  * Describes the message api.v1.InspectionLog.
@@ -177,7 +209,7 @@ export const InspectionQuerySchema =
  */
 export const InspectionLogSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 17);
+  messageDesc(file_api_v1_inspection, 21);
 
 /**
  * Describes the message api.v1.InspectionJobCommand.
@@ -185,7 +217,7 @@ export const InspectionLogSchema =
  */
 export const InspectionJobCommandSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 18);
+  messageDesc(file_api_v1_inspection, 22);
 
 /**
  * Describes the message api.v1.TextParameterValue.
@@ -193,7 +225,7 @@ export const InspectionJobCommandSchema =
  */
 export const TextParameterValueSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 19);
+  messageDesc(file_api_v1_inspection, 23);
 
 /**
  * Describes the message api.v1.SetParameterValue.
@@ -201,7 +233,7 @@ export const TextParameterValueSchema =
  */
 export const SetParameterValueSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 20);
+  messageDesc(file_api_v1_inspection, 24);
 
 /**
  * Describes the message api.v1.FileParameterValue.
@@ -209,7 +241,7 @@ export const SetParameterValueSchema =
  */
 export const FileParameterValueSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 21);
+  messageDesc(file_api_v1_inspection, 25);
 
 /**
  * Describes the message api.v1.CheckboxParameterValue.
@@ -217,7 +249,7 @@ export const FileParameterValueSchema =
  */
 export const CheckboxParameterValueSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 22);
+  messageDesc(file_api_v1_inspection, 26);
 
 /**
  * Describes the message api.v1.ParameterValue.
@@ -225,7 +257,7 @@ export const CheckboxParameterValueSchema =
  */
 export const ParameterValueSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 23);
+  messageDesc(file_api_v1_inspection, 27);
 
 /**
  * Describes the message api.v1.InspectionParameters.
@@ -233,7 +265,7 @@ export const ParameterValueSchema =
  */
 export const InspectionParametersSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 24);
+  messageDesc(file_api_v1_inspection, 28);
 
 /**
  * Describes the message api.v1.GetInspectionTypesRequest.
@@ -241,7 +273,7 @@ export const InspectionParametersSchema =
  */
 export const GetInspectionTypesRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 25);
+  messageDesc(file_api_v1_inspection, 29);
 
 /**
  * Describes the message api.v1.GetInspectionTypesResponse.
@@ -249,7 +281,7 @@ export const GetInspectionTypesRequestSchema =
  */
 export const GetInspectionTypesResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 26);
+  messageDesc(file_api_v1_inspection, 30);
 
 /**
  * Describes the message api.v1.GetInspectionsRequest.
@@ -257,7 +289,7 @@ export const GetInspectionTypesResponseSchema =
  */
 export const GetInspectionsRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 27);
+  messageDesc(file_api_v1_inspection, 31);
 
 /**
  * Describes the message api.v1.GetInspectionsResponse.
@@ -265,7 +297,7 @@ export const GetInspectionsRequestSchema =
  */
 export const GetInspectionsResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 28);
+  messageDesc(file_api_v1_inspection, 32);
 
 /**
  * Describes the message api.v1.WatchInspectionsRequest.
@@ -273,7 +305,7 @@ export const GetInspectionsResponseSchema =
  */
 export const WatchInspectionsRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 29);
+  messageDesc(file_api_v1_inspection, 33);
 
 /**
  * Describes the message api.v1.WatchInspectionsResponse.
@@ -281,7 +313,7 @@ export const WatchInspectionsRequestSchema =
  */
 export const WatchInspectionsResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 30);
+  messageDesc(file_api_v1_inspection, 34);
 
 /**
  * Describes the message api.v1.PullInspectionsRequest.
@@ -289,7 +321,7 @@ export const WatchInspectionsResponseSchema =
  */
 export const PullInspectionsRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 31);
+  messageDesc(file_api_v1_inspection, 35);
 
 /**
  * Describes the message api.v1.PullInspectionsResponse.
@@ -297,7 +329,7 @@ export const PullInspectionsRequestSchema =
  */
 export const PullInspectionsResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 32);
+  messageDesc(file_api_v1_inspection, 36);
 
 /**
  * Describes the message api.v1.CreateInspectionRequest.
@@ -305,7 +337,7 @@ export const PullInspectionsResponseSchema =
  */
 export const CreateInspectionRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 33);
+  messageDesc(file_api_v1_inspection, 37);
 
 /**
  * Describes the message api.v1.CreateInspectionResponse.
@@ -313,7 +345,7 @@ export const CreateInspectionRequestSchema =
  */
 export const CreateInspectionResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 34);
+  messageDesc(file_api_v1_inspection, 38);
 
 /**
  * Describes the message api.v1.UpdateInspectionRequest.
@@ -321,7 +353,7 @@ export const CreateInspectionResponseSchema =
  */
 export const UpdateInspectionRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 35);
+  messageDesc(file_api_v1_inspection, 39);
 
 /**
  * Describes the message api.v1.UpdateInspectionResponse.
@@ -329,7 +361,7 @@ export const UpdateInspectionRequestSchema =
  */
 export const UpdateInspectionResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 36);
+  messageDesc(file_api_v1_inspection, 40);
 
 /**
  * Describes the message api.v1.GetInspectionFeaturesRequest.
@@ -337,7 +369,7 @@ export const UpdateInspectionResponseSchema =
  */
 export const GetInspectionFeaturesRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 37);
+  messageDesc(file_api_v1_inspection, 41);
 
 /**
  * Describes the message api.v1.GetInspectionFeaturesResponse.
@@ -345,7 +377,7 @@ export const GetInspectionFeaturesRequestSchema =
  */
 export const GetInspectionFeaturesResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 38);
+  messageDesc(file_api_v1_inspection, 42);
 
 /**
  * Describes the message api.v1.UpdateInspectionFeaturesRequest.
@@ -353,7 +385,7 @@ export const GetInspectionFeaturesResponseSchema =
  */
 export const UpdateInspectionFeaturesRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 39);
+  messageDesc(file_api_v1_inspection, 43);
 
 /**
  * Describes the message api.v1.UpdateInspectionFeaturesResponse.
@@ -361,7 +393,7 @@ export const UpdateInspectionFeaturesRequestSchema =
  */
 export const UpdateInspectionFeaturesResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 40);
+  messageDesc(file_api_v1_inspection, 44);
 
 /**
  * Describes the message api.v1.DryRunInspectionRequest.
@@ -369,7 +401,7 @@ export const UpdateInspectionFeaturesResponseSchema =
  */
 export const DryRunInspectionRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 41);
+  messageDesc(file_api_v1_inspection, 45);
 
 /**
  * Describes the message api.v1.DryRunInspectionResponse.
@@ -377,7 +409,7 @@ export const DryRunInspectionRequestSchema =
  */
 export const DryRunInspectionResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 42);
+  messageDesc(file_api_v1_inspection, 46);
 
 /**
  * Describes the message api.v1.RunInspectionRequest.
@@ -385,7 +417,7 @@ export const DryRunInspectionResponseSchema =
  */
 export const RunInspectionRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 43);
+  messageDesc(file_api_v1_inspection, 47);
 
 /**
  * Describes the message api.v1.RunInspectionResponse.
@@ -393,7 +425,7 @@ export const RunInspectionRequestSchema =
  */
 export const RunInspectionResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 44);
+  messageDesc(file_api_v1_inspection, 48);
 
 /**
  * Describes the message api.v1.CancelInspectionRequest.
@@ -401,7 +433,7 @@ export const RunInspectionResponseSchema =
  */
 export const CancelInspectionRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 45);
+  messageDesc(file_api_v1_inspection, 49);
 
 /**
  * Describes the message api.v1.CancelInspectionResponse.
@@ -409,7 +441,7 @@ export const CancelInspectionRequestSchema =
  */
 export const CancelInspectionResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 46);
+  messageDesc(file_api_v1_inspection, 50);
 
 /**
  * Describes the message api.v1.GetInspectionMetadataRequest.
@@ -417,7 +449,7 @@ export const CancelInspectionResponseSchema =
  */
 export const GetInspectionMetadataRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 47);
+  messageDesc(file_api_v1_inspection, 51);
 
 /**
  * Describes the message api.v1.GetInspectionMetadataResponse.
@@ -425,7 +457,7 @@ export const GetInspectionMetadataRequestSchema =
  */
 export const GetInspectionMetadataResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 48);
+  messageDesc(file_api_v1_inspection, 52);
 
 /**
  * Describes the message api.v1.GetInspectionDataChunkRequest.
@@ -433,7 +465,7 @@ export const GetInspectionMetadataResponseSchema =
  */
 export const GetInspectionDataChunkRequestSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 49);
+  messageDesc(file_api_v1_inspection, 53);
 
 /**
  * Describes the message api.v1.GetInspectionDataChunkResponse.
@@ -441,14 +473,28 @@ export const GetInspectionDataChunkRequestSchema =
  */
 export const GetInspectionDataChunkResponseSchema =
   /*@__PURE__*/
-  messageDesc(file_api_v1_inspection, 50);
+  messageDesc(file_api_v1_inspection, 54);
+
+/**
+ * Describes the enum api.v1.FeatureChipTone.
+ */
+export const FeatureChipToneSchema =
+  /*@__PURE__*/
+  enumDesc(file_api_v1_inspection, 0);
+
+/**
+ * FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
+ *
+ * @generated from enum api.v1.FeatureChipTone
+ */
+export const FeatureChipTone = /*@__PURE__*/ tsEnum(FeatureChipToneSchema);
 
 /**
  * Describes the enum api.v1.InspectionPhase.
  */
 export const InspectionPhaseSchema =
   /*@__PURE__*/
-  enumDesc(file_api_v1_inspection, 0);
+  enumDesc(file_api_v1_inspection, 1);
 
 /**
  * InspectionPhase indicates the high-level execution state of an inspection run.
@@ -462,7 +508,7 @@ export const InspectionPhase = /*@__PURE__*/ tsEnum(InspectionPhaseSchema);
  */
 export const ParameterHintTypeSchema =
   /*@__PURE__*/
-  enumDesc(file_api_v1_inspection, 1);
+  enumDesc(file_api_v1_inspection, 2);
 
 /**
  * ParameterHintType defines the severity of hint messages displayed under form inputs.
@@ -476,7 +522,7 @@ export const ParameterHintType = /*@__PURE__*/ tsEnum(ParameterHintTypeSchema);
  */
 export const ValidationTimingSchema =
   /*@__PURE__*/
-  enumDesc(file_api_v1_inspection, 2);
+  enumDesc(file_api_v1_inspection, 3);
 
 /**
  * ValidationTiming defines when form field validation should be triggered.
@@ -490,7 +536,7 @@ export const ValidationTiming = /*@__PURE__*/ tsEnum(ValidationTimingSchema);
  */
 export const UploadStatusSchema =
   /*@__PURE__*/
-  enumDesc(file_api_v1_inspection, 3);
+  enumDesc(file_api_v1_inspection, 4);
 
 /**
  * UploadStatus indicates the server-side receiving and verification status of an uploaded file.
@@ -504,7 +550,7 @@ export const UploadStatus = /*@__PURE__*/ tsEnum(UploadStatusSchema);
  */
 export const EstimatedCountPresetSchema =
   /*@__PURE__*/
-  enumDesc(file_api_v1_inspection, 4);
+  enumDesc(file_api_v1_inspection, 5);
 
 /**
  * EstimatedCountPreset defines predefined rough estimation categories when exact count estimation is unfeasible.

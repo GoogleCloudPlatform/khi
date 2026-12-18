@@ -106,12 +106,32 @@ describe('NewInspectionDialogTest', () => {
     );
   });
 
+  // Calls client.setFeatures with the toggled feature boolean map when toggleFeature is invoked.
   it('toggleFeature should call client.setFeatures with toggled boolean value', async () => {
     const mockInspectionClient = {
-      features: of([
-        { id: 'feat-1', name: 'Feature 1', enabled: true },
-        { id: 'feat-2', name: 'Feature 2', enabled: false },
-      ]),
+      featureCatalog: of({
+        features: [
+          {
+            id: 'feat-1',
+            label: 'Feature 1',
+            description: '',
+            enabled: true,
+            defaultEnabled: true,
+            labels: [],
+            notes: [],
+          },
+          {
+            id: 'feat-2',
+            label: 'Feature 2',
+            description: '',
+            enabled: false,
+            defaultEnabled: false,
+            labels: [],
+            notes: [],
+          },
+        ],
+        axes: [],
+      }),
       setFeatures: jasmine.createSpy('setFeatures'),
       dryrunDirect: jasmine.createSpy('dryrunDirect').and.returnValue(of({})),
       run: jasmine.createSpy('run').and.returnValue(of({})),
@@ -143,9 +163,10 @@ describe('NewInspectionDialogTest', () => {
     });
   });
 
+  // Starts the inspection, notifies the extension store lifecycle hook, and closes the dialog when onRunButtonClick runs.
   it('onRunButtonClick should call client.run, extension.notifyLifecycleOnInspectionStart, and close dialog', async () => {
     const mockInspectionClient = {
-      features: of([]),
+      featureCatalog: of({ features: [], axes: [] }),
       setFeatures: jasmine.createSpy('setFeatures'),
       dryrunDirect: jasmine.createSpy('dryrunDirect').and.returnValue(of({})),
       run: jasmine.createSpy('run').and.returnValue(of({})),
@@ -182,7 +203,7 @@ describe('NewInspectionDialogTest', () => {
   describe('dryrunLoop', () => {
     let mockDryrunDirect: jasmine.Spy;
     let mockInspectionClient: {
-      features: unknown;
+      featureCatalog: unknown;
       dryrunDirect: jasmine.Spy;
       run: jasmine.Spy;
     };
@@ -194,7 +215,7 @@ describe('NewInspectionDialogTest', () => {
     beforeEach(() => {
       mockDryrunDirect = jasmine.createSpy('dryrunDirect');
       mockInspectionClient = {
-        features: of([]),
+        featureCatalog: of({ features: [], axes: [] }),
         dryrunDirect: mockDryrunDirect,
         run: jasmine.createSpy('run').and.returnValue(of({})),
       };
@@ -504,7 +525,7 @@ describe('NewInspectionDialogTest', () => {
     let customFixture: ComponentFixture<NewInspectionDialogComponent>;
     let customComponent: NewInspectionDialogComponent;
     let mockClient: {
-      features: unknown;
+      featureCatalog: unknown;
       setFeatures: jasmine.Spy;
       dryrunDirect: jasmine.Spy;
       run: jasmine.Spy;
@@ -514,10 +535,29 @@ describe('NewInspectionDialogTest', () => {
     beforeEach(async () => {
       TestBed.resetTestingModule();
       mockClient = {
-        features: of([
-          { id: 'feature-1', enabled: true },
-          { id: 'feature-2', enabled: true },
-        ]),
+        featureCatalog: of({
+          features: [
+            {
+              id: 'feature-1',
+              label: 'Feature 1',
+              description: '',
+              enabled: true,
+              defaultEnabled: true,
+              labels: [],
+              notes: [],
+            },
+            {
+              id: 'feature-2',
+              label: 'Feature 2',
+              description: '',
+              enabled: true,
+              defaultEnabled: true,
+              labels: [],
+              notes: [],
+            },
+          ],
+          axes: [],
+        }),
         setFeatures: jasmine.createSpy('setFeatures'),
         dryrunDirect: jasmine.createSpy('dryrunDirect').and.returnValue(
           of({

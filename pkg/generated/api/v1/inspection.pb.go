@@ -21,6 +21,75 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
+type FeatureChipTone int32
+
+const (
+	// Default unspecified chip tone.
+	FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED FeatureChipTone = 0
+	// Neutral filled chip tone for general classification values.
+	FeatureChipTone_FEATURE_CHIP_TONE_NEUTRAL FeatureChipTone = 1
+	// Outlined chip tone for secondary classification values.
+	FeatureChipTone_FEATURE_CHIP_TONE_OUTLINED FeatureChipTone = 2
+	// Positive tone indicating low impact or safe defaults.
+	FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE FeatureChipTone = 3
+	// Caution tone indicating moderate impact or caveats.
+	FeatureChipTone_FEATURE_CHIP_TONE_CAUTION FeatureChipTone = 4
+	// Danger tone indicating heavy volume or high impact.
+	FeatureChipTone_FEATURE_CHIP_TONE_DANGER FeatureChipTone = 5
+	// Accent tone for highlighted or specialized classification values.
+	FeatureChipTone_FEATURE_CHIP_TONE_ACCENT FeatureChipTone = 6
+)
+
+// Enum value maps for FeatureChipTone.
+var (
+	FeatureChipTone_name = map[int32]string{
+		0: "FEATURE_CHIP_TONE_UNSPECIFIED",
+		1: "FEATURE_CHIP_TONE_NEUTRAL",
+		2: "FEATURE_CHIP_TONE_OUTLINED",
+		3: "FEATURE_CHIP_TONE_POSITIVE",
+		4: "FEATURE_CHIP_TONE_CAUTION",
+		5: "FEATURE_CHIP_TONE_DANGER",
+		6: "FEATURE_CHIP_TONE_ACCENT",
+	}
+	FeatureChipTone_value = map[string]int32{
+		"FEATURE_CHIP_TONE_UNSPECIFIED": 0,
+		"FEATURE_CHIP_TONE_NEUTRAL":     1,
+		"FEATURE_CHIP_TONE_OUTLINED":    2,
+		"FEATURE_CHIP_TONE_POSITIVE":    3,
+		"FEATURE_CHIP_TONE_CAUTION":     4,
+		"FEATURE_CHIP_TONE_DANGER":      5,
+		"FEATURE_CHIP_TONE_ACCENT":      6,
+	}
+)
+
+func (x FeatureChipTone) Enum() *FeatureChipTone {
+	p := new(FeatureChipTone)
+	*p = x
+	return p
+}
+
+func (x FeatureChipTone) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FeatureChipTone) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_v1_inspection_proto_enumTypes[0].Descriptor()
+}
+
+func (FeatureChipTone) Type() protoreflect.EnumType {
+	return &file_api_v1_inspection_proto_enumTypes[0]
+}
+
+func (x FeatureChipTone) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FeatureChipTone.Descriptor instead.
+func (FeatureChipTone) EnumDescriptor() ([]byte, []int) {
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{0}
+}
+
 // InspectionPhase indicates the high-level execution state of an inspection run.
 type InspectionPhase int32
 
@@ -66,11 +135,11 @@ func (x InspectionPhase) String() string {
 }
 
 func (InspectionPhase) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[0].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[1].Descriptor()
 }
 
 func (InspectionPhase) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[0]
+	return &file_api_v1_inspection_proto_enumTypes[1]
 }
 
 func (x InspectionPhase) Number() protoreflect.EnumNumber {
@@ -79,7 +148,7 @@ func (x InspectionPhase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use InspectionPhase.Descriptor instead.
 func (InspectionPhase) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{0}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{1}
 }
 
 // ParameterHintType defines the severity of hint messages displayed under form inputs.
@@ -127,11 +196,11 @@ func (x ParameterHintType) String() string {
 }
 
 func (ParameterHintType) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[1].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[2].Descriptor()
 }
 
 func (ParameterHintType) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[1]
+	return &file_api_v1_inspection_proto_enumTypes[2]
 }
 
 func (x ParameterHintType) Number() protoreflect.EnumNumber {
@@ -140,7 +209,7 @@ func (x ParameterHintType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ParameterHintType.Descriptor instead.
 func (ParameterHintType) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{1}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{2}
 }
 
 // ValidationTiming defines when form field validation should be triggered.
@@ -180,11 +249,11 @@ func (x ValidationTiming) String() string {
 }
 
 func (ValidationTiming) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[2].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[3].Descriptor()
 }
 
 func (ValidationTiming) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[2]
+	return &file_api_v1_inspection_proto_enumTypes[3]
 }
 
 func (x ValidationTiming) Number() protoreflect.EnumNumber {
@@ -193,7 +262,7 @@ func (x ValidationTiming) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ValidationTiming.Descriptor instead.
 func (ValidationTiming) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{2}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{3}
 }
 
 // UploadStatus indicates the server-side receiving and verification status of an uploaded file.
@@ -241,11 +310,11 @@ func (x UploadStatus) String() string {
 }
 
 func (UploadStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[3].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[4].Descriptor()
 }
 
 func (UploadStatus) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[3]
+	return &file_api_v1_inspection_proto_enumTypes[4]
 }
 
 func (x UploadStatus) Number() protoreflect.EnumNumber {
@@ -254,7 +323,7 @@ func (x UploadStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UploadStatus.Descriptor instead.
 func (UploadStatus) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{3}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{4}
 }
 
 // EstimatedCountPreset defines predefined rough estimation categories when exact count estimation is unfeasible.
@@ -290,11 +359,11 @@ func (x EstimatedCountPreset) String() string {
 }
 
 func (EstimatedCountPreset) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[4].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[5].Descriptor()
 }
 
 func (EstimatedCountPreset) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[4]
+	return &file_api_v1_inspection_proto_enumTypes[5]
 }
 
 func (x EstimatedCountPreset) Number() protoreflect.EnumNumber {
@@ -303,7 +372,7 @@ func (x EstimatedCountPreset) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EstimatedCountPreset.Descriptor instead.
 func (EstimatedCountPreset) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{4}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{5}
 }
 
 // InspectionType represents a supported cluster or log platform type (e.g. GKE, Cloud Composer).
@@ -388,6 +457,334 @@ func (x *InspectionType) GetLabels() map[string]string {
 	return nil
 }
 
+// FeatureAxisValue describes a single allowed value within a FeatureAxis.
+type FeatureAxisValue struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Canonical label value identifier.
+	Value *string `protobuf:"bytes,1,opt,name=value" json:"value,omitempty"`
+	// Short explanation shown in group headers and fallback chip tooltips.
+	Description *string `protobuf:"bytes,2,opt,name=description" json:"description,omitempty"`
+	// Semantic visual tone used when rendering chips for this value.
+	Tone *FeatureChipTone `protobuf:"varint,3,opt,name=tone,enum=api.v1.FeatureChipTone" json:"tone,omitempty"`
+	// Material Symbols Outlined icon name, or empty when no icon is rendered.
+	Icon *string `protobuf:"bytes,4,opt,name=icon" json:"icon,omitempty"`
+	// Whether to render a leading tone dot inside facet pills for this value.
+	ShowDot       *bool `protobuf:"varint,5,opt,name=show_dot,json=showDot" json:"show_dot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureAxisValue) Reset() {
+	*x = FeatureAxisValue{}
+	mi := &file_api_v1_inspection_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureAxisValue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureAxisValue) ProtoMessage() {}
+
+func (x *FeatureAxisValue) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_inspection_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureAxisValue.ProtoReflect.Descriptor instead.
+func (*FeatureAxisValue) Descriptor() ([]byte, []int) {
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *FeatureAxisValue) GetValue() string {
+	if x != nil && x.Value != nil {
+		return *x.Value
+	}
+	return ""
+}
+
+func (x *FeatureAxisValue) GetDescription() string {
+	if x != nil && x.Description != nil {
+		return *x.Description
+	}
+	return ""
+}
+
+func (x *FeatureAxisValue) GetTone() FeatureChipTone {
+	if x != nil && x.Tone != nil {
+		return *x.Tone
+	}
+	return FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED
+}
+
+func (x *FeatureAxisValue) GetIcon() string {
+	if x != nil && x.Icon != nil {
+		return *x.Icon
+	}
+	return ""
+}
+
+func (x *FeatureAxisValue) GetShowDot() bool {
+	if x != nil && x.ShowDot != nil {
+		return *x.ShowDot
+	}
+	return false
+}
+
+// FeatureAxis defines a classification dimension shared across inspection features.
+type FeatureAxis struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unique machine-readable axis identifier.
+	Key *string `protobuf:"bytes,1,opt,name=key" json:"key,omitempty"`
+	// Human-readable axis switcher label.
+	Label *string `protobuf:"bytes,2,opt,name=label" json:"label,omitempty"`
+	// Ascending display order among axes.
+	Order *int32 `protobuf:"varint,3,opt,name=order" json:"order,omitempty"`
+	// Implicit value assigned when a feature omits an explicit label on this axis, or empty when required.
+	DefaultValue *string `protobuf:"bytes,4,opt,name=default_value,json=defaultValue" json:"default_value,omitempty"`
+	// Whether chips are shown for labels synthesized from default_value.
+	ShowChipForDefault *bool `protobuf:"varint,5,opt,name=show_chip_for_default,json=showChipForDefault" json:"show_chip_for_default,omitempty"`
+	// Whether group headers display the value icon alongside the heading.
+	ShowHeaderIcon *bool `protobuf:"varint,6,opt,name=show_header_icon,json=showHeaderIcon" json:"show_header_icon,omitempty"`
+	// Pre-sorted active axis values present among the returned features.
+	Values        []*FeatureAxisValue `protobuf:"bytes,7,rep,name=values" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureAxis) Reset() {
+	*x = FeatureAxis{}
+	mi := &file_api_v1_inspection_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureAxis) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureAxis) ProtoMessage() {}
+
+func (x *FeatureAxis) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_inspection_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureAxis.ProtoReflect.Descriptor instead.
+func (*FeatureAxis) Descriptor() ([]byte, []int) {
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *FeatureAxis) GetKey() string {
+	if x != nil && x.Key != nil {
+		return *x.Key
+	}
+	return ""
+}
+
+func (x *FeatureAxis) GetLabel() string {
+	if x != nil && x.Label != nil {
+		return *x.Label
+	}
+	return ""
+}
+
+func (x *FeatureAxis) GetOrder() int32 {
+	if x != nil && x.Order != nil {
+		return *x.Order
+	}
+	return 0
+}
+
+func (x *FeatureAxis) GetDefaultValue() string {
+	if x != nil && x.DefaultValue != nil {
+		return *x.DefaultValue
+	}
+	return ""
+}
+
+func (x *FeatureAxis) GetShowChipForDefault() bool {
+	if x != nil && x.ShowChipForDefault != nil {
+		return *x.ShowChipForDefault
+	}
+	return false
+}
+
+func (x *FeatureAxis) GetShowHeaderIcon() bool {
+	if x != nil && x.ShowHeaderIcon != nil {
+		return *x.ShowHeaderIcon
+	}
+	return false
+}
+
+func (x *FeatureAxis) GetValues() []*FeatureAxisValue {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// FeatureLabel attaches a resolved axis value to an inspection feature.
+type FeatureLabel struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Key of the FeatureAxis this label belongs to.
+	AxisKey *string `protobuf:"bytes,1,opt,name=axis_key,json=axisKey" json:"axis_key,omitempty"`
+	// Canonical value within the referenced axis.
+	Value *string `protobuf:"bytes,2,opt,name=value" json:"value,omitempty"`
+	// Optional alternate text rendered inside the chip instead of value.
+	DisplayLabel *string `protobuf:"bytes,3,opt,name=display_label,json=displayLabel" json:"display_label,omitempty"`
+	// Optional feature-specific tooltip overriding the axis value description.
+	Tooltip *string `protobuf:"bytes,4,opt,name=tooltip" json:"tooltip,omitempty"`
+	// Whether this label was synthesized from the axis default_value.
+	Defaulted     *bool `protobuf:"varint,5,opt,name=defaulted" json:"defaulted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureLabel) Reset() {
+	*x = FeatureLabel{}
+	mi := &file_api_v1_inspection_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureLabel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureLabel) ProtoMessage() {}
+
+func (x *FeatureLabel) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_inspection_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureLabel.ProtoReflect.Descriptor instead.
+func (*FeatureLabel) Descriptor() ([]byte, []int) {
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *FeatureLabel) GetAxisKey() string {
+	if x != nil && x.AxisKey != nil {
+		return *x.AxisKey
+	}
+	return ""
+}
+
+func (x *FeatureLabel) GetValue() string {
+	if x != nil && x.Value != nil {
+		return *x.Value
+	}
+	return ""
+}
+
+func (x *FeatureLabel) GetDisplayLabel() string {
+	if x != nil && x.DisplayLabel != nil {
+		return *x.DisplayLabel
+	}
+	return ""
+}
+
+func (x *FeatureLabel) GetTooltip() string {
+	if x != nil && x.Tooltip != nil {
+		return *x.Tooltip
+	}
+	return ""
+}
+
+func (x *FeatureLabel) GetDefaulted() bool {
+	if x != nil && x.Defaulted != nil {
+		return *x.Defaulted
+	}
+	return false
+}
+
+// FeatureNote attaches a supplementary advisory badge to an inspection feature.
+type FeatureNote struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Material Symbols Outlined icon name displayed in the note chip.
+	Icon *string `protobuf:"bytes,1,opt,name=icon" json:"icon,omitempty"`
+	// Short advisory text rendered inside the note chip.
+	Label *string `protobuf:"bytes,2,opt,name=label" json:"label,omitempty"`
+	// Detailed tooltip text explaining the advisory note.
+	Tooltip       *string `protobuf:"bytes,3,opt,name=tooltip" json:"tooltip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureNote) Reset() {
+	*x = FeatureNote{}
+	mi := &file_api_v1_inspection_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureNote) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureNote) ProtoMessage() {}
+
+func (x *FeatureNote) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_inspection_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureNote.ProtoReflect.Descriptor instead.
+func (*FeatureNote) Descriptor() ([]byte, []int) {
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *FeatureNote) GetIcon() string {
+	if x != nil && x.Icon != nil {
+		return *x.Icon
+	}
+	return ""
+}
+
+func (x *FeatureNote) GetLabel() string {
+	if x != nil && x.Label != nil {
+		return *x.Label
+	}
+	return ""
+}
+
+func (x *FeatureNote) GetTooltip() string {
+	if x != nil && x.Tooltip != nil {
+		return *x.Tooltip
+	}
+	return ""
+}
+
 // InspectionFeature represents a toggleable log source or analysis feature within an inspection runner.
 type InspectionFeature struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -398,14 +795,20 @@ type InspectionFeature struct {
 	// Detailed explanation of the feature and what data it inspects.
 	Description *string `protobuf:"bytes,3,opt,name=description" json:"description,omitempty"`
 	// Whether this feature is currently enabled.
-	Enabled       *bool `protobuf:"varint,4,opt,name=enabled" json:"enabled,omitempty"`
+	Enabled *bool `protobuf:"varint,4,opt,name=enabled" json:"enabled,omitempty"`
+	// Whether this feature is enabled by default for the inspection type.
+	DefaultEnabled *bool `protobuf:"varint,5,opt,name=default_enabled,json=defaultEnabled" json:"default_enabled,omitempty"`
+	// Resolved classification labels ordered by axis order.
+	Labels []*FeatureLabel `protobuf:"bytes,6,rep,name=labels" json:"labels,omitempty"`
+	// Supplementary non-filterable advisory notes attached to the feature.
+	Notes         []*FeatureNote `protobuf:"bytes,7,rep,name=notes" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InspectionFeature) Reset() {
 	*x = InspectionFeature{}
-	mi := &file_api_v1_inspection_proto_msgTypes[1]
+	mi := &file_api_v1_inspection_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +820,7 @@ func (x *InspectionFeature) String() string {
 func (*InspectionFeature) ProtoMessage() {}
 
 func (x *InspectionFeature) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[1]
+	mi := &file_api_v1_inspection_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +833,7 @@ func (x *InspectionFeature) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionFeature.ProtoReflect.Descriptor instead.
 func (*InspectionFeature) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{1}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *InspectionFeature) GetId() string {
@@ -461,6 +864,27 @@ func (x *InspectionFeature) GetEnabled() bool {
 	return false
 }
 
+func (x *InspectionFeature) GetDefaultEnabled() bool {
+	if x != nil && x.DefaultEnabled != nil {
+		return *x.DefaultEnabled
+	}
+	return false
+}
+
+func (x *InspectionFeature) GetLabels() []*FeatureLabel {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *InspectionFeature) GetNotes() []*FeatureNote {
+	if x != nil {
+		return x.Notes
+	}
+	return nil
+}
+
 // TaskProgressElement conveys progress metrics for a single inspection task or the total progress.
 type TaskProgressElement struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -480,7 +904,7 @@ type TaskProgressElement struct {
 
 func (x *TaskProgressElement) Reset() {
 	*x = TaskProgressElement{}
-	mi := &file_api_v1_inspection_proto_msgTypes[2]
+	mi := &file_api_v1_inspection_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -492,7 +916,7 @@ func (x *TaskProgressElement) String() string {
 func (*TaskProgressElement) ProtoMessage() {}
 
 func (x *TaskProgressElement) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[2]
+	mi := &file_api_v1_inspection_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -505,7 +929,7 @@ func (x *TaskProgressElement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskProgressElement.ProtoReflect.Descriptor instead.
 func (*TaskProgressElement) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{2}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *TaskProgressElement) GetId() string {
@@ -558,7 +982,7 @@ type InspectionProgress struct {
 
 func (x *InspectionProgress) Reset() {
 	*x = InspectionProgress{}
-	mi := &file_api_v1_inspection_proto_msgTypes[3]
+	mi := &file_api_v1_inspection_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -570,7 +994,7 @@ func (x *InspectionProgress) String() string {
 func (*InspectionProgress) ProtoMessage() {}
 
 func (x *InspectionProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[3]
+	mi := &file_api_v1_inspection_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -583,7 +1007,7 @@ func (x *InspectionProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionProgress.ProtoReflect.Descriptor instead.
 func (*InspectionProgress) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{3}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InspectionProgress) GetPhase() InspectionPhase {
@@ -632,7 +1056,7 @@ type InspectionHeader struct {
 
 func (x *InspectionHeader) Reset() {
 	*x = InspectionHeader{}
-	mi := &file_api_v1_inspection_proto_msgTypes[4]
+	mi := &file_api_v1_inspection_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +1068,7 @@ func (x *InspectionHeader) String() string {
 func (*InspectionHeader) ProtoMessage() {}
 
 func (x *InspectionHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[4]
+	mi := &file_api_v1_inspection_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,7 +1081,7 @@ func (x *InspectionHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionHeader.ProtoReflect.Descriptor instead.
 func (*InspectionHeader) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{4}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *InspectionHeader) GetInspectionType() string {
@@ -731,7 +1155,7 @@ type InspectionError struct {
 
 func (x *InspectionError) Reset() {
 	*x = InspectionError{}
-	mi := &file_api_v1_inspection_proto_msgTypes[5]
+	mi := &file_api_v1_inspection_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +1167,7 @@ func (x *InspectionError) String() string {
 func (*InspectionError) ProtoMessage() {}
 
 func (x *InspectionError) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[5]
+	mi := &file_api_v1_inspection_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +1180,7 @@ func (x *InspectionError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionError.ProtoReflect.Descriptor instead.
 func (*InspectionError) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{5}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *InspectionError) GetErrorId() string {
@@ -791,7 +1215,7 @@ type InspectionErrorSet struct {
 
 func (x *InspectionErrorSet) Reset() {
 	*x = InspectionErrorSet{}
-	mi := &file_api_v1_inspection_proto_msgTypes[6]
+	mi := &file_api_v1_inspection_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -803,7 +1227,7 @@ func (x *InspectionErrorSet) String() string {
 func (*InspectionErrorSet) ProtoMessage() {}
 
 func (x *InspectionErrorSet) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[6]
+	mi := &file_api_v1_inspection_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -816,7 +1240,7 @@ func (x *InspectionErrorSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionErrorSet.ProtoReflect.Descriptor instead.
 func (*InspectionErrorSet) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{6}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *InspectionErrorSet) GetErrorMessages() []*InspectionError {
@@ -843,7 +1267,7 @@ type InspectionListItem struct {
 
 func (x *InspectionListItem) Reset() {
 	*x = InspectionListItem{}
-	mi := &file_api_v1_inspection_proto_msgTypes[7]
+	mi := &file_api_v1_inspection_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -855,7 +1279,7 @@ func (x *InspectionListItem) String() string {
 func (*InspectionListItem) ProtoMessage() {}
 
 func (x *InspectionListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[7]
+	mi := &file_api_v1_inspection_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -868,7 +1292,7 @@ func (x *InspectionListItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionListItem.ProtoReflect.Descriptor instead.
 func (*InspectionListItem) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{7}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *InspectionListItem) GetId() string {
@@ -914,7 +1338,7 @@ type GroupFormField struct {
 
 func (x *GroupFormField) Reset() {
 	*x = GroupFormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[8]
+	mi := &file_api_v1_inspection_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -926,7 +1350,7 @@ func (x *GroupFormField) String() string {
 func (*GroupFormField) ProtoMessage() {}
 
 func (x *GroupFormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[8]
+	mi := &file_api_v1_inspection_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -939,7 +1363,7 @@ func (x *GroupFormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupFormField.ProtoReflect.Descriptor instead.
 func (*GroupFormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{8}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GroupFormField) GetChildren() []*FormField {
@@ -980,7 +1404,7 @@ type TextFormField struct {
 
 func (x *TextFormField) Reset() {
 	*x = TextFormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[9]
+	mi := &file_api_v1_inspection_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -992,7 +1416,7 @@ func (x *TextFormField) String() string {
 func (*TextFormField) ProtoMessage() {}
 
 func (x *TextFormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[9]
+	mi := &file_api_v1_inspection_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1005,7 +1429,7 @@ func (x *TextFormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextFormField.ProtoReflect.Descriptor instead.
 func (*TextFormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{9}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TextFormField) GetReadonly() bool {
@@ -1049,7 +1473,7 @@ type FileFormField struct {
 
 func (x *FileFormField) Reset() {
 	*x = FileFormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[10]
+	mi := &file_api_v1_inspection_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1061,7 +1485,7 @@ func (x *FileFormField) String() string {
 func (*FileFormField) ProtoMessage() {}
 
 func (x *FileFormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[10]
+	mi := &file_api_v1_inspection_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1074,7 +1498,7 @@ func (x *FileFormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileFormField.ProtoReflect.Descriptor instead.
 func (*FileFormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{10}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *FileFormField) GetTokenId() string {
@@ -1104,7 +1528,7 @@ type SetOption struct {
 
 func (x *SetOption) Reset() {
 	*x = SetOption{}
-	mi := &file_api_v1_inspection_proto_msgTypes[11]
+	mi := &file_api_v1_inspection_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1116,7 +1540,7 @@ func (x *SetOption) String() string {
 func (*SetOption) ProtoMessage() {}
 
 func (x *SetOption) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[11]
+	mi := &file_api_v1_inspection_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1129,7 +1553,7 @@ func (x *SetOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOption.ProtoReflect.Descriptor instead.
 func (*SetOption) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{11}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SetOption) GetId() string {
@@ -1165,7 +1589,7 @@ type SetFormField struct {
 
 func (x *SetFormField) Reset() {
 	*x = SetFormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[12]
+	mi := &file_api_v1_inspection_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1177,7 +1601,7 @@ func (x *SetFormField) String() string {
 func (*SetFormField) ProtoMessage() {}
 
 func (x *SetFormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[12]
+	mi := &file_api_v1_inspection_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1190,7 +1614,7 @@ func (x *SetFormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetFormField.ProtoReflect.Descriptor instead.
 func (*SetFormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{12}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetFormField) GetOptions() []*SetOption {
@@ -1241,7 +1665,7 @@ type CheckboxFormField struct {
 
 func (x *CheckboxFormField) Reset() {
 	*x = CheckboxFormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[13]
+	mi := &file_api_v1_inspection_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1253,7 +1677,7 @@ func (x *CheckboxFormField) String() string {
 func (*CheckboxFormField) ProtoMessage() {}
 
 func (x *CheckboxFormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[13]
+	mi := &file_api_v1_inspection_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1266,7 +1690,7 @@ func (x *CheckboxFormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckboxFormField.ProtoReflect.Descriptor instead.
 func (*CheckboxFormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{13}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CheckboxFormField) GetReadonly() bool {
@@ -1292,7 +1716,7 @@ type CalloutFormField struct {
 
 func (x *CalloutFormField) Reset() {
 	*x = CalloutFormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[14]
+	mi := &file_api_v1_inspection_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1304,7 +1728,7 @@ func (x *CalloutFormField) String() string {
 func (*CalloutFormField) ProtoMessage() {}
 
 func (x *CalloutFormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[14]
+	mi := &file_api_v1_inspection_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1317,7 +1741,7 @@ func (x *CalloutFormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CalloutFormField.ProtoReflect.Descriptor instead.
 func (*CalloutFormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{14}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{18}
 }
 
 // FormField defines a single input field or group within the dynamic inspection parameter form.
@@ -1352,7 +1776,7 @@ type FormField struct {
 
 func (x *FormField) Reset() {
 	*x = FormField{}
-	mi := &file_api_v1_inspection_proto_msgTypes[15]
+	mi := &file_api_v1_inspection_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1364,7 +1788,7 @@ func (x *FormField) String() string {
 func (*FormField) ProtoMessage() {}
 
 func (x *FormField) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[15]
+	mi := &file_api_v1_inspection_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1377,7 +1801,7 @@ func (x *FormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FormField.ProtoReflect.Descriptor instead.
 func (*FormField) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{15}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *FormField) GetId() string {
@@ -1552,7 +1976,7 @@ type InspectionQuery struct {
 
 func (x *InspectionQuery) Reset() {
 	*x = InspectionQuery{}
-	mi := &file_api_v1_inspection_proto_msgTypes[16]
+	mi := &file_api_v1_inspection_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1564,7 +1988,7 @@ func (x *InspectionQuery) String() string {
 func (*InspectionQuery) ProtoMessage() {}
 
 func (x *InspectionQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[16]
+	mi := &file_api_v1_inspection_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1577,7 +2001,7 @@ func (x *InspectionQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionQuery.ProtoReflect.Descriptor instead.
 func (*InspectionQuery) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{16}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *InspectionQuery) GetId() string {
@@ -1644,7 +2068,7 @@ type InspectionLog struct {
 
 func (x *InspectionLog) Reset() {
 	*x = InspectionLog{}
-	mi := &file_api_v1_inspection_proto_msgTypes[17]
+	mi := &file_api_v1_inspection_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1656,7 +2080,7 @@ func (x *InspectionLog) String() string {
 func (*InspectionLog) ProtoMessage() {}
 
 func (x *InspectionLog) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[17]
+	mi := &file_api_v1_inspection_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1669,7 +2093,7 @@ func (x *InspectionLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionLog.ProtoReflect.Descriptor instead.
 func (*InspectionLog) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{17}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *InspectionLog) GetId() string {
@@ -1704,7 +2128,7 @@ type InspectionJobCommand struct {
 
 func (x *InspectionJobCommand) Reset() {
 	*x = InspectionJobCommand{}
-	mi := &file_api_v1_inspection_proto_msgTypes[18]
+	mi := &file_api_v1_inspection_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1716,7 +2140,7 @@ func (x *InspectionJobCommand) String() string {
 func (*InspectionJobCommand) ProtoMessage() {}
 
 func (x *InspectionJobCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[18]
+	mi := &file_api_v1_inspection_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1729,7 +2153,7 @@ func (x *InspectionJobCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionJobCommand.ProtoReflect.Descriptor instead.
 func (*InspectionJobCommand) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{18}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *InspectionJobCommand) GetCommand() string {
@@ -1750,7 +2174,7 @@ type TextParameterValue struct {
 
 func (x *TextParameterValue) Reset() {
 	*x = TextParameterValue{}
-	mi := &file_api_v1_inspection_proto_msgTypes[19]
+	mi := &file_api_v1_inspection_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1762,7 +2186,7 @@ func (x *TextParameterValue) String() string {
 func (*TextParameterValue) ProtoMessage() {}
 
 func (x *TextParameterValue) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[19]
+	mi := &file_api_v1_inspection_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1775,7 +2199,7 @@ func (x *TextParameterValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextParameterValue.ProtoReflect.Descriptor instead.
 func (*TextParameterValue) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{19}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TextParameterValue) GetValue() string {
@@ -1796,7 +2220,7 @@ type SetParameterValue struct {
 
 func (x *SetParameterValue) Reset() {
 	*x = SetParameterValue{}
-	mi := &file_api_v1_inspection_proto_msgTypes[20]
+	mi := &file_api_v1_inspection_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1808,7 +2232,7 @@ func (x *SetParameterValue) String() string {
 func (*SetParameterValue) ProtoMessage() {}
 
 func (x *SetParameterValue) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[20]
+	mi := &file_api_v1_inspection_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1821,7 +2245,7 @@ func (x *SetParameterValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetParameterValue.ProtoReflect.Descriptor instead.
 func (*SetParameterValue) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{20}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SetParameterValue) GetValues() []string {
@@ -1842,7 +2266,7 @@ type FileParameterValue struct {
 
 func (x *FileParameterValue) Reset() {
 	*x = FileParameterValue{}
-	mi := &file_api_v1_inspection_proto_msgTypes[21]
+	mi := &file_api_v1_inspection_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1854,7 +2278,7 @@ func (x *FileParameterValue) String() string {
 func (*FileParameterValue) ProtoMessage() {}
 
 func (x *FileParameterValue) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[21]
+	mi := &file_api_v1_inspection_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1867,7 +2291,7 @@ func (x *FileParameterValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileParameterValue.ProtoReflect.Descriptor instead.
 func (*FileParameterValue) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{21}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *FileParameterValue) GetToken() string {
@@ -1888,7 +2312,7 @@ type CheckboxParameterValue struct {
 
 func (x *CheckboxParameterValue) Reset() {
 	*x = CheckboxParameterValue{}
-	mi := &file_api_v1_inspection_proto_msgTypes[22]
+	mi := &file_api_v1_inspection_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1900,7 +2324,7 @@ func (x *CheckboxParameterValue) String() string {
 func (*CheckboxParameterValue) ProtoMessage() {}
 
 func (x *CheckboxParameterValue) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[22]
+	mi := &file_api_v1_inspection_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1913,7 +2337,7 @@ func (x *CheckboxParameterValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckboxParameterValue.ProtoReflect.Descriptor instead.
 func (*CheckboxParameterValue) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{22}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CheckboxParameterValue) GetValue() bool {
@@ -1943,7 +2367,7 @@ type ParameterValue struct {
 
 func (x *ParameterValue) Reset() {
 	*x = ParameterValue{}
-	mi := &file_api_v1_inspection_proto_msgTypes[23]
+	mi := &file_api_v1_inspection_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1955,7 +2379,7 @@ func (x *ParameterValue) String() string {
 func (*ParameterValue) ProtoMessage() {}
 
 func (x *ParameterValue) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[23]
+	mi := &file_api_v1_inspection_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1968,7 +2392,7 @@ func (x *ParameterValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParameterValue.ProtoReflect.Descriptor instead.
 func (*ParameterValue) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{23}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ParameterValue) GetId() string {
@@ -2066,7 +2490,7 @@ type InspectionParameters struct {
 
 func (x *InspectionParameters) Reset() {
 	*x = InspectionParameters{}
-	mi := &file_api_v1_inspection_proto_msgTypes[24]
+	mi := &file_api_v1_inspection_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2078,7 +2502,7 @@ func (x *InspectionParameters) String() string {
 func (*InspectionParameters) ProtoMessage() {}
 
 func (x *InspectionParameters) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[24]
+	mi := &file_api_v1_inspection_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2091,7 +2515,7 @@ func (x *InspectionParameters) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectionParameters.ProtoReflect.Descriptor instead.
 func (*InspectionParameters) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{24}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *InspectionParameters) GetParameters() []*ParameterValue {
@@ -2117,7 +2541,7 @@ type GetInspectionTypesRequest struct {
 
 func (x *GetInspectionTypesRequest) Reset() {
 	*x = GetInspectionTypesRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[25]
+	mi := &file_api_v1_inspection_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2129,7 +2553,7 @@ func (x *GetInspectionTypesRequest) String() string {
 func (*GetInspectionTypesRequest) ProtoMessage() {}
 
 func (x *GetInspectionTypesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[25]
+	mi := &file_api_v1_inspection_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2142,7 +2566,7 @@ func (x *GetInspectionTypesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionTypesRequest.ProtoReflect.Descriptor instead.
 func (*GetInspectionTypesRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{25}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{29}
 }
 
 // Response containing all supported inspection types.
@@ -2156,7 +2580,7 @@ type GetInspectionTypesResponse struct {
 
 func (x *GetInspectionTypesResponse) Reset() {
 	*x = GetInspectionTypesResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[26]
+	mi := &file_api_v1_inspection_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2168,7 +2592,7 @@ func (x *GetInspectionTypesResponse) String() string {
 func (*GetInspectionTypesResponse) ProtoMessage() {}
 
 func (x *GetInspectionTypesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[26]
+	mi := &file_api_v1_inspection_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2181,7 +2605,7 @@ func (x *GetInspectionTypesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionTypesResponse.ProtoReflect.Descriptor instead.
 func (*GetInspectionTypesResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{26}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetInspectionTypesResponse) GetTypes() []*InspectionType {
@@ -2200,7 +2624,7 @@ type GetInspectionsRequest struct {
 
 func (x *GetInspectionsRequest) Reset() {
 	*x = GetInspectionsRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[27]
+	mi := &file_api_v1_inspection_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2212,7 +2636,7 @@ func (x *GetInspectionsRequest) String() string {
 func (*GetInspectionsRequest) ProtoMessage() {}
 
 func (x *GetInspectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[27]
+	mi := &file_api_v1_inspection_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2225,7 +2649,7 @@ func (x *GetInspectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionsRequest.ProtoReflect.Descriptor instead.
 func (*GetInspectionsRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{27}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{31}
 }
 
 // Response containing the snapshot of active inspection runner sessions.
@@ -2239,7 +2663,7 @@ type GetInspectionsResponse struct {
 
 func (x *GetInspectionsResponse) Reset() {
 	*x = GetInspectionsResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[28]
+	mi := &file_api_v1_inspection_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2251,7 +2675,7 @@ func (x *GetInspectionsResponse) String() string {
 func (*GetInspectionsResponse) ProtoMessage() {}
 
 func (x *GetInspectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[28]
+	mi := &file_api_v1_inspection_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2264,7 +2688,7 @@ func (x *GetInspectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionsResponse.ProtoReflect.Descriptor instead.
 func (*GetInspectionsResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{28}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetInspectionsResponse) GetInspections() []*InspectionListItem {
@@ -2283,7 +2707,7 @@ type WatchInspectionsRequest struct {
 
 func (x *WatchInspectionsRequest) Reset() {
 	*x = WatchInspectionsRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[29]
+	mi := &file_api_v1_inspection_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2295,7 +2719,7 @@ func (x *WatchInspectionsRequest) String() string {
 func (*WatchInspectionsRequest) ProtoMessage() {}
 
 func (x *WatchInspectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[29]
+	mi := &file_api_v1_inspection_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2308,7 +2732,7 @@ func (x *WatchInspectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchInspectionsRequest.ProtoReflect.Descriptor instead.
 func (*WatchInspectionsRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{29}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{33}
 }
 
 // Response streamed with the latest active inspection runner states.
@@ -2322,7 +2746,7 @@ type WatchInspectionsResponse struct {
 
 func (x *WatchInspectionsResponse) Reset() {
 	*x = WatchInspectionsResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[30]
+	mi := &file_api_v1_inspection_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2334,7 +2758,7 @@ func (x *WatchInspectionsResponse) String() string {
 func (*WatchInspectionsResponse) ProtoMessage() {}
 
 func (x *WatchInspectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[30]
+	mi := &file_api_v1_inspection_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2347,7 +2771,7 @@ func (x *WatchInspectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchInspectionsResponse.ProtoReflect.Descriptor instead.
 func (*WatchInspectionsResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{30}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *WatchInspectionsResponse) GetInspections() []*InspectionListItem {
@@ -2366,7 +2790,7 @@ type PullInspectionsRequest struct {
 
 func (x *PullInspectionsRequest) Reset() {
 	*x = PullInspectionsRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[31]
+	mi := &file_api_v1_inspection_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2378,7 +2802,7 @@ func (x *PullInspectionsRequest) String() string {
 func (*PullInspectionsRequest) ProtoMessage() {}
 
 func (x *PullInspectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[31]
+	mi := &file_api_v1_inspection_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2391,7 +2815,7 @@ func (x *PullInspectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullInspectionsRequest.ProtoReflect.Descriptor instead.
 func (*PullInspectionsRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{31}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{35}
 }
 
 // Response containing pulled inspection status snapshot.
@@ -2405,7 +2829,7 @@ type PullInspectionsResponse struct {
 
 func (x *PullInspectionsResponse) Reset() {
 	*x = PullInspectionsResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[32]
+	mi := &file_api_v1_inspection_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2417,7 +2841,7 @@ func (x *PullInspectionsResponse) String() string {
 func (*PullInspectionsResponse) ProtoMessage() {}
 
 func (x *PullInspectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[32]
+	mi := &file_api_v1_inspection_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2430,7 +2854,7 @@ func (x *PullInspectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullInspectionsResponse.ProtoReflect.Descriptor instead.
 func (*PullInspectionsResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{32}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PullInspectionsResponse) GetInspections() []*InspectionListItem {
@@ -2451,7 +2875,7 @@ type CreateInspectionRequest struct {
 
 func (x *CreateInspectionRequest) Reset() {
 	*x = CreateInspectionRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[33]
+	mi := &file_api_v1_inspection_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2463,7 +2887,7 @@ func (x *CreateInspectionRequest) String() string {
 func (*CreateInspectionRequest) ProtoMessage() {}
 
 func (x *CreateInspectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[33]
+	mi := &file_api_v1_inspection_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2476,7 +2900,7 @@ func (x *CreateInspectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateInspectionRequest.ProtoReflect.Descriptor instead.
 func (*CreateInspectionRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{33}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CreateInspectionRequest) GetInspectionTypeId() string {
@@ -2497,7 +2921,7 @@ type CreateInspectionResponse struct {
 
 func (x *CreateInspectionResponse) Reset() {
 	*x = CreateInspectionResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[34]
+	mi := &file_api_v1_inspection_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2509,7 +2933,7 @@ func (x *CreateInspectionResponse) String() string {
 func (*CreateInspectionResponse) ProtoMessage() {}
 
 func (x *CreateInspectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[34]
+	mi := &file_api_v1_inspection_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2522,7 +2946,7 @@ func (x *CreateInspectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateInspectionResponse.ProtoReflect.Descriptor instead.
 func (*CreateInspectionResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{34}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *CreateInspectionResponse) GetInspectionId() string {
@@ -2545,7 +2969,7 @@ type UpdateInspectionRequest struct {
 
 func (x *UpdateInspectionRequest) Reset() {
 	*x = UpdateInspectionRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[35]
+	mi := &file_api_v1_inspection_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2557,7 +2981,7 @@ func (x *UpdateInspectionRequest) String() string {
 func (*UpdateInspectionRequest) ProtoMessage() {}
 
 func (x *UpdateInspectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[35]
+	mi := &file_api_v1_inspection_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2570,7 +2994,7 @@ func (x *UpdateInspectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateInspectionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateInspectionRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{35}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UpdateInspectionRequest) GetInspectionId() string {
@@ -2596,7 +3020,7 @@ type UpdateInspectionResponse struct {
 
 func (x *UpdateInspectionResponse) Reset() {
 	*x = UpdateInspectionResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[36]
+	mi := &file_api_v1_inspection_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2608,7 +3032,7 @@ func (x *UpdateInspectionResponse) String() string {
 func (*UpdateInspectionResponse) ProtoMessage() {}
 
 func (x *UpdateInspectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[36]
+	mi := &file_api_v1_inspection_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2621,7 +3045,7 @@ func (x *UpdateInspectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateInspectionResponse.ProtoReflect.Descriptor instead.
 func (*UpdateInspectionResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{36}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{40}
 }
 
 // Request to retrieve available features and their states for an inspection.
@@ -2635,7 +3059,7 @@ type GetInspectionFeaturesRequest struct {
 
 func (x *GetInspectionFeaturesRequest) Reset() {
 	*x = GetInspectionFeaturesRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[37]
+	mi := &file_api_v1_inspection_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2647,7 +3071,7 @@ func (x *GetInspectionFeaturesRequest) String() string {
 func (*GetInspectionFeaturesRequest) ProtoMessage() {}
 
 func (x *GetInspectionFeaturesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[37]
+	mi := &file_api_v1_inspection_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2660,7 +3084,7 @@ func (x *GetInspectionFeaturesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionFeaturesRequest.ProtoReflect.Descriptor instead.
 func (*GetInspectionFeaturesRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{37}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GetInspectionFeaturesRequest) GetInspectionId() string {
@@ -2674,14 +3098,16 @@ func (x *GetInspectionFeaturesRequest) GetInspectionId() string {
 type GetInspectionFeaturesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// List of available inspection features.
-	Features      []*InspectionFeature `protobuf:"bytes,1,rep,name=features" json:"features,omitempty"`
+	Features []*InspectionFeature `protobuf:"bytes,1,rep,name=features" json:"features,omitempty"`
+	// Active classification axes populated for the returned features, sorted by order.
+	Axes          []*FeatureAxis `protobuf:"bytes,2,rep,name=axes" json:"axes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInspectionFeaturesResponse) Reset() {
 	*x = GetInspectionFeaturesResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[38]
+	mi := &file_api_v1_inspection_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2693,7 +3119,7 @@ func (x *GetInspectionFeaturesResponse) String() string {
 func (*GetInspectionFeaturesResponse) ProtoMessage() {}
 
 func (x *GetInspectionFeaturesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[38]
+	mi := &file_api_v1_inspection_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2706,12 +3132,19 @@ func (x *GetInspectionFeaturesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionFeaturesResponse.ProtoReflect.Descriptor instead.
 func (*GetInspectionFeaturesResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{38}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GetInspectionFeaturesResponse) GetFeatures() []*InspectionFeature {
 	if x != nil {
 		return x.Features
+	}
+	return nil
+}
+
+func (x *GetInspectionFeaturesResponse) GetAxes() []*FeatureAxis {
+	if x != nil {
+		return x.Axes
 	}
 	return nil
 }
@@ -2731,7 +3164,7 @@ type UpdateInspectionFeaturesRequest struct {
 
 func (x *UpdateInspectionFeaturesRequest) Reset() {
 	*x = UpdateInspectionFeaturesRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[39]
+	mi := &file_api_v1_inspection_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2743,7 +3176,7 @@ func (x *UpdateInspectionFeaturesRequest) String() string {
 func (*UpdateInspectionFeaturesRequest) ProtoMessage() {}
 
 func (x *UpdateInspectionFeaturesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[39]
+	mi := &file_api_v1_inspection_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2756,7 +3189,7 @@ func (x *UpdateInspectionFeaturesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateInspectionFeaturesRequest.ProtoReflect.Descriptor instead.
 func (*UpdateInspectionFeaturesRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{39}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *UpdateInspectionFeaturesRequest) GetInspectionId() string {
@@ -2789,7 +3222,7 @@ type UpdateInspectionFeaturesResponse struct {
 
 func (x *UpdateInspectionFeaturesResponse) Reset() {
 	*x = UpdateInspectionFeaturesResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[40]
+	mi := &file_api_v1_inspection_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2801,7 +3234,7 @@ func (x *UpdateInspectionFeaturesResponse) String() string {
 func (*UpdateInspectionFeaturesResponse) ProtoMessage() {}
 
 func (x *UpdateInspectionFeaturesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[40]
+	mi := &file_api_v1_inspection_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2814,7 +3247,7 @@ func (x *UpdateInspectionFeaturesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateInspectionFeaturesResponse.ProtoReflect.Descriptor instead.
 func (*UpdateInspectionFeaturesResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{40}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{44}
 }
 
 // Request to dry-run an inspection task graph and evaluate parameters.
@@ -2830,7 +3263,7 @@ type DryRunInspectionRequest struct {
 
 func (x *DryRunInspectionRequest) Reset() {
 	*x = DryRunInspectionRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[41]
+	mi := &file_api_v1_inspection_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2842,7 +3275,7 @@ func (x *DryRunInspectionRequest) String() string {
 func (*DryRunInspectionRequest) ProtoMessage() {}
 
 func (x *DryRunInspectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[41]
+	mi := &file_api_v1_inspection_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2855,7 +3288,7 @@ func (x *DryRunInspectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DryRunInspectionRequest.ProtoReflect.Descriptor instead.
 func (*DryRunInspectionRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{41}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *DryRunInspectionRequest) GetInspectionId() string {
@@ -2887,7 +3320,7 @@ type DryRunInspectionResponse struct {
 
 func (x *DryRunInspectionResponse) Reset() {
 	*x = DryRunInspectionResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[42]
+	mi := &file_api_v1_inspection_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2899,7 +3332,7 @@ func (x *DryRunInspectionResponse) String() string {
 func (*DryRunInspectionResponse) ProtoMessage() {}
 
 func (x *DryRunInspectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[42]
+	mi := &file_api_v1_inspection_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2912,7 +3345,7 @@ func (x *DryRunInspectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DryRunInspectionResponse.ProtoReflect.Descriptor instead.
 func (*DryRunInspectionResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{42}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *DryRunInspectionResponse) GetForm() []*FormField {
@@ -2949,7 +3382,7 @@ type RunInspectionRequest struct {
 
 func (x *RunInspectionRequest) Reset() {
 	*x = RunInspectionRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[43]
+	mi := &file_api_v1_inspection_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2961,7 +3394,7 @@ func (x *RunInspectionRequest) String() string {
 func (*RunInspectionRequest) ProtoMessage() {}
 
 func (x *RunInspectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[43]
+	mi := &file_api_v1_inspection_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2974,7 +3407,7 @@ func (x *RunInspectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunInspectionRequest.ProtoReflect.Descriptor instead.
 func (*RunInspectionRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{43}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RunInspectionRequest) GetInspectionId() string {
@@ -3000,7 +3433,7 @@ type RunInspectionResponse struct {
 
 func (x *RunInspectionResponse) Reset() {
 	*x = RunInspectionResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[44]
+	mi := &file_api_v1_inspection_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3012,7 +3445,7 @@ func (x *RunInspectionResponse) String() string {
 func (*RunInspectionResponse) ProtoMessage() {}
 
 func (x *RunInspectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[44]
+	mi := &file_api_v1_inspection_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3025,7 +3458,7 @@ func (x *RunInspectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunInspectionResponse.ProtoReflect.Descriptor instead.
 func (*RunInspectionResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{44}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{48}
 }
 
 // Request to cancel an in-progress inspection.
@@ -3039,7 +3472,7 @@ type CancelInspectionRequest struct {
 
 func (x *CancelInspectionRequest) Reset() {
 	*x = CancelInspectionRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[45]
+	mi := &file_api_v1_inspection_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3051,7 +3484,7 @@ func (x *CancelInspectionRequest) String() string {
 func (*CancelInspectionRequest) ProtoMessage() {}
 
 func (x *CancelInspectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[45]
+	mi := &file_api_v1_inspection_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3064,7 +3497,7 @@ func (x *CancelInspectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelInspectionRequest.ProtoReflect.Descriptor instead.
 func (*CancelInspectionRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{45}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *CancelInspectionRequest) GetInspectionId() string {
@@ -3083,7 +3516,7 @@ type CancelInspectionResponse struct {
 
 func (x *CancelInspectionResponse) Reset() {
 	*x = CancelInspectionResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[46]
+	mi := &file_api_v1_inspection_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3095,7 +3528,7 @@ func (x *CancelInspectionResponse) String() string {
 func (*CancelInspectionResponse) ProtoMessage() {}
 
 func (x *CancelInspectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[46]
+	mi := &file_api_v1_inspection_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3108,7 +3541,7 @@ func (x *CancelInspectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelInspectionResponse.ProtoReflect.Descriptor instead.
 func (*CancelInspectionResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{46}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{50}
 }
 
 // Request to retrieve full metadata of a finished inspection.
@@ -3122,7 +3555,7 @@ type GetInspectionMetadataRequest struct {
 
 func (x *GetInspectionMetadataRequest) Reset() {
 	*x = GetInspectionMetadataRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[47]
+	mi := &file_api_v1_inspection_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3134,7 +3567,7 @@ func (x *GetInspectionMetadataRequest) String() string {
 func (*GetInspectionMetadataRequest) ProtoMessage() {}
 
 func (x *GetInspectionMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[47]
+	mi := &file_api_v1_inspection_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3147,7 +3580,7 @@ func (x *GetInspectionMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionMetadataRequest.ProtoReflect.Descriptor instead.
 func (*GetInspectionMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{47}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GetInspectionMetadataRequest) GetInspectionId() string {
@@ -3176,7 +3609,7 @@ type GetInspectionMetadataResponse struct {
 
 func (x *GetInspectionMetadataResponse) Reset() {
 	*x = GetInspectionMetadataResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[48]
+	mi := &file_api_v1_inspection_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3188,7 +3621,7 @@ func (x *GetInspectionMetadataResponse) String() string {
 func (*GetInspectionMetadataResponse) ProtoMessage() {}
 
 func (x *GetInspectionMetadataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[48]
+	mi := &file_api_v1_inspection_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3201,7 +3634,7 @@ func (x *GetInspectionMetadataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionMetadataResponse.ProtoReflect.Descriptor instead.
 func (*GetInspectionMetadataResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{48}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GetInspectionMetadataResponse) GetHeader() *InspectionHeader {
@@ -3254,7 +3687,7 @@ type GetInspectionDataChunkRequest struct {
 
 func (x *GetInspectionDataChunkRequest) Reset() {
 	*x = GetInspectionDataChunkRequest{}
-	mi := &file_api_v1_inspection_proto_msgTypes[49]
+	mi := &file_api_v1_inspection_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3266,7 +3699,7 @@ func (x *GetInspectionDataChunkRequest) String() string {
 func (*GetInspectionDataChunkRequest) ProtoMessage() {}
 
 func (x *GetInspectionDataChunkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[49]
+	mi := &file_api_v1_inspection_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3279,7 +3712,7 @@ func (x *GetInspectionDataChunkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionDataChunkRequest.ProtoReflect.Descriptor instead.
 func (*GetInspectionDataChunkRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{49}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *GetInspectionDataChunkRequest) GetInspectionId() string {
@@ -3316,7 +3749,7 @@ type GetInspectionDataChunkResponse struct {
 
 func (x *GetInspectionDataChunkResponse) Reset() {
 	*x = GetInspectionDataChunkResponse{}
-	mi := &file_api_v1_inspection_proto_msgTypes[50]
+	mi := &file_api_v1_inspection_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3328,7 +3761,7 @@ func (x *GetInspectionDataChunkResponse) String() string {
 func (*GetInspectionDataChunkResponse) ProtoMessage() {}
 
 func (x *GetInspectionDataChunkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_inspection_proto_msgTypes[50]
+	mi := &file_api_v1_inspection_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3341,7 +3774,7 @@ func (x *GetInspectionDataChunkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInspectionDataChunkResponse.ProtoReflect.Descriptor instead.
 func (*GetInspectionDataChunkResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{50}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *GetInspectionDataChunkResponse) GetData() []byte {
@@ -3371,12 +3804,39 @@ const file_api_v1_inspection_proto_rawDesc = "" +
 	"\x06labels\x18\x05 \x03(\v2\".api.v1.InspectionType.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"u\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa6\x01\n" +
+	"\x10FeatureAxisValue\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12+\n" +
+	"\x04tone\x18\x03 \x01(\x0e2\x17.api.v1.FeatureChipToneR\x04tone\x12\x12\n" +
+	"\x04icon\x18\x04 \x01(\tR\x04icon\x12\x19\n" +
+	"\bshow_dot\x18\x05 \x01(\bR\ashowDot\"\xff\x01\n" +
+	"\vFeatureAxis\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05order\x18\x03 \x01(\x05R\x05order\x12#\n" +
+	"\rdefault_value\x18\x04 \x01(\tR\fdefaultValue\x121\n" +
+	"\x15show_chip_for_default\x18\x05 \x01(\bR\x12showChipForDefault\x12(\n" +
+	"\x10show_header_icon\x18\x06 \x01(\bR\x0eshowHeaderIcon\x120\n" +
+	"\x06values\x18\a \x03(\v2\x18.api.v1.FeatureAxisValueR\x06values\"\x9c\x01\n" +
+	"\fFeatureLabel\x12\x19\n" +
+	"\baxis_key\x18\x01 \x01(\tR\aaxisKey\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12#\n" +
+	"\rdisplay_label\x18\x03 \x01(\tR\fdisplayLabel\x12\x18\n" +
+	"\atooltip\x18\x04 \x01(\tR\atooltip\x12\x1c\n" +
+	"\tdefaulted\x18\x05 \x01(\bR\tdefaulted\"Q\n" +
+	"\vFeatureNote\x12\x12\n" +
+	"\x04icon\x18\x01 \x01(\tR\x04icon\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +
+	"\atooltip\x18\x03 \x01(\tR\atooltip\"\xf7\x01\n" +
 	"\x11InspectionFeature\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x18\n" +
-	"\aenabled\x18\x04 \x01(\bR\aenabled\"\x9b\x01\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\x12'\n" +
+	"\x0fdefault_enabled\x18\x05 \x01(\bR\x0edefaultEnabled\x12,\n" +
+	"\x06labels\x18\x06 \x03(\v2\x14.api.v1.FeatureLabelR\x06labels\x12)\n" +
+	"\x05notes\x18\a \x03(\v2\x13.api.v1.FeatureNoteR\x05notes\"\x9b\x01\n" +
 	"\x13TaskProgressElement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +
@@ -3510,9 +3970,10 @@ const file_api_v1_inspection_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x1a\n" +
 	"\x18UpdateInspectionResponse\"C\n" +
 	"\x1cGetInspectionFeaturesRequest\x12#\n" +
-	"\rinspection_id\x18\x01 \x01(\tR\finspectionId\"V\n" +
+	"\rinspection_id\x18\x01 \x01(\tR\finspectionId\"\x7f\n" +
 	"\x1dGetInspectionFeaturesResponse\x125\n" +
-	"\bfeatures\x18\x01 \x03(\v2\x19.api.v1.InspectionFeatureR\bfeatures\"\x9b\x02\n" +
+	"\bfeatures\x18\x01 \x03(\v2\x19.api.v1.InspectionFeatureR\bfeatures\x12'\n" +
+	"\x04axes\x18\x02 \x03(\v2\x13.api.v1.FeatureAxisR\x04axes\"\x9b\x02\n" +
 	"\x1fUpdateInspectionFeaturesRequest\x12#\n" +
 	"\rinspection_id\x18\x01 \x01(\tR\finspectionId\x12a\n" +
 	"\x0efeature_states\x18\x02 \x03(\v2:.api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntryR\rfeatureStates\x12.\n" +
@@ -3555,7 +4016,15 @@ const file_api_v1_inspection_proto_rawDesc = "" +
 	"\x0emax_size_bytes\x18\x03 \x01(\x03R\fmaxSizeBytes\"g\n" +
 	"\x1eGetInspectionDataChunkResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x121\n" +
-	"\x15total_file_size_bytes\x18\x02 \x01(\x03R\x12totalFileSizeBytes*\xa8\x01\n" +
+	"\x15total_file_size_bytes\x18\x02 \x01(\x03R\x12totalFileSizeBytes*\xee\x01\n" +
+	"\x0fFeatureChipTone\x12!\n" +
+	"\x1dFEATURE_CHIP_TONE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19FEATURE_CHIP_TONE_NEUTRAL\x10\x01\x12\x1e\n" +
+	"\x1aFEATURE_CHIP_TONE_OUTLINED\x10\x02\x12\x1e\n" +
+	"\x1aFEATURE_CHIP_TONE_POSITIVE\x10\x03\x12\x1d\n" +
+	"\x19FEATURE_CHIP_TONE_CAUTION\x10\x04\x12\x1c\n" +
+	"\x18FEATURE_CHIP_TONE_DANGER\x10\x05\x12\x1c\n" +
+	"\x18FEATURE_CHIP_TONE_ACCENT\x10\x06*\xa8\x01\n" +
 	"\x0fInspectionPhase\x12 \n" +
 	"\x1cINSPECTION_PHASE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18INSPECTION_PHASE_RUNNING\x10\x01\x12\x19\n" +
@@ -3608,141 +4077,151 @@ func file_api_v1_inspection_proto_rawDescGZIP() []byte {
 	return file_api_v1_inspection_proto_rawDescData
 }
 
-var file_api_v1_inspection_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_api_v1_inspection_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_api_v1_inspection_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_api_v1_inspection_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_api_v1_inspection_proto_goTypes = []any{
-	(InspectionPhase)(0),                     // 0: api.v1.InspectionPhase
-	(ParameterHintType)(0),                   // 1: api.v1.ParameterHintType
-	(ValidationTiming)(0),                    // 2: api.v1.ValidationTiming
-	(UploadStatus)(0),                        // 3: api.v1.UploadStatus
-	(EstimatedCountPreset)(0),                // 4: api.v1.EstimatedCountPreset
-	(*InspectionType)(nil),                   // 5: api.v1.InspectionType
-	(*InspectionFeature)(nil),                // 6: api.v1.InspectionFeature
-	(*TaskProgressElement)(nil),              // 7: api.v1.TaskProgressElement
-	(*InspectionProgress)(nil),               // 8: api.v1.InspectionProgress
-	(*InspectionHeader)(nil),                 // 9: api.v1.InspectionHeader
-	(*InspectionError)(nil),                  // 10: api.v1.InspectionError
-	(*InspectionErrorSet)(nil),               // 11: api.v1.InspectionErrorSet
-	(*InspectionListItem)(nil),               // 12: api.v1.InspectionListItem
-	(*GroupFormField)(nil),                   // 13: api.v1.GroupFormField
-	(*TextFormField)(nil),                    // 14: api.v1.TextFormField
-	(*FileFormField)(nil),                    // 15: api.v1.FileFormField
-	(*SetOption)(nil),                        // 16: api.v1.SetOption
-	(*SetFormField)(nil),                     // 17: api.v1.SetFormField
-	(*CheckboxFormField)(nil),                // 18: api.v1.CheckboxFormField
-	(*CalloutFormField)(nil),                 // 19: api.v1.CalloutFormField
-	(*FormField)(nil),                        // 20: api.v1.FormField
-	(*InspectionQuery)(nil),                  // 21: api.v1.InspectionQuery
-	(*InspectionLog)(nil),                    // 22: api.v1.InspectionLog
-	(*InspectionJobCommand)(nil),             // 23: api.v1.InspectionJobCommand
-	(*TextParameterValue)(nil),               // 24: api.v1.TextParameterValue
-	(*SetParameterValue)(nil),                // 25: api.v1.SetParameterValue
-	(*FileParameterValue)(nil),               // 26: api.v1.FileParameterValue
-	(*CheckboxParameterValue)(nil),           // 27: api.v1.CheckboxParameterValue
-	(*ParameterValue)(nil),                   // 28: api.v1.ParameterValue
-	(*InspectionParameters)(nil),             // 29: api.v1.InspectionParameters
-	(*GetInspectionTypesRequest)(nil),        // 30: api.v1.GetInspectionTypesRequest
-	(*GetInspectionTypesResponse)(nil),       // 31: api.v1.GetInspectionTypesResponse
-	(*GetInspectionsRequest)(nil),            // 32: api.v1.GetInspectionsRequest
-	(*GetInspectionsResponse)(nil),           // 33: api.v1.GetInspectionsResponse
-	(*WatchInspectionsRequest)(nil),          // 34: api.v1.WatchInspectionsRequest
-	(*WatchInspectionsResponse)(nil),         // 35: api.v1.WatchInspectionsResponse
-	(*PullInspectionsRequest)(nil),           // 36: api.v1.PullInspectionsRequest
-	(*PullInspectionsResponse)(nil),          // 37: api.v1.PullInspectionsResponse
-	(*CreateInspectionRequest)(nil),          // 38: api.v1.CreateInspectionRequest
-	(*CreateInspectionResponse)(nil),         // 39: api.v1.CreateInspectionResponse
-	(*UpdateInspectionRequest)(nil),          // 40: api.v1.UpdateInspectionRequest
-	(*UpdateInspectionResponse)(nil),         // 41: api.v1.UpdateInspectionResponse
-	(*GetInspectionFeaturesRequest)(nil),     // 42: api.v1.GetInspectionFeaturesRequest
-	(*GetInspectionFeaturesResponse)(nil),    // 43: api.v1.GetInspectionFeaturesResponse
-	(*UpdateInspectionFeaturesRequest)(nil),  // 44: api.v1.UpdateInspectionFeaturesRequest
-	(*UpdateInspectionFeaturesResponse)(nil), // 45: api.v1.UpdateInspectionFeaturesResponse
-	(*DryRunInspectionRequest)(nil),          // 46: api.v1.DryRunInspectionRequest
-	(*DryRunInspectionResponse)(nil),         // 47: api.v1.DryRunInspectionResponse
-	(*RunInspectionRequest)(nil),             // 48: api.v1.RunInspectionRequest
-	(*RunInspectionResponse)(nil),            // 49: api.v1.RunInspectionResponse
-	(*CancelInspectionRequest)(nil),          // 50: api.v1.CancelInspectionRequest
-	(*CancelInspectionResponse)(nil),         // 51: api.v1.CancelInspectionResponse
-	(*GetInspectionMetadataRequest)(nil),     // 52: api.v1.GetInspectionMetadataRequest
-	(*GetInspectionMetadataResponse)(nil),    // 53: api.v1.GetInspectionMetadataResponse
-	(*GetInspectionDataChunkRequest)(nil),    // 54: api.v1.GetInspectionDataChunkRequest
-	(*GetInspectionDataChunkResponse)(nil),   // 55: api.v1.GetInspectionDataChunkResponse
-	nil,                                      // 56: api.v1.InspectionType.LabelsEntry
-	nil,                                      // 57: api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
+	(FeatureChipTone)(0),                     // 0: api.v1.FeatureChipTone
+	(InspectionPhase)(0),                     // 1: api.v1.InspectionPhase
+	(ParameterHintType)(0),                   // 2: api.v1.ParameterHintType
+	(ValidationTiming)(0),                    // 3: api.v1.ValidationTiming
+	(UploadStatus)(0),                        // 4: api.v1.UploadStatus
+	(EstimatedCountPreset)(0),                // 5: api.v1.EstimatedCountPreset
+	(*InspectionType)(nil),                   // 6: api.v1.InspectionType
+	(*FeatureAxisValue)(nil),                 // 7: api.v1.FeatureAxisValue
+	(*FeatureAxis)(nil),                      // 8: api.v1.FeatureAxis
+	(*FeatureLabel)(nil),                     // 9: api.v1.FeatureLabel
+	(*FeatureNote)(nil),                      // 10: api.v1.FeatureNote
+	(*InspectionFeature)(nil),                // 11: api.v1.InspectionFeature
+	(*TaskProgressElement)(nil),              // 12: api.v1.TaskProgressElement
+	(*InspectionProgress)(nil),               // 13: api.v1.InspectionProgress
+	(*InspectionHeader)(nil),                 // 14: api.v1.InspectionHeader
+	(*InspectionError)(nil),                  // 15: api.v1.InspectionError
+	(*InspectionErrorSet)(nil),               // 16: api.v1.InspectionErrorSet
+	(*InspectionListItem)(nil),               // 17: api.v1.InspectionListItem
+	(*GroupFormField)(nil),                   // 18: api.v1.GroupFormField
+	(*TextFormField)(nil),                    // 19: api.v1.TextFormField
+	(*FileFormField)(nil),                    // 20: api.v1.FileFormField
+	(*SetOption)(nil),                        // 21: api.v1.SetOption
+	(*SetFormField)(nil),                     // 22: api.v1.SetFormField
+	(*CheckboxFormField)(nil),                // 23: api.v1.CheckboxFormField
+	(*CalloutFormField)(nil),                 // 24: api.v1.CalloutFormField
+	(*FormField)(nil),                        // 25: api.v1.FormField
+	(*InspectionQuery)(nil),                  // 26: api.v1.InspectionQuery
+	(*InspectionLog)(nil),                    // 27: api.v1.InspectionLog
+	(*InspectionJobCommand)(nil),             // 28: api.v1.InspectionJobCommand
+	(*TextParameterValue)(nil),               // 29: api.v1.TextParameterValue
+	(*SetParameterValue)(nil),                // 30: api.v1.SetParameterValue
+	(*FileParameterValue)(nil),               // 31: api.v1.FileParameterValue
+	(*CheckboxParameterValue)(nil),           // 32: api.v1.CheckboxParameterValue
+	(*ParameterValue)(nil),                   // 33: api.v1.ParameterValue
+	(*InspectionParameters)(nil),             // 34: api.v1.InspectionParameters
+	(*GetInspectionTypesRequest)(nil),        // 35: api.v1.GetInspectionTypesRequest
+	(*GetInspectionTypesResponse)(nil),       // 36: api.v1.GetInspectionTypesResponse
+	(*GetInspectionsRequest)(nil),            // 37: api.v1.GetInspectionsRequest
+	(*GetInspectionsResponse)(nil),           // 38: api.v1.GetInspectionsResponse
+	(*WatchInspectionsRequest)(nil),          // 39: api.v1.WatchInspectionsRequest
+	(*WatchInspectionsResponse)(nil),         // 40: api.v1.WatchInspectionsResponse
+	(*PullInspectionsRequest)(nil),           // 41: api.v1.PullInspectionsRequest
+	(*PullInspectionsResponse)(nil),          // 42: api.v1.PullInspectionsResponse
+	(*CreateInspectionRequest)(nil),          // 43: api.v1.CreateInspectionRequest
+	(*CreateInspectionResponse)(nil),         // 44: api.v1.CreateInspectionResponse
+	(*UpdateInspectionRequest)(nil),          // 45: api.v1.UpdateInspectionRequest
+	(*UpdateInspectionResponse)(nil),         // 46: api.v1.UpdateInspectionResponse
+	(*GetInspectionFeaturesRequest)(nil),     // 47: api.v1.GetInspectionFeaturesRequest
+	(*GetInspectionFeaturesResponse)(nil),    // 48: api.v1.GetInspectionFeaturesResponse
+	(*UpdateInspectionFeaturesRequest)(nil),  // 49: api.v1.UpdateInspectionFeaturesRequest
+	(*UpdateInspectionFeaturesResponse)(nil), // 50: api.v1.UpdateInspectionFeaturesResponse
+	(*DryRunInspectionRequest)(nil),          // 51: api.v1.DryRunInspectionRequest
+	(*DryRunInspectionResponse)(nil),         // 52: api.v1.DryRunInspectionResponse
+	(*RunInspectionRequest)(nil),             // 53: api.v1.RunInspectionRequest
+	(*RunInspectionResponse)(nil),            // 54: api.v1.RunInspectionResponse
+	(*CancelInspectionRequest)(nil),          // 55: api.v1.CancelInspectionRequest
+	(*CancelInspectionResponse)(nil),         // 56: api.v1.CancelInspectionResponse
+	(*GetInspectionMetadataRequest)(nil),     // 57: api.v1.GetInspectionMetadataRequest
+	(*GetInspectionMetadataResponse)(nil),    // 58: api.v1.GetInspectionMetadataResponse
+	(*GetInspectionDataChunkRequest)(nil),    // 59: api.v1.GetInspectionDataChunkRequest
+	(*GetInspectionDataChunkResponse)(nil),   // 60: api.v1.GetInspectionDataChunkResponse
+	nil,                                      // 61: api.v1.InspectionType.LabelsEntry
+	nil,                                      // 62: api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
 }
 var file_api_v1_inspection_proto_depIdxs = []int32{
-	56, // 0: api.v1.InspectionType.labels:type_name -> api.v1.InspectionType.LabelsEntry
-	0,  // 1: api.v1.InspectionProgress.phase:type_name -> api.v1.InspectionPhase
-	7,  // 2: api.v1.InspectionProgress.total_progress:type_name -> api.v1.TaskProgressElement
-	7,  // 3: api.v1.InspectionProgress.progresses:type_name -> api.v1.TaskProgressElement
-	10, // 4: api.v1.InspectionErrorSet.error_messages:type_name -> api.v1.InspectionError
-	9,  // 5: api.v1.InspectionListItem.header:type_name -> api.v1.InspectionHeader
-	8,  // 6: api.v1.InspectionListItem.progress:type_name -> api.v1.InspectionProgress
-	11, // 7: api.v1.InspectionListItem.error:type_name -> api.v1.InspectionErrorSet
-	20, // 8: api.v1.GroupFormField.children:type_name -> api.v1.FormField
-	2,  // 9: api.v1.TextFormField.validation_timing:type_name -> api.v1.ValidationTiming
-	3,  // 10: api.v1.FileFormField.status:type_name -> api.v1.UploadStatus
-	16, // 11: api.v1.SetFormField.options:type_name -> api.v1.SetOption
-	1,  // 12: api.v1.FormField.hint_type:type_name -> api.v1.ParameterHintType
-	13, // 13: api.v1.FormField.group:type_name -> api.v1.GroupFormField
-	14, // 14: api.v1.FormField.text:type_name -> api.v1.TextFormField
-	15, // 15: api.v1.FormField.file:type_name -> api.v1.FileFormField
-	17, // 16: api.v1.FormField.set:type_name -> api.v1.SetFormField
-	18, // 17: api.v1.FormField.checkbox:type_name -> api.v1.CheckboxFormField
-	19, // 18: api.v1.FormField.callout:type_name -> api.v1.CalloutFormField
-	4,  // 19: api.v1.InspectionQuery.estimated_count_preset:type_name -> api.v1.EstimatedCountPreset
-	24, // 20: api.v1.ParameterValue.text_value:type_name -> api.v1.TextParameterValue
-	25, // 21: api.v1.ParameterValue.set_value:type_name -> api.v1.SetParameterValue
-	26, // 22: api.v1.ParameterValue.file_value:type_name -> api.v1.FileParameterValue
-	27, // 23: api.v1.ParameterValue.checkbox_value:type_name -> api.v1.CheckboxParameterValue
-	28, // 24: api.v1.InspectionParameters.parameters:type_name -> api.v1.ParameterValue
-	5,  // 25: api.v1.GetInspectionTypesResponse.types:type_name -> api.v1.InspectionType
-	12, // 26: api.v1.GetInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
-	12, // 27: api.v1.WatchInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
-	12, // 28: api.v1.PullInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
-	6,  // 29: api.v1.GetInspectionFeaturesResponse.features:type_name -> api.v1.InspectionFeature
-	57, // 30: api.v1.UpdateInspectionFeaturesRequest.feature_states:type_name -> api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
-	29, // 31: api.v1.DryRunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
-	20, // 32: api.v1.DryRunInspectionResponse.form:type_name -> api.v1.FormField
-	21, // 33: api.v1.DryRunInspectionResponse.queries:type_name -> api.v1.InspectionQuery
-	23, // 34: api.v1.DryRunInspectionResponse.job_command:type_name -> api.v1.InspectionJobCommand
-	29, // 35: api.v1.RunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
-	9,  // 36: api.v1.GetInspectionMetadataResponse.header:type_name -> api.v1.InspectionHeader
-	21, // 37: api.v1.GetInspectionMetadataResponse.queries:type_name -> api.v1.InspectionQuery
-	22, // 38: api.v1.GetInspectionMetadataResponse.logs:type_name -> api.v1.InspectionLog
-	11, // 39: api.v1.GetInspectionMetadataResponse.error:type_name -> api.v1.InspectionErrorSet
-	23, // 40: api.v1.GetInspectionMetadataResponse.job_command:type_name -> api.v1.InspectionJobCommand
-	30, // 41: api.v1.InspectionService.GetInspectionTypes:input_type -> api.v1.GetInspectionTypesRequest
-	32, // 42: api.v1.InspectionService.GetInspections:input_type -> api.v1.GetInspectionsRequest
-	34, // 43: api.v1.InspectionService.WatchInspections:input_type -> api.v1.WatchInspectionsRequest
-	36, // 44: api.v1.InspectionService.PullInspections:input_type -> api.v1.PullInspectionsRequest
-	38, // 45: api.v1.InspectionService.CreateInspection:input_type -> api.v1.CreateInspectionRequest
-	40, // 46: api.v1.InspectionService.UpdateInspection:input_type -> api.v1.UpdateInspectionRequest
-	42, // 47: api.v1.InspectionService.GetInspectionFeatures:input_type -> api.v1.GetInspectionFeaturesRequest
-	44, // 48: api.v1.InspectionService.UpdateInspectionFeatures:input_type -> api.v1.UpdateInspectionFeaturesRequest
-	46, // 49: api.v1.InspectionService.DryRunInspection:input_type -> api.v1.DryRunInspectionRequest
-	48, // 50: api.v1.InspectionService.RunInspection:input_type -> api.v1.RunInspectionRequest
-	50, // 51: api.v1.InspectionService.CancelInspection:input_type -> api.v1.CancelInspectionRequest
-	52, // 52: api.v1.InspectionService.GetInspectionMetadata:input_type -> api.v1.GetInspectionMetadataRequest
-	54, // 53: api.v1.InspectionService.GetInspectionDataChunk:input_type -> api.v1.GetInspectionDataChunkRequest
-	31, // 54: api.v1.InspectionService.GetInspectionTypes:output_type -> api.v1.GetInspectionTypesResponse
-	33, // 55: api.v1.InspectionService.GetInspections:output_type -> api.v1.GetInspectionsResponse
-	35, // 56: api.v1.InspectionService.WatchInspections:output_type -> api.v1.WatchInspectionsResponse
-	37, // 57: api.v1.InspectionService.PullInspections:output_type -> api.v1.PullInspectionsResponse
-	39, // 58: api.v1.InspectionService.CreateInspection:output_type -> api.v1.CreateInspectionResponse
-	41, // 59: api.v1.InspectionService.UpdateInspection:output_type -> api.v1.UpdateInspectionResponse
-	43, // 60: api.v1.InspectionService.GetInspectionFeatures:output_type -> api.v1.GetInspectionFeaturesResponse
-	45, // 61: api.v1.InspectionService.UpdateInspectionFeatures:output_type -> api.v1.UpdateInspectionFeaturesResponse
-	47, // 62: api.v1.InspectionService.DryRunInspection:output_type -> api.v1.DryRunInspectionResponse
-	49, // 63: api.v1.InspectionService.RunInspection:output_type -> api.v1.RunInspectionResponse
-	51, // 64: api.v1.InspectionService.CancelInspection:output_type -> api.v1.CancelInspectionResponse
-	53, // 65: api.v1.InspectionService.GetInspectionMetadata:output_type -> api.v1.GetInspectionMetadataResponse
-	55, // 66: api.v1.InspectionService.GetInspectionDataChunk:output_type -> api.v1.GetInspectionDataChunkResponse
-	54, // [54:67] is the sub-list for method output_type
-	41, // [41:54] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	61, // 0: api.v1.InspectionType.labels:type_name -> api.v1.InspectionType.LabelsEntry
+	0,  // 1: api.v1.FeatureAxisValue.tone:type_name -> api.v1.FeatureChipTone
+	7,  // 2: api.v1.FeatureAxis.values:type_name -> api.v1.FeatureAxisValue
+	9,  // 3: api.v1.InspectionFeature.labels:type_name -> api.v1.FeatureLabel
+	10, // 4: api.v1.InspectionFeature.notes:type_name -> api.v1.FeatureNote
+	1,  // 5: api.v1.InspectionProgress.phase:type_name -> api.v1.InspectionPhase
+	12, // 6: api.v1.InspectionProgress.total_progress:type_name -> api.v1.TaskProgressElement
+	12, // 7: api.v1.InspectionProgress.progresses:type_name -> api.v1.TaskProgressElement
+	15, // 8: api.v1.InspectionErrorSet.error_messages:type_name -> api.v1.InspectionError
+	14, // 9: api.v1.InspectionListItem.header:type_name -> api.v1.InspectionHeader
+	13, // 10: api.v1.InspectionListItem.progress:type_name -> api.v1.InspectionProgress
+	16, // 11: api.v1.InspectionListItem.error:type_name -> api.v1.InspectionErrorSet
+	25, // 12: api.v1.GroupFormField.children:type_name -> api.v1.FormField
+	3,  // 13: api.v1.TextFormField.validation_timing:type_name -> api.v1.ValidationTiming
+	4,  // 14: api.v1.FileFormField.status:type_name -> api.v1.UploadStatus
+	21, // 15: api.v1.SetFormField.options:type_name -> api.v1.SetOption
+	2,  // 16: api.v1.FormField.hint_type:type_name -> api.v1.ParameterHintType
+	18, // 17: api.v1.FormField.group:type_name -> api.v1.GroupFormField
+	19, // 18: api.v1.FormField.text:type_name -> api.v1.TextFormField
+	20, // 19: api.v1.FormField.file:type_name -> api.v1.FileFormField
+	22, // 20: api.v1.FormField.set:type_name -> api.v1.SetFormField
+	23, // 21: api.v1.FormField.checkbox:type_name -> api.v1.CheckboxFormField
+	24, // 22: api.v1.FormField.callout:type_name -> api.v1.CalloutFormField
+	5,  // 23: api.v1.InspectionQuery.estimated_count_preset:type_name -> api.v1.EstimatedCountPreset
+	29, // 24: api.v1.ParameterValue.text_value:type_name -> api.v1.TextParameterValue
+	30, // 25: api.v1.ParameterValue.set_value:type_name -> api.v1.SetParameterValue
+	31, // 26: api.v1.ParameterValue.file_value:type_name -> api.v1.FileParameterValue
+	32, // 27: api.v1.ParameterValue.checkbox_value:type_name -> api.v1.CheckboxParameterValue
+	33, // 28: api.v1.InspectionParameters.parameters:type_name -> api.v1.ParameterValue
+	6,  // 29: api.v1.GetInspectionTypesResponse.types:type_name -> api.v1.InspectionType
+	17, // 30: api.v1.GetInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
+	17, // 31: api.v1.WatchInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
+	17, // 32: api.v1.PullInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
+	11, // 33: api.v1.GetInspectionFeaturesResponse.features:type_name -> api.v1.InspectionFeature
+	8,  // 34: api.v1.GetInspectionFeaturesResponse.axes:type_name -> api.v1.FeatureAxis
+	62, // 35: api.v1.UpdateInspectionFeaturesRequest.feature_states:type_name -> api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
+	34, // 36: api.v1.DryRunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
+	25, // 37: api.v1.DryRunInspectionResponse.form:type_name -> api.v1.FormField
+	26, // 38: api.v1.DryRunInspectionResponse.queries:type_name -> api.v1.InspectionQuery
+	28, // 39: api.v1.DryRunInspectionResponse.job_command:type_name -> api.v1.InspectionJobCommand
+	34, // 40: api.v1.RunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
+	14, // 41: api.v1.GetInspectionMetadataResponse.header:type_name -> api.v1.InspectionHeader
+	26, // 42: api.v1.GetInspectionMetadataResponse.queries:type_name -> api.v1.InspectionQuery
+	27, // 43: api.v1.GetInspectionMetadataResponse.logs:type_name -> api.v1.InspectionLog
+	16, // 44: api.v1.GetInspectionMetadataResponse.error:type_name -> api.v1.InspectionErrorSet
+	28, // 45: api.v1.GetInspectionMetadataResponse.job_command:type_name -> api.v1.InspectionJobCommand
+	35, // 46: api.v1.InspectionService.GetInspectionTypes:input_type -> api.v1.GetInspectionTypesRequest
+	37, // 47: api.v1.InspectionService.GetInspections:input_type -> api.v1.GetInspectionsRequest
+	39, // 48: api.v1.InspectionService.WatchInspections:input_type -> api.v1.WatchInspectionsRequest
+	41, // 49: api.v1.InspectionService.PullInspections:input_type -> api.v1.PullInspectionsRequest
+	43, // 50: api.v1.InspectionService.CreateInspection:input_type -> api.v1.CreateInspectionRequest
+	45, // 51: api.v1.InspectionService.UpdateInspection:input_type -> api.v1.UpdateInspectionRequest
+	47, // 52: api.v1.InspectionService.GetInspectionFeatures:input_type -> api.v1.GetInspectionFeaturesRequest
+	49, // 53: api.v1.InspectionService.UpdateInspectionFeatures:input_type -> api.v1.UpdateInspectionFeaturesRequest
+	51, // 54: api.v1.InspectionService.DryRunInspection:input_type -> api.v1.DryRunInspectionRequest
+	53, // 55: api.v1.InspectionService.RunInspection:input_type -> api.v1.RunInspectionRequest
+	55, // 56: api.v1.InspectionService.CancelInspection:input_type -> api.v1.CancelInspectionRequest
+	57, // 57: api.v1.InspectionService.GetInspectionMetadata:input_type -> api.v1.GetInspectionMetadataRequest
+	59, // 58: api.v1.InspectionService.GetInspectionDataChunk:input_type -> api.v1.GetInspectionDataChunkRequest
+	36, // 59: api.v1.InspectionService.GetInspectionTypes:output_type -> api.v1.GetInspectionTypesResponse
+	38, // 60: api.v1.InspectionService.GetInspections:output_type -> api.v1.GetInspectionsResponse
+	40, // 61: api.v1.InspectionService.WatchInspections:output_type -> api.v1.WatchInspectionsResponse
+	42, // 62: api.v1.InspectionService.PullInspections:output_type -> api.v1.PullInspectionsResponse
+	44, // 63: api.v1.InspectionService.CreateInspection:output_type -> api.v1.CreateInspectionResponse
+	46, // 64: api.v1.InspectionService.UpdateInspection:output_type -> api.v1.UpdateInspectionResponse
+	48, // 65: api.v1.InspectionService.GetInspectionFeatures:output_type -> api.v1.GetInspectionFeaturesResponse
+	50, // 66: api.v1.InspectionService.UpdateInspectionFeatures:output_type -> api.v1.UpdateInspectionFeaturesResponse
+	52, // 67: api.v1.InspectionService.DryRunInspection:output_type -> api.v1.DryRunInspectionResponse
+	54, // 68: api.v1.InspectionService.RunInspection:output_type -> api.v1.RunInspectionResponse
+	56, // 69: api.v1.InspectionService.CancelInspection:output_type -> api.v1.CancelInspectionResponse
+	58, // 70: api.v1.InspectionService.GetInspectionMetadata:output_type -> api.v1.GetInspectionMetadataResponse
+	60, // 71: api.v1.InspectionService.GetInspectionDataChunk:output_type -> api.v1.GetInspectionDataChunkResponse
+	59, // [59:72] is the sub-list for method output_type
+	46, // [46:59] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_api_v1_inspection_proto_init() }
@@ -3750,7 +4229,7 @@ func file_api_v1_inspection_proto_init() {
 	if File_api_v1_inspection_proto != nil {
 		return
 	}
-	file_api_v1_inspection_proto_msgTypes[15].OneofWrappers = []any{
+	file_api_v1_inspection_proto_msgTypes[19].OneofWrappers = []any{
 		(*FormField_Group)(nil),
 		(*FormField_Text)(nil),
 		(*FormField_File)(nil),
@@ -3758,7 +4237,7 @@ func file_api_v1_inspection_proto_init() {
 		(*FormField_Checkbox)(nil),
 		(*FormField_Callout)(nil),
 	}
-	file_api_v1_inspection_proto_msgTypes[23].OneofWrappers = []any{
+	file_api_v1_inspection_proto_msgTypes[27].OneofWrappers = []any{
 		(*ParameterValue_TextValue)(nil),
 		(*ParameterValue_SetValue)(nil),
 		(*ParameterValue_FileValue)(nil),
@@ -3769,8 +4248,8 @@ func file_api_v1_inspection_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_inspection_proto_rawDesc), len(file_api_v1_inspection_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   53,
+			NumEnums:      6,
+			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
