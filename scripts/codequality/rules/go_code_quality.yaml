@@ -13,8 +13,8 @@
 # limitations under the License.
 
 id: go_code_quality
-name: Go Comments, Naming & Defensive Checks
-description: Verifies that Go comments match actual implementation logic, identifiers clearly and accurately reflect their role and usage, and newly added or modified functions avoid excessive nil, empty-string, or empty-collection guards.
+name: Go Comments, Naming, Defensive Checks & Explicit Limits
+description: Verifies that Go comments match actual implementation logic, identifiers clearly and accurately reflect their role and usage, and newly added or modified declarations avoid excessive nil/empty guards and unrequested limits that restrict what callers can do.
 enabled: true
 enforcement: advisory
 
@@ -35,6 +35,8 @@ context:
   line_numbers: true
   include_diff: true
   include_go_ast_summary: true
+  reference_files:
+    - ".agents/rules/explicit-limits-rule.md"
 
 questions:
   - id: comment_logic_alignment
@@ -162,6 +164,59 @@ questions:
           control flow.
         fix_hint: >-
           Remove the redundant guard in "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}).
+    pass:
+      expected_choice: aligned
+      min_probability: 0.50
+      min_confidence: 0.60
+
+  - id: unrequested_limits
+    for_each: changed_go_decls
+    type: choice
+    instructions: |
+      Inspect ONLY limits or caps added or tightened in the VCS diff of {{.Kind}} "{{.Name}}"
+      ({{.File}}:L{{.StartLine}}-L{{.EndLine}}). Ignore untouched pre-existing limits and
+      declarations that do not add or tighten a limit.
+
+      Follow `REFERENCE DOCUMENT: .agents/rules/explicit-limits-rule.md` and judge by one
+      principle: does this threshold restrict what a user or caller can do? In KHI, any limit
+      that makes something impossible that would otherwise succeed is an explicit
+      specification—even at API, CLI, MCP, or loaded-data boundaries.
+
+      Flag `unrequested_limit` ONLY when the diff adds or tightens a threshold that causes
+      otherwise valid input, requests, or output to be rejected, failed, truncated, or dropped
+      (for example, `MaxDirectives = 200`, `MaxEmbedOutputBytes = 128 * 1024`, truncation
+      cutoffs, or `io.LimitReader` rejections), or adds an error code or struct field solely to
+      enforce such a newly invented limit, AND the limit is NOT covered by the `Approved
+      Exceptions` section of `.agents/rules/explicit-limits-rule.md`. Do NOT exempt a limit
+      based solely on an inline PR comment (such as `// avoid OOM` or `// API limit`) unless
+      that constraint is listed under `Approved Exceptions`.
+
+      Mark `aligned` (do NOT flag) for:
+      - Performance or internal execution tuning that still accepts and processes all valid data
+        (for example, initial slice/map capacity `make([]T, 0, n)`, worker concurrency such as
+        `maxWorkers`, buffer/pool size, or chunk/batch/page size).
+      - Non-cap logic, including removing or relaxing a limit, reusing an existing limit without
+        tightening it, forwarding a caller-supplied limit, or ordinary language/syntax bounds
+        (for example, `i < len(xs)`, `len(xs) == 0`, `math.MaxInt` overflow checks, or enum,
+        status, and format constants).
+      - Limits explicitly covered by the `Approved Exceptions` section of the attached
+        `.agents/rules/explicit-limits-rule.md` reference document.
+    options:
+      aligned:
+        description: >-
+          No newly added or tightened threshold in "{{.Name}}" restricts what a user or caller
+          can do outside the approved exceptions in explicit-limits-rule.md.
+      unrequested_limit:
+        description: >-
+          Adds or tightens a limit in "{{.Name}}" that rejects, fails, truncates, or drops valid
+          data and is not covered by the approved exceptions in explicit-limits-rule.md.
+        fix_hint: >-
+          Remove the limit (and any error code, field, or test added solely for it) in
+          "{{.Name}}" ({{.File}}:L{{.StartLine}}-L{{.EndLine}}) unless the user explicitly
+          requested it. If it is functionally necessary, consult the user on the reason,
+          threshold, and behavior when exceeded first (and add it to Approved Exceptions in
+          .agents/rules/explicit-limits-rule.md only if it is a stable standing constraint); if
+          already requested, retain this advisory with a brief note.
     pass:
       expected_choice: aligned
       min_probability: 0.50

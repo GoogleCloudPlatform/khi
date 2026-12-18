@@ -5,7 +5,7 @@ globs: **/*.ts
 
 # TypeScript Coding Rules
 
-Follow these guidelines alongside `.agents/rules/comment-guideline.md` and `.agents/skills/backward_compatibility_policy/SKILL.md` when authoring or editing TypeScript code in KHI.
+Follow these guidelines alongside `.agents/rules/comment-guideline.md`, `.agents/rules/explicit-limits-rule.md`, and `.agents/skills/backward_compatibility_policy/SKILL.md` when authoring or editing TypeScript code in KHI.
 
 ## General TypeScript Guidelines
 

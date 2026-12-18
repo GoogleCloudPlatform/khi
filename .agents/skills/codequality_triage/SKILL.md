@@ -123,6 +123,7 @@ Local `make qa-*` text and JSON outputs print the exact `Manual` path alongside 
 | `go_code_quality/comment_logic_alignment` | [comment_logic_alignment.md](references/go_code_quality/comment_logic_alignment.md) | Go comment accuracy against implementation |
 | `go_code_quality/identifier_naming` | [identifier_naming.md](references/go_code_quality/identifier_naming.md) | Go identifier clarity and accuracy |
 | `go_code_quality/excessive_defensive_checks` | [excessive_defensive_checks.md](references/go_code_quality/excessive_defensive_checks.md) | Avoiding excessive Go nil, empty, and panic guards |
+| `go_code_quality/unrequested_limits` | [unrequested_limits.md](references/go_code_quality/unrequested_limits.md) | Avoiding unrequested Go limits that restrict what callers can do |
 | `go_refactor_safety/unannounced_behavior_or_lock_change` | [unannounced_behavior_or_lock_change.md](references/go_refactor_safety/unannounced_behavior_or_lock_change.md) | Go mutex ordering and error/fallback consistency |
 | `go_test_quality/test_case_explanation` | [test_case_explanation.md](references/go_test_quality/test_case_explanation.md) | Go test-case comments and assertion alignment |
 | `go_test_quality/test_structure_aaa` | [test_structure_aaa.md](references/go_test_quality/test_structure_aaa.md) | Linear Go AAA flow with literal expectations |

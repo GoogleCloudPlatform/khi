@@ -5,7 +5,7 @@ globs: **/*.go
 
 # Go Coding Rules
 
-Follow these guidelines alongside `.agents/rules/comment-guideline.md` and `.agents/skills/backward_compatibility_policy/SKILL.md` when authoring or editing Go code in KHI.
+Follow these guidelines alongside `.agents/rules/comment-guideline.md`, `.agents/rules/explicit-limits-rule.md`, and `.agents/skills/backward_compatibility_policy/SKILL.md` when authoring or editing Go code in KHI.
 
 ## Verification and Triage Gate
 
@@ -31,7 +31,7 @@ func pruneExpiredEntries(timeoutMillis int64, entriesByKey map[string]string) ti
   - Order top-level declarations `const -> var -> type -> func`, exported before unexported (keeping `iota` blocks together), with compile-time interface checks (`var _ Iface = (*Impl)(nil)`) in `var` ahead of `type`.
   - Order functions as `init()`, exported functions and exported-receiver groups (`New*`/`new*` -> exported methods -> unexported methods), then unexported-receiver groups and unexported helpers.
 - **Error & Assertion Messages**: Start `fmt.Errorf`, `t.Error*`, and `t.Fatal*` messages lowercase (`"failed to ..."`) unless beginning with a capitalized identifier or acronym (`MyFunc() mismatch (-want +got)`).
-- **Monorepo Contracts**: KHI is an application, not a library—update all callers directly (`backward-compatibility-policy`). Assume non-nil receivers/arguments and non-empty strings across internal code (including exported functions and `New*`); validate `nil`/`""` only at API or loaded-data boundaries (or for documented optional params/fields), without defensive `panic(...)` guards or fallbacks.
+- **Monorepo Contracts**: KHI is an application, not a library—update all callers directly (`backward-compatibility-policy`). Assume non-nil receivers/arguments and non-empty strings across internal code (including exported functions and `New*`); validate `nil`/`""` only at API or loaded-data boundaries (or for documented optional params/fields), without defensive `panic(...)` guards or fallbacks. Do not invent unrequested limits that reject, fail, truncate, or drop valid data—even at boundaries (`.agents/rules/explicit-limits-rule.md`).
 - **Focused Diffs**: Scope edits to the target bug, feature contract, or reported finding so working algorithms and existing synchronization designs stay stable.
 
 ## Go Testing Practices
