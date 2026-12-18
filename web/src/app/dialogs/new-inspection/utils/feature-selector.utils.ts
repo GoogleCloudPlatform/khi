@@ -290,10 +290,8 @@ export function buildFeatureGroups(
   );
   const groups: FeatureGroupSection[] = [];
   for (const value of sortedValues) {
-    const rows = rowsByValue.get(value) ?? [];
-    if (rows.length === 0) {
-      continue;
-    }
+    // sortedValues comes directly from rowsByValue.keys(), so every key maps to a non-empty bucket.
+    const rows = rowsByValue.get(value)!;
     const valueDef = valueDefByName.get(value);
     const key = `${activeAxis.key}:${value}`;
     const selectedCount = rows.filter((row) => row.feature.enabled).length;
