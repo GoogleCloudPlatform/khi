@@ -638,4 +638,33 @@ describe('timeline-render-sizing', () => {
       ),
     ).toBe(124);
   });
+
+  // Adds 24px per labeled callout plus 6px band padding per annotated line while ignoring underline-only callouts.
+  it('should account only for labeled callouts in estimateExcerptCardHeightPx', () => {
+    const baseCard = makeExcerptCard('h2', TimelineExcerptKind.LOG, 'msg: ok');
+    const annotatedCard: TimelineResolvedExcerptCard = {
+      ...baseCard,
+      callouts: [
+        { id: 'c1', lineIndex: 0, label: 'First', paletteId: 'default' },
+        { id: 'c2', lineIndex: 0, label: 'Second', paletteId: 'default' },
+        { id: 'c3', lineIndex: 0, paletteId: 'default' },
+        { id: 'c4', lineIndex: 1, label: 'Other line', paletteId: 'default' },
+      ],
+    };
+
+    const baseHeight = estimateExcerptCardHeightPx(
+      baseCard,
+      300,
+      false,
+      fixedCharWidthMeasurer,
+    );
+    const annotatedHeight = estimateExcerptCardHeightPx(
+      annotatedCard,
+      300,
+      false,
+      fixedCharWidthMeasurer,
+    );
+
+    expect(annotatedHeight - baseHeight).toBe(3 * 24 + 2 * 6);
+  });
 });

@@ -216,6 +216,8 @@ const DECK_HEADER_GAPS_AND_PILLS_CHROME_PX = 64;
 const DECK_DIFF_LINE_CHROME_PX = 106;
 const DECK_LOG_LINE_CHROME_PX = 44;
 const DECK_NOTE_TAG_AND_GAP_PX = 46;
+const DECK_CALLOUT_LANE_HEIGHT_PX = 24;
+const DECK_CALLOUT_BAND_PADDING_PX = 6;
 const DECK_CARD_SUBPIXEL_SAFETY_PX = 4;
 const FALLBACK_CHAR_WIDTH_RATIO = 0.6;
 
@@ -609,11 +611,27 @@ export function estimateExcerptCardHeightPx(
     noteHeightPx = 12 + noteRows * 18;
   }
 
+  let calloutsHeightPx = 0;
+  if (card.callouts && card.callouts.length > 0) {
+    const annotatedLines = new Set<number>();
+    let labeledCount = 0;
+    for (const callout of card.callouts) {
+      if (callout.label !== undefined && callout.label !== '') {
+        labeledCount++;
+        annotatedLines.add(callout.lineIndex);
+      }
+    }
+    calloutsHeightPx =
+      labeledCount * DECK_CALLOUT_LANE_HEIGHT_PX +
+      annotatedLines.size * DECK_CALLOUT_BAND_PADDING_PX;
+  }
+
   return (
     52 +
     principalHeightPx +
     (hasQueryMetadata ? 20 : 0) +
     visualLineCount * 20 +
+    calloutsHeightPx +
     noteHeightPx +
     16
   );

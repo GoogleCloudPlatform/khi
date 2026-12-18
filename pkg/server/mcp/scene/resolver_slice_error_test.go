@@ -241,6 +241,90 @@ func TestSliceErrorResult(t *testing.T) {
 				),
 			},
 		},
+		// Maps InvalidExcerptCalloutError to INVALID_ARGUMENT with the indexed callout field path.
+		{
+			name: "InvalidExcerptCalloutError produces INVALID_ARGUMENT",
+			err: &InvalidExcerptCalloutError{
+				CalloutIndex: 1,
+				Reason:       "specify path, text, or both",
+			},
+			fieldPath: "annotations.diffExcerpts[0]",
+			want: sliceErrorOutcome{
+				Handled: true,
+				Result: wantErrorResult(
+					"INVALID_ARGUMENT",
+					"Invalid `annotations.diffExcerpts[0].callouts[1]`: specify path, text, or both.",
+				),
+			},
+		},
+		// Maps ExcerptCalloutNotFoundError with zero matches to EXCERPT_CALLOUT_NOT_FOUND with a rendered preview.
+		{
+			name: "ExcerptCalloutNotFoundError with zero matches includes diff preview",
+			err: &ExcerptCalloutNotFoundError{
+				CalloutIndex: 0,
+				Path:         "$.status.ready",
+				Text:         "False",
+				Side:         ExcerptCalloutSideAdded,
+				Preview:      "+2:   ready: true",
+			},
+			fieldPath: "annotations.diffExcerpts[0]",
+			want: sliceErrorOutcome{
+				Handled: true,
+				Result: wantErrorResult(
+					"EXCERPT_CALLOUT_NOT_FOUND",
+					"Callout `annotations.diffExcerpts[0].callouts[0]` (path `$.status.ready`, text `False`, side `added`) matched 0 spans inside the rendered excerpt. Only lines included by `paths`/`windows` (or log `SUMMARY` for `text`-only callouts) are eligible.",
+					"Rendered excerpt preview:\n```diff\n+2:   ready: true\n```",
+				),
+			},
+		},
+		// Maps ExcerptCalloutNotFoundError with out-of-range occurrence to EXCERPT_CALLOUT_NOT_FOUND listing candidates.
+		{
+			name: "ExcerptCalloutNotFoundError with out-of-range occurrence lists candidates",
+			err: &ExcerptCalloutNotFoundError{
+				CalloutIndex: 0,
+				Text:         "OOM",
+				Occurrence:   3,
+				MatchCount:   2,
+				Candidates: []ExcerptCalloutCandidate{
+					{Kind: ExcerptLineKindSummary, Text: "Pod OOM"},
+					{Kind: ExcerptLineKindContext, NewLineNum: 4, Text: "  reason: OOM"},
+				},
+			},
+			fieldPath: "annotations.logExcerpts[0]",
+			want: sliceErrorOutcome{
+				Handled: true,
+				Result: wantErrorResult(
+					"EXCERPT_CALLOUT_NOT_FOUND",
+					"`annotations.logExcerpts[0].callouts[0]` requested `occurrence` 3, but only 2 match(es) were found inside the rendered excerpt.",
+					"Candidate matches:\n```text\n1. SUMMARY: Pod OOM\n2. L4: reason: OOM\n```",
+					"Choose an `occurrence` in `1..2` or adjust the selector.",
+				),
+			},
+		},
+		// Maps AmbiguousExcerptCalloutError on a diff excerpt to AMBIGUOUS_EXCERPT_CALLOUT suggesting side disambiguation.
+		{
+			name: "AmbiguousExcerptCalloutError on diff suggests side and occurrence",
+			err: &AmbiguousExcerptCalloutError{
+				CalloutIndex: 0,
+				Path:         "$.spec.replicas",
+				MatchCount:   2,
+				IsDiff:       true,
+				Candidates: []ExcerptCalloutCandidate{
+					{Kind: ExcerptLineKindDeleted, OldLineNum: 2, Text: "  replicas: 1"},
+					{Kind: ExcerptLineKindAdded, NewLineNum: 2, Text: "  replicas: 3"},
+				},
+			},
+			fieldPath: "annotations.diffExcerpts[0]",
+			want: sliceErrorOutcome{
+				Handled: true,
+				Result: wantErrorResult(
+					"AMBIGUOUS_EXCERPT_CALLOUT",
+					"Callout `annotations.diffExcerpts[0].callouts[0]` (path `$.spec.replicas`) matched 2 spans inside the rendered excerpt.",
+					"Candidate matches:\n```text\n1. -2: replicas: 1\n2. +2: replicas: 3\n```",
+					"Disambiguate with `path`, `side` (`added`/`deleted`/`context`), longer `text`, or 1-based `occurrence` (`1..2`).",
+				),
+			},
+		},
 		{
 			name:      "unrelated error returns unhandled",
 			err:       errors.New("unexpected io error"),

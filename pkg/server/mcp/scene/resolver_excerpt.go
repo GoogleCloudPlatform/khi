@@ -17,6 +17,7 @@ package scene
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,16 +56,24 @@ type validatedPathExcerpt struct {
 	paletteID  string
 }
 
+type validatedDiffExcerpt struct {
+	timelineID uint32
+	paletteID  string
+	callouts   []DiffExcerptCallout
+}
+
 type validatedManifestExcerpt struct {
 	timelineID uint32
 	paletteID  string
 	selector   workbench.RevisionSelector
+	callouts   []ExcerptCallout
 }
 
 type validatedLogExcerpt struct {
 	logID              uint32
 	explicitTimelineID uint32
 	paletteID          string
+	callouts           []ExcerptCallout
 }
 
 type manifestPinParams struct {
@@ -110,20 +119,14 @@ func (rc *sceneContext) resolveExcerpts(ctx context.Context, pendingMarkers []pe
 
 func (rc *sceneContext) resolveDiffExcerpt(ctx context.Context, index int, de DiffExcerpt) (pendingExcerpt, *mcpsdk.CallToolResult, error) {
 	fieldPath := fmt.Sprintf("annotations.diffExcerpts[%d]", index)
-	validated, errRes := rc.validatePathExcerpt(ctx, pathExcerptFields{
-		note:            de.Note,
-		paletteID:       de.PaletteID,
-		rawTimelineID:   de.Revision.TimelineID,
-		timelineIDField: fieldPath + ".revision.timelineId",
-		paths:           de.Paths,
-		fieldPath:       fieldPath,
-	})
+	validated, errRes := rc.validateDiffExcerpt(ctx, de, fieldPath)
 	if errRes != nil {
 		return pendingExcerpt{}, errRes, nil
 	}
 
 	sliced, err := SliceResourceDiff(rc.wb, validated.timelineID, de.Revision.RevisionIndex, DiffSliceOptions{
-		Paths: de.Paths,
+		Paths:    de.Paths,
+		Callouts: validated.callouts,
 	})
 	if err != nil {
 		if errRes, handled := sliceErrorResult(ctx, err, sliceErrorTarget{
@@ -160,6 +163,7 @@ func (rc *sceneContext) resolveDiffExcerpt(ctx context.Context, index int, de Di
 			Title:         formatRevisionExcerptTitle(sliced.Revision.Verb, sliced.Revision.State),
 			Subtitle:      subtitle,
 			Lines:         sliced.Slice.Lines,
+			Callouts:      sliced.Slice.Callouts,
 			Note:          de.Note,
 			LogTimestamp:  logMeta.logTimestamp,
 			InsertID:      logMeta.insertID,
@@ -168,6 +172,29 @@ func (rc *sceneContext) resolveDiffExcerpt(ctx context.Context, index int, de Di
 			RevisionIndex: &revIdx,
 		},
 	}, nil, nil
+}
+
+func (rc *sceneContext) validateDiffExcerpt(ctx context.Context, de DiffExcerpt, fieldPath string) (validatedDiffExcerpt, *mcpsdk.CallToolResult) {
+	base, errRes := rc.validatePathExcerpt(ctx, pathExcerptFields{
+		note:            de.Note,
+		paletteID:       de.PaletteID,
+		rawTimelineID:   de.Revision.TimelineID,
+		timelineIDField: fieldPath + ".revision.timelineId",
+		paths:           de.Paths,
+		fieldPath:       fieldPath,
+	})
+	if errRes != nil {
+		return validatedDiffExcerpt{}, errRes
+	}
+	callouts, errRes := rc.validateDiffCallouts(ctx, fieldPath, de.Callouts)
+	if errRes != nil {
+		return validatedDiffExcerpt{}, errRes
+	}
+	return validatedDiffExcerpt{
+		timelineID: base.timelineID,
+		paletteID:  base.paletteID,
+		callouts:   callouts,
+	}, nil
 }
 
 func (rc *sceneContext) validatePathExcerpt(ctx context.Context, in pathExcerptFields) (validatedPathExcerpt, *mcpsdk.CallToolResult) {
@@ -200,7 +227,8 @@ func (rc *sceneContext) resolveManifestExcerpt(ctx context.Context, index int, m
 	}
 
 	sliced, err := SliceResourceManifest(rc.wb, validated.timelineID, validated.selector, ManifestSliceOptions{
-		Paths: me.Paths,
+		Paths:    me.Paths,
+		Callouts: validated.callouts,
 	})
 	if err != nil {
 		if errRes, handled := sliceErrorResult(ctx, err, sliceErrorTarget{
@@ -238,6 +266,7 @@ func (rc *sceneContext) resolveManifestExcerpt(ctx context.Context, index int, m
 			Title:         formatManifestExcerptTitle(sliced.Revision.State),
 			Subtitle:      formatLineCountSubtitle(sliced.Slice.TotalLines),
 			Lines:         sliced.Slice.Lines,
+			Callouts:      sliced.Slice.Callouts,
 			Note:          me.Note,
 			LogTimestamp:  logMeta.logTimestamp,
 			InsertID:      logMeta.insertID,
@@ -264,10 +293,15 @@ func (rc *sceneContext) validateManifestExcerpt(ctx context.Context, me Manifest
 	if errRes != nil {
 		return validatedManifestExcerpt{}, errRes
 	}
+	callouts, errRes := rc.validateExcerptCallouts(ctx, fieldPath, me.Callouts)
+	if errRes != nil {
+		return validatedManifestExcerpt{}, errRes
+	}
 	return validatedManifestExcerpt{
 		timelineID: base.timelineID,
 		paletteID:  base.paletteID,
 		selector:   selector,
+		callouts:   callouts,
 	}, nil
 }
 
@@ -319,7 +353,8 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 	}
 
 	sliced, err := SliceLogDetail(rc.wb, validated.logID, LogSliceOptions{
-		Windows: le.Windows,
+		Windows:  le.Windows,
+		Callouts: validated.callouts,
 	})
 	if err != nil {
 		if errRes, handled := sliceErrorResult(ctx, err, sliceErrorTarget{
@@ -343,11 +378,7 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 		return pendingExcerpt{}, errRes, err
 	}
 
-	var segments []workbench.TimelineSegment
-	if tid != 0 {
-		rc.autoInclude.Add(tid)
-		segments, _ = rc.idx.TimelineSegments(tid)
-	}
+	segments := rc.includeTimelineSegments(tid)
 	logMeta := resolveLogMetadata(rc.wb, validated.logID, sliced.Time)
 	return pendingExcerpt{
 		kind:          ExcerptKindLog,
@@ -365,6 +396,7 @@ func (rc *sceneContext) resolveLogExcerpt(ctx context.Context, index int, le Log
 			Title:        formatLogExcerptTitle(sliced.LogType, sliced.Severity),
 			Subtitle:     formatLineCountSubtitle(sliced.Slice.TotalLines),
 			Lines:        sliced.Slice.Lines,
+			Callouts:     sliced.Slice.Callouts,
 			Note:         le.Note,
 			LogTimestamp: logMeta.logTimestamp,
 			InsertID:     logMeta.insertID,
@@ -390,11 +422,62 @@ func (rc *sceneContext) validateLogExcerpt(ctx context.Context, le LogExcerpt, f
 	if errRes != nil {
 		return validatedLogExcerpt{}, errRes
 	}
+	callouts, errRes := rc.validateExcerptCallouts(ctx, fieldPath, le.Callouts)
+	if errRes != nil {
+		return validatedLogExcerpt{}, errRes
+	}
 	return validatedLogExcerpt{
 		logID:              logID,
 		explicitTimelineID: explicitTimelineID,
 		paletteID:          paletteID,
+		callouts:           callouts,
 	}, nil
+}
+
+func (rc *sceneContext) validateDiffCallouts(ctx context.Context, fieldPath string, callouts []DiffExcerptCallout) ([]DiffExcerptCallout, *mcpsdk.CallToolResult) {
+	if len(callouts) == 0 {
+		return nil, nil
+	}
+	out := slices.Clone(callouts)
+	for i := range out {
+		pid, errRes := rc.validateCalloutMetadata(ctx, fmt.Sprintf("%s.callouts[%d]", fieldPath, i), out[i].Label, out[i].PaletteID)
+		if errRes != nil {
+			return nil, errRes
+		}
+		out[i].PaletteID = pid
+	}
+	return out, nil
+}
+
+func (rc *sceneContext) validateExcerptCallouts(ctx context.Context, fieldPath string, callouts []ExcerptCallout) ([]ExcerptCallout, *mcpsdk.CallToolResult) {
+	if len(callouts) == 0 {
+		return nil, nil
+	}
+	out := slices.Clone(callouts)
+	for i := range out {
+		pid, errRes := rc.validateCalloutMetadata(ctx, fmt.Sprintf("%s.callouts[%d]", fieldPath, i), out[i].Label, out[i].PaletteID)
+		if errRes != nil {
+			return nil, errRes
+		}
+		out[i].PaletteID = pid
+	}
+	return out, nil
+}
+
+func (rc *sceneContext) includeTimelineSegments(tid uint32) []workbench.TimelineSegment {
+	if tid == 0 {
+		return nil
+	}
+	rc.autoInclude.Add(tid)
+	segments, _ := rc.idx.TimelineSegments(tid)
+	return segments
+}
+
+func (rc *sceneContext) validateCalloutMetadata(ctx context.Context, calloutFieldPath, label, paletteID string) (string, *mcpsdk.CallToolResult) {
+	if errRes := validateOptionalAnnotationText(ctx, label, calloutFieldPath, "label", maxAnnotationRunes); errRes != nil {
+		return "", errRes
+	}
+	return validateExplicitPaletteID(ctx, rc.paletteReg, calloutFieldPath, paletteID)
 }
 
 func resolveManifestRevisionViewportPinTime(ctx context.Context, params manifestPinParams) (time.Time, *mcpsdk.CallToolResult) {

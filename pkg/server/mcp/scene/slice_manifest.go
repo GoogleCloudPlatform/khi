@@ -26,6 +26,8 @@ import (
 type ManifestSliceOptions struct {
 	// Paths specifies non-empty JSONPath selectors evaluated against the resource manifest.
 	Paths []string
+	// Callouts specifies optional inline underline-and-annotation callouts resolved against rendered manifest lines.
+	Callouts []ExcerptCallout
 }
 
 // ManifestSliceResult holds the sliced lines and total line count for a resource manifest.
@@ -34,6 +36,8 @@ type ManifestSliceResult struct {
 	TotalLines int
 	// Lines contains the sliced manifest lines including omitted-gap markers.
 	Lines []ExcerptLine
+	// Callouts contains the resolved inline callouts attached to Lines.
+	Callouts []ResolvedExcerptCallout
 }
 
 // ResourceManifestSlice combines revision and active interval metadata with sliced manifest lines.
@@ -80,6 +84,10 @@ func SliceManifestBody(yamlBody string, opts ManifestSliceOptions) (*ManifestSli
 	if err != nil {
 		return nil, err
 	}
+	compiledCallouts, err := compileExcerptCallouts(opts.Callouts)
+	if err != nil {
+		return nil, err
+	}
 
 	doc, err := parseIndexedYAMLDocument(yamlBody)
 	if err != nil {
@@ -95,7 +103,6 @@ func SliceManifestBody(yamlBody string, opts ManifestSliceOptions) (*ManifestSli
 	}
 
 	roles := make([]sliceLineRole, totalLines)
-	matchSpansByLine := make(map[int][]byteSpan)
 
 	for _, p := range compiledPaths {
 		selections := evalCompiledJSONPath(doc, p)
@@ -110,12 +117,18 @@ func SliceManifestBody(yamlBody string, opts ManifestSliceOptions) (*ManifestSli
 				Preview:       buildManifestPreview(doc.lines),
 			}
 		}
-		applySelectionsToRoles(roles, selections, matchSpansByLine)
+		applySelectionsToRoles(roles, selections)
 	}
 
+	lines := renderBodyLines(doc.lines, roles, "")
+	callouts, err := resolveManifestCallouts(lines, compiledCallouts, doc)
+	if err != nil {
+		return nil, err
+	}
 	return &ManifestSliceResult{
 		TotalLines: totalLines,
-		Lines:      renderBodyLines(doc.lines, roles, matchSpansByLine, ""),
+		Lines:      lines,
+		Callouts:   callouts,
 	}, nil
 }
 

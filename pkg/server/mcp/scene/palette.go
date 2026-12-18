@@ -291,22 +291,7 @@ func assignInheritedPaletteIDs(overlay *Overlay, reg *paletteRegistry) {
 		}
 	}
 
-	for i := range overlay.Excerpts {
-		ex := &overlay.Excerpts[i]
-		if ex.PaletteID != "" {
-			continue
-		}
-		if pid := lookupCoAnchor(ex.TimelineID, ex.RevisionIndex, ex.LogID); pid != "" {
-			ex.PaletteID = pid
-			continue
-		}
-		if pid := enclosingRowPalette(ex.TimelineID); pid != "" {
-			ex.PaletteID = pid
-			recordAnchor(ex.TimelineID, ex.RevisionIndex, ex.LogID, pid)
-			continue
-		}
-		ex.PaletteID = defaultPaletteID
-	}
+	assignExcerptPaletteIDs(overlay.Excerpts, lookupCoAnchor, enclosingRowPalette, recordAnchor)
 
 	for i := range overlay.Callouts {
 		ca := &overlay.Callouts[i]
@@ -362,6 +347,41 @@ func findEnclosingRowPalette(explicitHighlights []scopedRowHighlight, timelineID
 		}
 	}
 	return bestID
+}
+
+func assignExcerptPaletteIDs(
+	excerpts []ResolvedExcerptCard,
+	lookupCoAnchor func(uint32, *int, uint32) string,
+	enclosingRowPalette func(uint32) string,
+	recordAnchor func(uint32, *int, uint32, string),
+) {
+	for i := range excerpts {
+		ex := &excerpts[i]
+		if ex.PaletteID == "" {
+			ex.PaletteID = resolveExcerptPaletteID(ex, lookupCoAnchor, enclosingRowPalette, recordAnchor)
+		}
+		for j := range ex.Callouts {
+			if ex.Callouts[j].PaletteID == "" {
+				ex.Callouts[j].PaletteID = ex.PaletteID
+			}
+		}
+	}
+}
+
+func resolveExcerptPaletteID(
+	ex *ResolvedExcerptCard,
+	lookupCoAnchor func(uint32, *int, uint32) string,
+	enclosingRowPalette func(uint32) string,
+	recordAnchor func(uint32, *int, uint32, string),
+) string {
+	if pid := lookupCoAnchor(ex.TimelineID, ex.RevisionIndex, ex.LogID); pid != "" {
+		return pid
+	}
+	if pid := enclosingRowPalette(ex.TimelineID); pid != "" {
+		recordAnchor(ex.TimelineID, ex.RevisionIndex, ex.LogID, pid)
+		return pid
+	}
+	return defaultPaletteID
 }
 
 func assignSpanPaletteIDs(spans []ResolvedSpan, enclosingRowPalette func(uint32) string) {
@@ -436,6 +456,9 @@ func buildResolvedOverlayPalette(overlay *Overlay, reg *paletteRegistry) []Resol
 	}
 	for _, ex := range overlay.Excerpts {
 		used[ex.PaletteID] = true
+		for _, c := range ex.Callouts {
+			used[c.PaletteID] = true
+		}
 	}
 	for _, conn := range overlay.Connectors {
 		used[conn.PaletteID] = true

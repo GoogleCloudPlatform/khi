@@ -18,7 +18,6 @@ import {
   TimelineConnectorStyle,
   TimelineExcerptKind,
   TimelineExcerptLineKind,
-  TimelineExcerptLinePart,
   TimelineMarkerStyle,
   TimelineResolvedMarker,
   TimelineResolvedPaletteColors,
@@ -321,7 +320,31 @@ export interface ExcerptPinViewModel {
 }
 
 /**
- * Formatted display row inside an evidence deck card with normalized highlight parts.
+ * Resolved inline underline callout attached to a rendered excerpt line or segment.
+ */
+export interface ExcerptCalloutViewModel {
+  /** Card-scoped callout identifier ('c1', 'c2', ...). */
+  readonly id: string;
+  /** Optional annotation text shown beneath the line, or empty string for underline-only callouts. */
+  readonly label: string;
+  /** Palette identifier referenced by this callout. */
+  readonly paletteId: string;
+  /** Resolved semantic colors shared across the underline, connector, badge, and chip. */
+  readonly colors: TimelineResolvedPaletteColors;
+}
+
+/**
+ * Contiguous substring within a formatted excerpt line with an optional attached callout.
+ */
+export interface ExcerptLinePartViewModel {
+  /** Verbatim substring text of this segment. */
+  readonly text: string;
+  /** Resolved callout attached to this segment, or null for plain text. */
+  readonly callout: ExcerptCalloutViewModel | null;
+}
+
+/**
+ * Formatted display row inside an evidence deck card with normalized callout parts.
  */
 export interface ExcerptLineViewModel {
   /** Zero-based vertical line index within the card body. */
@@ -338,8 +361,10 @@ export interface ExcerptLineViewModel {
   readonly prefixSymbol: string;
   /** Raw line text without diff prefix. */
   readonly text: string;
-  /** Highlight parts splitting text into matched and unmatched segments. */
-  readonly parts: readonly TimelineExcerptLinePart[];
+  /** Line parts splitting text into plain and callout-annotated segments. */
+  readonly parts: readonly ExcerptLinePartViewModel[];
+  /** Callouts targeting this line that have a non-empty label for rendering in the annotation band. */
+  readonly labeledCallouts: readonly ExcerptCalloutViewModel[];
 }
 
 /**

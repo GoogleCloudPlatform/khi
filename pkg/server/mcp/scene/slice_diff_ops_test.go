@@ -22,41 +22,37 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-// TestBuildSelectedLineRoles verifies selection ranges, ancestor role precedence, clamping, and highlight span mapping.
+// TestBuildSelectedLineRoles verifies selection ranges, ancestor role precedence, and clamping.
 func TestBuildSelectedLineRoles(t *testing.T) {
 	testCases := []struct {
-		name           string
-		totalLines     int
-		sels           []yamlLineSelection
-		wantRoles      []sliceLineRole
-		wantHighlights map[int][]byteSpan
+		name       string
+		totalLines int
+		sels       []yamlLineSelection
+		wantRoles  []sliceLineRole
 	}{
 		// Returns nil roles when selections are empty.
 		{
-			name:           "empty selections returns nil",
-			totalLines:     3,
-			wantHighlights: map[int][]byteSpan{},
+			name:       "empty selections returns nil",
+			totalLines: 3,
 		},
-		// Marks selected line without recording highlights when highlightLine is zero.
+		// Marks selected line without affecting unselected neighbor lines.
 		{
-			name:       "single line and zero highlightLine skips highlight map",
+			name:       "single line marks only target index",
 			totalLines: 3,
 			sels: []yamlLineSelection{
 				{startLine: 2, endLine: 2, highlightLine: 0},
 			},
-			wantRoles:      []sliceLineRole{lineRoleNone, lineRoleSelected, lineRoleNone},
-			wantHighlights: map[int][]byteSpan{},
+			wantRoles: []sliceLineRole{lineRoleNone, lineRoleSelected, lineRoleNone},
 		},
-		// Records selected range, leading/trailing ancestors, and highlight span while preserving selected precedence over ancestors.
+		// Records selected range and leading/trailing ancestors while preserving selected precedence over ancestors.
 		{
-			name:       "records 0-based line range, ancestors, and highlight span",
+			name:       "records 0-based line range and ancestors",
 			totalLines: 5,
 			sels: []yamlLineSelection{
 				{
 					startLine:             2,
 					endLine:               3,
 					highlightLine:         2,
-					highlightSpan:         byteSpan{start: 2, end: 7},
 					leadingAncestorLines:  []int{1, 2},
 					trailingAncestorLines: []int{5},
 				},
@@ -68,9 +64,6 @@ func TestBuildSelectedLineRoles(t *testing.T) {
 				lineRoleNone,
 				lineRoleTrailingAncestor,
 			},
-			wantHighlights: map[int][]byteSpan{
-				1: {{start: 2, end: 7}},
-			},
 		},
 		// Clamps out-of-range startLine and endLine to totalLines-1.
 		{
@@ -79,20 +72,15 @@ func TestBuildSelectedLineRoles(t *testing.T) {
 			sels: []yamlLineSelection{
 				{startLine: 4, endLine: 5},
 			},
-			wantRoles:      []sliceLineRole{lineRoleNone, lineRoleNone, lineRoleSelected},
-			wantHighlights: map[int][]byteSpan{},
+			wantRoles: []sliceLineRole{lineRoleNone, lineRoleNone, lineRoleSelected},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			highlights := make(map[int][]byteSpan)
-			got := buildSelectedLineRoles(tc.totalLines, tc.sels, highlights)
+			got := buildSelectedLineRoles(tc.totalLines, tc.sels)
 			if diff := cmp.Diff(tc.wantRoles, got); diff != "" {
 				t.Errorf("roles mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tc.wantHighlights, highlights, cmp.AllowUnexported(byteSpan{})); diff != "" {
-				t.Errorf("highlights mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
