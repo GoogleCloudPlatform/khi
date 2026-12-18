@@ -37,7 +37,6 @@ const (
 	maxLogMaxLines     = 2000
 	defaultLogMaxBytes = 65536
 	minLogMaxBytes     = 256
-	maxLogMaxBytes     = MaxEmbedOutputBytes
 )
 
 type logEmbedder struct{}
@@ -100,7 +99,7 @@ func (e *logEmbedder) Describe() EmbedderSpec {
 				Name:        "maxBytes",
 				Type:        "int",
 				Default:     "65536",
-				Description: "Maximum fenced YAML body bytes (256..131072), capped by remaining request budget.",
+				Description: "Maximum fenced YAML body bytes (minimum 256).",
 			},
 		},
 		Example: `<!-- khi:embed
@@ -121,8 +120,8 @@ func (e *logEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req Embe
 	if args.MaxLines != nil && (*args.MaxLines < minLogMaxLines || *args.MaxLines > maxLogMaxLines) {
 		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.maxLines", fmt.Sprintf("maxLines must be between %d and %d", minLogMaxLines, maxLogMaxLines)))
 	}
-	if args.MaxBytes != nil && (*args.MaxBytes < minLogMaxBytes || *args.MaxBytes > maxLogMaxBytes) {
-		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.maxBytes", fmt.Sprintf("maxBytes must be between %d and %d", minLogMaxBytes, maxLogMaxBytes)))
+	if args.MaxBytes != nil && *args.MaxBytes < minLogMaxBytes {
+		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.maxBytes", fmt.Sprintf("maxBytes must be at least %d", minLogMaxBytes)))
 	}
 	for _, p := range args.Paths {
 		if err := scene.ValidateJSONPath(p); err != nil {
@@ -176,23 +175,13 @@ func (e *logEmbedder) Render(ctx context.Context, ectx *EmbedContext, req EmbedR
 	if ptrOrDefault(args.IncludeHeader, false) {
 		header = formatLogHeader(detail)
 	}
-	limit := req.MaxBytes
-	if limit <= 0 {
-		limit = MaxEmbedOutputBytes
-	}
-	joined := strings.Join(lines, "\n")
-	overhead := logFenceOverhead(joined, header)
-	budget := min(ptrOrDefault(args.MaxBytes, defaultLogMaxBytes), limit-overhead)
-	if budget < len("...") {
-		return "", newDiagError(req.Line, CodeLimitExceeded, embedTypeLog, "log header and fence exceed remaining byte budget")
-	}
-
+	budget := ptrOrDefault(args.MaxBytes, defaultLogMaxBytes)
 	finalBody := fitLogLinesToBudget(lines, totalLines, truncatedByLines, budget)
 	fenced := md.Fence("yaml", finalBody)
 	if header == "" {
 		return fenced, nil
 	}
-	return header + doubleLF + fenced, nil
+	return fmt.Sprintf("%s\n\n%s", header, fenced), nil
 }
 
 func extractLogLines(yamlBody string, summary string, paths []string, line int) ([]string, error) {
@@ -307,24 +296,6 @@ func formatLogHeader(detail *workbench.RawLogDetail) string {
 		cleanInline(detail.LogType),
 		cleanInline(detail.Summary),
 	)
-}
-
-func logFenceOverhead(body string, header string) int {
-	fenceLen := 3
-	run := 0
-	for i := range len(body) {
-		if body[i] == '`' {
-			run++
-			fenceLen = max(fenceLen, run+1)
-			continue
-		}
-		run = 0
-	}
-	overhead := fenceLen*2 + len("yaml") + 2
-	if header != "" {
-		overhead += len(header) + 2
-	}
-	return overhead
 }
 
 func lookupValidatedLogMeta(ctx context.Context, ectx *EmbedContext, line int, inspectionID string, logID uint32) (workbench.LogQueryMetadata, *DirectiveDiagnostic) {
