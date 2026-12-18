@@ -240,3 +240,23 @@ export interface FeatureGroupSection {
    */
   readonly headerColor: string;
 }
+
+/**
+ * View model for a removable chip in the active filter strip.
+ */
+export interface ActiveFeatureFilter {
+  /**
+   * Stable tracking key for the filter pill.
+   */
+  readonly key: string;
+
+  /**
+   * Axis key to clear when removed, or null when removing the search query.
+   */
+  readonly axisKey: string | null;
+
+  /**
+   * Formatted summary text shown inside the removable filter pill.
+   */
+  readonly label: string;
+}

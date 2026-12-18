@@ -106,8 +106,8 @@ describe('NewInspectionDialogTest', () => {
     );
   });
 
-  // Calls client.setFeatures with the toggled feature boolean map when toggleFeature is invoked.
-  it('toggleFeature should call client.setFeatures with toggled boolean value', async () => {
+  // Calls client.setFeatures with a cloned feature state map when updateFeatureStates is invoked.
+  it('updateFeatureStates should call client.setFeatures with the provided state map', async () => {
     const mockInspectionClient = {
       featureCatalog: of({
         features: [
@@ -152,13 +152,14 @@ describe('NewInspectionDialogTest', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    component.toggleFeature('feat-1');
+    component.updateFeatureStates({ 'feat-1': false });
     expect(mockInspectionClient.setFeatures).toHaveBeenCalledWith({
       'feat-1': false,
     });
 
-    component.toggleFeature('feat-2');
+    component.updateFeatureStates({ 'feat-1': false, 'feat-2': true });
     expect(mockInspectionClient.setFeatures).toHaveBeenCalledWith({
+      'feat-1': false,
       'feat-2': true,
     });
   });

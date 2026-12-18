@@ -39,7 +39,10 @@
       <ng-template matStepLabel>Select what you want to query</ng-template>
       <khi-new-inspection-feature-selector
         [features]="features()"
-        (toggleFeature)="toggleFeature.emit($event)"
+        [axes]="featureAxes()"
+        [inspectionTypeId]="currentInspectionType()?.id ?? null"
+        (updateFeatureStates)="updateFeatureStates.emit($event)"
+        (previousStep)="stepChange.emit(NewInspectionStepIndex.InspectionType)"
         (nextStep)="stepChange.emit(NewInspectionStepIndex.ParameterInput)"
       />
     </mat-step>

@@ -14,40 +14,386 @@
  limitations under the License.
 -->
 
-<div class="features-page">
-  <div class="features-wrapper">
-    @for (feature of features(); track feature.id) {
-      <mat-card
-        class="feature-card"
-        [class.selected]="feature.enabled"
-        (click)="toggleFeature.emit(feature.id)"
-      >
-        @if (feature.enabled) {
-          <span class="selected-icon">
-            <mat-icon>check_circle</mat-icon>
+@let currentAxis = activeAxis();
+@let currentFilteredRows = filteredRows();
+@let currentSelectedCount = selectedCount();
+@let currentTotalCount = features().length;
+@let currentHasFilters = hasActiveFilters();
+@let currentSearch = search();
+
+<ng-template #featureRowTemplate let-row>
+  <div
+    class="feature-row"
+    tabindex="0"
+    [class.selected]="row.feature.enabled"
+    (click)="toggleFeature(row.feature)"
+    (keydown.enter)="onRowKeydown($event, row.feature)"
+    (keydown.space)="onRowKeydown($event, row.feature)"
+  >
+    <div class="row-checkbox">
+      <mat-checkbox
+        color="primary"
+        [checked]="row.feature.enabled"
+        (click)="$event.stopPropagation()"
+        (change)="toggleFeature(row.feature)"
+      />
+    </div>
+    <div class="row-main">
+      <div class="row-title-line">
+        <span class="row-title">{{ row.feature.label }}</span>
+        @if (row.feature.defaultEnabled) {
+          <span class="default-marker">Default</span>
+        }
+      </div>
+      <div
+        class="row-desc"
+        [innerHTML]="row.feature.description | breakline"
+      ></div>
+    </div>
+    <div class="row-chips">
+      @for (chip of row.visibleChips; track chip.key) {
+        @if (chip.interactive) {
+          <button
+            type="button"
+            [class]="'feature-chip chip-interactive tone-' + chip.tone"
+            [class.chip-filtered]="chip.filtered"
+            [matTooltip]="chip.tooltip"
+            matTooltipClass="feature-selector-tooltip"
+            (click)="onChipClick($event, chip)"
+          >
+            @if (chip.icon) {
+              <mat-icon class="chip-icon">{{ chip.icon }}</mat-icon>
+            }
+            <span class="chip-text">{{ chip.displayLabel }}</span>
+          </button>
+        } @else {
+          <span
+            [class]="'feature-chip tone-' + chip.tone"
+            [matTooltip]="chip.tooltip"
+            matTooltipClass="feature-selector-tooltip"
+          >
+            @if (chip.icon) {
+              <mat-icon class="chip-icon">{{ chip.icon }}</mat-icon>
+            }
+            <span class="chip-text">{{ chip.displayLabel }}</span>
           </span>
         }
-        <mat-card-header>
-          <mat-card-title>{{ feature.label }}</mat-card-title>
-        </mat-card-header>
-        <mat-card-content
-          [innerHTML]="feature.description | breakline"
-        ></mat-card-content>
-      </mat-card>
+      }
+      @for (note of row.feature.notes; track note.label) {
+        <span
+          class="feature-chip chip-note"
+          [matTooltip]="note.tooltip"
+          matTooltipClass="feature-selector-tooltip"
+        >
+          @if (note.icon) {
+            <mat-icon class="chip-icon">{{ note.icon }}</mat-icon>
+          }
+          <span class="chip-text">{{ note.label }}</span>
+        </span>
+      }
+    </div>
+  </div>
+</ng-template>
+
+<div class="features-page">
+  @if (showToolbar() && currentAxis) {
+    <div class="features-toolbar">
+      <div class="toolbar-top">
+        <div class="search-box">
+          <mat-icon class="search-icon">search</mat-icon>
+          <input
+            #searchInput
+            type="text"
+            class="search-input"
+            placeholder="Search features or filter (e.g. cost:light)..."
+            [value]="currentSearch"
+            (input)="onSearchInput($event)"
+          />
+          @if (currentSearch === "") {
+            <span class="search-hint">/</span>
+          } @else {
+            <button type="button" class="search-clear" (click)="clearSearch()">
+              ×
+            </button>
+          }
+        </div>
+        <div class="group-switcher">
+          <span class="group-switcher-label">Group:</span>
+          <div class="segmented-control">
+            @for (axis of groupableAxes(); track axis.key) {
+              <button
+                type="button"
+                class="segment-button"
+                [class.active]="axis.key === currentAxis.key"
+                (click)="selectGroupByAxis(axis.key)"
+              >
+                {{ axis.label }}
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+      <div class="facet-row">
+        <span class="axis-key-badge">{{ currentAxis.key }}:</span>
+        <div class="facet-pills">
+          @for (pill of facetPills(); track pill.key) {
+            <button
+              type="button"
+              class="facet-pill"
+              [class.active]="pill.active"
+              [class.dimmed]="pill.dimmed"
+              (click)="selectFacetValue(currentAxis.key, pill.value)"
+            >
+              @if (pill.showDot) {
+                <span [class]="'facet-dot dot-' + pill.tone"></span>
+              }
+              <span class="facet-pill-label">{{ pill.label }}</span>
+              <span class="facet-pill-count">{{ pill.count }}</span>
+            </button>
+          }
+        </div>
+      </div>
+      @if (currentHasFilters) {
+        <div class="active-filters">
+          <span class="filter-summary">
+            Showing {{ currentFilteredRows.length }} of {{ currentTotalCount }}
+            features
+          </span>
+          <div class="active-filter-pills">
+            @for (activeFilter of activeFilterPills(); track activeFilter.key) {
+              <button
+                type="button"
+                class="active-filter-pill"
+                (click)="removeActiveFilter(activeFilter)"
+              >
+                <span>{{ activeFilter.label }}</span>
+                <span class="active-filter-remove">×</span>
+              </button>
+            }
+          </div>
+          <button
+            type="button"
+            class="clear-filters-button"
+            (click)="clearAllFilters()"
+          >
+            Clear all filters
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  <div class="features-wrapper">
+    @if (isSmallTarget()) {
+      <div class="small-target-banner">
+        <mat-icon class="banner-icon">info</mat-icon>
+        <span class="banner-text">{{ smallTargetBannerText() }}</span>
+      </div>
+      <div class="rows-list">
+        @for (row of currentFilteredRows; track row.feature.id) {
+          <div class="row-item">
+            <ng-container
+              [ngTemplateOutlet]="featureRowTemplate"
+              [ngTemplateOutletContext]="{ $implicit: row }"
+            />
+          </div>
+        }
+      </div>
+    } @else if (!currentAxis) {
+      <div class="rows-list">
+        @for (row of currentFilteredRows; track row.feature.id) {
+          <div class="row-item">
+            <ng-container
+              [ngTemplateOutlet]="featureRowTemplate"
+              [ngTemplateOutletContext]="{ $implicit: row }"
+            />
+          </div>
+        }
+      </div>
+    } @else if (currentFilteredRows.length === 0) {
+      <div class="empty-state">
+        <mat-icon class="empty-icon">search_off</mat-icon>
+        <p class="empty-message">No features match the current filters.</p>
+        <button
+          type="button"
+          mat-stroked-button
+          class="empty-clear-button"
+          (click)="clearAllFilters()"
+        >
+          Clear all filters
+        </button>
+      </div>
+    } @else {
+      <div class="groups-list">
+        @for (group of featureGroups(); track group.key) {
+          <section class="group-section">
+            <div class="group-header">
+              <button
+                type="button"
+                class="group-toggle"
+                (click)="toggleGroupCollapsed(group.key)"
+              >
+                <mat-icon
+                  class="group-chevron"
+                  [class.collapsed]="group.collapsed"
+                >
+                  expand_more
+                </mat-icon>
+                <span class="axis-key-tag">{{ group.axisKey }}</span>
+                @if (group.headerIcon) {
+                  <mat-icon
+                    [class]="'group-header-icon icon-' + group.headerTone"
+                  >
+                    {{ group.headerIcon }}
+                  </mat-icon>
+                }
+                <span class="group-title">{{ group.title }}</span>
+                <span class="group-count">
+                  {{ group.selectedCount }} / {{ group.totalCount }}
+                </span>
+                @if (group.description) {
+                  <span class="group-description">
+                    — {{ group.description }}
+                  </span>
+                }
+              </button>
+              <span class="group-divider"></span>
+              <button
+                type="button"
+                class="group-action-button"
+                (click)="toggleGroupSelection($event, group)"
+              >
+                {{ group.allSelected ? "Deselect group" : "Select group" }}
+              </button>
+            </div>
+            @if (!group.collapsed) {
+              <div class="rows-list">
+                @for (row of group.rows; track row.feature.id) {
+                  <div class="row-item">
+                    <ng-container
+                      [ngTemplateOutlet]="featureRowTemplate"
+                      [ngTemplateOutletContext]="{ $implicit: row }"
+                    />
+                  </div>
+                }
+              </div>
+            }
+          </section>
+        }
+      </div>
     }
   </div>
+
   <div class="features-footer">
-    @if (!hasEnabledFeatures()) {
-      <p class="errmsg-no-selected-feature">Select at least a feature</p>
-    }
-    <button
-      class="next-button"
-      [disabled]="!hasEnabledFeatures()"
-      mat-flat-button
-      color="primary"
-      (click)="nextStep.emit()"
-    >
-      Next
-    </button>
+    <div class="footer-left">
+      @if (currentSelectedCount === 0) {
+        <p class="errmsg-no-selected-feature">
+          <mat-icon class="error-icon">warning</mat-icon>
+          <span>Select at least one feature</span>
+        </p>
+        <button
+          type="button"
+          class="footer-link-button reset-default-button"
+          (click)="resetDefaultSelection()"
+        >
+          Reset to defaults
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="selected-summary-button"
+          cdkOverlayOrigin
+          #selectedTrigger="cdkOverlayOrigin"
+          (click)="toggleSelectedPopover()"
+        >
+          <span class="selected-count-text"
+            >{{ currentSelectedCount }} selected</span
+          >
+          <mat-icon class="selected-caret">
+            {{
+              isSelectedPopoverOpen()
+                ? "keyboard_arrow_down"
+                : "keyboard_arrow_up"
+            }}
+          </mat-icon>
+        </button>
+        <ng-template
+          cdkConnectedOverlay
+          [cdkConnectedOverlayOrigin]="selectedTrigger"
+          [cdkConnectedOverlayOpen]="isSelectedPopoverOpen()"
+          [cdkConnectedOverlayPositions]="popoverPositions"
+          [cdkConnectedOverlayHasBackdrop]="true"
+          cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+          (backdropClick)="closeSelectedPopover()"
+          (detach)="closeSelectedPopover()"
+        >
+          <div class="selected-popover">
+            <div class="popover-header">
+              <span class="popover-title">
+                Selected ({{ currentSelectedCount }})
+              </span>
+              <div class="popover-actions">
+                <button
+                  type="button"
+                  class="popover-action-button popover-reset-button"
+                  [disabled]="isDefaultSelection()"
+                  (click)="resetDefaultSelection()"
+                >
+                  Reset to defaults
+                </button>
+                <button
+                  type="button"
+                  class="popover-action-button popover-clear-button"
+                  (click)="clearAllSelection()"
+                >
+                  Clear all
+                </button>
+                <button
+                  type="button"
+                  class="popover-action-button popover-close-button"
+                  (click)="closeSelectedPopover()"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <div class="popover-list">
+              @for (selected of selectedFeatures(); track selected.id) {
+                <div class="popover-item">
+                  <span class="popover-item-label">{{ selected.label }}</span>
+                  <button
+                    type="button"
+                    class="popover-remove-button"
+                    (click)="removeSelectedFeature(selected.id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        </ng-template>
+      }
+    </div>
+    <div class="footer-actions">
+      <button
+        type="button"
+        class="back-button"
+        mat-stroked-button
+        (click)="previousStep.emit()"
+      >
+        Back
+      </button>
+      <button
+        type="button"
+        class="next-button"
+        mat-flat-button
+        color="primary"
+        [disabled]="!hasEnabledFeatures()"
+        (click)="nextStep.emit()"
+      >
+        Next
+      </button>
+    </div>
   </div>
 </div>

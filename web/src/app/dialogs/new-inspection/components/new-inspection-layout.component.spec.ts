@@ -30,6 +30,7 @@ import {
   DefaultParameterStore,
   PARAMETER_STORE,
 } from 'src/app/dialogs/new-inspection/components/service/parameter-store';
+import { FeatureSelectionMap } from 'src/app/dialogs/new-inspection/types/feature-selector.types';
 import {
   NewInspectionStepIndex,
   ParameterStepViewModel,
@@ -103,6 +104,7 @@ describe('NewInspectionLayoutComponent', () => {
       mockInspectionTypes[0],
     );
     fixture.componentRef.setInput('features', mockFeatures);
+    fixture.componentRef.setInput('featureAxes', []);
     fixture.componentRef.setInput(
       'parameterStore',
       TestBed.inject(PARAMETER_STORE),
@@ -144,22 +146,27 @@ describe('NewInspectionLayoutComponent', () => {
     expect(selectedType).toEqual(mockInspectionTypes[0]);
   });
 
-  it('should propagate toggleFeature event from FeatureSelectorComponent', () => {
+  // Propagates updateFeatureStates payloads emitted by FeatureSelectorComponent.
+  it('should propagate updateFeatureStates event from FeatureSelectorComponent', () => {
     setStandardInputs();
     fixture.detectChanges();
 
-    let toggledFeature: string | undefined;
-    fixture.componentInstance.toggleFeature.subscribe((featureId: string) => {
-      toggledFeature = featureId;
-    });
+    let updatedStates: FeatureSelectionMap | undefined;
+    fixture.componentInstance.updateFeatureStates.subscribe(
+      (states: FeatureSelectionMap) => {
+        updatedStates = states;
+      },
+    );
 
     const featureSelector = fixture.debugElement.query(
       By.directive(FeatureSelectorComponent),
     );
     expect(featureSelector).toBeTruthy();
 
-    featureSelector.componentInstance.toggleFeature.emit('feature-audit');
-    expect(toggledFeature).toBe('feature-audit');
+    featureSelector.componentInstance.updateFeatureStates.emit({
+      'feature-audit': false,
+    });
+    expect(updatedStates).toEqual({ 'feature-audit': false });
   });
 
   it('should emit stepChange with ParameterInput when FeatureSelectorComponent emits nextStep', () => {
