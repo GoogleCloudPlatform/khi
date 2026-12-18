@@ -67,7 +67,7 @@ export interface GetInspectionTypesResponse {
 /**
  * Describes a single registered value within a feature classification axis.
  */
-interface FeatureAxisValue {
+export interface FeatureAxisValue {
   /**
    * Canonical label value identifier.
    */
@@ -92,7 +92,7 @@ interface FeatureAxisValue {
 /**
  * Defines a classification dimension shared across inspection features.
  */
-interface FeatureAxis {
+export interface FeatureAxis {
   /**
    * Unique machine-readable axis identifier.
    */
