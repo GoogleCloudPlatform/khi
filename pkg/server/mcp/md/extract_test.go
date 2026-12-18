@@ -196,7 +196,7 @@ func TestScanInlineCodeSpans(t *testing.T) {
 	}
 }
 
-// TestScan verifies full ScanResult fields for directives, fences, comments, offsets, and dominant EOL detection.
+// TestScan verifies full ScanResult fields for directives, fences, comments, and offsets.
 func TestScan(t *testing.T) {
 	exactPayload := strings.Repeat("a", 16362)
 	exactLimitDoc := strings.Join([]string{
@@ -246,7 +246,6 @@ args:
 						End:       120,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
 		// Parses a paired begin/end directive with CRLF line endings and ignores end markers inside fenced code blocks.
@@ -302,7 +301,6 @@ args:
 						BodyEnd:   89,
 					},
 				},
-				DominantEOL: "\r\n",
 			},
 		},
 		// Resets per-fence line tracking and records accurate Start offsets across consecutive fenced code blocks.
@@ -336,7 +334,6 @@ args:
 						End:       37,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
 		// Closes a blockquote fence when blockquote depth drops and trims indentation before stripped '>' markers.
@@ -368,7 +365,6 @@ b: 2`,
 						End:       25,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
 		// Keeps a fenced code block open when a same-length fence line contains trailing non-whitespace text.
@@ -390,7 +386,6 @@ b: 2`,
 						End:       17,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
 		// Sets HasUnclosedFence when a fenced code block reaches EOF without a closing delimiter.
@@ -409,7 +404,6 @@ b: 2`,
 					},
 				},
 				HasUnclosedFence: true,
-				DominantEOL:      "\n",
 			},
 		},
 		// Sets HasUnclosedHTMLComment when a non-directive block HTML comment reaches EOF unclosed.
@@ -419,7 +413,6 @@ b: 2`,
 line 2`,
 			want: ScanResult{
 				HasUnclosedHTMLComment: true,
-				DominantEOL:            "\n",
 			},
 		},
 		// Marks an unclosed inline HTML comment without swallowing inline code spans on the next line.
@@ -437,7 +430,6 @@ line 2`,
 					},
 				},
 				HasUnclosedHTMLComment: true,
-				DominantEOL:            "\n",
 			},
 		},
 		// Treats an empty inline HTML comment as closed without setting HasUnclosedHTMLComment.
@@ -453,24 +445,13 @@ line 2`,
 						End:   19,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
-		// Detects CRLF as DominantEOL when the very first byte pair of the document is CRLF.
-		{
-			name:     "leading CRLF sets dominant EOL",
-			markdown: "\r\na",
-			want: ScanResult{
-				DominantEOL: "\r\n",
-			},
-		},
-		// Returns default LF DominantEOL on empty input.
+		// Returns an empty ScanResult on empty input.
 		{
 			name:     "empty input",
 			markdown: "",
-			want: ScanResult{
-				DominantEOL: "\n",
-			},
+			want:     ScanResult{},
 		},
 		// Ignores directive-like text placed inside an inline code span.
 		{
@@ -485,7 +466,6 @@ line 2`,
 						End:   33,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
 		// Accepts a non-zero-offset directive whose total raw byte length equals MaxDirectiveBytes (16384).
@@ -503,7 +483,6 @@ line 2`,
 						End:       16386,
 					},
 				},
-				DominantEOL: "\n",
 			},
 		},
 	}
@@ -722,7 +701,7 @@ type: log`,
 	}
 }
 
-// FuzzScan verifies that Scan never panics and always maintains valid byte offsets and EOL values.
+// FuzzScan verifies that Scan never panics and always maintains valid byte offsets.
 func FuzzScan(f *testing.F) {
 	f.Add("")
 	f.Add(`<!-- khi:embed
@@ -735,9 +714,6 @@ type: log
 	f.Fuzz(func(t *testing.T, src string) {
 		res := Scan(src)
 
-		if res.DominantEOL != "\n" && res.DominantEOL != "\r\n" {
-			t.Fatalf("invalid DominantEOL: %q", res.DominantEOL)
-		}
 		for _, sp := range res.InlineCodeSpans {
 			if sp.Start < 0 {
 				t.Fatalf("negative span start %d", sp.Start)

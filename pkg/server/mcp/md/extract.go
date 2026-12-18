@@ -106,8 +106,6 @@ type ScanResult struct {
 	HasUnclosedFence bool
 	// HasUnclosedHTMLComment reports whether a non-directive HTML comment was left unclosed.
 	HasUnclosedHTMLComment bool
-	// DominantEOL is "\r\n" if the first line terminator in the input is CRLF, and "\n" otherwise.
-	DominantEOL string
 }
 
 type lineSpan struct {
@@ -154,7 +152,6 @@ type scanner struct {
 func Scan(markdown string) ScanResult {
 	s := scanner{
 		src: markdown,
-		res: ScanResult{DominantEOL: detectDominantEOL(markdown)},
 	}
 	pos := 0
 	lineNum := 1
@@ -412,13 +409,6 @@ func (s *scanner) addErr(line int, message string) {
 		Line:    line,
 		Message: message,
 	})
-}
-
-func detectDominantEOL(s string) string {
-	if i := strings.IndexAny(s, "\r\n"); i >= 0 && strings.HasPrefix(s[i:], "\r\n") {
-		return "\r\n"
-	}
-	return "\n"
 }
 
 func lineAt(src string, pos int) lineSpan {

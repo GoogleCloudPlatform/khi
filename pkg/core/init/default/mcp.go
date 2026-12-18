@@ -49,7 +49,7 @@ var (
 	MCPSceneStoreKey = typedmap.NewTypedKey[*scene.Store]("khi.google.com/init/mcp-scene-store")
 	// MCPReportUploadStoreKey stores the mcp.ReportUploadStore instance used to accept and serve uploaded Markdown reports for validate_report.
 	MCPReportUploadStoreKey = typedmap.NewTypedKey[*mcp.ReportUploadStore]("khi.google.com/init/mcp-report-upload-store")
-	// MCPReportRegistryKey stores the report.Registry instance containing built-in and extension report embedders and middleware.
+	// MCPReportRegistryKey stores the report.Registry instance containing built-in and extension report embedders.
 	MCPReportRegistryKey = typedmap.NewTypedKey[*report.Registry]("khi.google.com/init/mcp-report-registry")
 )
 
@@ -145,10 +145,7 @@ var MCPServerInitializer = &coreinit.Initializer{
 	},
 }
 
-var (
-	mcpReportEmbeddersKey  = typedmap.NewTypedKey[[]report.Embedder]("khi.google.com/init/mcp-report-embedders")
-	mcpReportMiddlewareKey = typedmap.NewTypedKey[[]report.Middleware]("khi.google.com/init/mcp-report-middleware")
-)
+var mcpReportEmbeddersKey = typedmap.NewTypedKey[[]report.Embedder]("khi.google.com/init/mcp-report-embedders")
 
 func init() {
 	coreinit.RegisterInitializer(MCPServerInitializer)
@@ -161,13 +158,6 @@ func AddReportEmbedders(ctx *coreinit.InitContext, embedders ...report.Embedder)
 	coreinit.Set(ctx, mcpReportEmbeddersKey, existing)
 }
 
-// AddReportMiddleware appends deterministic report.Middleware wrappers to InitContext before MCPServerInitializer runs.
-func AddReportMiddleware(ctx *coreinit.InitContext, middlewares ...report.Middleware) {
-	existing, _ := coreinit.Get(ctx, mcpReportMiddlewareKey)
-	existing = append(existing, middlewares...)
-	coreinit.Set(ctx, mcpReportMiddlewareKey, existing)
-}
-
 func buildReportRegistry(ctx *coreinit.InitContext) (*report.Registry, error) {
 	registry := report.NewDefaultRegistry()
 	extraEmbedders, _ := coreinit.Get(ctx, mcpReportEmbeddersKey)
@@ -176,8 +166,6 @@ func buildReportRegistry(ctx *coreinit.InitContext) (*report.Registry, error) {
 			return nil, err
 		}
 	}
-	extraMiddleware, _ := coreinit.Get(ctx, mcpReportMiddlewareKey)
-	registry.Use(extraMiddleware...)
 	return registry, nil
 }
 

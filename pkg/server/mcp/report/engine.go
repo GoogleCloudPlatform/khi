@@ -42,13 +42,13 @@ type ExpandedDirective struct {
 	Type string
 	// Target is a compact human-readable identifier of the embedded target.
 	Target string
-	// OutputBytes is the byte length of the rendered body (excluding begin/end markers) in LF form.
+	// OutputBytes is the byte length of the rendered body (excluding begin/end markers).
 	OutputBytes int
 }
 
 // RenderResult contains the rendered Markdown document and per-directive expansion metadata.
 type RenderResult struct {
-	// Markdown is the expanded Markdown output preserving the input's dominant line ending.
+	// Markdown is the expanded Markdown output.
 	Markdown string
 	// Expanded lists each expanded directive in source document order.
 	Expanded []ExpandedDirective
@@ -107,7 +107,7 @@ func (e *Engine) Render(ctx context.Context, ectx *EmbedContext, markdown string
 	if len(renderDiags) > 0 {
 		return RenderResult{}, sortDiagnostics(renderDiags), nil
 	}
-	return spliceRenderedReport(markdown, scan.DominantEOL, prepared, bodies)
+	return spliceRenderedReport(markdown, prepared, bodies)
 }
 
 // Validate validates the pre-scanned embed directives in scan and collects paired body spans for downstream rules to skip.
@@ -240,24 +240,18 @@ func collectRenderValidationErrors(ctx context.Context, ectx *EmbedContext, prep
 	return diags
 }
 
-func spliceRenderedReport(markdown string, dominantEOL string, prepared []preparedDirective, bodies []string) (RenderResult, []DirectiveDiagnostic, error) {
+func spliceRenderedReport(markdown string, prepared []preparedDirective, bodies []string) (RenderResult, []DirectiveDiagnostic, error) {
 	var out strings.Builder
 	expanded := make([]ExpandedDirective, len(prepared))
 	cursor := 0
 	for i, item := range prepared {
 		out.WriteString(markdown[cursor:item.region.Start])
-		bodyEOL := applyEOL(bodies[i], dominantEOL)
-		yamlEOL := applyEOL(normalizeEOL(item.region.RawYAML), dominantEOL)
 		out.WriteString("<!-- khi:embed:begin")
-		out.WriteString(dominantEOL)
-		out.WriteString(yamlEOL)
-		out.WriteString("-->")
-		out.WriteString(dominantEOL)
-		out.WriteString(dominantEOL)
-		out.WriteString(bodyEOL)
-		out.WriteString(dominantEOL)
-		out.WriteString(dominantEOL)
-		out.WriteString("<!-- khi:embed:end -->")
+		out.WriteByte('\n')
+		out.WriteString(item.region.RawYAML)
+		out.WriteString("-->" + doubleLF)
+		out.WriteString(bodies[i])
+		out.WriteString(doubleLF + "<!-- khi:embed:end -->")
 		cursor = item.region.End
 		expanded[i] = ExpandedDirective{
 			Line:        item.region.StartLine,
@@ -314,19 +308,4 @@ func formatDirectiveTarget(req EmbedRequest) string {
 		}
 	}
 	return req.Type
-}
-
-func normalizeEOL(s string) string {
-	if !strings.ContainsRune(s, '\r') {
-		return s
-	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.ReplaceAll(s, "\r", "\n")
-}
-
-func applyEOL(lfText string, dominantEOL string) string {
-	if dominantEOL == "\n" {
-		return lfText
-	}
-	return strings.ReplaceAll(lfText, "\n", dominantEOL)
 }

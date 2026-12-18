@@ -138,54 +138,23 @@ After
 	}
 }
 
-// TestEngine_RenderPreservesCRLF verifies CRLF input stays CRLF without producing double carriage returns.
-func TestEngine_RenderPreservesCRLF(t *testing.T) {
-	reg := NewRegistry()
-	if err := reg.Register(&stubEmbedder{
-		embedType: "echo",
-		renderFn: func(_ context.Context, _ *EmbedContext, _ EmbedRequest) (string, error) {
-			return `line1
-line2`, nil
-		},
-	}); err != nil {
-		t.Fatalf("Register() unexpected error: %v", err)
-	}
-	eng := NewEngine(reg)
-	ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
-	input := "<!-- khi:embed\r\ntype: echo\r\n-->\r\n"
-
-	res, diags, err := eng.Render(context.Background(), ectx, input)
-
-	if err != nil || len(diags) != 0 {
-		t.Fatalf("Render() err=%v diags=%+v", err, diags)
-	}
-	want := "<!-- khi:embed:begin\r\ntype: echo\r\n-->\r\n\r\nline1\r\nline2\r\n\r\n<!-- khi:embed:end -->\r\n"
-	if diff := cmp.Diff(want, res.Markdown); diff != "" {
-		t.Errorf("CRLF Render() mismatch (-want +got):\n%s", diff)
-	}
-}
-
-// TestEngine_RenderMiddlewareOrderAndSizeLimit verifies middleware executes outermost-first and output byte limits are enforced after middleware expansion.
-func TestEngine_RenderMiddlewareOrderAndSizeLimit(t *testing.T) {
+// TestEngine_RenderEmbedSizeLimit verifies per-embed output byte limits are enforced at MaxEmbedOutputBytes.
+func TestEngine_RenderEmbedSizeLimit(t *testing.T) {
 	testCases := []struct {
-		name      string
-		payload   string
-		extraByte int
-		wantBody  string
-		wantCode  string
+		name     string
+		payload  string
+		wantCode string
 	}{
-		// Wraps rendered output with the first registered middleware outermost.
+		// Allows rendered output whose byte length matches MaxEmbedOutputBytes exactly.
 		{
-			name:     "outermost middleware runs first",
-			payload:  "core",
-			wantBody: "[outer:[inner:core]]",
+			name:    "output at exact limit succeeds",
+			payload: strings.Repeat("x", MaxEmbedOutputBytes),
 		},
-		// Rejects output pushed past MaxEmbedOutputBytes by middleware expansion.
+		// Rejects rendered output exceeding MaxEmbedOutputBytes by one byte.
 		{
-			name:      "middleware expansion exceeding limit fails",
-			payload:   strings.Repeat("x", MaxEmbedOutputBytes),
-			extraByte: 1,
-			wantCode:  CodeLimitExceeded,
+			name:     "output exceeding limit fails",
+			payload:  strings.Repeat("x", MaxEmbedOutputBytes+1),
+			wantCode: CodeLimitExceeded,
 		},
 	}
 
@@ -199,29 +168,6 @@ func TestEngine_RenderMiddlewareOrderAndSizeLimit(t *testing.T) {
 				},
 			}); err != nil {
 				t.Fatalf("Register() unexpected error: %v", err)
-			}
-			if tc.extraByte > 0 {
-				reg.Use(func(next EmbedFunc) EmbedFunc {
-					return func(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error) {
-						body, err := next(ctx, ectx, req)
-						return body + strings.Repeat("y", tc.extraByte), err
-					}
-				})
-			} else {
-				reg.Use(
-					func(next EmbedFunc) EmbedFunc {
-						return func(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error) {
-							body, err := next(ctx, ectx, req)
-							return "[outer:" + body + "]", err
-						}
-					},
-					func(next EmbedFunc) EmbedFunc {
-						return func(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error) {
-							body, err := next(ctx, ectx, req)
-							return "[inner:" + body + "]", err
-						}
-					},
-				)
 			}
 			eng := NewEngine(reg)
 			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
@@ -244,7 +190,7 @@ type: echo
 			if len(diags) != 0 {
 				t.Fatalf("Render() unexpected diagnostics: %+v", diags)
 			}
-			wantMarkdown := wrapTestEmbed(strings.TrimSuffix(input, "\n"), tc.wantBody) + "\n"
+			wantMarkdown := wrapTestEmbed(strings.TrimSuffix(input, "\n"), tc.payload) + "\n"
 			if diff := cmp.Diff(wantMarkdown, res.Markdown); diff != "" {
 				t.Errorf("Markdown mismatch (-want +got):\n%s", diff)
 			}

@@ -26,7 +26,7 @@ import (
 const (
 	// MaxDirectives caps the number of embed directives allowed in a single Markdown report.
 	MaxDirectives = 200
-	// MaxEmbedOutputBytes caps the UTF-8 byte length of a single rendered embed body after middleware execution.
+	// MaxEmbedOutputBytes caps the UTF-8 byte length of a single rendered embed body.
 	MaxEmbedOutputBytes = 128 * 1024
 	// MaxRenderedReportBytes caps the total UTF-8 byte length of a rendered Markdown report.
 	MaxRenderedReportBytes = 16 * 1024 * 1024
@@ -132,12 +132,6 @@ type EmbedRef struct {
 	SceneID string
 }
 
-// EmbedFunc renders a single embed directive into deterministic Markdown.
-type EmbedFunc func(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error)
-
-// Middleware wraps an EmbedFunc to transform or inspect rendered Markdown deterministically.
-type Middleware func(next EmbedFunc) EmbedFunc
-
 // Embedder defines a pluggable, deterministic renderer for one khi:embed directive type.
 type Embedder interface {
 	// Type returns the unique directive type identifier.
@@ -146,7 +140,7 @@ type Embedder interface {
 	Describe() EmbedderSpec
 	// Validate checks directive arguments and target availability without performing full rendering.
 	Validate(ctx context.Context, ectx *EmbedContext, req EmbedRequest) []DirectiveDiagnostic
-	// Render produces deterministic LF-normalized Markdown for a validated directive request.
+	// Render produces deterministic Markdown for a validated directive request.
 	Render(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error)
 }
 
@@ -157,13 +151,12 @@ type RefCollector interface {
 	CollectRefs(req EmbedRequest) ([]EmbedRef, error)
 }
 
-// Registry stores registered Embedders and deterministic Middleware wrappers applied during rendering.
+// Registry stores registered Embedders.
 type Registry struct {
-	embedders   map[string]Embedder
-	middlewares []Middleware
+	embedders map[string]Embedder
 }
 
-// NewRegistry returns an empty Registry with no embedders or middleware registered.
+// NewRegistry returns an empty Registry with no embedders registered.
 func NewRegistry() *Registry {
 	return &Registry{
 		embedders: make(map[string]Embedder),
@@ -185,11 +178,6 @@ func (r *Registry) Register(embedder Embedder) error {
 	return nil
 }
 
-// Use appends deterministic middleware wrappers executed in registration order (first registered runs outermost).
-func (r *Registry) Use(middlewares ...Middleware) {
-	r.middlewares = append(r.middlewares, middlewares...)
-}
-
 // Lookup returns the Embedder registered under embedType, if any.
 func (r *Registry) Lookup(embedType string) (Embedder, bool) {
 	emb, ok := r.embedders[embedType]
@@ -208,23 +196,19 @@ func (r *Registry) List() []EmbedderSpec {
 	return specs
 }
 
-// renderChecked executes embedder.Render through the middleware chain, normalizes line endings to LF,
-// trims leading and trailing EOLs, and verifies the post-condition scan prevents fence/comment breakout.
+// renderChecked executes embedder.Render, trims leading and trailing newlines,
+// and verifies the post-condition scan prevents fence/comment breakout.
 func (r *Registry) renderChecked(ctx context.Context, ectx *EmbedContext, embedder Embedder, req EmbedRequest) (string, error) {
-	fn := embedder.Render
-	for i := len(r.middlewares) - 1; i >= 0; i-- {
-		fn = r.middlewares[i](fn)
-	}
-	raw, err := fn(ctx, ectx, req)
+	raw, err := embedder.Render(ctx, ectx, req)
 	if err != nil {
 		return "", err
 	}
-	normalized := strings.Trim(normalizeEOL(raw), "\n")
-	check := md.Scan(normalized)
+	trimmed := strings.Trim(raw, "\n")
+	check := md.Scan(trimmed)
 	if check.HasUnclosedFence || check.HasUnclosedHTMLComment || len(check.Errors) > 0 || len(check.Embeds) > 0 {
 		return "", fmt.Errorf("embedder %q produced unsafe markdown that failed post-condition scan", embedder.Type())
 	}
-	return normalized, nil
+	return trimmed, nil
 }
 
 // Error formats the underlying diagnostic code and message.

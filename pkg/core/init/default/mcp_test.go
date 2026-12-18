@@ -1011,64 +1011,6 @@ func TestBuildReportRegistry(t *testing.T) {
 	}
 }
 
-// TestBuildReportRegistry_AppliesMiddlewareOrder verifies registered middleware wraps rendered output outermost-first.
-func TestBuildReportRegistry_AppliesMiddlewareOrder(t *testing.T) {
-	engine := coreinit.NewEngine(context.Background())
-	t.Cleanup(func() {
-		if termErr := engine.Terminate(); termErr != nil {
-			t.Errorf("engine.Terminate() failed: %v", termErr)
-		}
-	})
-	ctx := engine.Context()
-	AddReportEmbedders(ctx, testReportEmbedder{
-		embedType: "custom_note",
-	})
-	AddReportMiddleware(ctx, func(next report.EmbedFunc) report.EmbedFunc {
-		return func(rctx context.Context, ectx *report.EmbedContext, req report.EmbedRequest) (string, error) {
-			body, err := next(rctx, ectx, req)
-			return "outer:" + body, err
-		}
-	})
-	AddReportMiddleware(ctx, func(next report.EmbedFunc) report.EmbedFunc {
-		return func(rctx context.Context, ectx *report.EmbedContext, req report.EmbedRequest) (string, error) {
-			body, err := next(rctx, ectx, req)
-			return "inner:" + body, err
-		}
-	})
-	reg, err := buildReportRegistry(ctx)
-	if err != nil {
-		t.Fatalf("buildReportRegistry() unexpected error: %v", err)
-	}
-	taskServer, srvErr := coreinspection.NewServer(nil)
-	if srvErr != nil {
-		t.Fatalf("coreinspection.NewServer() failed: %v", srvErr)
-	}
-	indexMgr := workbench.NewInspectionIndexManager(taskServer, t.TempDir())
-	t.Cleanup(indexMgr.Wait)
-	ectx := report.NewEmbedContext(nil, workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024), scene.NewStore(time.Hour))
-
-	res, diags, renderErr := report.NewEngine(reg).Render(context.Background(), ectx, `<!-- khi:embed
-type: custom_note
--->`)
-
-	if renderErr != nil {
-		t.Fatalf("Render() unexpected error: %v", renderErr)
-	}
-	if len(diags) != 0 {
-		t.Fatalf("Render() unexpected diagnostics: %+v", diags)
-	}
-	wantMarkdown := `<!-- khi:embed:begin
-type: custom_note
--->
-
-outer:inner:ok
-
-<!-- khi:embed:end -->`
-	if diff := cmp.Diff(wantMarkdown, res.Markdown); diff != "" {
-		t.Errorf("Render().Markdown mismatch (-want +got):\n%s", diff)
-	}
-}
-
 func mcpTransportHasTool(t *testing.T, transport mcpsdk.Transport, toolName string) bool {
 	t.Helper()
 	clientCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
