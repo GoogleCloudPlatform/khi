@@ -17,13 +17,21 @@ package progress
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
 )
 
+// TestFormatETA verifies formatting of remaining durations into human-readable ETA strings.
 func TestFormatETA(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -40,6 +48,8 @@ func TestFormatETA(t *testing.T) {
 		{name: "exact one hour", input: 3600 * time.Second, want: "1h00m"},
 		{name: "hours and single-digit minutes", input: 3600*time.Second + 5*time.Minute, want: "1h05m"},
 		{name: "hours and double-digit minutes", input: 2*time.Hour + 30*time.Minute, want: "2h30m"},
+		// Formats the maximum representable time.Duration without 32-bit integer overflow.
+		{name: "max duration without int32 overflow", input: math.MaxInt64, want: "2562047h47m"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,6 +61,7 @@ func TestFormatETA(t *testing.T) {
 	}
 }
 
+// TestCalculateETA verifies ETA calculation across boundary conditions, non-finite ratios, and valid progress ranges.
 func TestCalculateETA(t *testing.T) {
 	testCases := []struct {
 		name          string
@@ -106,6 +117,48 @@ func TestCalculateETA(t *testing.T) {
 			completeRatio: 0.1,
 			wantETA:       "1h30m",
 		},
+		// Calculates a concrete ETA at the exact 1s elapsed lower boundary.
+		{
+			name:          "exact 1 second elapsed calculates ETA",
+			elapsed:       time.Second,
+			completeRatio: 0.5,
+			wantETA:       "1s",
+		},
+		// Returns placeholder when ratio sits on the 0.005 inclusive cutoff.
+		{
+			name:          "exact 0.005 ratio returns placeholder",
+			elapsed:       10 * time.Second,
+			completeRatio: 0.005,
+			wantETA:       "--",
+		},
+		// Returns placeholder when completion ratio is NaN.
+		{
+			name:          "NaN ratio returns placeholder",
+			elapsed:       10 * time.Second,
+			completeRatio: float32(math.NaN()),
+			wantETA:       "--",
+		},
+		// Returns placeholder when completion ratio is positive infinity.
+		{
+			name:          "positive infinity ratio returns placeholder",
+			elapsed:       10 * time.Second,
+			completeRatio: float32(math.Inf(1)),
+			wantETA:       "--",
+		},
+		// Returns placeholder when completion ratio is negative infinity.
+		{
+			name:          "negative infinity ratio returns placeholder",
+			elapsed:       10 * time.Second,
+			completeRatio: float32(math.Inf(-1)),
+			wantETA:       "--",
+		},
+		// Returns placeholder instead of overflowing time.Duration when remaining time exceeds int64 capacity.
+		{
+			name:          "overflowing remaining duration returns placeholder",
+			elapsed:       10 * 365 * 24 * time.Hour,
+			completeRatio: 0.01,
+			wantETA:       "--",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -118,288 +171,588 @@ func TestCalculateETA(t *testing.T) {
 	}
 }
 
+// TestTrackerLifecycle verifies discrete item tracking, background ticker flushes, rate/ETA formatting, clamping, and Done semantics.
 func TestTrackerLifecycle(t *testing.T) {
 	testCases := []struct {
-		name              string
-		total             int
-		opts              []TrackerOption
-		actions           func(tr *Tracker)
-		wantRatio         float32
-		wantIndeterminate bool
-		wantMsgSubstring  string
+		name    string
+		total   int
+		opts    []TrackerOption
+		actions func(tracker *Tracker)
+		advance time.Duration
+		want    inspectionmetadata.TaskProgressSnapshot
 	}{
+		// Flushes unit-labeled discrete progress on the background ticker interval.
 		{
 			name:  "discrete progress with unit",
 			total: 10,
 			opts: []TrackerOption{
 				WithUnit("logs"),
 			},
-			actions: func(tr *Tracker) {
-				tr.Add(4)
-				tr.Inc()
-				tr.tick()
+			actions: func(tracker *Tracker) {
+				tracker.Add(4)
+				tracker.Inc()
 			},
-			wantRatio:         0.5,
-			wantIndeterminate: false,
-			wantMsgSubstring:  "5/10 logs",
+			advance: defaultUpdateInterval,
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "5/10 logs",
+				Ratio:   0.5,
+			},
 		},
+		// Formats throughput rate and ETA after more than one second of virtual elapsed time.
 		{
 			name:  "elapsed over 1s formats throughput rate and ETA",
 			total: 10,
 			opts: []TrackerOption{
 				WithUnit("logs"),
 			},
-			actions: func(tr *Tracker) {
-				if tr.cancel != nil {
-					tr.cancel()
-					tr.wg.Wait()
-				}
-				tr.startTime = time.Now().Add(-2 * time.Second)
-				tr.Add(5)
-				tr.tick()
+			actions: func(tracker *Tracker) {
+				tracker.Add(5)
 			},
-			wantRatio:         0.5,
-			wantIndeterminate: false,
-			wantMsgSubstring:  "logs/s, ETA",
+			advance: 2 * time.Second,
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "5/10 logs (2.5 logs/s, ETA 2s)",
+				Ratio:   0.5,
+			},
 		},
+		// Flushes throughput rate and ETA at the exact 1s elapsed boundary.
+		{
+			name:  "exact 1s elapsed formats throughput rate and ETA",
+			total: 10,
+			opts: []TrackerOption{
+				WithUnit("logs"),
+			},
+			actions: func(tracker *Tracker) {
+				tracker.Add(5)
+			},
+			advance: time.Second,
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "5/10 logs (5.0 logs/s, ETA 1s)",
+				Ratio:   0.5,
+			},
+		},
+		// Flushes the final completed count immediately when Done is called.
 		{
 			name:  "tracker done flushes completed count",
 			total: 5,
 			opts: []TrackerOption{
 				WithUnit("items"),
 			},
-			actions: func(tr *Tracker) {
-				tr.Add(5)
-				tr.Done()
+			actions: func(tracker *Tracker) {
+				tracker.Add(5)
+				tracker.Done()
 			},
-			wantRatio:         1.0,
-			wantIndeterminate: false,
-			wantMsgSubstring:  "5/5 items",
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "5/5 items",
+				Ratio:   1.0,
+			},
 		},
+		// Clamps counts above total to total and treats repeated Done calls as no-ops.
 		{
 			name:  "clamps count exceeding total and handles multiple Done calls",
 			total: 5,
 			opts: []TrackerOption{
 				WithUnit("items"),
 			},
-			actions: func(tr *Tracker) {
-				tr.Add(8)
-				tr.Done()
-				tr.Done()
+			actions: func(tracker *Tracker) {
+				tracker.Add(8)
+				tracker.Done()
+				tracker.Done()
 			},
-			wantRatio:         1.0,
-			wantIndeterminate: false,
-			wantMsgSubstring:  "5/5 items",
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "5/5 items",
+				Ratio:   1.0,
+			},
 		},
+		// Clamps negative completed counts to zero rather than emitting negative ratios or counts.
 		{
-			name:              "zero total starts indeterminate before done is called",
-			total:             0,
-			opts:              nil,
-			actions:           func(tr *Tracker) {},
-			wantRatio:         0,
-			wantIndeterminate: true,
-			wantMsgSubstring:  "",
+			name:  "clamps negative count to zero",
+			total: 10,
+			opts: []TrackerOption{
+				WithUnit("logs"),
+			},
+			actions: func(tracker *Tracker) {
+				tracker.Add(-3)
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "0/10 logs",
+				Ratio:   0,
+			},
 		},
+		// Marks zero-total trackers indeterminate until Done is invoked.
+		{
+			name:    "zero total starts indeterminate before done is called",
+			total:   0,
+			actions: func(_ *Tracker) {},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:            "task-id",
+				Label:         "task-id",
+				Indeterminate: true,
+			},
+		},
+		// Marks negative-total trackers indeterminate until Done is invoked.
+		{
+			name:    "negative total starts indeterminate before done is called",
+			total:   -5,
+			actions: func(_ *Tracker) {},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:            "task-id",
+				Label:         "task-id",
+				Indeterminate: true,
+			},
+		},
+		// Transitions a zero-total indeterminate tracker to Complete when Done is called.
 		{
 			name:  "zero total starts indeterminate and resolves on done",
 			total: 0,
-			opts:  nil,
-			actions: func(tr *Tracker) {
-				tr.Done()
+			actions: func(tracker *Tracker) {
+				tracker.Done()
 			},
-			wantRatio:         1.0,
-			wantIndeterminate: false,
-			wantMsgSubstring:  "Complete",
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "Complete",
+				Ratio:   1.0,
+			},
 		},
+		// Formats raw counts and items/s when no unit option is provided.
 		{
 			name:  "discrete progress without unit option formats raw count and items/s",
 			total: 10,
-			opts:  nil,
-			actions: func(tr *Tracker) {
-				if tr.cancel != nil {
-					tr.cancel()
-					tr.wg.Wait()
-				}
-				tr.startTime = time.Now().Add(-2 * time.Second)
-				tr.Add(5)
-				tr.tick()
+			actions: func(tracker *Tracker) {
+				tracker.Add(5)
 			},
-			wantRatio:         0.5,
-			wantIndeterminate: false,
-			wantMsgSubstring:  "5/10 (2.5 items/s, ETA",
+			advance: 2 * time.Second,
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "task-id",
+				Label:   "task-id",
+				Message: "5/10 (2.5 items/s, ETA 2s)",
+				Ratio:   0.5,
+			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tp := inspectionmetadata.NewTaskProgressMetadata("task-id")
-			ctx := WithContext(context.Background(), tp)
+			taskProgress := inspectionmetadata.NewTaskProgressMetadata("task-id")
+			ctx := WithContext(context.Background(), taskProgress)
+			var got inspectionmetadata.TaskProgressSnapshot
 
-			tr := NewTracker(ctx, tc.total, tc.opts...)
-			defer tr.Done()
-			tc.actions(tr)
+			synctest.Test(t, func(t *testing.T) {
+				tracker := NewTracker(ctx, tc.total, tc.opts...)
+				defer tracker.Done()
+				tc.actions(tracker)
+				if tc.advance > 0 {
+					<-time.After(tc.advance)
+					synctest.Wait()
+				}
+				got = taskProgress.Snapshot()
+			})
 
-			snap := tp.Snapshot()
-			if snap.Ratio != tc.wantRatio {
-				t.Errorf("snap.Ratio = %v, want %v", snap.Ratio, tc.wantRatio)
-			}
-			if snap.Indeterminate != tc.wantIndeterminate {
-				t.Errorf("snap.Indeterminate = %v, want %v", snap.Indeterminate, tc.wantIndeterminate)
-			}
-			if !strings.Contains(snap.Message, tc.wantMsgSubstring) {
-				t.Errorf("snap.Message = %q, want substring %q", snap.Message, tc.wantMsgSubstring)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("TaskProgressMetadata.Snapshot() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
+// TestTrackerDoneStopsTicker verifies Done stops the background ticker so subsequent ticks cannot overwrite later updates.
+func TestTrackerDoneStopsTicker(t *testing.T) {
+	taskProgress := inspectionmetadata.NewTaskProgressMetadata("task-id")
+	var got inspectionmetadata.TaskProgressSnapshot
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(WithContext(context.Background(), taskProgress))
+		defer cancel()
+
+		tracker := NewTracker(ctx, 10, WithUnit("logs"))
+		tracker.Add(5)
+		tracker.Done()
+		Report(ctx, 0.2, "after done")
+
+		<-time.After(defaultUpdateInterval)
+		synctest.Wait()
+		got = taskProgress.Snapshot()
+	})
+
+	want := inspectionmetadata.TaskProgressSnapshot{
+		ID:      "task-id",
+		Label:   "task-id",
+		Message: "after done",
+		Ratio:   0.2,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("TaskProgressMetadata.Snapshot() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestTrackerConcurrentUpdatesAndDone verifies thread-safe concurrent Inc/Add updates and concurrent Done calls under -race.
+func TestTrackerConcurrentUpdatesAndDone(t *testing.T) {
+	workers, iterations, doneCallers := 16, 50, 8
+	if testing.Short() {
+		workers, iterations, doneCallers = 4, 10, 4
+	}
+	total := workers * iterations * 3
+
+	taskProgress := inspectionmetadata.NewTaskProgressMetadata("task-id")
+	ctx := WithContext(context.Background(), taskProgress)
+	tracker := NewTracker(ctx, total, WithUnit("logs"))
+
+	startUpdates := make(chan struct{})
+	var updatesWG sync.WaitGroup
+	updatesWG.Add(workers)
+	for range workers {
+		go func() {
+			defer updatesWG.Done()
+			<-startUpdates
+			for range iterations {
+				tracker.Inc()
+				tracker.Add(2)
+			}
+		}()
+	}
+
+	close(startUpdates)
+	updatesWG.Wait()
+
+	startDone := make(chan struct{})
+	var doneWG sync.WaitGroup
+	doneWG.Add(doneCallers)
+	for range doneCallers {
+		go func() {
+			defer doneWG.Done()
+			<-startDone
+			tracker.Done()
+		}()
+	}
+
+	close(startDone)
+	doneWG.Wait()
+
+	got := taskProgress.Snapshot()
+	wantWithoutMessage := inspectionmetadata.TaskProgressSnapshot{
+		ID:    "task-id",
+		Label: "task-id",
+		Ratio: 1.0,
+	}
+	if diff := cmp.Diff(wantWithoutMessage, got, cmpopts.IgnoreFields(inspectionmetadata.TaskProgressSnapshot{}, "Message")); diff != "" {
+		t.Errorf("TaskProgressMetadata.Snapshot() mismatch (-want +got):\n%s", diff)
+	}
+	wantPrefix := fmt.Sprintf("%d/%d logs", total, total)
+	if !strings.HasPrefix(got.Message, wantPrefix) {
+		t.Errorf("got.Message = %q, want prefix %q", got.Message, wantPrefix)
+	}
+}
+
+// TestForEach verifies slice iteration, progress reporting, and early exit on errors or context cancellation.
 func TestForEach(t *testing.T) {
+	errProcessing := errors.New("processing error")
+
 	testCases := []struct {
 		name          string
 		items         []int
 		cancelAtIndex int
 		failAtIndex   int
-		wantErr       bool
-		wantRatio     float32
+		wantErr       error
+		wantVisited   []int
+		wantSnap      inspectionmetadata.TaskProgressSnapshot
 	}{
+		// Iterates through every item in order and completes with 100 percent progress.
 		{
 			name:          "completes all items successfully",
 			items:         []int{10, 20, 30, 40},
 			cancelAtIndex: -1,
 			failAtIndex:   -1,
-			wantErr:       false,
-			wantRatio:     1.0,
+			wantVisited:   []int{10, 20, 30, 40},
+			wantSnap: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "foreach-task",
+				Label:   "foreach-task",
+				Message: "4/4 lines",
+				Ratio:   1.0,
+			},
 		},
+		// Completes an empty slice immediately as Complete with ratio 1.0.
 		{
 			name:          "empty slice completes immediately with ratio 1.0",
 			items:         []int{},
 			cancelAtIndex: -1,
 			failAtIndex:   -1,
-			wantErr:       false,
-			wantRatio:     1.0,
+			wantSnap: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "foreach-task",
+				Label:   "foreach-task",
+				Message: "Complete",
+				Ratio:   1.0,
+			},
 		},
+		// Stops on callback error, returns that error, and flushes completed items up to failure.
 		{
 			name:          "stops early on error and preserves actual progress",
 			items:         []int{10, 20, 30, 40},
 			cancelAtIndex: -1,
 			failAtIndex:   2,
-			wantErr:       true,
-			wantRatio:     0.5,
+			wantErr:       errProcessing,
+			wantVisited:   []int{10, 20, 30},
+			wantSnap: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "foreach-task",
+				Label:   "foreach-task",
+				Message: "2/4 lines",
+				Ratio:   0.5,
+			},
 		},
+		// Stops on the next iteration after context cancellation and returns context.Canceled.
 		{
 			name:          "stops early when context is cancelled",
 			items:         []int{10, 20, 30, 40},
 			cancelAtIndex: 1,
 			failAtIndex:   -1,
-			wantErr:       true,
-			wantRatio:     0.5,
+			wantErr:       context.Canceled,
+			wantVisited:   []int{10, 20},
+			wantSnap: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "foreach-task",
+				Label:   "foreach-task",
+				Message: "2/4 lines",
+				Ratio:   0.5,
+			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tp := inspectionmetadata.NewTaskProgressMetadata("foreach-task")
-			ctx, cancel := context.WithCancel(WithContext(context.Background(), tp))
-			defer cancel()
+			taskProgress := inspectionmetadata.NewTaskProgressMetadata("foreach-task")
+			var visited []int
+			var gotErr error
+			var gotSnap inspectionmetadata.TaskProgressSnapshot
 
-			err := ForEach(ctx, tc.items, func(index int, item int) error {
-				if index == tc.cancelAtIndex {
-					cancel()
-				}
-				if index == tc.failAtIndex {
-					return errors.New("processing error")
-				}
-				return nil
-			}, WithUnit("lines"))
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(WithContext(context.Background(), taskProgress))
+				defer cancel()
 
-			if (err != nil) != tc.wantErr {
-				t.Errorf("ForEach() error = %v, wantErr %v", err, tc.wantErr)
+				gotErr = ForEach(ctx, tc.items, func(index int, item int) error {
+					visited = append(visited, item)
+					switch index {
+					case tc.cancelAtIndex:
+						cancel()
+					case tc.failAtIndex:
+						return errProcessing
+					}
+					return nil
+				}, WithUnit("lines"))
+				gotSnap = taskProgress.Snapshot()
+			})
+
+			if !errors.Is(gotErr, tc.wantErr) {
+				t.Errorf("ForEach() error = %v, want %v", gotErr, tc.wantErr)
 			}
-			snap := tp.Snapshot()
-			if snap.Ratio != tc.wantRatio {
-				t.Errorf("snap.Ratio = %v, want %v", snap.Ratio, tc.wantRatio)
+			if diff := cmp.Diff(tc.wantVisited, visited); diff != "" {
+				t.Errorf("visited items mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tc.wantSnap, gotSnap); diff != "" {
+				t.Errorf("TaskProgressMetadata.Snapshot() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
+// TestRatioTracker verifies streaming ratio updates, step prefixes, throughput/ETA formatting, and Done semantics.
 func TestRatioTracker(t *testing.T) {
 	testCases := []struct {
-		name             string
-		opts             []TrackerOption
-		backdateElapsed  time.Duration
-		skipUpdate       bool
-		ratio            float32
-		count            int
-		updateOpts       []RatioUpdateOption
-		wantRatio        float32
-		wantMsgSubstring string
+		name    string
+		opts    []TrackerOption
+		advance time.Duration
+		actions func(ctx context.Context, tracker *RatioTracker)
+		want    inspectionmetadata.TaskProgressSnapshot
 	}{
+		// Formats sub-second streaming progress with step prefix and unit label.
 		{
-			name:             "sub-second update with step and log unit",
-			opts:             []TrackerOption{WithUnit("logs")},
-			ratio:            0.25,
-			count:            500,
-			updateOpts:       []RatioUpdateOption{WithStep(1, 4)},
-			wantRatio:        0.25,
-			wantMsgSubstring: "[1/4] 500 logs",
+			name: "sub-second update with step and log unit",
+			opts: []TrackerOption{WithUnit("logs")},
+			actions: func(_ context.Context, tracker *RatioTracker) {
+				tracker.Update(0.25, 500, WithStep(1, 4))
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "[1/4] 500 logs",
+				Ratio:   0.25,
+			},
 		},
+		// Formats throughput and ETA with a custom unit when elapsed exceeds one second.
 		{
-			name:             "elapsed over 1s with non-log unit formats chunks/s and ETA",
-			opts:             []TrackerOption{WithUnit("chunks")},
-			backdateElapsed:  2 * time.Second,
-			ratio:            0.5,
-			count:            20,
-			wantRatio:        0.5,
-			wantMsgSubstring: "chunks/s, ETA",
+			name:    "elapsed over 1s with non-log unit formats chunks/s and ETA",
+			opts:    []TrackerOption{WithUnit("chunks")},
+			advance: 2 * time.Second,
+			actions: func(_ context.Context, tracker *RatioTracker) {
+				tracker.Update(0.5, 20)
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "20 chunks (10.00 chunks/s, ETA 2s)",
+				Ratio:   0.5,
+			},
 		},
+		// Formats throughput and ETA at the exact 1s elapsed boundary.
 		{
-			name:             "elapsed over 1s with empty unit formats items/s",
-			opts:             nil,
-			backdateElapsed:  2 * time.Second,
-			ratio:            1.0,
-			count:            100,
-			wantRatio:        1.0,
-			wantMsgSubstring: "items/s, ETA 0s",
+			name:    "exact 1s elapsed formats rate and ETA",
+			opts:    []TrackerOption{WithUnit("logs")},
+			advance: time.Second,
+			actions: func(_ context.Context, tracker *RatioTracker) {
+				tracker.Update(0.5, 10)
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "10 logs (10.00 logs/s, ETA 1s)",
+				Ratio:   0.5,
+			},
 		},
+		// Formats rate using items/s and ETA 0s when unit is empty and ratio reaches 1.0.
 		{
-			name:             "zero updates before Done marks Complete",
-			opts:             []TrackerOption{WithUnit("logs")},
-			skipUpdate:       true,
-			wantRatio:        1.0,
-			wantMsgSubstring: "Complete",
+			name:    "elapsed over 1s with empty unit formats items/s",
+			advance: 2 * time.Second,
+			actions: func(_ context.Context, tracker *RatioTracker) {
+				tracker.Update(1.0, 100)
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "100 (50.00 items/s, ETA 0s)",
+				Ratio:   1.0,
+			},
+		},
+		// Marks progress Complete when Done is called without any prior Update calls.
+		{
+			name: "zero updates before Done marks Complete",
+			opts: []TrackerOption{WithUnit("logs")},
+			actions: func(_ context.Context, tracker *RatioTracker) {
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "Complete",
+				Ratio:   1.0,
+			},
+		},
+		// Ignores late Update calls after Done has finalized the tracker.
+		{
+			name: "update after Done is ignored",
+			opts: []TrackerOption{WithUnit("logs")},
+			actions: func(_ context.Context, tracker *RatioTracker) {
+				tracker.Done()
+				tracker.Update(0.5, 10)
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "Complete",
+				Ratio:   1.0,
+			},
+		},
+		// Treats subsequent Done calls as no-ops even when no Update occurred before the first Done.
+		{
+			name: "repeated Done without Update preserves subsequent Report",
+			opts: []TrackerOption{WithUnit("logs")},
+			actions: func(ctx context.Context, tracker *RatioTracker) {
+				tracker.Done()
+				Report(ctx, 0.2, "after done")
+				tracker.Done()
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "ratio-task",
+				Label:   "ratio-task",
+				Message: "after done",
+				Ratio:   0.2,
+			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tp := inspectionmetadata.NewTaskProgressMetadata("ratio-task")
-			ctx := WithContext(context.Background(), tp)
+			taskProgress := inspectionmetadata.NewTaskProgressMetadata("ratio-task")
+			ctx := WithContext(context.Background(), taskProgress)
+			var got inspectionmetadata.TaskProgressSnapshot
 
-			rt := NewRatioTracker(ctx, tc.opts...)
-			if tc.backdateElapsed > 0 {
-				rt.startTime = time.Now().Add(-tc.backdateElapsed)
-			}
-			if !tc.skipUpdate {
-				rt.Update(tc.ratio, tc.count, tc.updateOpts...)
-
-				snap := tp.Snapshot()
-				if snap.Ratio != tc.wantRatio {
-					t.Errorf("snap.Ratio = %v, want %v", snap.Ratio, tc.wantRatio)
+			synctest.Test(t, func(t *testing.T) {
+				tracker := NewRatioTracker(ctx, tc.opts...)
+				if tc.advance > 0 {
+					<-time.After(tc.advance)
+					synctest.Wait()
 				}
-				if !strings.Contains(snap.Message, tc.wantMsgSubstring) {
-					t.Errorf("snap.Message = %q, want substring %q", snap.Message, tc.wantMsgSubstring)
-				}
-			}
+				tc.actions(ctx, tracker)
+				got = taskProgress.Snapshot()
+			})
 
-			rt.Done()
-			snap := tp.Snapshot()
-			if snap.Ratio != tc.wantRatio {
-				t.Errorf("after Done(), snap.Ratio = %v, want %v", snap.Ratio, tc.wantRatio)
-			}
-			if !strings.Contains(snap.Message, tc.wantMsgSubstring) {
-				t.Errorf("after Done(), snap.Message = %q, want substring %q", snap.Message, tc.wantMsgSubstring)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("TaskProgressMetadata.Snapshot() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestRatioTrackerConcurrentUpdateAndDone verifies linearizable outcomes and post-Done immutability under concurrent Update and Done calls.
+func TestRatioTrackerConcurrentUpdateAndDone(t *testing.T) {
+	updateWorkers, doneWorkers := 16, 8
+	if testing.Short() {
+		updateWorkers, doneWorkers = 4, 4
+	}
+
+	taskProgress := inspectionmetadata.NewTaskProgressMetadata("ratio-task")
+	ctx := WithContext(context.Background(), taskProgress)
+	tracker := NewRatioTracker(ctx, WithUnit("logs"))
+
+	startGate := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(updateWorkers + doneWorkers)
+	for range updateWorkers {
+		go func() {
+			defer wg.Done()
+			<-startGate
+			tracker.Update(0.5, 10, WithStep(1, 2))
+		}()
+	}
+	for range doneWorkers {
+		go func() {
+			defer wg.Done()
+			<-startGate
+			tracker.Done()
+		}()
+	}
+
+	close(startGate)
+	wg.Wait()
+	afterRace := taskProgress.Snapshot()
+	tracker.Done()
+	tracker.Update(0.9, 99)
+	afterPostDone := taskProgress.Snapshot()
+
+	wantComplete := inspectionmetadata.TaskProgressSnapshot{
+		ID:      "ratio-task",
+		Label:   "ratio-task",
+		Message: "Complete",
+		Ratio:   1.0,
+	}
+	isValidUpdated := afterRace.Ratio == 0.5 && afterRace.Message != "" && !afterRace.Indeterminate
+	if cmp.Diff(wantComplete, afterRace) != "" && !isValidUpdated {
+		t.Errorf("concurrent terminal snapshot = %+v, want Complete (1.0) or valid Update (0.5)", afterRace)
+	}
+	if diff := cmp.Diff(afterRace, afterPostDone); diff != "" {
+		t.Errorf("post-Done snapshot mutated (-before +after):\n%s", diff)
 	}
 }
