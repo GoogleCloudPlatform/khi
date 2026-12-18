@@ -42,13 +42,13 @@ const (
 type logEmbedder struct{}
 
 type logArgs struct {
-	InspectionID         string   `yaml:"inspectionId"`
-	LogID                string   `yaml:"logId"`
-	IncludeManagedFields *bool    `yaml:"includeManagedFields"`
-	IncludeHeader        *bool    `yaml:"includeHeader"`
-	Paths                []string `yaml:"paths"`
-	MaxLines             *int     `yaml:"maxLines"`
-	MaxBytes             *int     `yaml:"maxBytes"`
+	InspectionID         string   `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
+	LogID                string   `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
+	IncludeManagedFields *bool    `yaml:"includeManagedFields" json:"includeManagedFields,omitempty" jsonschema:"Defaults to false. When false, strips metadata.managedFields recursively across all YAML mappings."`
+	IncludeHeader        *bool    `yaml:"includeHeader" json:"includeHeader,omitempty" jsonschema:"Defaults to false. Prepend a single-line UTC timestamp, severity, log type, and summary header."`
+	Paths                []string `yaml:"paths" json:"paths,omitempty" jsonschema:"Optional JSONPath selectors; fails if none match."`
+	MaxLines             *int     `yaml:"maxLines" json:"maxLines,omitempty" jsonschema:"Maximum output lines (2..2000, default 200), including the trailing truncation notice."`
+	MaxBytes             *int     `yaml:"maxBytes" json:"maxBytes,omitempty" jsonschema:"Maximum fenced YAML body bytes (minimum 256, default 65536)."`
 }
 
 func (e *logEmbedder) Type() string {
@@ -57,51 +57,9 @@ func (e *logEmbedder) Type() string {
 
 func (e *logEmbedder) Describe() EmbedderSpec {
 	return EmbedderSpec{
-		Type:    embedTypeLog,
-		Summary: "Render a log entry body as a YAML fenced code block.",
-		Params: []ParamSpec{
-			{
-				Name:        "inspectionId",
-				Type:        "string",
-				Required:    true,
-				Description: "Target inspection ID within the request inspectionIds.",
-			},
-			{
-				Name:        "logId",
-				Type:        "string",
-				Required:    true,
-				Description: "Positive uint32 log ID.",
-			},
-			{
-				Name:        "includeManagedFields",
-				Type:        "bool",
-				Default:     "false",
-				Description: "When false, strips metadata.managedFields recursively across all YAML mappings.",
-			},
-			{
-				Name:        "includeHeader",
-				Type:        "bool",
-				Default:     "false",
-				Description: "Prepend a single-line UTC timestamp, severity, log type, and summary header.",
-			},
-			{
-				Name:        "paths",
-				Type:        "[]string",
-				Description: "Optional JSONPath selectors; fails if none match.",
-			},
-			{
-				Name:        "maxLines",
-				Type:        "int",
-				Default:     "200",
-				Description: "Maximum output lines (2..2000), including the trailing truncation notice.",
-			},
-			{
-				Name:        "maxBytes",
-				Type:        "int",
-				Default:     "65536",
-				Description: "Maximum fenced YAML body bytes (minimum 256).",
-			},
-		},
+		Type:       embedTypeLog,
+		Summary:    "Render a log entry body as a YAML fenced code block.",
+		ArgsSchema: MustArgsSchema[logArgs](),
 		Example: `<!-- khi:embed
 type: log
 args:
