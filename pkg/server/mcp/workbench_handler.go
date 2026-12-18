@@ -46,7 +46,7 @@ type WorkbenchHandlerConfig struct {
 	SceneStore *scene.Store
 	// ReportUploadStore issues report upload URLs and serves uploaded Markdown reports; leave nil to omit the request_report_upload tool.
 	ReportUploadStore *ReportUploadStore
-	// ReportRegistry supplies report embedders and middleware for render_report, khi://report-embedders, and validate_report; defaults to report.NewDefaultRegistry when nil.
+	// ReportRegistry supplies report embedders for render_report, khi://report-embedders, and validate_report; defaults to report.NewDefaultRegistry when nil.
 	ReportRegistry *report.Registry
 	// BaseURL is the root HTTP URL of the KHI server used to construct interactive scene links.
 	BaseURL string
