@@ -36,12 +36,12 @@ const (
 type timelineEvidenceEmbedder struct{}
 
 type timelineEvidenceArgs struct {
-	SceneID         string   `yaml:"sceneId"`
-	Style           *string  `yaml:"style"`
-	Badges          []string `yaml:"badges"`
-	IncludeExcerpts *bool    `yaml:"includeExcerpts"`
-	IncludeQueries  *bool    `yaml:"includeQueries"`
-	HeadingLevel    *int     `yaml:"headingLevel"`
+	SceneID         string   `yaml:"sceneId" json:"sceneId" jsonschema:"Timeline scene ID returned by render_timelines."`
+	Style           *string  `yaml:"style" json:"style,omitempty" jsonschema:"Output layout: 'table' or 'details'. Defaults to 'table'."`
+	Badges          []string `yaml:"badges" json:"badges,omitempty" jsonschema:"Optional list of badge labels to include (deduplicated, ordered chronologically)."`
+	IncludeExcerpts *bool    `yaml:"includeExcerpts" json:"includeExcerpts,omitempty" jsonschema:"Defaults to true. Include sliced excerpt fences (valid only when style is 'details')."`
+	IncludeQueries  *bool    `yaml:"includeQueries" json:"includeQueries,omitempty" jsonschema:"Defaults to false. Include single-log query fences (valid only when style is 'details')."`
+	HeadingLevel    *int     `yaml:"headingLevel" json:"headingLevel,omitempty" jsonschema:"Markdown heading level (2..6, default 4; valid only when style is 'details')."`
 }
 
 func (e *timelineEvidenceEmbedder) Type() string {
@@ -50,45 +50,9 @@ func (e *timelineEvidenceEmbedder) Type() string {
 
 func (e *timelineEvidenceEmbedder) Describe() EmbedderSpec {
 	return EmbedderSpec{
-		Type:    embedTypeTimelineEvidence,
-		Summary: "Render resolved evidence rows from a timeline scene as a table or detail sections.",
-		Params: []ParamSpec{
-			{
-				Name:        "sceneId",
-				Type:        "string",
-				Required:    true,
-				Description: "Timeline scene ID returned by render_timelines.",
-			},
-			{
-				Name:        "style",
-				Type:        "string",
-				Default:     `"table"`,
-				Description: `Output layout: "table" or "details".`,
-			},
-			{
-				Name:        "badges",
-				Type:        "[]string",
-				Description: "Optional list of badge labels to include (deduplicated, ordered chronologically).",
-			},
-			{
-				Name:        "includeExcerpts",
-				Type:        "bool",
-				Default:     "true",
-				Description: `Include sliced excerpt fences (valid only when style is "details").`,
-			},
-			{
-				Name:        "includeQueries",
-				Type:        "bool",
-				Default:     "false",
-				Description: `Include single-log query fences (valid only when style is "details").`,
-			},
-			{
-				Name:        "headingLevel",
-				Type:        "int",
-				Default:     "4",
-				Description: `Markdown heading level (2..6; valid only when style is "details").`,
-			},
-		},
+		Type:       embedTypeTimelineEvidence,
+		Summary:    "Render resolved evidence rows from a timeline scene as a table or detail sections.",
+		ArgsSchema: MustArgsSchema[timelineEvidenceArgs](),
 		Example: `<!-- khi:embed
 type: timeline_evidence
 args:
