@@ -633,16 +633,29 @@ func TestInspectionTools_NamedInspectionLifecycle(t *testing.T) {
 	})
 }
 
-// TestInspectionTools_CreateInspectionIncludesCostAndNotes verifies that create_inspection renders cost tooltips and advisory notes in the Markdown table.
+// TestInspectionTools_CreateInspectionIncludesCostAndNotes verifies that create_inspection renders cost values (with and without tooltips, skipping non-cost labels) and advisory notes in the Markdown table.
 func TestInspectionTools_CreateInspectionIncludesCostAndNotes(t *testing.T) {
 	env := newToolsTestEnv(t)
-	labeledTask := coretask.DefineConstant[any](
+	lightTask := coretask.DefineConstant[any](
+		taskid.NewDefaultImplementationID[any]("k8s-event-logs"),
+		"ok",
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Kubernetes Event Logs",
+			Description: "Kubernetes Events for each affected resource.",
+			Order:       8,
+			Labels: []inspectioncore.FeatureLabel{
+				inspectioncore.DomainCoreKubernetes,
+				inspectioncore.CostLight,
+			},
+		}),
+	)
+	heavyTask := coretask.DefineConstant[any](
 		taskid.NewDefaultImplementationID[any]("lb-l7-logs"),
 		"ok",
 		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 			Title:       "Cloud LB L7 Access Logs",
 			Description: "HTTP and HTTPS request logs from Application Load Balancers (L7).",
-			Order:       8,
+			Order:       9,
 			Labels: []inspectioncore.FeatureLabel{
 				inspectioncore.CostHeavy.WithTooltip(`Can be very large if 2xx traffic is included.`),
 			},
@@ -652,8 +665,10 @@ func TestInspectionTools_CreateInspectionIncludesCostAndNotes(t *testing.T) {
 			},
 		}),
 	)
-	if err := env.server.AddTask(labeledTask); err != nil {
-		t.Fatalf("failed to add labeled task: %v", err)
+	for _, task := range []coretask.UntypedTask{lightTask, heavyTask} {
+		if err := env.server.AddTask(task); err != nil {
+			t.Fatalf("failed to add labeled task %s: %v", task.UntypedID(), err)
+		}
 	}
 
 	text, isError := callTool(t, env.ctx, env.session, "create_inspection", map[string]any{
@@ -663,8 +678,13 @@ func TestInspectionTools_CreateInspectionIncludesCostAndNotes(t *testing.T) {
 		t.Fatalf("create_inspection returned error: %s", text)
 	}
 
-	wantRow := "| `lb-l7-logs#default` | Cloud LB L7 Access Logs | HTTP and HTTPS request logs from Application Load Balancers (L7). | Heavy: Can be very large if 2xx traffic is included. | Also uses CAI: Queries Cloud Asset Inventory.; Opt-in log: Requires logging to be enabled. | no |"
-	if !strings.Contains(text, wantRow) {
-		t.Errorf("create_inspection output missing expected row:\nwant substring: %s\ngot:\n%s", wantRow, text)
+	wantRows := []string{
+		"| `k8s-event-logs#default` | Kubernetes Event Logs | Kubernetes Events for each affected resource. | Light |  | no |",
+		"| `lb-l7-logs#default` | Cloud LB L7 Access Logs | HTTP and HTTPS request logs from Application Load Balancers (L7). | Heavy: Can be very large if 2xx traffic is included. | Also uses CAI: Queries Cloud Asset Inventory.; Opt-in log: Requires logging to be enabled. | no |",
+	}
+	for _, wantRow := range wantRows {
+		if !strings.Contains(text, wantRow) {
+			t.Errorf("create_inspection output missing expected row:\nwant substring: %s\ngot:\n%s", wantRow, text)
+		}
 	}
 }
