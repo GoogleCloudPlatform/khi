@@ -57,6 +57,12 @@ type compiledJSONPath struct {
 	steps []jsonPathStep
 }
 
+// ValidateJSONPath reports whether raw is a syntactically valid JSONPath selector accepted by log and resource slicers.
+func ValidateJSONPath(raw string) error {
+	_, err := parseJSONPathSteps(raw, false)
+	return err
+}
+
 // Error formats the invalid JSONPath selector error message.
 func (e *InvalidJSONPathError) Error() string {
 	if e.PathIndex < 0 {

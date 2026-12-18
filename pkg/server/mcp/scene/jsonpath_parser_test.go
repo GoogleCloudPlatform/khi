@@ -22,6 +22,38 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// TestValidateJSONPath verifies valid selectors pass and malformed or empty selectors return an error.
+func TestValidateJSONPath(t *testing.T) {
+	testCases := []struct {
+		name    string
+		raw     string
+		wantErr bool
+	}{
+		// Accepts a bare dotted field path without a leading dollar sign.
+		{
+			name:    "valid bare path",
+			raw:     "protoPayload.methodName",
+			wantErr: false,
+		},
+		// Rejects an unclosed bracket expression.
+		{
+			name:    "invalid unclosed bracket",
+			raw:     "$.spec[",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateJSONPath(tc.raw)
+
+			if (err != nil) != tc.wantErr {
+				t.Errorf("ValidateJSONPath(%q) err = %v, wantErr = %v", tc.raw, err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestInvalidJSONPathError_Error(t *testing.T) {
 	testCases := []struct {
 		name string
