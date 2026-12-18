@@ -8,8 +8,8 @@ To change the enabled features, call `update_inspection_features` with the IDs o
 
 ## Features
 
-| ID | Name | Description | Enabled |
-| --- | --- | --- | --- |
+| ID | Name | Description | Cost | Notes | Enabled |
+| --- | --- | --- | --- | --- | --- |
 {{ range .Features -}}
-| {{ code .ID }} | {{ cell .Name }} | {{ cell .Description }} | {{ cell .Enabled }} |
+| {{ code .ID }} | {{ cell .Name }} | {{ cell .Description }} | {{ cell .Cost }} | {{ cell .Notes }} | {{ cell .Enabled }} |
 {{ end -}}

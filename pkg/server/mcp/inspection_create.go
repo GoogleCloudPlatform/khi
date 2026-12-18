@@ -25,6 +25,7 @@ import (
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
 // CreateInspectionInput defines the input parameters for the create_inspection tool.
@@ -47,6 +48,8 @@ type featureRow struct {
 	ID          string
 	Name        string
 	Description string
+	Cost        string
+	Notes       string
 	Enabled     string
 }
 
@@ -85,6 +88,8 @@ func (h *InspectionHandler) inspectionFeaturesResult(id string, runner *coreinsp
 			ID:          f.Id,
 			Name:        f.Label,
 			Description: f.Description,
+			Cost:        formatFeatureCost(f.Labels),
+			Notes:       formatFeatureNotes(f.Notes),
 			Enabled:     enabled,
 		})
 	}
@@ -193,4 +198,27 @@ func inspectionAlreadyStartedResult(ctx context.Context, id string) (*mcpsdk.Cal
 	return mdtemplate.ErrorResult(ctx, "INSPECTION_ALREADY_STARTED",
 		fmt.Sprintf("Inspection %s has already been started.", md.Code(id)),
 		"Create a new inspection with `create_inspection`.")
+}
+
+// formatFeatureCost formats the cost axis value and optional tooltip for the MCP feature table.
+func formatFeatureCost(labels []inspectioncore.FeatureLabel) string {
+	for _, lbl := range labels {
+		if lbl.AxisKey != inspectioncore.FeatureAxisKeyCost {
+			continue
+		}
+		if lbl.Tooltip != "" {
+			return fmt.Sprintf("%s: %s", lbl.Value, lbl.Tooltip)
+		}
+		return lbl.Value
+	}
+	return ""
+}
+
+// formatFeatureNotes joins advisory notes and tooltips for the MCP feature table.
+func formatFeatureNotes(notes []inspectioncore.FeatureNote) string {
+	parts := make([]string, 0, len(notes))
+	for _, note := range notes {
+		parts = append(parts, fmt.Sprintf("%s: %s", note.Label, note.Tooltip))
+	}
+	return strings.Join(parts, "; ")
 }
