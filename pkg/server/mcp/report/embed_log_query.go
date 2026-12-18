@@ -41,11 +41,11 @@ var lqlStringReplacer = strings.NewReplacer(
 type logQueryEmbedder struct{}
 
 type logQueryArgs struct {
-	InspectionID   string `yaml:"inspectionId"`
-	LogID          string `yaml:"logId"`
-	PaddingSeconds *int   `yaml:"paddingSeconds"`
-	IncludeLogName *bool  `yaml:"includeLogName"`
-	IncludeComment *bool  `yaml:"includeComment"`
+	InspectionID   string `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
+	LogID          string `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
+	PaddingSeconds *int   `yaml:"paddingSeconds" json:"paddingSeconds,omitempty" jsonschema:"Timestamp padding in seconds (0..3600, default 0, GCP logs only; keeps insertId)."`
+	IncludeLogName *bool  `yaml:"includeLogName" json:"includeLogName,omitempty" jsonschema:"Defaults to false. Include the logName filter when present (GCP logs only)."`
+	IncludeComment *bool  `yaml:"includeComment" json:"includeComment,omitempty" jsonschema:"Defaults to false. Prepend a comment carrying the log summary when non-empty."`
 }
 
 func (e *logQueryEmbedder) Type() string {
@@ -54,40 +54,9 @@ func (e *logQueryEmbedder) Type() string {
 
 func (e *logQueryEmbedder) Describe() EmbedderSpec {
 	return EmbedderSpec{
-		Type:    embedTypeLogQuery,
-		Summary: "Render a query to retrieve a specific log entry.",
-		Params: []ParamSpec{
-			{
-				Name:        "inspectionId",
-				Type:        "string",
-				Required:    true,
-				Description: "Target inspection ID within the request inspectionIds.",
-			},
-			{
-				Name:        "logId",
-				Type:        "string",
-				Required:    true,
-				Description: "Positive uint32 log ID.",
-			},
-			{
-				Name:        "paddingSeconds",
-				Type:        "int",
-				Default:     "0",
-				Description: "Timestamp padding in seconds (0..3600, GCP logs only; keeps insertId).",
-			},
-			{
-				Name:        "includeLogName",
-				Type:        "bool",
-				Default:     "false",
-				Description: "Include the logName filter when present (GCP logs only).",
-			},
-			{
-				Name:        "includeComment",
-				Type:        "bool",
-				Default:     "false",
-				Description: "Prepend a comment carrying the log summary when non-empty.",
-			},
-		},
+		Type:       embedTypeLogQuery,
+		Summary:    "Render a query to retrieve a specific log entry.",
+		ArgsSchema: MustArgsSchema[logQueryArgs](),
 		Example: `<!-- khi:embed
 type: log_query
 args:
