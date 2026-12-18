@@ -45,7 +45,10 @@ import {
   tap,
 } from 'rxjs';
 import {
+  FeatureAxis,
+  GetInspectionFeatureResponse,
   GetInspectionTypesResponse,
+  InspectionFeature,
   InspectionType,
 } from 'src/app/common/schema/api-types';
 import {
@@ -65,6 +68,7 @@ import {
   ExtensionStore,
 } from 'src/app/extensions/extension-common/extension-store';
 import { NewInspectionLayoutComponent } from 'src/app/dialogs/new-inspection/components/new-inspection-layout.component';
+import { FeatureSelectionMap } from 'src/app/dialogs/new-inspection/types/feature-selector.types';
 import {
   CancellationError,
   NewInspectionDialogData,
@@ -166,15 +170,28 @@ export class NewInspectionDialogComponent implements OnDestroy {
       shareReplay(1),
     );
 
+  private readonly currentFeatureCatalog = toSignal<
+    GetInspectionFeatureResponse,
+    GetInspectionFeatureResponse
+  >(
+    this.currentInspectionClient$.pipe(
+      switchMap((client) => client.featureCatalog),
+    ),
+    { initialValue: { features: [], axes: [] } },
+  );
+
   /**
    * Signal containing the inspection features of the active inspection type.
    */
-  readonly currentInspectionFeatures = toSignal(
-    this.currentInspectionClient$.pipe(
-      switchMap((client) => client.featureCatalog),
-      map((catalog) => catalog.features),
-    ),
-    { initialValue: [] },
+  readonly currentInspectionFeatures = computed<readonly InspectionFeature[]>(
+    () => this.currentFeatureCatalog().features,
+  );
+
+  /**
+   * Signal containing the active feature classification axes of the active inspection type.
+   */
+  readonly currentInspectionFeatureAxes = computed<readonly FeatureAxis[]>(
+    () => this.currentFeatureCatalog().axes,
   );
 
   /**
@@ -257,18 +274,15 @@ export class NewInspectionDialogComponent implements OnDestroy {
   }
 
   /**
-   * Toggles the enabled state of a feature.
+   * Updates the enabled states of one or more inspection features.
    *
-   * @param featureId The unique identifier of the feature.
+   * @param states Map of feature IDs to their target enabled states.
    */
-  public toggleFeature(featureId: string): void {
-    const currentFeature = this.currentInspectionFeatures().find(
-      (f) => f.id === featureId,
-    );
+  public updateFeatureStates(states: FeatureSelectionMap): void {
     this.currentInspectionClient$
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe((client) => {
-        client.setFeatures({ [featureId]: !currentFeature?.enabled });
+        client.setFeatures({ ...states });
       });
   }
 

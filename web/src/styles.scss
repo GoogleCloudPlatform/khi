@@ -110,3 +110,9 @@ code {
     background-color: transparent !important;
   }
 }
+
+/* stylelint-disable selector-class-pattern */
+.feature-selector-tooltip .mdc-tooltip__surface {
+  white-space: pre-line;
+}
+/* stylelint-enable selector-class-pattern */
