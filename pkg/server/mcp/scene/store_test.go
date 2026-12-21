@@ -95,7 +95,7 @@ func TestStore_IssueAndGet(t *testing.T) {
 			Spans:         []ResolvedSpan{{ID: "span-1", Label: "Window", TimelineIDs: []uint32{5}, LabelPlacement: SpanLabelPlacementAbove, HideDuration: true}},
 			RowHighlights: []ResolvedRowHighlight{{ID: "row-1", TimelineIDs: []uint32{10}}},
 			Excerpts: []ResolvedExcerptCard{
-				{ID: "ex-1", RevisionIndex: &revIdx, Lines: []ExcerptLine{{Kind: ExcerptLineKindAdded, Text: "image: v2", Parts: []LinePart{{Text: "v2", Matched: true}}}}},
+				{ID: "ex-1", RevisionIndex: &revIdx, Lines: []ExcerptLine{{Kind: ExcerptLineKindAdded, Text: "image: v2", Parts: []LinePart{{Text: "v2", CalloutID: "c1"}}}}},
 			},
 			Callouts: []ResolvedCallout{{ID: "cal-1", Label: "Probe failed", RevisionIndex: &revIdx}},
 		},
@@ -136,7 +136,7 @@ func TestStore_IssueAndGet(t *testing.T) {
 				Spans:         []ResolvedSpan{{ID: "span-1", Label: "Window", TimelineIDs: []uint32{5}, LabelPlacement: SpanLabelPlacementAbove, HideDuration: true}},
 				RowHighlights: []ResolvedRowHighlight{{ID: "row-1", TimelineIDs: []uint32{10}}},
 				Excerpts: []ResolvedExcerptCard{
-					{ID: "ex-1", RevisionIndex: &wantRevIdx, Lines: []ExcerptLine{{Kind: ExcerptLineKindAdded, Text: "image: v2", Parts: []LinePart{{Text: "v2", Matched: true}}}}},
+					{ID: "ex-1", RevisionIndex: &wantRevIdx, Lines: []ExcerptLine{{Kind: ExcerptLineKindAdded, Text: "image: v2", Parts: []LinePart{{Text: "v2", CalloutID: "c1"}}}}},
 				},
 				Callouts: []ResolvedCallout{{ID: "cal-1", Label: "Probe failed", RevisionIndex: &wantRevIdx}},
 			},

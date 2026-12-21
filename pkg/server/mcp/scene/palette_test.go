@@ -325,6 +325,7 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 				{
 					Revision: RevisionRef{TimelineID: "10", RevisionIndex: 2},
 					Paths:    []string{"$.spec.containers[0].image"},
+					Callouts: []DiffExcerptCallout{{Text: "image", Side: ExcerptCalloutSideAdded, Label: "Updated"}},
 				},
 			},
 			ManifestExcerpts: []ManifestExcerpt{
@@ -333,12 +334,14 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 					RevisionIndex: &revIdx,
 					Time:          &start,
 					Paths:         []string{"$.spec.replicas"},
+					Callouts:      []ExcerptCallout{{Text: "replicas", Label: "Desired"}},
 				},
 			},
 			LogExcerpts: []LogExcerpt{
 				{
-					LogID:   "42",
-					Windows: []SliceWindow{{Query: "OOM"}},
+					LogID:    "42",
+					Windows:  []SliceWindow{{Query: "OOM"}},
+					Callouts: []ExcerptCallout{{Text: "OOM", Label: "Killed"}},
 				},
 			},
 			Connectors: []ConnectorAnnotation{
@@ -402,6 +405,7 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 				{
 					Revision: RevisionRef{TimelineID: "10", RevisionIndex: 2},
 					Paths:    []string{"$.spec.containers[0].image"},
+					Callouts: []DiffExcerptCallout{{Text: "image", Side: ExcerptCalloutSideAdded, Label: "Updated"}},
 				},
 			},
 			ManifestExcerpts: []ManifestExcerpt{
@@ -410,12 +414,14 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 					RevisionIndex: &wantRevIdx,
 					Time:          &wantStart,
 					Paths:         []string{"$.spec.replicas"},
+					Callouts:      []ExcerptCallout{{Text: "replicas", Label: "Desired"}},
 				},
 			},
 			LogExcerpts: []LogExcerpt{
 				{
-					LogID:   "42",
-					Windows: []SliceWindow{{Query: "OOM"}},
+					LogID:    "42",
+					Windows:  []SliceWindow{{Query: "OOM"}},
+					Callouts: []ExcerptCallout{{Text: "OOM", Label: "Killed"}},
 				},
 			},
 			Connectors: []ConnectorAnnotation{
@@ -449,10 +455,13 @@ func TestSpec_Clone_DeepCopiesMutableFields(t *testing.T) {
 	cloned.Annotations.RowHighlights[0].TimelineIDs[0] = "99"
 	*cloned.Annotations.RowHighlights[0].IncludeSubtree = false
 	cloned.Annotations.DiffExcerpts[0].Paths[0] = "$.mutated"
+	cloned.Annotations.DiffExcerpts[0].Callouts[0].Label = "MUTATED"
 	*cloned.Annotations.ManifestExcerpts[0].RevisionIndex = 77
 	*cloned.Annotations.ManifestExcerpts[0].Time = wantStart.Add(5 * time.Minute)
 	cloned.Annotations.ManifestExcerpts[0].Paths[0] = "$.mutated"
+	cloned.Annotations.ManifestExcerpts[0].Callouts[0].Label = "MUTATED"
 	cloned.Annotations.LogExcerpts[0].Windows[0].Query = "MUTATED"
+	cloned.Annotations.LogExcerpts[0].Callouts[0].Label = "MUTATED"
 	*cloned.Annotations.Connectors[0].From.Time = wantStart.Add(2 * time.Minute)
 	*cloned.Annotations.Connectors[0].To.Time = wantEnd.Add(2 * time.Minute)
 	*cloned.Annotations.Callouts[0].Anchor.Time = wantStart.Add(3 * time.Minute)
@@ -539,5 +548,71 @@ func TestAssignInheritedPaletteIDs_SpansAndConnectors(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantConnectors, overlay.Connectors); diff != "" {
 		t.Errorf("Connectors mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestAssignInheritedPaletteIDs_ExcerptCallouts verifies excerpt callouts inherit their parent card's finalized palette, preserve explicit overrides, and emit default palette when needed.
+func TestAssignInheritedPaletteIDs_ExcerptCallouts(t *testing.T) {
+	reg, errRes := buildPaletteRegistry(context.Background(), []PaletteEntry{
+		{ID: "trigger", Color: "amber"},
+		{ID: "victim", Color: "red"},
+	})
+	if errRes != nil {
+		t.Fatalf("buildPaletteRegistry() unexpected error = %+v", errRes)
+	}
+	overlay := &Overlay{
+		RowHighlights: []ResolvedRowHighlight{
+			{ID: "rh-1", TimelineIDs: []uint32{10}, PaletteID: "victim"},
+		},
+		Excerpts: []ResolvedExcerptCard{
+			{
+				ID:         "ex-1",
+				TimelineID: 10,
+				Callouts: []ResolvedExcerptCallout{
+					{ID: "c1", LineIndex: 0, Label: "Inherited"},
+					{ID: "c2", LineIndex: 1, Label: "Overridden", PaletteID: "trigger"},
+				},
+			},
+			{
+				ID:         "ex-2",
+				TimelineID: 99,
+				Callouts: []ResolvedExcerptCallout{
+					{ID: "c1", LineIndex: 0, Label: "Defaulted"},
+				},
+			},
+		},
+	}
+
+	assignInheritedPaletteIDs(overlay, reg)
+
+	wantExcerpts := []ResolvedExcerptCard{
+		{
+			ID:         "ex-1",
+			TimelineID: 10,
+			PaletteID:  "victim",
+			Callouts: []ResolvedExcerptCallout{
+				{ID: "c1", LineIndex: 0, Label: "Inherited", PaletteID: "victim"},
+				{ID: "c2", LineIndex: 1, Label: "Overridden", PaletteID: "trigger"},
+			},
+		},
+		{
+			ID:         "ex-2",
+			TimelineID: 99,
+			PaletteID:  "default",
+			Callouts: []ResolvedExcerptCallout{
+				{ID: "c1", LineIndex: 0, Label: "Defaulted", PaletteID: "default"},
+			},
+		},
+	}
+	if diff := cmp.Diff(wantExcerpts, overlay.Excerpts); diff != "" {
+		t.Errorf("Excerpts mismatch (-want +got):\n%s", diff)
+	}
+	wantPaletteIDs := []string{"trigger", "victim", "default"}
+	gotPaletteIDs := make([]string, len(overlay.Palette))
+	for i, p := range overlay.Palette {
+		gotPaletteIDs[i] = p.ID
+	}
+	if diff := cmp.Diff(wantPaletteIDs, gotPaletteIDs); diff != "" {
+		t.Errorf("Palette IDs mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -119,9 +119,9 @@ func TestResolve_Excerpts(t *testing.T) {
 							Subtitle:     "+6 / -0 · 6 diff lines",
 							Lines: []ExcerptLine{
 								{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
-								{Kind: ExcerptLineKindAdded, NewLineNum: 3, Text: "metadata:", Parts: []LinePart{{Text: "metadata:", Matched: true}}},
+								{Kind: ExcerptLineKindAdded, NewLineNum: 3, Text: "metadata:"},
 								{Kind: ExcerptLineKindAdded, NewLineNum: 4, Text: "  name: web-1"},
-								{Kind: ExcerptLineKindAdded, NewLineNum: 5, Text: "status:", Parts: []LinePart{{Text: "status:", Matched: true}}},
+								{Kind: ExcerptLineKindAdded, NewLineNum: 5, Text: "status:"},
 								{Kind: ExcerptLineKindAdded, NewLineNum: 6, Text: "  phase: Running"},
 							},
 							Note:          maxNote,
@@ -192,8 +192,8 @@ func TestResolve_Excerpts(t *testing.T) {
 							Lines: []ExcerptLine{
 								{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
 								{Kind: ExcerptLineKindContext, NewLineNum: 5, Text: "status:", Ancestor: true},
-								{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: `  ready: "True"`, Parts: []LinePart{{Text: "  "}, {Text: `ready: "True"`, Matched: true}}},
-								{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  reason: KubeletReady", Parts: []LinePart{{Text: "  "}, {Text: "reason: KubeletReady", Matched: true}}},
+								{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: `  ready: "True"`},
+								{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  reason: KubeletReady"},
 							},
 							Note:          "Steady Ready=True prior to incident",
 							LogTimestamp:  "2026-10-01T09:10:00Z",
@@ -215,8 +215,8 @@ func TestResolve_Excerpts(t *testing.T) {
 							Lines: []ExcerptLine{
 								{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
 								{Kind: ExcerptLineKindContext, NewLineNum: 5, Text: "status:", Ancestor: true},
-								{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: `  ready: "False"`, Parts: []LinePart{{Text: "  "}, {Text: `ready: "False"`, Matched: true}}},
-								{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  reason: KubeletNotReady", Parts: []LinePart{{Text: "  "}, {Text: "reason: KubeletNotReady", Matched: true}}},
+								{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: `  ready: "False"`},
+								{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  reason: KubeletNotReady"},
 							},
 							Note:          "Point-in-time state at 09:28Z",
 							LogTimestamp:  "2026-10-01T09:24:00Z",

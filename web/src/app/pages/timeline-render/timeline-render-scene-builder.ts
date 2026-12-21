@@ -20,10 +20,10 @@ import {
   TimelineConnectorStyle,
   TimelineExcerptLine,
   TimelineExcerptLineKind,
-  TimelineExcerptLinePart,
   TimelineMarkerStyle,
   TimelineResolvedCallout,
   TimelineResolvedConnector,
+  TimelineResolvedExcerptCallout,
   TimelineResolvedExcerptCard,
   TimelineResolvedMarker,
   TimelineResolvedPaletteColors,
@@ -41,7 +41,9 @@ import {
   ConnectorItemViewModel,
   ConnectorPathGeometry,
   DimmedRowMaskViewModel,
+  ExcerptCalloutViewModel,
   ExcerptCardViewModel,
+  ExcerptLinePartViewModel,
   ExcerptLineViewModel,
   ExcerptPinViewModel,
   ExcerptPinsAndDeckResult,
@@ -2607,8 +2609,17 @@ function buildExcerptPinsAndDeck(
       gridRowIndex,
     });
 
+    const indexedCallouts = indexExcerptCallouts(
+      excerpt.callouts ?? [],
+      resolveColors,
+    );
     const formattedLines = excerpt.lines.map((line, lineIdx) =>
-      formatExcerptLine(line, lineIdx),
+      formatExcerptLine(
+        line,
+        lineIdx,
+        indexedCallouts.byId,
+        indexedCallouts.labeledByLine.get(lineIdx) ?? [],
+      ),
     );
     const logTimestamp = excerpt.logTimestamp ?? '';
     const insertId = excerpt.insertId ?? '';
@@ -2717,14 +2728,56 @@ function buildExcerptPinsAndDeck(
   };
 }
 
+interface IndexedExcerptCallouts {
+  readonly byId: ReadonlyMap<string, ExcerptCalloutViewModel>;
+  readonly labeledByLine: ReadonlyMap<
+    number,
+    readonly ExcerptCalloutViewModel[]
+  >;
+}
+
+function indexExcerptCallouts(
+  callouts: readonly TimelineResolvedExcerptCallout[],
+  resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
+): IndexedExcerptCallouts {
+  const byId = new Map<string, ExcerptCalloutViewModel>();
+  const labeledByLine = new Map<number, ExcerptCalloutViewModel[]>();
+  for (const callout of callouts) {
+    const vm: ExcerptCalloutViewModel = {
+      id: callout.id,
+      label: callout.label ?? '',
+      paletteId: callout.paletteId,
+      colors: resolveColors(callout.paletteId),
+    };
+    byId.set(callout.id, vm);
+    if (vm.label !== '') {
+      const existing = labeledByLine.get(callout.lineIndex);
+      if (existing) {
+        existing.push(vm);
+      } else {
+        labeledByLine.set(callout.lineIndex, [vm]);
+      }
+    }
+  }
+  return { byId, labeledByLine };
+}
+
 function formatExcerptLine(
   line: TimelineExcerptLine,
   index: number,
+  calloutsById: ReadonlyMap<string, ExcerptCalloutViewModel>,
+  labeledCallouts: readonly ExcerptCalloutViewModel[],
 ): ExcerptLineViewModel {
-  const parts: readonly TimelineExcerptLinePart[] =
+  const parts: readonly ExcerptLinePartViewModel[] =
     line.parts && line.parts.length > 0
-      ? line.parts
-      : [{ text: line.text, matched: false }];
+      ? line.parts.map((part) => ({
+          text: part.text,
+          callout:
+            part.calloutId !== undefined
+              ? (calloutsById.get(part.calloutId) ?? null)
+              : null,
+        }))
+      : [{ text: line.text, callout: null }];
 
   let prefixSymbol = '';
   if (line.kind === TimelineExcerptLineKind.ADDED) {
@@ -2750,6 +2803,7 @@ function formatExcerptLine(
     prefixSymbol,
     text: line.text,
     parts,
+    labeledCallouts,
   };
 }
 

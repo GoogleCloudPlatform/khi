@@ -120,6 +120,15 @@ const (
 	ExcerptLineKindOmitted ExcerptLineKind = "omitted"
 )
 
+const (
+	// ExcerptCalloutSideAdded restricts a diff excerpt callout to added lines.
+	ExcerptCalloutSideAdded ExcerptCalloutSide = "added"
+	// ExcerptCalloutSideDeleted restricts a diff excerpt callout to deleted lines.
+	ExcerptCalloutSideDeleted ExcerptCalloutSide = "deleted"
+	// ExcerptCalloutSideContext restricts a diff excerpt callout to unchanged context lines.
+	ExcerptCalloutSideContext ExcerptCalloutSide = "context"
+)
+
 // AnnotationLayer identifies a named overlay layer in Annotations.ClearLayers.
 type AnnotationLayer string
 
@@ -146,6 +155,9 @@ type ExcerptKind string
 
 // ExcerptLineKind classifies a rendered row inside a diff, manifest, or log excerpt card.
 type ExcerptLineKind string
+
+// ExcerptCalloutSide restricts a diff excerpt callout to a specific diff line kind.
+type ExcerptCalloutSide string
 
 // PaletteEntry binds a reusable semantic role identifier to a curated preset name or #RRGGBB hex color.
 type PaletteEntry struct {
@@ -203,6 +215,36 @@ type RevisionRef struct {
 	RevisionIndex int `json:"revisionIndex" jsonschema:"0-based revision index from get_resource_revisions."`
 }
 
+// ExcerptCallout highlights a span inside a manifest or log excerpt card with an optional inline annotation label.
+type ExcerptCallout struct {
+	// Path is an optional JSONPath selector scoping the callout within rendered YAML lines.
+	Path string `json:"path,omitempty" jsonschema:"Optional JSONPath selector scoping the callout within rendered YAML lines. Specify path, text, or both (when text is omitted, underlines the matched node line)."`
+	// Text is an optional case-sensitive literal substring to underline within rendered lines or the matched path.
+	Text string `json:"text,omitempty" jsonschema:"Optional case-sensitive literal substring to underline within rendered lines (or within path when both are set)."`
+	// Occurrence selects the 1-based match when multiple spans match; 0 leaves it unset and fails on ambiguity.
+	Occurrence int `json:"occurrence,omitempty" jsonschema:"Optional 1-based match index when a selector matches more than once. Omit to require a unique match."`
+	// Label is an optional concise annotation rendered beneath the underlined span.
+	Label string `json:"label,omitempty" jsonschema:"Optional concise annotation rendered beneath the underlined span (max 120 chars). Omit for underline-only emphasis."`
+	// PaletteID references a named entry in Annotations.Palette, inheriting the parent excerpt card palette when omitted.
+	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits the parent excerpt card color when omitted."`
+}
+
+// DiffExcerptCallout highlights a span inside a diff excerpt card with an optional side filter and inline annotation label.
+type DiffExcerptCallout struct {
+	// Path is an optional JSONPath selector scoping the callout within rendered diff YAML lines.
+	Path string `json:"path,omitempty" jsonschema:"Optional JSONPath selector scoping the callout within rendered diff YAML lines. Specify path, text, or both (when text is omitted, underlines the matched node line)."`
+	// Text is an optional case-sensitive literal substring to underline within rendered diff lines or the matched path.
+	Text string `json:"text,omitempty" jsonschema:"Optional case-sensitive literal substring to underline within rendered diff lines (or within path when both are set)."`
+	// Side optionally restricts matching to added, deleted, or context diff lines.
+	Side ExcerptCalloutSide `json:"side,omitempty" jsonschema:"Optional diff line filter: 'added', 'deleted', or 'context'. Omit to search across all rendered diff lines."`
+	// Occurrence selects the 1-based match when multiple spans match; 0 leaves it unset and fails on ambiguity.
+	Occurrence int `json:"occurrence,omitempty" jsonschema:"Optional 1-based match index when a selector matches more than once. Omit to require a unique match."`
+	// Label is an optional concise annotation rendered beneath the underlined span.
+	Label string `json:"label,omitempty" jsonschema:"Optional concise annotation rendered beneath the underlined span (max 120 chars). Omit for underline-only emphasis."`
+	// PaletteID references a named entry in Annotations.Palette, inheriting the parent excerpt card palette when omitted.
+	PaletteID string `json:"paletteId,omitempty" jsonschema:"Optional palette entry ID from annotations.palette. Inherits the parent excerpt card color when omitted."`
+}
+
 // DiffExcerpt slices JSONPath-selected fields (changed or unchanged) from a resource revision transition into a bottom deck card.
 type DiffExcerpt struct {
 	// Revision identifies the target resource timeline and revision index.
@@ -211,6 +253,8 @@ type DiffExcerpt struct {
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E1'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Paths specifies required non-empty JSONPath selectors evaluated against both old and new revisions.
 	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.conditions[?(@.type==\"Ready\")]') evaluated against both old and new managedFields-stripped revisions. Ancestor YAML keys and filter-predicate lines are automatically included for context alongside changed (-/+) and unchanged fields."`
+	// Callouts defines optional inline underline-and-annotation callouts targeting rendered diff lines.
+	Callouts []DiffExcerptCallout `json:"callouts,omitempty" jsonschema:"Optional inline underline-and-annotation callouts targeting spans inside the rendered diff lines."`
 	// Note is an optional one-line summary rendered in the card footer.
 	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim diff lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
@@ -229,6 +273,8 @@ type ManifestExcerpt struct {
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E1'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Paths specifies required non-empty JSONPath selectors within the resource YAML manifest.
 	Paths []string `json:"paths" jsonschema:"Required non-empty JSONPath selectors (e.g. '$.spec.metrics[0].resource.target', '$.status.currentMetrics[0].resource.current') within the managedFields-stripped resource YAML manifest. Ancestor YAML keys and filter-predicate lines are automatically included for context, with disjoint matches joined by 'N lines omitted' bands."`
+	// Callouts defines optional inline underline-and-annotation callouts targeting rendered manifest lines.
+	Callouts []ExcerptCallout `json:"callouts,omitempty" jsonschema:"Optional inline underline-and-annotation callouts targeting spans inside the rendered manifest lines."`
 	// Note is an optional one-line summary rendered in the card footer.
 	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim manifest lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
@@ -245,6 +291,8 @@ type LogExcerpt struct {
 	Badge string `json:"badge,omitempty" jsonschema:"Optional short pin badge such as 'E2'. Defaults to 'E1'..'En' ordered by timestamp."`
 	// Windows specifies optional JSONPath and/or substring search windows across structured log YAML.
 	Windows []SliceWindow `json:"windows,omitempty" jsonschema:"Optional JSONPath and/or substring search windows across structured log YAML. The parser-distilled Summary is always included."`
+	// Callouts defines optional inline underline-and-annotation callouts targeting rendered log lines.
+	Callouts []ExcerptCallout `json:"callouts,omitempty" jsonschema:"Optional inline underline-and-annotation callouts targeting spans inside the rendered log lines."`
 	// Note is an optional one-line summary rendered in the card footer.
 	Note string `json:"note,omitempty" jsonschema:"Optional 1-line human summary rendered in the card footer, visually separated from verbatim log lines (max 120 chars)."`
 	// PaletteID references a named entry in Annotations.Palette.
@@ -365,12 +413,12 @@ type Spec struct {
 	Annotations *Annotations
 }
 
-// LinePart represents a contiguous substring of an excerpt line and whether it matched a query.
+// LinePart represents a contiguous substring of an excerpt line and its optional attached callout ID.
 type LinePart struct {
 	// Text is the substring content of this line segment.
 	Text string `json:"text"`
-	// Matched reports whether this segment matched a slice window query.
-	Matched bool `json:"matched,omitempty"`
+	// CalloutID references the ResolvedExcerptCallout.ID attached to this segment, or is empty for plain text.
+	CalloutID string `json:"calloutId,omitempty"`
 }
 
 // ExcerptLine represents one display row in a diff or log excerpt card.
@@ -383,7 +431,7 @@ type ExcerptLine struct {
 	NewLineNum int `json:"newLineNum,omitempty"`
 	// Text is the full text of the line.
 	Text string `json:"text"`
-	// Parts splits Text into highlighted and non-highlighted segments when a query matched.
+	// Parts splits Text into plain and callout-annotated segments when at least one callout targets this line.
 	Parts []LinePart `json:"parts,omitempty"`
 	// Omitted is the number of folded lines when Kind is ExcerptLineKindOmitted.
 	Omitted int `json:"omitted,omitempty"`
@@ -497,6 +545,18 @@ type ResolvedRowHighlight struct {
 	PaletteID string `json:"paletteId"`
 }
 
+// ResolvedExcerptCallout represents a resolved inline underline callout attached to a rendered excerpt line.
+type ResolvedExcerptCallout struct {
+	// ID is the card-scoped callout identifier ('c1', 'c2', ...) referenced by LinePart.CalloutID.
+	ID string `json:"id"`
+	// LineIndex is the 0-based index into ResolvedExcerptCard.Lines containing this callout.
+	LineIndex int `json:"lineIndex"`
+	// Label is the optional annotation text rendered beneath the line, or empty for underline-only callouts.
+	Label string `json:"label,omitempty"`
+	// PaletteID is the resolved palette entry ID coloring this callout.
+	PaletteID string `json:"paletteId"`
+}
+
 // ResolvedExcerptCard represents a resolved diff card or log card in the bottom evidence deck.
 type ResolvedExcerptCard struct {
 	// ID is the generated excerpt card identifier.
@@ -523,6 +583,8 @@ type ResolvedExcerptCard struct {
 	Subtitle string `json:"subtitle"`
 	// Lines holds the sliced diff or log lines rendered in the card body.
 	Lines []ExcerptLine `json:"lines"`
+	// Callouts holds the resolved inline underline callouts targeting Lines.
+	Callouts []ResolvedExcerptCallout `json:"callouts,omitempty"`
 	// Note is the optional footer summary note.
 	Note string `json:"note,omitempty"`
 	// LogTimestamp is the RFC3339Nano timestamp used for Cloud Logging deep links.
@@ -702,20 +764,7 @@ func cloneAnnotations(a *Annotations) *Annotations {
 		out.RowHighlights[i].TimelineIDs = slices.Clone(out.RowHighlights[i].TimelineIDs)
 		out.RowHighlights[i].IncludeSubtree = clonePtr(out.RowHighlights[i].IncludeSubtree)
 	}
-	out.DiffExcerpts = slices.Clone(a.DiffExcerpts)
-	for i := range out.DiffExcerpts {
-		out.DiffExcerpts[i].Paths = slices.Clone(out.DiffExcerpts[i].Paths)
-	}
-	out.ManifestExcerpts = slices.Clone(a.ManifestExcerpts)
-	for i := range out.ManifestExcerpts {
-		out.ManifestExcerpts[i].RevisionIndex = clonePtr(out.ManifestExcerpts[i].RevisionIndex)
-		out.ManifestExcerpts[i].Time = clonePtr(out.ManifestExcerpts[i].Time)
-		out.ManifestExcerpts[i].Paths = slices.Clone(out.ManifestExcerpts[i].Paths)
-	}
-	out.LogExcerpts = slices.Clone(a.LogExcerpts)
-	for i := range out.LogExcerpts {
-		out.LogExcerpts[i].Windows = slices.Clone(out.LogExcerpts[i].Windows)
-	}
+	cloneAnnotationExcerpts(&out, a)
 	out.Connectors = slices.Clone(a.Connectors)
 	for i := range out.Connectors {
 		out.Connectors[i].From = cloneAnchor(out.Connectors[i].From)
@@ -726,4 +775,24 @@ func cloneAnnotations(a *Annotations) *Annotations {
 		out.Callouts[i].Anchor = cloneAnchor(out.Callouts[i].Anchor)
 	}
 	return &out
+}
+
+func cloneAnnotationExcerpts(out, src *Annotations) {
+	out.DiffExcerpts = slices.Clone(src.DiffExcerpts)
+	for i := range out.DiffExcerpts {
+		out.DiffExcerpts[i].Paths = slices.Clone(out.DiffExcerpts[i].Paths)
+		out.DiffExcerpts[i].Callouts = slices.Clone(out.DiffExcerpts[i].Callouts)
+	}
+	out.ManifestExcerpts = slices.Clone(src.ManifestExcerpts)
+	for i := range out.ManifestExcerpts {
+		out.ManifestExcerpts[i].RevisionIndex = clonePtr(out.ManifestExcerpts[i].RevisionIndex)
+		out.ManifestExcerpts[i].Time = clonePtr(out.ManifestExcerpts[i].Time)
+		out.ManifestExcerpts[i].Paths = slices.Clone(out.ManifestExcerpts[i].Paths)
+		out.ManifestExcerpts[i].Callouts = slices.Clone(out.ManifestExcerpts[i].Callouts)
+	}
+	out.LogExcerpts = slices.Clone(src.LogExcerpts)
+	for i := range out.LogExcerpts {
+		out.LogExcerpts[i].Windows = slices.Clone(out.LogExcerpts[i].Windows)
+		out.LogExcerpts[i].Callouts = slices.Clone(out.LogExcerpts[i].Callouts)
+	}
 }

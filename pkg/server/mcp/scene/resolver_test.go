@@ -481,19 +481,11 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 						Kind:       ExcerptLineKindDeleted,
 						OldLineNum: 7,
 						Text:       "  reason: KubeletReady",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "reason: KubeletReady", Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindAdded,
 						NewLineNum: 7,
 						Text:       "  reason: KubeletNotReady",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "reason: KubeletNotReady", Matched: true},
-						},
 					},
 				},
 				Note:          "Node transitioned to KubeletNotReady",
@@ -521,10 +513,6 @@ func TestResolve_AllLayersAndAutoInclude(t *testing.T) {
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 4,
 						Text:       "  exitCode: 137",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "exitCode: 137", Matched: true},
-						},
 					},
 				},
 				Note:         "Exit code 137 recorded",

@@ -155,7 +155,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							Lines: []ExcerptLine{
 								{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
 								{Kind: ExcerptLineKindContext, NewLineNum: 5, Text: "status:", Ancestor: true},
-								{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "  phase: Running", Parts: []LinePart{{Text: "  "}, {Text: "phase: Running", Matched: true}}},
+								{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "  phase: Running"},
 							},
 							LogTimestamp:  "2026-10-01T09:12:00Z",
 							InsertID:      "audit-pod-web-1",
@@ -178,8 +178,8 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							Lines: []ExcerptLine{
 								{Kind: ExcerptLineKindContext, OldLineNum: 5, NewLineNum: 5, Text: "status:", Ancestor: true},
 								{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 diff lines omitted"},
-								{Kind: ExcerptLineKindDeleted, OldLineNum: 7, Text: "  reason: KubeletReady", Parts: []LinePart{{Text: "  "}, {Text: "reason: KubeletReady", Matched: true}}},
-								{Kind: ExcerptLineKindAdded, NewLineNum: 7, Text: "  reason: KubeletNotReady", Parts: []LinePart{{Text: "  "}, {Text: "reason: KubeletNotReady", Matched: true}}},
+								{Kind: ExcerptLineKindDeleted, OldLineNum: 7, Text: "  reason: KubeletReady"},
+								{Kind: ExcerptLineKindAdded, NewLineNum: 7, Text: "  reason: KubeletNotReady"},
 							},
 							LogTimestamp:  "2026-10-01T09:24:00Z",
 							LogID:         nodeRev1Bounds.Revision.LogID,
@@ -200,7 +200,7 @@ func TestResolve_BadgeSyncAndOrdering(t *testing.T) {
 							Lines: []ExcerptLine{
 								{Kind: ExcerptLineKindOmitted, Omitted: 2, Text: "2 lines omitted"},
 								{Kind: ExcerptLineKindContext, NewLineNum: 3, Text: "metadata:", Ancestor: true},
-								{Kind: ExcerptLineKindContext, NewLineNum: 4, Text: "  name: gke-node-1", Parts: []LinePart{{Text: "  "}, {Text: "name: gke-node-1", Matched: true}}},
+								{Kind: ExcerptLineKindContext, NewLineNum: 4, Text: "  name: gke-node-1"},
 								{Kind: ExcerptLineKindOmitted, Omitted: 3, Text: "3 lines omitted"},
 							},
 							LogTimestamp:  "2026-10-01T09:24:00Z",

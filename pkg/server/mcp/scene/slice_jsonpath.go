@@ -48,10 +48,9 @@ type matchedYAMLNode struct {
 }
 
 type yamlLineSelection struct {
-	startLine             int // 1-based inclusive.
-	endLine               int // 1-based inclusive.
-	highlightLine         int // 1-based line (0 when none).
-	highlightSpan         byteSpan
+	startLine             int   // 1-based inclusive.
+	endLine               int   // 1-based inclusive.
+	highlightLine         int   // 1-based line (0 when none).
 	leadingAncestorLines  []int // 1-based lines preceding startLine.
 	trailingAncestorLines []int // 1-based filter context lines following endLine.
 }
@@ -176,13 +175,12 @@ func evalCompiledJSONPath(doc *indexedYAMLDocument, path compiledJSONPath) []yam
 	}
 	selections := make([]yamlLineSelection, 0, len(matched))
 	for _, m := range matched {
-		hlLine, hlSpan := computeNodeHighlight(doc.lines, m)
+		hlLine := computeNodeHighlight(doc.lines, m)
 		leadingAncestors, trailingAncestors := collectSelectionAncestorLines(m)
 		selections = append(selections, yamlLineSelection{
 			startLine:             m.target.startLine,
 			endLine:               m.target.endLine,
 			highlightLine:         hlLine,
-			highlightSpan:         hlSpan,
 			leadingAncestorLines:  leadingAncestors,
 			trailingAncestorLines: trailingAncestors,
 		})
@@ -260,20 +258,23 @@ func collectAncestorLines(node *indexedYAMLNode, refLine int) []int {
 	return lines
 }
 
-func computeNodeHighlight(lines []string, m matchedYAMLNode) (int, byteSpan) {
+func computeNodeHighlight(lines []string, m matchedYAMLNode) int {
 	t := m.target
 	switch t.node.Kind {
 	case yaml.ScalarNode:
-		return trimmedContentSpanOnLine(lines, t.startLine)
+		lineNum, _ := trimmedContentSpanOnLine(lines, t.startLine)
+		return lineNum
 	case yaml.MappingNode, yaml.SequenceNode:
 		if t.keyNode != nil {
-			return trimmedContentSpanOnLine(lines, t.keyNode.Line)
+			lineNum, _ := trimmedContentSpanOnLine(lines, t.keyNode.Line)
+			return lineNum
 		}
 		if m.highlight != nil {
-			return trimmedContentSpanOnLine(lines, m.highlight.startLine)
+			lineNum, _ := trimmedContentSpanOnLine(lines, m.highlight.startLine)
+			return lineNum
 		}
 	}
-	return 0, byteSpan{}
+	return 0
 }
 
 func trimmedContentSpanOnLine(lines []string, lineNum int) (int, byteSpan) {

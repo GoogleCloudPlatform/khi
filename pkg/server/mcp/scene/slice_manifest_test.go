@@ -82,10 +82,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 12,
 						Text:       "      target:",
-						Parts: []LinePart{
-							{Text: "      "},
-							{Text: "target:", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 13, Text: "        averageUtilization: 40"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 14, Text: "        type: Utilization"},
@@ -97,10 +93,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 23,
 						Text:       "      current:",
-						Parts: []LinePart{
-							{Text: "      "},
-							{Text: "current:", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 24, Text: "        averageUtilization: 85"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 25, Text: "        averageValue: 850m"},
@@ -128,19 +120,11 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 7,
 						Text:       "  maxReplicas: 10",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "maxReplicas: 10", Matched: true},
-						},
 					},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 8,
 						Text:       "  minReplicas: 2",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "minReplicas: 2", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 21, Text: "21 lines omitted"},
 				},
@@ -161,7 +145,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 6,
 						Text:       "spec:",
-						Parts:      []LinePart{{Text: "spec:", Matched: true}},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  maxReplicas: 10"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 8, Text: "  minReplicas: 2"},
@@ -182,7 +165,7 @@ status:
 		},
 		// Promotes a parent line from ancestor to selected when both child and parent paths are requested.
 		{
-			name: "highlights exact parent line even when child path two lines below was already registered",
+			name: "selects parent subtree cleanly even when child path two lines below was already registered",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
 				Paths: []string{"$.spec.minReplicas", "$.spec"},
@@ -195,17 +178,12 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 6,
 						Text:       "spec:",
-						Parts:      []LinePart{{Text: "spec:", Matched: true}},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 7, Text: "  maxReplicas: 10"},
 					{
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 8,
 						Text:       "  minReplicas: 2",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "minReplicas: 2", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindContext, NewLineNum: 9, Text: "  metrics:"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 10, Text: "  - resource:"},
@@ -222,9 +200,9 @@ status:
 				},
 			},
 		},
-		// Includes ancestor keys above a sequence mapping item without highlighting the keyless item line.
+		// Includes ancestor keys above a sequence mapping item with no automatic line parts.
 		{
-			name: "renders sequence mapping item with ancestor headers and without line highlight when keyNode is absent",
+			name: "renders sequence mapping item with ancestor headers when keyNode is absent",
 			yaml: hpaManifestYAML,
 			opts: ManifestSliceOptions{
 				Paths: []string{"$.spec.metrics[0]"},
@@ -267,10 +245,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 24,
 						Text:       "        averageUtilization: 85",
-						Parts: []LinePart{
-							{Text: "        "},
-							{Text: "averageUtilization: 85", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 1, Text: "1 line omitted"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 26, Text: "      name: cpu", Ancestor: true},
@@ -279,10 +253,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 29,
 						Text:       "  desiredReplicas: 9",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "desiredReplicas: 9", Matched: true},
-						},
 					},
 				},
 			},
@@ -304,7 +274,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 1,
 						Text:       "apiVersion: autoscaling/v2",
-						Parts:      []LinePart{{Text: "apiVersion: autoscaling/v2", Matched: true}},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 4, Text: "4 lines omitted"},
 					{Kind: ExcerptLineKindContext, NewLineNum: 6, Text: "spec:", Ancestor: true},
@@ -312,10 +281,6 @@ status:
 						Kind:       ExcerptLineKindContext,
 						NewLineNum: 7,
 						Text:       "  maxReplicas: 10",
-						Parts: []LinePart{
-							{Text: "  "},
-							{Text: "maxReplicas: 10", Matched: true},
-						},
 					},
 					{Kind: ExcerptLineKindOmitted, Omitted: 22, Text: "22 lines omitted"},
 				},

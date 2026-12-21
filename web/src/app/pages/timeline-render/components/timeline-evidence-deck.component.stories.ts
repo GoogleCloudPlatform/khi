@@ -72,6 +72,15 @@ const mockScene = buildTimelineSceneViewModel({
         logTimestamp: '2026-10-01T10:00:15.204918Z',
         insertId: '18f9c2a4e7b01d3f',
         revisionIndex: 3,
+        callouts: [
+          {
+            id: 'c1',
+            lineIndex: 4,
+            label: 'Readiness flipped',
+            paletteId: 'victim',
+          },
+          { id: 'c2', lineIndex: 6, paletteId: 'trigger' },
+        ],
         lines: [
           {
             kind: TimelineExcerptLineKind.CONTEXT,
@@ -105,7 +114,7 @@ const mockScene = buildTimelineSceneViewModel({
             text: '    status: "False"',
             parts: [
               { text: '    status: ' },
-              { text: '"False"', matched: true },
+              { text: '"False"', calloutId: 'c1' },
             ],
           },
           {
@@ -119,7 +128,7 @@ const mockScene = buildTimelineSceneViewModel({
             text: '    reason: KubeletNotReady',
             parts: [
               { text: '    reason: ' },
-              { text: 'KubeletNotReady', matched: true },
+              { text: 'KubeletNotReady', calloutId: 'c2' },
             ],
           },
         ],
@@ -138,6 +147,14 @@ const mockScene = buildTimelineSceneViewModel({
         title: 'Manifest · Resource exists',
         subtitle: '28 lines',
         revisionIndex: 0,
+        callouts: [
+          {
+            id: 'c1',
+            lineIndex: 5,
+            label: 'Target block',
+            paletteId: 'trigger',
+          },
+        ],
         lines: [
           {
             kind: TimelineExcerptLineKind.OMITTED,
@@ -172,7 +189,7 @@ const mockScene = buildTimelineSceneViewModel({
             kind: TimelineExcerptLineKind.CONTEXT,
             newLineNum: 12,
             text: '      target:',
-            parts: [{ text: '      ' }, { text: 'target:', matched: true }],
+            parts: [{ text: '      ' }, { text: 'target:', calloutId: 'c1' }],
           },
           {
             kind: TimelineExcerptLineKind.CONTEXT,
@@ -206,16 +223,37 @@ const mockScene = buildTimelineSceneViewModel({
         logTimestamp: '2026-10-01T10:00:33.008412Z',
         insertId: 'evt-probe-checkout-7d9c',
         logId: 1094,
+        callouts: [
+          {
+            id: 'c1',
+            lineIndex: 0,
+            label: 'Probe returned 503',
+            paletteId: 'victim',
+          },
+          {
+            id: 'c2',
+            lineIndex: 1,
+            label: 'Event reason',
+            paletteId: 'trigger',
+          },
+        ],
         lines: [
           {
             kind: TimelineExcerptLineKind.SUMMARY,
             text: 'Liveness probe failed: HTTP 503',
+            parts: [
+              { text: 'Liveness probe failed: ' },
+              { text: 'HTTP 503', calloutId: 'c1' },
+            ],
           },
           {
             kind: TimelineExcerptLineKind.CONTEXT,
             newLineNum: 7,
             text: 'reason: Unhealthy',
-            parts: [{ text: 'reason: ' }, { text: 'Unhealthy', matched: true }],
+            parts: [
+              { text: 'reason: ' },
+              { text: 'Unhealthy', calloutId: 'c2' },
+            ],
           },
         ],
         note: 'Container killed after three consecutive probe failures',
@@ -338,6 +376,14 @@ const wrappedGridScene = buildTimelineSceneViewModel({
         title: 'k8s audit · ERROR',
         subtitle: '183 lines',
         logId: 11601,
+        callouts: [
+          {
+            id: 'c1',
+            lineIndex: 1,
+            label: 'Optimistic lock conflict',
+            paletteId: 'victim',
+          },
+        ],
         lines: [
           {
             kind: TimelineExcerptLineKind.SUMMARY,
@@ -347,7 +393,7 @@ const wrappedGridScene = buildTimelineSceneViewModel({
             kind: TimelineExcerptLineKind.CONTEXT,
             newLineNum: 166,
             text: '  code: 409',
-            parts: [{ text: '  ' }, { text: 'code: 409', matched: true }],
+            parts: [{ text: '  ' }, { text: 'code: 409', calloutId: 'c1' }],
           },
         ],
         note: 'vpa-recommender status update rejected with HTTP 409 Conflict',
@@ -458,6 +504,14 @@ const sevenCardScene = buildTimelineSceneViewModel({
         title: 'Create · Resource exists',
         subtitle: '+4 / -0 · 4 diff lines',
         revisionIndex: 0,
+        callouts: [
+          {
+            id: 'c1',
+            lineIndex: 5,
+            label: 'Target block',
+            paletteId: 'trigger',
+          },
+        ],
         lines: [
           {
             kind: TimelineExcerptLineKind.ADDED,
@@ -590,6 +644,139 @@ export const MultiRowSevenCards: Story = {
     deck: sevenCardScene.deck,
     stageWidthPx: sevenCardScene.stageWidthPx,
     interactiveMode: true,
+    hoveredBadge: null,
+  },
+};
+
+const inlineCalloutsScene = buildTimelineSceneViewModel({
+  indexPaneWidthPx: 420,
+  viewportLeftTimeMs: 1_000_000,
+  pixelsPerMs: 0.01,
+  rows: [{ id: 1, heightPx: 50 }],
+  overlay: {
+    palette: [
+      {
+        id: 'victim',
+        main: '#d32f2f',
+        onMain: '#fafafa',
+        soft: 'rgba(211, 47, 47, 0.13)',
+        surface: '#fbeaea',
+      },
+      {
+        id: 'trigger',
+        main: '#b45309',
+        onMain: '#fafafa',
+        soft: 'rgba(180, 83, 9, 0.13)',
+        surface: '#f8eee6',
+      },
+      {
+        id: 'info',
+        main: '#1976d2',
+        onMain: '#fafafa',
+        soft: 'rgba(25, 118, 210, 0.13)',
+        surface: '#e8f1fb',
+      },
+    ],
+    excerpts: [
+      {
+        id: 'ex-multi-callout',
+        kind: TimelineExcerptKind.DIFF,
+        badge: 'E1',
+        paletteId: 'victim',
+        timeMs: 1_010_000,
+        timeLabel: '10:00:10',
+        timelineId: 1,
+        resourcePath: 'deployment · prod/api',
+        title: 'Patch · Resource exists',
+        subtitle: '+1 / -1 · 2 diff lines',
+        revisionIndex: 5,
+        callouts: [
+          { id: 'c1', lineIndex: 1, label: 'Repository', paletteId: 'info' },
+          {
+            id: 'c2',
+            lineIndex: 1,
+            label: 'New rollout tag',
+            paletteId: 'trigger',
+          },
+          { id: 'c3', lineIndex: 0, paletteId: 'victim' },
+        ],
+        lines: [
+          {
+            kind: TimelineExcerptLineKind.DELETED,
+            oldLineNum: 22,
+            text: '  image: gcr.io/prod/api:v1.4.0',
+            parts: [
+              { text: '  image: gcr.io/prod/api:' },
+              { text: 'v1.4.0', calloutId: 'c3' },
+            ],
+          },
+          {
+            kind: TimelineExcerptLineKind.ADDED,
+            newLineNum: 22,
+            text: '  image: gcr.io/prod/api:v1.5.0',
+            parts: [
+              { text: '  image: ' },
+              { text: 'gcr.io/prod/api', calloutId: 'c1' },
+              { text: ':' },
+              { text: 'v1.5.0', calloutId: 'c2' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'ex-wrapped-callout',
+        kind: TimelineExcerptKind.LOG,
+        badge: 'E2',
+        paletteId: 'trigger',
+        timeMs: 1_020_000,
+        timeLabel: '10:00:20',
+        timelineId: 1,
+        resourcePath: 'pod · prod/api-7d9c',
+        title: 'container · ERROR',
+        subtitle: '2 lines',
+        logId: 2048,
+        callouts: [
+          { id: 'c1', lineIndex: 0, label: 'OOM status', paletteId: 'victim' },
+          {
+            id: 'c2',
+            lineIndex: 1,
+            label: 'Upper wrapped line fallback',
+            paletteId: 'info',
+          },
+        ],
+        lines: [
+          {
+            kind: TimelineExcerptLineKind.SUMMARY,
+            text: 'Container terminated with OOMKilled (exit 137)',
+            parts: [
+              { text: 'Container terminated with ' },
+              { text: 'OOMKilled', calloutId: 'c1' },
+              { text: ' (exit 137)' },
+            ],
+          },
+          {
+            kind: TimelineExcerptLineKind.CONTEXT,
+            newLineNum: 12,
+            text: '  message: fatal error out of memory while allocating buffer for upstream response payload in handler_stream_read_next_chunk_with_long_identifier_for_wrapping_verification',
+            parts: [
+              { text: '  message: ' },
+              { text: 'fatal error', calloutId: 'c2' },
+              {
+                text: ' out of memory while allocating buffer for upstream response payload in handler_stream_read_next_chunk_with_long_identifier_for_wrapping_verification',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+export const InlineCallouts: Story = {
+  args: {
+    deck: inlineCalloutsScene.deck,
+    stageWidthPx: 960,
+    interactiveMode: false,
     hoveredBadge: null,
   },
 };
