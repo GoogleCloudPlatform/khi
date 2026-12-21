@@ -987,6 +987,11 @@ func TestDiscoverCAILBGraph_RetainsOnlyClusterScopedSnapshots(t *testing.T) {
 	}
 	k8sBase := "//container.googleapis.com/projects/test-project/locations/us-central1/clusters/test-cluster/k8s"
 	assets := []*assetpb.Asset{
+		newTestCAIAsset(t, caiAssetTypeK8sNamespace,
+			k8sBase+"/namespaces/kube-system",
+			map[string]any{
+				"metadata": map[string]any{"name": "kube-system", "uid": "abcd1234-5678-90ef-1111-222233334444"},
+			}, nil),
 		newTestCAIAsset(t, caiAssetTypeK8sIngress,
 			k8sBase+"/namespaces/app/apis/networking.k8s.io/v1/ingresses/ing-1",
 			map[string]any{
@@ -1048,5 +1053,8 @@ func TestDiscoverCAILBGraph_RetainsOnlyClusterScopedSnapshots(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantAssetNames, gotAssetNames); diff != "" {
 		t.Errorf("retained snapshots mismatch (-want +got):\n%s", diff)
+	}
+	if got.kubeSystemUID != "abcd1234-5678-90ef-1111-222233334444" {
+		t.Errorf("kubeSystemUID = %q, want %q", got.kubeSystemUID, "abcd1234-5678-90ef-1111-222233334444")
 	}
 }

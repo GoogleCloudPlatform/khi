@@ -161,14 +161,11 @@ func (s *extendedLBSeed) addReferencedURLs(urls []string) {
 }
 
 func (s *extendedLBSeed) addReferencedURL(raw string) {
-	if strings.TrimSpace(raw) == "" {
-		return
-	}
 	s.addReferencedRef(parseComputeResourceRef(raw))
 }
 
 func (s *extendedLBSeed) addReferencedRef(ref computeResourceRef) {
-	if canonical := ref.canonicalKey(); canonical != "" && ref.scopeKind != "" {
+	if canonical := ref.canonicalKey(); canonical != "" {
 		s.referencedRefs[canonical] = ref
 	}
 }
@@ -203,7 +200,7 @@ func discoverCAIExtendedLBGraph(
 			ref = parseComputeResourceRef(structStringField(data, "selfLink"))
 		}
 		canonical := ref.canonicalKey()
-		if canonical == "" || ref.scopeKind == "" {
+		if canonical == "" {
 			return
 		}
 		if !seed.matchesAsset(asset.GetAssetType(), ref, data) {
@@ -269,20 +266,17 @@ func isLBFirewallName(name string) bool {
 	return strings.HasPrefix(name, "k8s-") || strings.HasPrefix(name, "k8s2-") || strings.HasPrefix(name, "gkegw1-")
 }
 
+// matchesClusterID matches a firewall description's untrusted kubernetes.io/cluster-id against the cluster's kube-system UID (empty when absent from CAI).
 func matchesClusterID(clusterID, kubeSystemUID string) bool {
-	cid := strings.ToLower(strings.TrimSpace(clusterID))
-	uid := strings.ToLower(strings.TrimSpace(kubeSystemUID))
-	if len(cid) < 8 || uid == "" {
+	compactCID := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(clusterID)), "-", "")
+	compactUID := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(kubeSystemUID)), "-", "")
+	if len(compactCID) < 8 || compactUID == "" {
 		return false
 	}
-	compactUID := strings.ReplaceAll(uid, "-", "")
-	return cid == uid || cid == compactUID || strings.HasPrefix(compactUID, cid)
+	return strings.HasPrefix(compactUID, compactCID)
 }
 
 func matchesClusterNodeTag(tags []string, clusterName string) bool {
-	if clusterName == "" {
-		return false
-	}
 	prefix := "gke-" + clusterName + "-"
 	for _, tag := range tags {
 		if !strings.HasPrefix(tag, prefix) || !strings.HasSuffix(tag, "-node") {
