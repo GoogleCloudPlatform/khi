@@ -73,12 +73,20 @@ var (
 				targets: coretask.Use(b, auditTargetSetTaskID.Ref()),
 			}
 		},
-		inspectioncore.FeatureTaskLabel(
-			"Cloud LB Resource Audit Logs",
-			"Gather Compute Engine activity audit logs for discovered Cloud Load Balancing resources and visualize their lifecycle and long-running operations under project/location/resourceType/resource timelines.",
-			3700,
-			false,
-		),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Cloud LB Resource Audit Logs",
+			Description:    "Compute Engine activity audit logs and long-running operations for discovered Cloud Load Balancing resources.",
+			Order:          3700,
+			DefaultEnabled: false,
+			Labels: []inspectioncore.FeatureLabel{
+				inspectioncore.DomainNetworking,
+				gcpcommon.SourceCloudLogging,
+				inspectioncore.CostMedium.WithTooltip("Fetch time grows with the number of load balancer resources in the project. Cannot be filtered in Step 3. Use a short time range."),
+			},
+			Notes: []inspectioncore.FeatureNote{
+				noteAlsoUsesCAI,
+			},
+		}),
 	)
 )
 
