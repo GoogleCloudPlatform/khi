@@ -122,12 +122,12 @@ func TestMustGCPResourceTimeline(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
 
-	// Located GCP LB resources nest under project, location, resource type, and resource name.
+	// Located GCP LB resources nest under project, location, resource type, and resource name using the collection's dedicated type.
 	want := builder.TimelineAccumulator.GetPath(nil,
 		khifilev6.PathSegment{Name: "my-project", Type: gcpcommon.TimelineTypeGCPProject},
 		khifilev6.PathSegment{Name: "us-central1", Type: gcpcommon.TimelineTypeGCPLocation},
 		khifilev6.PathSegment{Name: "backendServices", Type: gcpcommon.TimelineTypeGCPResourceType},
-		khifilev6.PathSegment{Name: "my-bs", Type: gcpcommon.TimelineTypeGCPResource},
+		khifilev6.PathSegment{Name: "my-bs", Type: gcpcommon.TimelineTypeGCPBackendService},
 	)
 	got := MustGCPResourceTimeline(ctx, "my-project", "us-central1", "backendServices", "my-bs")
 	if got != want {
