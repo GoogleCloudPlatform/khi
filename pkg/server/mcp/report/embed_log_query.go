@@ -44,8 +44,6 @@ type logQueryArgs struct {
 	InspectionID   string `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
 	LogID          string `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
 	PaddingSeconds *int   `yaml:"paddingSeconds" json:"paddingSeconds,omitempty" jsonschema:"Timestamp padding in seconds (0..3600, default 0, GCP logs only; keeps insertId)."`
-	IncludeLogName *bool  `yaml:"includeLogName" json:"includeLogName,omitempty" jsonschema:"Defaults to false. Include the logName filter when present (GCP logs only)."`
-	IncludeComment *bool  `yaml:"includeComment" json:"includeComment,omitempty" jsonschema:"Defaults to false. Prepend a comment carrying the log summary when non-empty."`
 }
 
 func (e *logQueryEmbedder) Type() string {
@@ -72,7 +70,10 @@ func (e *logQueryEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req
 		return []DirectiveDiagnostic{*decodeDiag}
 	}
 	logID, diags := validateLogTargetArgs(req.Line, args.InspectionID, args.LogID, ectx)
-	padding := ptrOrDefault(args.PaddingSeconds, 0)
+	padding := 0
+	if args.PaddingSeconds != nil {
+		padding = *args.PaddingSeconds
+	}
 	if padding < 0 || padding > maxPaddingSeconds {
 		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.paddingSeconds", fmt.Sprintf("paddingSeconds must be between 0 and %d", maxPaddingSeconds)))
 	}
@@ -89,13 +90,8 @@ func (e *logQueryEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req
 			*newDiag(req.Line, CodeInvalidArgument, "args.logId", fmt.Sprintf("log %q has neither insertId nor auditID", args.LogID)),
 		}
 	}
-	if meta.InsertID == "" {
-		if padding > 0 {
-			diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.paddingSeconds", "paddingSeconds is only supported for logs with insertId"))
-		}
-		if ptrOrDefault(args.IncludeLogName, false) {
-			diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.includeLogName", "includeLogName is only supported for logs with insertId"))
-		}
+	if meta.InsertID == "" && padding > 0 {
+		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.paddingSeconds", "paddingSeconds is only supported for logs with insertId"))
 	}
 	return diags
 }
@@ -116,40 +112,37 @@ func (e *logQueryEmbedder) Render(ctx context.Context, ectx *EmbedContext, req E
 	if !found {
 		return "", newDiagError(req.Line, CodeTargetNotFound, "args.logId", fmt.Sprintf("log %q not found in %s", args.LogID, args.InspectionID))
 	}
-	includeComment := ptrOrDefault(args.IncludeComment, false)
-	summary := ""
-	if includeComment {
-		summary, err = ectx.logSummary(ctx, args.InspectionID, logID)
-		if err != nil {
-			return "", err
-		}
+	summary, err := ectx.logSummary(ctx, args.InspectionID, logID)
+	if err != nil {
+		return "", err
 	}
-	rendered, supported := renderLogQuery(meta, summary, ptrOrDefault(args.PaddingSeconds, 0), ptrOrDefault(args.IncludeLogName, false), includeComment)
+	padding := 0
+	if args.PaddingSeconds != nil {
+		padding = *args.PaddingSeconds
+	}
+	rendered, supported := renderLogQuery(meta, summary, padding)
 	if !supported {
 		return "", newDiagError(req.Line, CodeInvalidArgument, "args.logId", fmt.Sprintf("log %q has neither insertId nor auditID", args.LogID))
 	}
 	return rendered, nil
 }
 
-func renderLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeconds int, includeLogName bool, includeComment bool) (string, bool) {
+func renderLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeconds int) (string, bool) {
 	if meta.InsertID != "" {
-		return renderGCPLogQuery(meta, summary, paddingSeconds, includeLogName, includeComment), true
+		return renderGCPLogQuery(meta, summary, paddingSeconds), true
 	}
 	if meta.AuditID != "" {
-		return renderAuditJQQuery(meta, summary, includeComment), true
+		return renderAuditJQQuery(meta, summary), true
 	}
 	return "", false
 }
 
-func renderGCPLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeconds int, includeLogName bool, includeComment bool) string {
+func renderGCPLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeconds int) string {
 	var lines []string
-	if includeComment && summary != "" {
+	if summary != "" {
 		lines = append(lines, fmt.Sprintf(`-- Log query for "%s"`, escapeLQLString(md.InlineText(summary))))
 	}
 	lines = append(lines, fmt.Sprintf(`insertId="%s"`, escapeLQLString(meta.InsertID)))
-	if includeLogName && meta.LogName != "" {
-		lines = append(lines, fmt.Sprintf(`logName="%s"`, escapeLQLString(meta.LogName)))
-	}
 	if paddingSeconds == 0 {
 		ts := meta.RawTimestamp
 		if ts == "" {
@@ -170,9 +163,9 @@ func renderGCPLogQuery(meta workbench.LogQueryMetadata, summary string, paddingS
 	return md.Fence("log", strings.Join(lines, "\n"))
 }
 
-func renderAuditJQQuery(meta workbench.LogQueryMetadata, summary string, includeComment bool) string {
+func renderAuditJQQuery(meta workbench.LogQueryMetadata, summary string) string {
 	var lines []string
-	if includeComment && summary != "" {
+	if summary != "" {
 		lines = append(lines, fmt.Sprintf("# Log query for %s", quoteJSONString(md.InlineText(summary))))
 	}
 	if meta.StageTimestamp != "" {

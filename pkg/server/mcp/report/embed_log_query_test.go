@@ -22,11 +22,9 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 )
 
-// TestLogQueryEmbedder_Render verifies GCP LQL exact/padded queries, escaping, comments, and non-GCP jq queries.
+// TestLogQueryEmbedder_Render verifies GCP LQL exact/padded queries, default summary comments, escaping, and non-GCP jq queries.
 func TestLogQueryEmbedder_Render(t *testing.T) {
 	at := time.Date(2026, 1, 15, 10, 12, 4, 123456000, time.UTC)
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
@@ -53,7 +51,7 @@ stageTimestamp: "2026-01-15T10:12:04.123456Z"
 `,
 			},
 			{
-				summary:  "no stage ts",
+				summary:  "",
 				at:       at,
 				yamlBody: `auditID: "only-audit"`,
 			},
@@ -71,30 +69,41 @@ timestamp: "2026-01-15T10:12:09Z"
 		directive string
 		want      string
 	}{
-		// Renders an exact GCP LQL query preserving raw timestamp.
+		// Renders an exact GCP LQL query preserving raw timestamp and prepending the escaped summary comment.
 		{
-			name: "GCP exact timestamp",
+			name: "GCP exact timestamp with comment",
 			directive: `<!-- khi:embed
 type: log_query
 args:
   inspectionId: "insp-1"
   logId: "1"
 -->`,
-			want: "```log\ninsertId=\"abc-123\"\ntimestamp=\"2026-01-15T10:12:04.123456Z\"\n```",
+			want: strings.Join([]string{
+				"```log",
+				`-- Log query for "patch \"pod\" line2"`,
+				`insertId="abc-123"`,
+				`timestamp="2026-01-15T10:12:04.123456Z"`,
+				"```",
+			}, "\n"),
 		},
-		// Renders a padded GCP LQL query keeping insertId, adding logName, and escaping the summary comment.
+		// Renders a padded GCP LQL query keeping insertId, omitting logName, and escaping the summary comment.
 		{
-			name: "GCP padded with logName and comment",
+			name: "GCP padded with comment",
 			directive: `<!-- khi:embed
 type: log_query
 args:
   inspectionId: "insp-1"
   logId: "1"
   paddingSeconds: 60
-  includeLogName: true
-  includeComment: true
 -->`,
-			want: "```log\n-- Log query for \"patch \\\"pod\\\" line2\"\ninsertId=\"abc-123\"\nlogName=\"projects/p/logs/cloudaudit.googleapis.com%2Factivity\"\ntimestamp >= \"2026-01-15T10:11:04.123456Z\"\ntimestamp <= \"2026-01-15T10:13:04.123456Z\"\n```",
+			want: strings.Join([]string{
+				"```log",
+				`-- Log query for "patch \"pod\" line2"`,
+				`insertId="abc-123"`,
+				`timestamp >= "2026-01-15T10:11:04.123456Z"`,
+				`timestamp <= "2026-01-15T10:13:04.123456Z"`,
+				"```",
+			}, "\n"),
 		},
 		// Falls back to the indexed UTC timestamp and omits comment when summary is empty.
 		{
@@ -104,32 +113,44 @@ type: log_query
 args:
   inspectionId: "insp-1"
   logId: "2"
-  includeComment: true
 -->`,
-			want: "```log\ninsertId=\"fallback-ts\"\ntimestamp=\"2026-01-15T10:12:04.123456Z\"\n```",
+			want: strings.Join([]string{
+				"```log",
+				`insertId="fallback-ts"`,
+				`timestamp="2026-01-15T10:12:04.123456Z"`,
+				"```",
+			}, "\n"),
 		},
 		// Renders a jq query with auditID, stageTimestamp, and summary comment for non-GCP audit logs.
 		{
-			name: "non-GCP jq with stageTimestamp",
+			name: "non-GCP jq with stageTimestamp and comment",
 			directive: `<!-- khi:embed
 type: log_query
 args:
   inspectionId: "insp-1"
   logId: "3"
-  includeComment: true
 -->`,
-			want: "```jq\n# Log query for \"patch pod api-7d9f\"\nselect(.auditID == \"9f8e7d6c\" and .stageTimestamp == \"2026-01-15T10:12:04.123456Z\")\n```",
+			want: strings.Join([]string{
+				"```jq",
+				`# Log query for "patch pod api-7d9f"`,
+				`select(.auditID == "9f8e7d6c" and .stageTimestamp == "2026-01-15T10:12:04.123456Z")`,
+				"```",
+			}, "\n"),
 		},
-		// Omits stageTimestamp from the jq selector when absent.
+		// Omits stageTimestamp and comment from the jq selector when both are absent.
 		{
-			name: "non-GCP jq without stageTimestamp",
+			name: "non-GCP jq without stageTimestamp or summary",
 			directive: `<!-- khi:embed
 type: log_query
 args:
   inspectionId: "insp-1"
   logId: "4"
 -->`,
-			want: "```jq\nselect(.auditID == \"only-audit\")\n```",
+			want: strings.Join([]string{
+				"```jq",
+				`select(.auditID == "only-audit")`,
+				"```",
+			}, "\n"),
 		},
 		// Uses RawTimestamp rather than indexed Time when computing padded GCP windows at the maximum paddingSeconds bound of 3600.
 		{
@@ -143,25 +164,10 @@ args:
 -->`,
 			want: strings.Join([]string{
 				"```log",
+				`-- Log query for "differs from raw timestamp"`,
 				`insertId="raw-ts-diff"`,
 				`timestamp >= "2026-01-15T09:12:09Z"`,
 				`timestamp <= "2026-01-15T11:12:09Z"`,
-				"```",
-			}, "\n"),
-		},
-		// Omits the summary comment on a jq query when includeComment is false.
-		{
-			name: "non-GCP jq with includeComment false",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "3"
-  includeComment: false
--->`,
-			want: strings.Join([]string{
-				"```jq",
-				`select(.auditID == "9f8e7d6c" and .stageTimestamp == "2026-01-15T10:12:04.123456Z")`,
 				"```",
 			}, "\n"),
 		},
@@ -172,7 +178,7 @@ args:
 			eng := NewEngine(NewDefaultRegistry())
 			ectx := NewEmbedContext([]string{
 				"insp-1",
-			}, loader, scene.NewStore(time.Hour))
+			}, loader)
 
 			res, diags, err := eng.Render(context.Background(), ectx, tc.directive)
 
@@ -189,7 +195,7 @@ args:
 	}
 }
 
-// TestLogQueryEmbedder_Validate verifies padding bounds, LOG_QUERY_UNSUPPORTED, and GCP-only option enforcement on non-GCP logs.
+// TestLogQueryEmbedder_Validate verifies padding bounds, unsupported logs, unknown args, and GCP-only option enforcement on non-GCP logs.
 func TestLogQueryEmbedder_Validate(t *testing.T) {
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
 		"insp-1": {
@@ -221,19 +227,31 @@ args:
 				CodeInvalidArgument,
 			},
 		},
-		// Rejects paddingSeconds and includeLogName on non-GCP auditID-only logs.
+		// Rejects paddingSeconds on non-GCP auditID-only logs.
 		{
-			name: "GCP-only flags rejected on auditID log",
+			name: "GCP-only paddingSeconds rejected on auditID log",
 			directive: `<!-- khi:embed
 type: log_query
 args:
   inspectionId: "insp-1"
   logId: "2"
   paddingSeconds: 10
-  includeLogName: true
 -->`,
 			wantCodes: []string{
 				CodeInvalidArgument,
+			},
+		},
+		// Rejects unknown arguments such as includeLogName or includeComment.
+		{
+			name: "unknown argument rejected",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "2"
+  includeLogName: true
+-->`,
+			wantCodes: []string{
 				CodeInvalidArgument,
 			},
 		},
@@ -299,7 +317,7 @@ args:
 			eng := NewEngine(NewDefaultRegistry())
 			ectx := NewEmbedContext([]string{
 				"insp-1",
-			}, loader, scene.NewStore(time.Hour))
+			}, loader)
 
 			_, diags, err := eng.Render(context.Background(), ectx, tc.directive)
 
@@ -333,7 +351,7 @@ func TestLogQueryEmbedder_DirectRenderErrors(t *testing.T) {
 	emb := &logQueryEmbedder{}
 	ectx := NewEmbedContext([]string{
 		"insp-1",
-	}, loader, scene.NewStore(time.Hour))
+	}, loader)
 	ctx := context.Background()
 
 	_, missingErr := emb.Render(ctx, ectx, EmbedRequest{
