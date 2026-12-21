@@ -16,7 +16,6 @@
 
 import {
   FeatureAxis,
-  FeatureChipTone,
   InspectionFeature,
 } from 'src/app/common/schema/api-types';
 import {
@@ -44,21 +43,18 @@ const sampleAxes: readonly FeatureAxis[] = [
     order: 100,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Kubernetes',
         description: 'Core Kubernetes telemetry',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'deployed_code',
-        showDot: false,
       },
       {
         value: 'Cloud Asset Inventory',
         description: 'Initial resource snapshot history',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'layers',
-        showDot: false,
       },
     ],
   },
@@ -68,21 +64,18 @@ const sampleAxes: readonly FeatureAxis[] = [
     order: 200,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Cloud Logging',
         description: 'Runtime log streams',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'terminal',
-        showDot: false,
       },
       {
         value: 'Cloud Asset Inventory',
         description: 'Resource snapshot history API',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'layers',
-        showDot: false,
       },
     ],
   },
@@ -92,21 +85,18 @@ const sampleAxes: readonly FeatureAxis[] = [
     order: 300,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: true,
     values: [
       {
         value: 'Light',
         description: 'Low volume',
-        tone: FeatureChipTone.Positive,
+        color: '#43a047',
         icon: 'signal_cellular_alt_1_bar',
-        showDot: true,
       },
       {
         value: 'Heavy',
         description: 'Can be very large',
-        tone: FeatureChipTone.Danger,
+        color: '#e53935',
         icon: 'signal_cellular_alt',
-        showDot: true,
       },
     ],
   },
@@ -116,21 +106,18 @@ const sampleAxes: readonly FeatureAxis[] = [
     order: 400,
     defaultValue: 'Standard',
     showChipForDefault: false,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Standard',
         description: 'Default release channel',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
-        showDot: false,
       },
       {
         value: 'Preview',
         description: 'Optional preview features',
-        tone: FeatureChipTone.Accent,
+        color: '#00796b',
         icon: 'science',
-        showDot: true,
       },
     ],
   },
@@ -241,7 +228,6 @@ describe('feature-selector.utils', () => {
       order: 50,
       defaultValue: 'Only',
       showChipForDefault: true,
-      showHeaderIcon: false,
       values: [],
     };
     const features = sampleFeatures.map((feature) => ({
@@ -305,7 +291,7 @@ describe('feature-selector.utils', () => {
         value: 'UnlistedProduct',
         displayLabel: 'Custom Display',
         tooltip: '',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
         showChip: true,
         defaulted: false,
@@ -315,7 +301,7 @@ describe('feature-selector.utils', () => {
         value: 'Heavy',
         displayLabel: 'Heavy',
         tooltip: 'Feature override.',
-        tone: FeatureChipTone.Danger,
+        color: '#e53935',
         icon: 'signal_cellular_alt',
         showChip: true,
         defaulted: false,
@@ -325,7 +311,7 @@ describe('feature-selector.utils', () => {
         value: 'Standard',
         displayLabel: 'Standard',
         tooltip: 'Default release channel',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
         showChip: false,
         defaulted: true,
@@ -389,7 +375,7 @@ describe('feature-selector.utils', () => {
     expect(defaultTarget[0]).toEqual({
       key: 'product|source:Cloud Asset Inventory',
       displayLabel: 'Cloud Asset Inventory',
-      tone: FeatureChipTone.Neutral,
+      color: '',
       icon: 'layers',
       tooltip:
         'product / source: Cloud Asset Inventory\nInitial resource snapshot history\nResource snapshot history API\n(Click to filter)',
@@ -494,7 +480,7 @@ describe('feature-selector.utils', () => {
     expect(ignored.map((row) => row.feature.id)).toEqual(['k8s-events']);
   });
 
-  // Groups rows with header icons when showHeaderIcon is enabled and auto-expands collapsed groups while filters are active.
+  // Groups rows with axis value header icons and colors, and auto-expands collapsed groups while filters are active.
   it('builds feature groups with header icon metadata and auto-expansion on active filters', () => {
     const rows = buildRows(sampleFeatures, sampleAxes);
     const collapsed = new Set(['cost:Light']);
@@ -514,7 +500,7 @@ describe('feature-selector.utils', () => {
 
     expect(withoutFilters[0].collapsed).toBe(true);
     expect(withoutFilters[0].headerIcon).toBe('signal_cellular_alt_1_bar');
-    expect(withoutFilters[0].headerTone).toBe(FeatureChipTone.Positive);
+    expect(withoutFilters[0].headerColor).toBe('#43a047');
     expect(withoutFilters[0].allSelected).toBe(true);
     expect(withFilters[0].collapsed).toBe(false);
   });
@@ -600,7 +586,7 @@ describe('feature-selector.utils', () => {
       {
         key: 'product:Kubernetes',
         displayLabel: 'Kubernetes',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'deployed_code',
         tooltip:
           'product: Kubernetes\nCore Kubernetes telemetry\n(Click to filter)',
@@ -612,7 +598,7 @@ describe('feature-selector.utils', () => {
       {
         key: 'source:CustomSource',
         displayLabel: 'CustomSource',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
         tooltip: 'source: CustomSource\n(Click to filter)',
         targetAxisKey: 'source',
@@ -648,7 +634,7 @@ describe('feature-selector.utils', () => {
     expect(chips[0]).toEqual({
       key: 'product|source:Cloud Asset Inventory',
       displayLabel: 'Cloud Asset Inventory',
-      tone: FeatureChipTone.Neutral,
+      color: '',
       icon: 'layers',
       tooltip:
         'product / source: Cloud Asset Inventory\nInitial resource snapshot history\nResource snapshot history API',
@@ -667,7 +653,7 @@ describe('feature-selector.utils', () => {
         value: 'Shared',
         displayLabel: 'Shared',
         tooltip: 'Shared detail.',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
         showChip: true,
         defaulted: false,
@@ -677,7 +663,7 @@ describe('feature-selector.utils', () => {
         value: 'Shared',
         displayLabel: 'Shared',
         tooltip: '',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
         showChip: true,
         defaulted: false,
@@ -687,7 +673,7 @@ describe('feature-selector.utils', () => {
         value: 'Shared',
         displayLabel: 'Shared',
         tooltip: 'Shared detail.',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
         showChip: true,
         defaulted: false,
@@ -701,36 +687,32 @@ describe('feature-selector.utils', () => {
     );
   });
 
-  // Preserves registered facet pill tones, falls back to neutral for unlisted values, and sorts registered values ahead of unlisted values in definition order.
-  it('assigns facet pill tones and sorts three registered values before unlisted values', () => {
+  // Preserves registered facet pill colors, falls back to empty for neutral or unlisted values, and sorts registered values ahead of unlisted values in definition order.
+  it('assigns facet pill colors and sorts three registered values before unlisted values', () => {
     const tierAxis: FeatureAxis = {
       key: 'tier',
       label: 'By tier',
       order: 100,
       defaultValue: '',
       showChipForDefault: true,
-      showHeaderIcon: false,
       values: [
         {
           value: 'Gold',
           description: 'Top tier',
-          tone: FeatureChipTone.Positive,
+          color: '#43a047',
           icon: '',
-          showDot: true,
         },
         {
           value: 'Silver',
           description: 'Middle tier',
-          tone: FeatureChipTone.Caution,
+          color: '#d97706',
           icon: '',
-          showDot: true,
         },
         {
           value: 'Bronze',
           description: 'Base tier',
-          tone: FeatureChipTone.Danger,
+          color: '',
           icon: '',
-          showDot: false,
         },
       ],
     };
@@ -760,46 +742,20 @@ describe('feature-selector.utils', () => {
     expect(
       pills.map((pill) => ({
         label: pill.label,
-        tone: pill.tone,
-        showDot: pill.showDot,
+        color: pill.color,
         count: pill.count,
       })),
     ).toEqual([
-      { label: 'All', tone: FeatureChipTone.Neutral, showDot: false, count: 5 },
-      {
-        label: 'Gold',
-        tone: FeatureChipTone.Positive,
-        showDot: true,
-        count: 1,
-      },
-      {
-        label: 'Silver',
-        tone: FeatureChipTone.Caution,
-        showDot: true,
-        count: 1,
-      },
-      {
-        label: 'Bronze',
-        tone: FeatureChipTone.Danger,
-        showDot: false,
-        count: 1,
-      },
-      {
-        label: 'Alpha',
-        tone: FeatureChipTone.Neutral,
-        showDot: false,
-        count: 1,
-      },
-      {
-        label: 'Zeta',
-        tone: FeatureChipTone.Neutral,
-        showDot: false,
-        count: 1,
-      },
+      { label: 'All', color: '', count: 5 },
+      { label: 'Gold', color: '#43a047', count: 1 },
+      { label: 'Silver', color: '#d97706', count: 1 },
+      { label: 'Bronze', color: '', count: 1 },
+      { label: 'Alpha', color: '', count: 1 },
+      { label: 'Zeta', color: '', count: 1 },
     ]);
   });
 
-  // Combines multiple rows sharing an axis value into one group and places unlabeled rows into an Other group with empty metadata and neutral tone.
+  // Combines multiple rows sharing an axis value into one group and places unlabeled rows into an Other group with empty metadata and neutral color.
   it('groups multiple matching rows together and falls back to Other for unlabeled rows', () => {
     const secondLight: InspectionFeature = {
       ...sampleFeatures[0],
@@ -822,7 +778,7 @@ describe('feature-selector.utils', () => {
         title: group.title,
         description: group.description,
         headerIcon: group.headerIcon,
-        headerTone: group.headerTone,
+        headerColor: group.headerColor,
         rowIds: group.rows.map((row) => row.feature.id),
       })),
     ).toEqual([
@@ -830,26 +786,35 @@ describe('feature-selector.utils', () => {
         title: 'Light',
         description: 'Low volume',
         headerIcon: 'signal_cellular_alt_1_bar',
-        headerTone: FeatureChipTone.Positive,
+        headerColor: '#43a047',
         rowIds: ['k8s-events', 'k8s-events-2'],
       },
       {
         title: 'Other',
         description: '',
         headerIcon: '',
-        headerTone: FeatureChipTone.Neutral,
+        headerColor: '',
         rowIds: ['no-cost'],
       },
     ]);
   });
 
-  // Leaves headerIcon empty when showHeaderIcon is false even if the axis value defines an icon.
-  it('omits group header icons when showHeaderIcon is false', () => {
+  // Displays group header icons whenever the axis value defines an icon and leaves headerIcon empty when omitted.
+  it('derives group header icons directly from axis value icons', () => {
     const rows = buildRows([sampleFeatures[0]], sampleAxes);
 
-    const groups = buildFeatureGroups(rows, sampleAxes[0], new Set(), false);
+    const withIcon = buildFeatureGroups(rows, sampleAxes[0], new Set(), false);
+    const withoutIcon = buildFeatureGroups(
+      rows,
+      sampleAxes[3],
+      new Set(),
+      false,
+    );
 
-    expect(groups[0].headerIcon).toBe('');
-    expect(groups[0].description).toBe('Core Kubernetes telemetry');
+    expect(withIcon[0].headerIcon).toBe('deployed_code');
+    expect(withIcon[0].headerColor).toBe('');
+    expect(withIcon[0].description).toBe('Core Kubernetes telemetry');
+    expect(withoutIcon[0].headerIcon).toBe('');
+    expect(withoutIcon[0].headerColor).toBe('');
   });
 });

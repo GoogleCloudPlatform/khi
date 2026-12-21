@@ -14,10 +14,7 @@
  * limitations under the License.
  */
 
-import {
-  FeatureChipTone,
-  InspectionFeature,
-} from 'src/app/common/schema/api-types';
+import { InspectionFeature } from 'src/app/common/schema/api-types';
 
 /**
  * Maps an axis key to its currently active canonical filter value.
@@ -54,9 +51,9 @@ export interface ResolvedFeatureLabel {
   readonly tooltip: string;
 
   /**
-   * Semantic tone resolved from the axis value or neutral fallback.
+   * Optional "#RRGGBB" hex accent color resolved from the axis value, or empty for the default neutral style.
    */
-  readonly tone: FeatureChipTone;
+  readonly color: string;
 
   /**
    * Material Symbols Outlined icon name, or empty when omitted.
@@ -89,9 +86,9 @@ export interface FeatureChipViewModel {
   readonly displayLabel: string;
 
   /**
-   * Semantic visual tone applied to the chip.
+   * Optional "#RRGGBB" hex accent color applied to the chip, or empty for the default neutral style.
    */
-  readonly tone: FeatureChipTone;
+  readonly color: string;
 
   /**
    * Material Symbols Outlined icon name, or empty when omitted.
@@ -179,14 +176,9 @@ export interface FeatureFacetPill {
   readonly dimmed: boolean;
 
   /**
-   * Whether to render a leading tone dot inside the pill.
+   * Optional "#RRGGBB" hex accent color rendered as a leading dot inside the pill, or empty for no dot.
    */
-  readonly showDot: boolean;
-
-  /**
-   * Semantic tone used when rendering the leading dot.
-   */
-  readonly tone: FeatureChipTone;
+  readonly color: string;
 }
 
 /**
@@ -239,12 +231,12 @@ export interface FeatureGroupSection {
   readonly collapsed: boolean;
 
   /**
-   * Optional Material Symbols Outlined icon shown when showHeaderIcon is enabled on the axis.
+   * Optional Material Symbols Outlined icon resolved from the axis value, or empty when omitted.
    */
   readonly headerIcon: string;
 
   /**
-   * Semantic tone applied to the optional header icon.
+   * Optional "#RRGGBB" hex accent color applied to the header icon, or empty for the default muted style.
    */
-  readonly headerTone: FeatureChipTone;
+  readonly headerColor: string;
 }

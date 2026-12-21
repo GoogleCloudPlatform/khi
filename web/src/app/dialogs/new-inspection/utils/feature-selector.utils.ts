@@ -17,7 +17,6 @@
 import {
   FeatureAxis,
   FeatureAxisValue,
-  FeatureChipTone,
   InspectionFeature,
 } from 'src/app/common/schema/api-types';
 import {
@@ -78,7 +77,7 @@ export function resolveFeatureLabels(
       value: label.value,
       displayLabel: label.displayLabel || label.value,
       tooltip: label.tooltip || valueDef?.description || '',
-      tone: valueDef?.tone ?? FeatureChipTone.Neutral,
+      color: valueDef?.color ?? '',
       icon: valueDef?.icon ?? '',
       showChip: label.defaulted ? axis.showChipForDefault : true,
       defaulted: label.defaulted,
@@ -240,8 +239,7 @@ export function buildFacetPills(
       count: candidateRows.length,
       active: activeFilterValue === '',
       dimmed: false,
-      showDot: false,
-      tone: FeatureChipTone.Neutral,
+      color: '',
     },
   ];
   for (const value of sortedValues) {
@@ -255,8 +253,7 @@ export function buildFacetPills(
       count,
       active,
       dimmed: count === 0 && !active,
-      showDot: valueDef?.showDot ?? false,
-      tone: valueDef?.tone ?? FeatureChipTone.Neutral,
+      color: valueDef?.color ?? '',
     });
   }
   return pills;
@@ -305,8 +302,8 @@ export function buildFeatureGroups(
       totalCount: rows.length,
       allSelected: selectedCount === rows.length,
       collapsed: !hasActiveFilters && collapsedGroupKeys.has(key),
-      headerIcon: activeAxis.showHeaderIcon ? (valueDef?.icon ?? '') : '',
-      headerTone: valueDef?.tone ?? FeatureChipTone.Neutral,
+      headerIcon: valueDef?.icon ?? '',
+      headerColor: valueDef?.color ?? '',
     });
   }
   return groups;
@@ -400,7 +397,7 @@ function buildChipViewModel(
   return {
     key: `${members.map((member) => member.axisKey).join('|')}:${first.displayLabel}`,
     displayLabel: first.displayLabel,
-    tone: first.tone,
+    color: first.color,
     icon: first.icon,
     tooltip: tooltipLines.join('\n'),
     targetAxisKey: target.axisKey,
