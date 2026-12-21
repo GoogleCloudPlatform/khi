@@ -79,7 +79,10 @@ module.exports = function (config) {
           '--enable-unsafe-swiftshader',
           '--enable-webgl',
           '--disable-gpu',
-          '--remote-debugging-port=0'
+          '--remote-debugging-port=0',
+          '--password-store=basic',
+          '--use-mock-keychain',
+          '--enable-features=NetworkServiceInProcess'
         ]
       }
     },

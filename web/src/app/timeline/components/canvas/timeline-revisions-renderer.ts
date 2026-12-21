@@ -298,6 +298,7 @@ export class TimelineRevisionsSharedResources {
 
   /**
    * Initializes shaders and buffers for revision rendering.
+   * Marks styles dirty when a chart style is already set so UBOs rebuild after context restore.
    *
    * @param gl The WebGL2 rendering context.
    */
@@ -407,6 +408,10 @@ export class TimelineRevisionsSharedResources {
 
     this.revisionStylesUBO = gl.createBuffer()!;
     this.layerStyleUBOs.clear();
+    if (this.chartStyle) {
+      // Rebuild style UBOs on the recreated context even if the chart style reference is unchanged.
+      this.styleUpdated = true;
+    }
   }
 
   /**
@@ -570,11 +575,14 @@ export class TimelineRevisionsSharedResources {
 
   /**
    * Updates the chart style to be used for rendering.
-   * This triggers a style update on the next frame.
+   * Schedules a style update on the next frame when the style reference changes.
    *
    * @param style The new timeline chart style.
    */
   updateChartStyle(style: TimelineChartStyle) {
+    if (this.chartStyle === style) {
+      return;
+    }
     this.chartStyle = style;
     this.styleUpdated = true;
   }
