@@ -19,14 +19,14 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
    - Start with `search_timelines` filtered by namespace, kind, or `minSeverity(WARNING)` to map affected subtrees, event and revision counts, and compressed revision state transitions in `states`.
    - Drill into candidate timelines with `get_timeline_logs` scoped to narrow time windows and with `get_resource_revisions`, `get_resource_diff`, and `get_resource_manifest`.
    - Combine related patterns with `||` in `search_logs`, scoped by `timelineQuery` and a focused time window.
-   - Call `get_log` selectively when you need the full YAML payload of a key causal log; read `render_timelines`'s `## Resolved evidence` table for quick verification of `insertId` values and KHI pointers, and use `khi:embed` directives with `render_report` to insert full evidence into the report.
+   - Call `get_log` selectively when you need the full YAML payload of a key causal log; copy Cloud Logging `insertId` values and KHI pointers for markers and excerpt cards directly from `render_timelines`'s `## Resolved evidence` table, and use `khi:embed` directives with `render_report` to insert verbatim logs and log queries into the report.
 4. **Render focused, annotated timeline figures with `render_timelines`** (when the renderer is enabled; servers started with `--mcp-disable-renderer`, including the `slim` image, omit `render_timelines`, so rely on structured tool outputs instead):
    - Read `references/render-timelines.md` before calling `render_timelines`.
    - Render one focused figure for each distinct causal phase, failure wave, or affected-versus-control comparison.
    - Place up to 3 bottom-deck excerpt cards and 3–6 markers on each figure so card text stays legible in document viewers; when a phase needs additional evidence cards, render a separate figure.
    - Visually inspect each returned PNG to confirm every pin and badge sits on a visible log dot or revision boundary and that labels do not overlap or clip. Refine a scene with `parentSceneId` when needed.
 5. **Write a crisp 2-layer draft, validate, and expand with `render_report`**:
-   - Follow [2-Layer Report Structure](#2-layer-report-structure) and place `<!-- khi:embed ... -->` YAML directives starting at column 0 (see `khi://report-embedders`) for Layer 2 traceability tables, raw log excerpts, and log queries instead of transcribing them by hand.
+   - Follow [2-Layer Report Structure](#2-layer-report-structure), copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from each figure's `## Resolved evidence` table, and place `<!-- khi:embed ... -->` YAML directives starting at column 0 (see `khi://report-embedders`) for raw log excerpts and log queries instead of transcribing them by hand.
    - For full report files, call `request_report_upload` for a one-time `PUT` URL, upload the draft Markdown file with `curl --fail-with-body -X PUT --data-binary @<file> '<URL>'`, and call `validate_report` with `reportUploadId` and all consulted `inspectionIds` (or pass inline `report` up to 4 MiB for short writeups).
    - Resolve `error` findings and replace any `raw-log-embed` warnings with `khi:embed` directives, then call `render_report` reusing the same `reportUploadId` (before its 30-minute TTL expires) to expand directives deterministically and download the final Markdown with `curl --fail-with-body -o <file> '<URL>'`.
    - `render_report` always preserves `khi:embed:begin` / `khi:embed:end` comment markers so you can re-upload and re-run `render_report` idempotently after editing surrounding prose or directives.
@@ -34,7 +34,7 @@ Produce crisp, visual-first troubleshooting reports backed by annotated KHI time
 ## Query & Render Efficiency
 
 - **Stay lean on large inspections**: Discover affected resources with `search_timelines`, inspect targeted timelines with bounded `filter.startTime`, `filter.endTime`, and compact `pageSize` in `get_timeline_logs`, and combine related log patterns with `||` in `search_logs`.
-- **Reuse resolved evidence**: Use `render_timelines`'s `## Resolved evidence` output to read and inspect assigned badges, then embed the Layer 2 traceability table or detail sections with a `timeline_evidence` directive keyed by `sceneId` instead of transcribing every row. Do not loop `get_log` in bulk solely to collect `insertId` values; reserve `get_log` for causal logs whose payload you need to inspect.
+- **Reuse resolved evidence**: Populate the Layer 2 traceability table directly from `render_timelines`'s `## Resolved evidence` output. Do not loop `get_log` in bulk solely to collect `insertId` values, because repeated full-log reads inflate context and latency; reserve `get_log` for causal logs whose payload you need to inspect.
 - **Frame each figure cleanly**: Render one tightly framed figure per distinct causal phase, wave, or comparison, with up to 3 excerpt cards per figure so every scene is readable on the first render.
 
 ## Visual-First Reporting Principles
@@ -78,11 +78,9 @@ Place environment mappings, full traceability tables, pivotal log excerpts, and 
 
 ### Detailed Timeline & Traceability
 
-<!-- khi:embed
-type: timeline_evidence
-args:
-  sceneId: "<sceneId>"
--->
+| Figure | Badge | UTC Time | Resource | KHI Pointer (timelineId / logId / revisionIndex) | Cloud Logging insertId | Summary |
+| --- | --- | --- | --- | --- | --- | --- |
+| Fig 1 | E1 | 2026-01-15T10:12:04Z | pod · default/api-7f8b | timelineId=42 / logId=910 / revisionIndex=3 | `abc123xyz` | Deployment image updated |
 
 ### Key Log Excerpts & Queries
 
@@ -127,9 +125,9 @@ Include the tool's `Applied filter` YAML in a fenced `yaml` block when paired wi
 
 `validate_report` checks non-fenced inline code spans (`` `...` ``) against the union of logs across all specified `inspectionIds` (`log-existence`), checks `khi:embed` directive syntax and targets (`embed-syntax`, `embed-directive`), and emits `warning` findings for raw log or LQL fenced blocks outside expanded embeds (`raw-log-embed`). Each finding reports a `Severity` (`error` or `warning`). Pass every inspection ID you read during the investigation so cross-inspection reports do not trigger false-positive findings.
 
-- **Use `khi:embed` directives for verbatim evidence**: Read `khi://report-embedders` for the full schema of registered embedders (`log`, `log_query`, `timeline_evidence`). Place each directive starting at column 0 on its own lines with surrounding blank lines, and write valid YAML under `type` and `args` (unknown keys and duplicate keys are rejected; for example, `logId: "1089"`). For `log`, `includeManagedFields` defaults to `false` (stripping `metadata.managedFields` recursively). Note that OSS `render_report` outputs log YAML verbatim without masking credentials or sensitive fields; narrow sensitive logs with `paths` or review output before sharing.
+- **Use `khi:embed` directives for verbatim evidence**: Read `khi://report-embedders` for the full schema of registered embedders (`log`, `log_query`). Place each directive starting at column 0 on its own lines with surrounding blank lines, and write valid YAML under `type` and `args` (unknown keys and duplicate keys are rejected; for example, `logId: "1089"`). Note that OSS `render_report` outputs log YAML verbatim without masking credentials or sensitive fields; review output before sharing.
 - **Upload once, validate, then render**: Call `request_report_upload`, upload the draft with `curl --fail-with-body -X PUT --data-binary @./path/to/report.md '<URL>'`, validate with `validate_report`, and then call `render_report` with the same `reportUploadId` (reusable until it expires). Download the returned `.md` URL instead of pasting large logs through LLM context. Call `request_report_upload` again after editing the draft file.
-- **Idempotent markers and re-rendering**: `render_report` always keeps `khi:embed:begin` / `khi:embed:end` wrapper comments, so passing a rendered report back to `render_report` refreshes expanded blocks cleanly without duplicating content. `validate_report` checks directive headers and skips bodies inside paired markers; if a referenced timeline scene has expired or been evicted (default in-memory retention is 24 hours with a 512-entry LRU cap), re-run `render_timelines` and `render_report`.
+- **Idempotent markers and re-rendering**: `render_report` always keeps `khi:embed:begin` / `khi:embed:end` wrapper comments, so passing a rendered report back to `render_report` refreshes expanded blocks cleanly without duplicating content. `validate_report` checks directive headers and skips bodies inside paired markers.
 - **Backtick verbatim log and manifest values**: Wrap exact resource, pod, node, namespace, and container names, exact Cloud Logging `insertId` values, exact Kubernetes reasons and error strings, verified dotted YAML field paths, and image tags in inline backticks.
 - **Copy `insertId` values from tool output**: When citing an `insertId` inline in prose, copy it verbatim from `render_timelines`'s `## Resolved evidence` table or `get_log` output—never transcribe it by visually reading PNG screenshots.
 - **Keep non-log labels plain**: Write KHI internal IDs (`inspection-*`, `scn_*`, `timelineId=...`), Markdown links, UTC time ranges, chart badges `[1]` and `[E1]`, compact resource paths containing ` · `, and derived counts or percentages as plain text. Do not wrap non-log labels in inline backticks, because `validate_report` validates every inline code span against inspection logs.
@@ -161,7 +159,7 @@ The first line of a tool error is `Error: <CODE>`.
 - `Error: NO_TIMELINES_MATCHED`: No timelines matched the `render_timelines` filter or `timelineIds`. Verify the filter and IDs with `search_timelines`, adjust the window or selection, and retry.
 - `Error: RENDER_FAILED`: Headless Chrome failed to render the scene; check the error message, reduce scope if needed, or fall back to text evidence.
 - `Error: GOOGLE_CLOUD_AUTH`: Application Default Credentials are missing or expired. Ask the user to run `gcloud auth application-default login` in their terminal, then retry.
-- `Error: EMBED_VALIDATION_FAILED`: One or more `khi:embed` directives failed validation or rendering (for example, `INVALID_ARGUMENT`, `EMBED_TARGET_NOT_FOUND`, `SCENE_UNAVAILABLE`). No artifact is issued; fix all listed lines, re-upload, and retry.
+- `Error: EMBED_VALIDATION_FAILED`: One or more `khi:embed` directives failed validation or rendering (for example, `INVALID_ARGUMENT`, `EMBED_TARGET_NOT_FOUND`). No artifact is issued; fix all listed lines, re-upload, and retry.
 - `Error: RENDERED_REPORT_TOO_LARGE_FOR_INLINE`: The rendered Markdown exceeded the 64 KiB `outputMode: "inline"` limit. Retry with `outputMode: "artifact"` (the default) to download the file.
 - For `render_timelines` annotation and scene errors (`INVALID_ANCHOR`, `ANCHOR_FILTERED_OUT`, `ANCHOR_OUT_OF_VIEWPORT`, `SLICE_QUERY_NOT_FOUND`, `UNKNOWN_PALETTE_ID`, `SCENE_EXPIRED`, `SCENE_NOT_FOUND`), see `references/render-timelines.md`.
 - Remote storage tool errors (such as `REMOTE_STORAGE_DISABLED`, `READ_ONLY`, `OUT_OF_SCOPE`, `ALREADY_EXISTS`, `PERMISSION_DENIED`, `UNAUTHENTICATED`, `INVALID_KHI_FILE`, `NOT_FOUND`, `INVALID_ARGUMENT`) include inline recovery hints; check `khi://remote-storage` first for provider capabilities and required parameters.

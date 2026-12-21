@@ -20,9 +20,9 @@ Use `render_timelines` to turn verified KHI timelines, resource diffs, manifests
      - Every pin, dot, and excerpt badge sits directly on a visible log dot or revision boundary (no dots or badges floating on blank rows or mid-bar without a transition).
      - Labels, callouts, and X-axis ticks do not overlap or clip, and the time window frames the causal sequence tightly.
    - Refine a scene with `parentSceneId` when the PNG shows floating pins, label overlap, clipping, overly wide zoom, or missing causal context.
-5. **Read `## Resolved evidence` for verification; embed it with `timeline_evidence`**:
+5. **Copy traceability straight from `## Resolved evidence`**:
    - Every annotated `render_timelines` response includes a deduplicated `## Resolved evidence` Markdown table echoing the exact resolved `Badge`, `Kind`, `UTC Time`, `Resource`, `Principal`, `KHI Pointer (timelineId / logId / revisionIndex)`, `Cloud Logging insertId`, and `Label` for every marker and excerpt card. Co-anchored marker and excerpt pairs sharing one badge merge into a single row, and revision anchors resolve their backing audit log `logId`, `insertId`, and acting `Principal`.
-   - Treat `## Resolved evidence` as a read-only reference for checking badges, timestamps, and anchors. When inserting the full evidence table or per-badge detail sections into your report, emit a `timeline_evidence` directive (referencing `sceneId`) and let `render_report` expand it deterministically rather than transcribing rows by hand. Do not call `get_log` solely to collect `insertId` values or OCR UUIDs from PNG screenshots.
+   - Copy exact `Badge`, `UTC Time`, `KHI Pointer`, and `Cloud Logging insertId` values straight from that table into your Layer 2 evidence table. Do not call `get_log` solely to collect `insertId` values or OCR UUIDs from PNG screenshots, because bulk `get_log` calls waste latency and OCR risks character typos; copy them verbatim from `## Resolved evidence`.
 
 ## Anchoring Rules
 
