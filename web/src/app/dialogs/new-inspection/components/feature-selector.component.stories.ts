@@ -25,6 +25,9 @@ const mockFeatures: readonly InspectionFeature[] = [
     description:
       'Audit logs record the actions taken by users, administrators, and system components in the cluster.',
     enabled: true,
+    defaultEnabled: true,
+    labels: [],
+    notes: [],
   },
   {
     id: 'k8s-events',
@@ -32,6 +35,9 @@ const mockFeatures: readonly InspectionFeature[] = [
     description:
       'Kubernetes events provide insight into what is happening inside a cluster, such as pod scheduling or node reboot.',
     enabled: true,
+    defaultEnabled: true,
+    labels: [],
+    notes: [],
   },
   {
     id: 'k8s-node-system',
@@ -39,6 +45,9 @@ const mockFeatures: readonly InspectionFeature[] = [
     description:
       'System logs from node components like kubelet, containerd, and systemd journal.',
     enabled: false,
+    defaultEnabled: false,
+    labels: [],
+    notes: [],
   },
   {
     id: 'cloud-monitoring',
@@ -46,6 +55,9 @@ const mockFeatures: readonly InspectionFeature[] = [
     description:
       'Time series metric data for CPU, memory, and network utilization across cluster nodes.',
     enabled: false,
+    defaultEnabled: false,
+    labels: [],
+    notes: [],
   },
 ];
 

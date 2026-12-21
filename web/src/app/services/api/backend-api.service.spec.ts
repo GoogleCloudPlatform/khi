@@ -181,6 +181,7 @@ describe('BackendAPIImpl testing', () => {
     });
   });
 
+  // Calls getInspectionFeatures for the given inspection ID and returns an empty catalog when no features are returned.
   it('can call downloadFeatureList', async () => {
     mockInspectionClient.getInspectionFeatures.and.returnValue(
       Promise.resolve(
@@ -191,9 +192,134 @@ describe('BackendAPIImpl testing', () => {
     );
 
     const data = await firstValueFrom(api.getFeatureList('test'));
-    expect(data).toEqual({ features: [] });
+    expect(data).toEqual({ features: [], axes: [] });
     expect(mockInspectionClient.getInspectionFeatures).toHaveBeenCalledWith({
       inspectionId: 'test',
+    });
+  });
+
+  // Converts protobuf axes, colors, labels, defaultEnabled, and notes into frontend feature catalog models.
+  it('converts getFeatureList axes, colors, labels, and notes from proto', async () => {
+    mockInspectionClient.getInspectionFeatures.and.returnValue(
+      Promise.resolve(
+        create(GetInspectionFeaturesResponseSchema, {
+          features: [
+            {
+              id: 'feat-1',
+              label: 'Feature 1',
+              description: 'Desc 1',
+              enabled: true,
+              defaultEnabled: true,
+              labels: [
+                {
+                  axisKey: 'channel',
+                  value: 'Preview',
+                  displayLabel: 'Preview (opt-in)',
+                  tooltip: 'Optional preview.',
+                  defaulted: false,
+                },
+                {
+                  axisKey: 'cost',
+                  value: 'Light',
+                  displayLabel: '',
+                  tooltip: '',
+                  defaulted: true,
+                },
+              ],
+              notes: [
+                {
+                  icon: 'tune',
+                  label: 'Opt-in log',
+                  tooltip: 'Enable on cluster.',
+                },
+              ],
+            },
+          ],
+          axes: [
+            {
+              key: 'channel',
+              label: 'By channel',
+              order: 10,
+              defaultValue: 'Standard',
+              showChipForDefault: false,
+              values: [
+                {
+                  value: 'Standard',
+                  description: 'Default',
+                  color: '',
+                  icon: '',
+                },
+                {
+                  value: 'Preview',
+                  description: 'Preview',
+                  color: '#43a047',
+                  icon: 'science',
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    const data = await firstValueFrom(api.getFeatureList('test'));
+
+    expect(data).toEqual({
+      features: [
+        {
+          id: 'feat-1',
+          label: 'Feature 1',
+          description: 'Desc 1',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [
+            {
+              axisKey: 'channel',
+              value: 'Preview',
+              displayLabel: 'Preview (opt-in)',
+              tooltip: 'Optional preview.',
+              defaulted: false,
+            },
+            {
+              axisKey: 'cost',
+              value: 'Light',
+              displayLabel: '',
+              tooltip: '',
+              defaulted: true,
+            },
+          ],
+          notes: [
+            {
+              icon: 'tune',
+              label: 'Opt-in log',
+              tooltip: 'Enable on cluster.',
+            },
+          ],
+        },
+      ],
+      axes: [
+        {
+          key: 'channel',
+          label: 'By channel',
+          order: 10,
+          defaultValue: 'Standard',
+          showChipForDefault: false,
+          values: [
+            {
+              value: 'Standard',
+              description: 'Default',
+              color: '',
+              icon: '',
+            },
+            {
+              value: 'Preview',
+              description: 'Preview',
+              color: '#43a047',
+              icon: 'science',
+            },
+          ],
+        },
+      ],
     });
   });
 
@@ -477,14 +603,21 @@ describe('InspectionTaskClient testing', () => {
             description: 'feat1',
             label: 'feat1',
             enabled: true,
+            defaultEnabled: true,
+            labels: [],
+            notes: [],
           },
           {
             id: 'feat2',
             description: 'feat2',
             label: 'feat2',
             enabled: false,
+            defaultEnabled: false,
+            labels: [],
+            notes: [],
           },
         ],
+        axes: [],
       }),
     );
     backendAPISpy.setEnabledFeatures.and.returnValue(of(undefined));
@@ -504,24 +637,33 @@ describe('InspectionTaskClient testing', () => {
     );
   });
 
-  it('loads the features list at the beginning', (done) => {
+  // Requests the feature catalog on construction and emits the initial mapped features and axes.
+  it('loads the features list at the beginning', async () => {
+    const catalog = await firstValueFrom(taskClient.featureCatalog);
+
     expect(backendAPISpy.getFeatureList).toHaveBeenCalledWith('test');
-    taskClient.features.subscribe((features) => {
-      expect(features).toEqual([
+    expect(catalog).toEqual({
+      features: [
         {
           id: 'feat1',
           description: 'feat1',
           label: 'feat1',
           enabled: true,
+          defaultEnabled: true,
+          labels: [],
+          notes: [],
         },
         {
           id: 'feat2',
           description: 'feat2',
           label: 'feat2',
           enabled: false,
+          defaultEnabled: false,
+          labels: [],
+          notes: [],
         },
-      ]);
-      done();
+      ],
+      axes: [],
     });
   });
 

@@ -57,6 +57,9 @@ describe('NewInspectionLayoutComponent', () => {
       label: 'Kubernetes Audit Log',
       description: 'Ingest Kubernetes API audit logs.',
       enabled: true,
+      defaultEnabled: true,
+      labels: [],
+      notes: [],
     },
   ];
 

@@ -27,6 +27,7 @@ import {
   UploadStatus as ProtoUploadStatus,
   InspectionPhase as ProtoInspectionPhase,
   EstimatedCountPreset as ProtoEstimatedCountPreset,
+  GetInspectionFeaturesResponse,
   ParameterValue,
   ParameterValueSchema,
   InspectionListItem,
@@ -48,6 +49,7 @@ import {
   UploadStatus,
 } from 'src/app/common/schema/form-types';
 import {
+  GetInspectionFeatureResponse,
   InspectionMetadataInInspectionList,
   InspectionMetadataOfRunResult,
   InspectionDryRunResponse,
@@ -56,6 +58,48 @@ import {
   InspectionMetadataProgressPhase,
   EstimatedCountPreset,
 } from 'src/app/common/schema/metadata-types';
+
+/**
+ * Converts proto GetInspectionFeaturesResponse to frontend GetInspectionFeatureResponse.
+ */
+export function convertProtoGetInspectionFeaturesResponse(
+  response: GetInspectionFeaturesResponse,
+): GetInspectionFeatureResponse {
+  return {
+    features: response.features.map((feature) => ({
+      id: feature.id,
+      label: feature.label,
+      description: feature.description,
+      enabled: feature.enabled,
+      defaultEnabled: feature.defaultEnabled,
+      labels: feature.labels.map((label) => ({
+        axisKey: label.axisKey,
+        value: label.value,
+        displayLabel: label.displayLabel,
+        tooltip: label.tooltip,
+        defaulted: label.defaulted,
+      })),
+      notes: feature.notes.map((note) => ({
+        icon: note.icon,
+        label: note.label,
+        tooltip: note.tooltip,
+      })),
+    })),
+    axes: response.axes.map((axis) => ({
+      key: axis.key,
+      label: axis.label,
+      order: axis.order,
+      defaultValue: axis.defaultValue,
+      showChipForDefault: axis.showChipForDefault,
+      values: axis.values.map((axisValue) => ({
+        value: axisValue.value,
+        description: axisValue.description,
+        color: axisValue.color,
+        icon: axisValue.icon,
+      })),
+    })),
+  };
+}
 
 /**
  * Maps proto EstimatedCountPreset to frontend EstimatedCountPreset enum.

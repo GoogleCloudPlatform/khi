@@ -214,14 +214,18 @@ func (s *InspectionServiceServer) GetInspectionFeatures(
 	resFeatures := make([]*apiv1.InspectionFeature, 0, len(catalog.Features))
 	for _, f := range catalog.Features {
 		resFeatures = append(resFeatures, &apiv1.InspectionFeature{
-			Id:          proto.String(f.Id),
-			Label:       proto.String(f.Label),
-			Description: proto.String(f.Description),
-			Enabled:     proto.Bool(f.Enabled),
+			Id:             proto.String(f.Id),
+			Label:          proto.String(f.Label),
+			Description:    proto.String(f.Description),
+			Enabled:        proto.Bool(f.Enabled),
+			DefaultEnabled: proto.Bool(f.DefaultEnabled),
+			Labels:         convertFeatureLabels(f.Labels),
+			Notes:          convertFeatureNotes(f.Notes),
 		})
 	}
 	return connect.NewResponse(&apiv1.GetInspectionFeaturesResponse{
 		Features: resFeatures,
+		Axes:     convertFeatureAxes(catalog.Axes),
 	}), nil
 }
 
@@ -671,6 +675,56 @@ func convertUploadStatus(st upload.UploadStatus) apiv1.UploadStatus {
 	default:
 		return apiv1.UploadStatus_UPLOAD_STATUS_UNSPECIFIED
 	}
+}
+
+func convertFeatureLabels(labels []inspectioncore.FeatureLabel) []*apiv1.FeatureLabel {
+	res := make([]*apiv1.FeatureLabel, 0, len(labels))
+	for _, lbl := range labels {
+		res = append(res, &apiv1.FeatureLabel{
+			AxisKey:      proto.String(lbl.AxisKey),
+			Value:        proto.String(lbl.Value),
+			DisplayLabel: proto.String(lbl.DisplayLabel),
+			Tooltip:      proto.String(lbl.Tooltip),
+			Defaulted:    proto.Bool(lbl.Defaulted),
+		})
+	}
+	return res
+}
+
+func convertFeatureNotes(notes []inspectioncore.FeatureNote) []*apiv1.FeatureNote {
+	res := make([]*apiv1.FeatureNote, 0, len(notes))
+	for _, note := range notes {
+		res = append(res, &apiv1.FeatureNote{
+			Icon:    proto.String(note.Icon),
+			Label:   proto.String(note.Label),
+			Tooltip: proto.String(note.Tooltip),
+		})
+	}
+	return res
+}
+
+func convertFeatureAxes(axes []inspectioncore.FeatureAxis) []*apiv1.FeatureAxis {
+	res := make([]*apiv1.FeatureAxis, 0, len(axes))
+	for _, axis := range axes {
+		values := make([]*apiv1.FeatureAxisValue, 0, len(axis.Values))
+		for _, val := range axis.Values {
+			values = append(values, &apiv1.FeatureAxisValue{
+				Value:       proto.String(val.Value),
+				Description: proto.String(val.Description),
+				Color:       proto.String(val.Color),
+				Icon:        proto.String(val.Icon),
+			})
+		}
+		res = append(res, &apiv1.FeatureAxis{
+			Key:                proto.String(axis.Key),
+			Label:              proto.String(axis.Label),
+			Order:              proto.Int32(int32(axis.Order)),
+			DefaultValue:       proto.String(axis.DefaultValue),
+			ShowChipForDefault: proto.Bool(axis.ShowChipForDefault),
+			Values:             values,
+		})
+	}
+	return res
 }
 
 func convertParametersToMap(params *apiv1.InspectionParameters) map[string]any {

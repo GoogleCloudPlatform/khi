@@ -1129,6 +1129,7 @@ describe('new-inspection.utils', () => {
   });
 
   describe('buildTaskGraphDebugUrl', () => {
+    // Builds the DAG viewer debug URL containing the inspection type ID and comma-separated enabled feature IDs.
     it('should include tab, inspectionType, and enabled features', () => {
       const inspectionType: InspectionType = {
         id: 'gke',
@@ -1137,9 +1138,33 @@ describe('new-inspection.utils', () => {
         icon: '',
       };
       const features: InspectionFeature[] = [
-        { id: 'feat-1', label: 'Feature 1', description: '', enabled: true },
-        { id: 'feat-2', label: 'Feature 2', description: '', enabled: false },
-        { id: 'feat-3', label: 'Feature 3', description: '', enabled: true },
+        {
+          id: 'feat-1',
+          label: 'Feature 1',
+          description: '',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [],
+          notes: [],
+        },
+        {
+          id: 'feat-2',
+          label: 'Feature 2',
+          description: '',
+          enabled: false,
+          defaultEnabled: false,
+          labels: [],
+          notes: [],
+        },
+        {
+          id: 'feat-3',
+          label: 'Feature 3',
+          description: '',
+          enabled: true,
+          defaultEnabled: true,
+          labels: [],
+          notes: [],
+        },
       ];
 
       const url = buildTaskGraphDebugUrl(inspectionType, features);
@@ -1149,9 +1174,18 @@ describe('new-inspection.utils', () => {
       expect(url).toContain('features=feat-1%2Cfeat-3');
     });
 
+    // Omits the inspectionType parameter and sets an empty features list when inspectionType is null and no feature is enabled.
     it('should omit inspectionType and have empty features when inspectionType is null and no features are enabled', () => {
       const features: InspectionFeature[] = [
-        { id: 'feat-1', label: 'Feature 1', description: '', enabled: false },
+        {
+          id: 'feat-1',
+          label: 'Feature 1',
+          description: '',
+          enabled: false,
+          defaultEnabled: false,
+          labels: [],
+          notes: [],
+        },
       ];
 
       const url = buildTaskGraphDebugUrl(null, features);

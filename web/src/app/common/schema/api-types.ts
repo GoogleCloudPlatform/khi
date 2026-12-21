@@ -65,6 +65,116 @@ export interface GetInspectionTypesResponse {
 }
 
 /**
+ * Describes a single registered value within a feature classification axis.
+ */
+interface FeatureAxisValue {
+  /**
+   * Canonical label value identifier.
+   */
+  readonly value: string;
+
+  /**
+   * Short explanation shown in group headers and fallback chip tooltips.
+   */
+  readonly description: string;
+
+  /**
+   * Optional "#RRGGBB" hex accent color for chips, facet dots, and group header icons; empty uses the default neutral style.
+   */
+  readonly color: string;
+
+  /**
+   * Material Symbols Outlined icon name, or empty when no icon is rendered.
+   */
+  readonly icon: string;
+}
+
+/**
+ * Defines a classification dimension shared across inspection features.
+ */
+interface FeatureAxis {
+  /**
+   * Unique machine-readable axis identifier.
+   */
+  readonly key: string;
+
+  /**
+   * Human-readable switcher label for the axis.
+   */
+  readonly label: string;
+
+  /**
+   * Ascending display order among axes.
+   */
+  readonly order: number;
+
+  /**
+   * Implicit value assigned when a feature omits an explicit label, or empty when required.
+   */
+  readonly defaultValue: string;
+
+  /**
+   * Whether chips are shown for labels synthesized from defaultValue.
+   */
+  readonly showChipForDefault: boolean;
+
+  /**
+   * Pre-sorted active axis values present among the returned features.
+   */
+  readonly values: readonly FeatureAxisValue[];
+}
+
+/**
+ * Attaches a resolved axis value to an inspection feature.
+ */
+interface FeatureLabel {
+  /**
+   * Key of the FeatureAxis this label belongs to.
+   */
+  readonly axisKey: string;
+
+  /**
+   * Canonical value within the referenced axis.
+   */
+  readonly value: string;
+
+  /**
+   * Optional alternate text rendered inside the chip instead of value.
+   */
+  readonly displayLabel: string;
+
+  /**
+   * Optional feature-specific tooltip overriding the axis value description.
+   */
+  readonly tooltip: string;
+
+  /**
+   * Whether this label was synthesized from the axis defaultValue.
+   */
+  readonly defaulted: boolean;
+}
+
+/**
+ * Attaches a supplementary advisory badge to an inspection feature.
+ */
+interface FeatureNote {
+  /**
+   * Material Symbols Outlined icon name displayed in the note chip.
+   */
+  readonly icon: string;
+
+  /**
+   * Short advisory text rendered inside the note chip.
+   */
+  readonly label: string;
+
+  /**
+   * Detailed tooltip text explaining the advisory note.
+   */
+  readonly tooltip: string;
+}
+
+/**
  * Representing  a feature of inspection. This usually represents a log type(e.g. Kubernetes Audit Log, Kubernetes Event log ...etc).
  */
 export interface InspectionFeature {
@@ -87,6 +197,21 @@ export interface InspectionFeature {
    * Whether if this feature is turned on or not.
    */
   enabled: boolean;
+
+  /**
+   * Whether this feature is enabled by default for the inspection type.
+   */
+  readonly defaultEnabled: boolean;
+
+  /**
+   * Resolved classification labels ordered by axis order.
+   */
+  readonly labels: readonly FeatureLabel[];
+
+  /**
+   * Supplementary non-filterable advisory notes attached to the feature.
+   */
+  readonly notes: readonly FeatureNote[];
 }
 
 /**
@@ -104,6 +229,11 @@ export interface GetInspectionFeatureResponse {
    * List of features for the inspection.
    */
   features: InspectionFeature[];
+
+  /**
+   * Active classification axes populated for the returned features, sorted by order.
+   */
+  readonly axes: readonly FeatureAxis[];
 }
 
 /**

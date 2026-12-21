@@ -18,7 +18,6 @@ import { Injectable, inject } from '@angular/core';
 import {
   GetInspectionTypesResponse,
   GetInspectionFeatureResponse,
-  InspectionFeature,
   InspectionDryRunResponse,
   GetInspectionResponse,
   InspectionDryRunRequest,
@@ -64,6 +63,7 @@ import { downloadBlob } from 'src/app/utils/download-util';
 import {
   convertMapToParameterValues,
   convertProtoDryRunResponseToFrontend,
+  convertProtoGetInspectionFeaturesResponse,
   convertProtoListItemToInspectionMetadata,
   convertProtoMetadataToInspectionMetadataOfRunResult,
 } from 'src/app/services/api/inspection-converter';
@@ -153,16 +153,7 @@ export class BackendAPIImpl implements BackendAPI {
       this.connectClient.inspectionClient.getInspectionFeatures({
         inspectionId: inspectionID,
       }),
-    ).pipe(
-      map((res) => ({
-        features: res.features.map((f) => ({
-          id: f.id,
-          label: f.label,
-          description: f.description,
-          enabled: f.enabled,
-        })),
-      })),
-    );
+    ).pipe(map((res) => convertProtoGetInspectionFeaturesResponse(res)));
   }
 
   public setEnabledFeatures(
@@ -321,7 +312,10 @@ export class BackendAPIImpl implements BackendAPI {
 export class InspectionClient {
   private static DRYRUN_DEBOUNCE_DURATION = 100;
 
-  public features = new ReplaySubject<InspectionFeature[]>(1);
+  /**
+   * Emits the latest feature catalog (features and active axes) for this inspection.
+   */
+  public featureCatalog = new ReplaySubject<GetInspectionFeatureResponse>(1);
 
   private dryRunParameter = new Subject<InspectionDryRunRequest>();
 
@@ -355,8 +349,7 @@ export class InspectionClient {
   public downloadFeatureList() {
     return this.api
       .getFeatureList(this.inspectionID)
-      .pipe(map((r) => r.features))
-      .subscribe((features) => this.features.next(features));
+      .subscribe((catalog) => this.featureCatalog.next(catalog));
   }
 
   public setFeatures(featuresMap: { [key: string]: boolean }) {
