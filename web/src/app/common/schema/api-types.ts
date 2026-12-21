@@ -65,18 +65,6 @@ export interface GetInspectionTypesResponse {
 }
 
 /**
- * Semantic visual tone for a feature label chip or group header accent.
- */
-export enum FeatureChipTone {
-  Neutral = 'neutral',
-  Outlined = 'outlined',
-  Positive = 'positive',
-  Caution = 'caution',
-  Danger = 'danger',
-  Accent = 'accent',
-}
-
-/**
  * Describes a single registered value within a feature classification axis.
  */
 interface FeatureAxisValue {
@@ -91,19 +79,14 @@ interface FeatureAxisValue {
   readonly description: string;
 
   /**
-   * Semantic visual tone used when rendering chips for this value.
+   * Optional "#RRGGBB" hex accent color for chips, facet dots, and group header icons; empty uses the default neutral style.
    */
-  readonly tone: FeatureChipTone;
+  readonly color: string;
 
   /**
    * Material Symbols Outlined icon name, or empty when no icon is rendered.
    */
   readonly icon: string;
-
-  /**
-   * Whether to render a leading tone dot inside facet pills for this value.
-   */
-  readonly showDot: boolean;
 }
 
 /**
@@ -134,11 +117,6 @@ interface FeatureAxis {
    * Whether chips are shown for labels synthesized from defaultValue.
    */
   readonly showChipForDefault: boolean;
-
-  /**
-   * Whether group headers display the value icon alongside the heading.
-   */
-  readonly showHeaderIcon: boolean;
 
   /**
    * Pre-sorted active axis values present among the returned features.

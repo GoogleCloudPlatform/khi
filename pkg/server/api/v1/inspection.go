@@ -677,25 +677,6 @@ func convertUploadStatus(st upload.UploadStatus) apiv1.UploadStatus {
 	}
 }
 
-func convertFeatureChipTone(tone inspectioncore.FeatureChipTone) apiv1.FeatureChipTone {
-	switch tone {
-	case inspectioncore.FeatureChipToneNeutral:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_NEUTRAL
-	case inspectioncore.FeatureChipToneOutlined:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_OUTLINED
-	case inspectioncore.FeatureChipTonePositive:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE
-	case inspectioncore.FeatureChipToneCaution:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_CAUTION
-	case inspectioncore.FeatureChipToneDanger:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_DANGER
-	case inspectioncore.FeatureChipToneAccent:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_ACCENT
-	default:
-		return apiv1.FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED
-	}
-}
-
 func convertFeatureLabels(labels []inspectioncore.FeatureLabel) []*apiv1.FeatureLabel {
 	res := make([]*apiv1.FeatureLabel, 0, len(labels))
 	for _, lbl := range labels {
@@ -730,9 +711,8 @@ func convertFeatureAxes(axes []inspectioncore.FeatureAxis) []*apiv1.FeatureAxis 
 			values = append(values, &apiv1.FeatureAxisValue{
 				Value:       proto.String(val.Value),
 				Description: proto.String(val.Description),
-				Tone:        convertFeatureChipTone(val.Tone).Enum(),
+				Color:       proto.String(val.Color),
 				Icon:        proto.String(val.Icon),
-				ShowDot:     proto.Bool(val.ShowDot),
 			})
 		}
 		res = append(res, &apiv1.FeatureAxis{
@@ -741,7 +721,6 @@ func convertFeatureAxes(axes []inspectioncore.FeatureAxis) []*apiv1.FeatureAxis 
 			Order:              proto.Int32(int32(axis.Order)),
 			DefaultValue:       proto.String(axis.DefaultValue),
 			ShowChipForDefault: proto.Bool(axis.ShowChipForDefault),
-			ShowHeaderIcon:     proto.Bool(axis.ShowHeaderIcon),
 			Values:             values,
 		})
 	}

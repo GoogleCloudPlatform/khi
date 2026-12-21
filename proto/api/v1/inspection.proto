@@ -36,30 +36,6 @@ message InspectionType {
   map<string, string> labels = 5;
 }
 
-// FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
-enum FeatureChipTone {
-  // Default unspecified chip tone.
-  FEATURE_CHIP_TONE_UNSPECIFIED = 0;
-
-  // Neutral filled chip tone for general classification values.
-  FEATURE_CHIP_TONE_NEUTRAL = 1;
-
-  // Outlined chip tone for secondary classification values.
-  FEATURE_CHIP_TONE_OUTLINED = 2;
-
-  // Positive tone indicating low impact or safe defaults.
-  FEATURE_CHIP_TONE_POSITIVE = 3;
-
-  // Caution tone indicating moderate impact or caveats.
-  FEATURE_CHIP_TONE_CAUTION = 4;
-
-  // Danger tone indicating heavy volume or high impact.
-  FEATURE_CHIP_TONE_DANGER = 5;
-
-  // Accent tone for highlighted or specialized classification values.
-  FEATURE_CHIP_TONE_ACCENT = 6;
-}
-
 // FeatureAxisValue describes a single allowed value within a FeatureAxis.
 message FeatureAxisValue {
   // Canonical label value identifier.
@@ -68,14 +44,11 @@ message FeatureAxisValue {
   // Short explanation shown in group headers and fallback chip tooltips.
   string description = 2;
 
-  // Semantic visual tone used when rendering chips for this value.
-  FeatureChipTone tone = 3;
+  // Optional "#RRGGBB" hex accent color for chips, facet dots, and group header icons; empty uses the default neutral style.
+  string color = 3;
 
   // Material Symbols Outlined icon name, or empty when no icon is rendered.
   string icon = 4;
-
-  // Whether to render a leading tone dot inside facet pills for this value.
-  bool show_dot = 5;
 }
 
 // FeatureAxis defines a classification dimension shared across inspection features.
@@ -95,11 +68,8 @@ message FeatureAxis {
   // Whether chips are shown for labels synthesized from default_value.
   bool show_chip_for_default = 5;
 
-  // Whether group headers display the value icon alongside the heading.
-  bool show_header_icon = 6;
-
   // Pre-sorted active axis values present among the returned features.
-  repeated FeatureAxisValue values = 7;
+  repeated FeatureAxisValue values = 6;
 }
 
 // FeatureLabel attaches a resolved axis value to an inspection feature.

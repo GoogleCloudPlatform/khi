@@ -100,11 +100,11 @@ export declare type FeatureAxisValue = Message<'api.v1.FeatureAxisValue'> & {
   description: string;
 
   /**
-   * Semantic visual tone used when rendering chips for this value.
+   * Optional "#RRGGBB" hex accent color for chips, facet dots, and group header icons; empty uses the default neutral style.
    *
-   * @generated from field: api.v1.FeatureChipTone tone = 3;
+   * @generated from field: string color = 3;
    */
-  tone: FeatureChipTone;
+  color: string;
 
   /**
    * Material Symbols Outlined icon name, or empty when no icon is rendered.
@@ -112,13 +112,6 @@ export declare type FeatureAxisValue = Message<'api.v1.FeatureAxisValue'> & {
    * @generated from field: string icon = 4;
    */
   icon: string;
-
-  /**
-   * Whether to render a leading tone dot inside facet pills for this value.
-   *
-   * @generated from field: bool show_dot = 5;
-   */
-  showDot: boolean;
 };
 
 /**
@@ -169,16 +162,9 @@ export declare type FeatureAxis = Message<'api.v1.FeatureAxis'> & {
   showChipForDefault: boolean;
 
   /**
-   * Whether group headers display the value icon alongside the heading.
-   *
-   * @generated from field: bool show_header_icon = 6;
-   */
-  showHeaderIcon: boolean;
-
-  /**
    * Pre-sorted active axis values present among the returned features.
    *
-   * @generated from field: repeated api.v1.FeatureAxisValue values = 7;
+   * @generated from field: repeated api.v1.FeatureAxisValue values = 6;
    */
   values: FeatureAxisValue[];
 };
@@ -1803,67 +1789,6 @@ export declare type GetInspectionDataChunkResponse =
  * Use `create(GetInspectionDataChunkResponseSchema)` to create a new message.
  */
 export declare const GetInspectionDataChunkResponseSchema: GenMessage<GetInspectionDataChunkResponse>;
-
-/**
- * FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
- *
- * @generated from enum api.v1.FeatureChipTone
- */
-export enum FeatureChipTone {
-  /**
-   * Default unspecified chip tone.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED = 0,
-
-  /**
-   * Neutral filled chip tone for general classification values.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_NEUTRAL = 1;
-   */
-  NEUTRAL = 1,
-
-  /**
-   * Outlined chip tone for secondary classification values.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_OUTLINED = 2;
-   */
-  OUTLINED = 2,
-
-  /**
-   * Positive tone indicating low impact or safe defaults.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_POSITIVE = 3;
-   */
-  POSITIVE = 3,
-
-  /**
-   * Caution tone indicating moderate impact or caveats.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_CAUTION = 4;
-   */
-  CAUTION = 4,
-
-  /**
-   * Danger tone indicating heavy volume or high impact.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_DANGER = 5;
-   */
-  DANGER = 5,
-
-  /**
-   * Accent tone for highlighted or specialized classification values.
-   *
-   * @generated from enum value: FEATURE_CHIP_TONE_ACCENT = 6;
-   */
-  ACCENT = 6,
-}
-
-/**
- * Describes the enum api.v1.FeatureChipTone.
- */
-export declare const FeatureChipToneSchema: GenEnum<FeatureChipTone>;
 
 /**
  * InspectionPhase indicates the high-level execution state of an inspection run.

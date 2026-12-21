@@ -27,7 +27,6 @@ import {
   UploadStatus as ProtoUploadStatus,
   InspectionPhase as ProtoInspectionPhase,
   EstimatedCountPreset as ProtoEstimatedCountPreset,
-  FeatureChipTone as ProtoFeatureChipTone,
   GetInspectionFeaturesResponse,
   ParameterValue,
   ParameterValueSchema,
@@ -50,7 +49,6 @@ import {
   UploadStatus,
 } from 'src/app/common/schema/form-types';
 import {
-  FeatureChipTone,
   GetInspectionFeatureResponse,
   InspectionMetadataInInspectionList,
   InspectionMetadataOfRunResult,
@@ -60,28 +58,6 @@ import {
   InspectionMetadataProgressPhase,
   EstimatedCountPreset,
 } from 'src/app/common/schema/metadata-types';
-
-/**
- * Maps proto FeatureChipTone to frontend FeatureChipTone enum.
- */
-function mapProtoFeatureChipTone(tone?: ProtoFeatureChipTone): FeatureChipTone {
-  switch (tone) {
-    case ProtoFeatureChipTone.OUTLINED:
-      return FeatureChipTone.Outlined;
-    case ProtoFeatureChipTone.POSITIVE:
-      return FeatureChipTone.Positive;
-    case ProtoFeatureChipTone.CAUTION:
-      return FeatureChipTone.Caution;
-    case ProtoFeatureChipTone.DANGER:
-      return FeatureChipTone.Danger;
-    case ProtoFeatureChipTone.ACCENT:
-      return FeatureChipTone.Accent;
-    case ProtoFeatureChipTone.NEUTRAL:
-    case ProtoFeatureChipTone.UNSPECIFIED:
-    default:
-      return FeatureChipTone.Neutral;
-  }
-}
 
 /**
  * Converts proto GetInspectionFeaturesResponse to frontend GetInspectionFeatureResponse.
@@ -115,13 +91,11 @@ export function convertProtoGetInspectionFeaturesResponse(
       order: axis.order,
       defaultValue: axis.defaultValue,
       showChipForDefault: axis.showChipForDefault,
-      showHeaderIcon: axis.showHeaderIcon,
       values: axis.values.map((axisValue) => ({
         value: axisValue.value,
         description: axisValue.description,
-        tone: mapProtoFeatureChipTone(axisValue.tone),
+        color: axisValue.color,
         icon: axisValue.icon,
-        showDot: axisValue.showDot,
       })),
     })),
   };

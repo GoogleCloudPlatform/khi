@@ -1151,40 +1151,6 @@ func TestInspectionServiceServer_GetInspectionFeaturesCatalog(t *testing.T) {
 	}
 }
 
-// TestConvertFeatureChipTone verifies that every FeatureChipTone value maps to its corresponding protobuf enum value.
-func TestConvertFeatureChipTone(t *testing.T) {
-	testCases := []struct {
-		name string
-		tone inspectioncore.FeatureChipTone
-		want apiv1.FeatureChipTone
-	}{
-		// Maps neutral tone.
-		{name: "neutral", tone: inspectioncore.FeatureChipToneNeutral, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_NEUTRAL},
-		// Maps outlined tone.
-		{name: "outlined", tone: inspectioncore.FeatureChipToneOutlined, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_OUTLINED},
-		// Maps positive tone.
-		{name: "positive", tone: inspectioncore.FeatureChipTonePositive, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE},
-		// Maps caution tone.
-		{name: "caution", tone: inspectioncore.FeatureChipToneCaution, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_CAUTION},
-		// Maps danger tone.
-		{name: "danger", tone: inspectioncore.FeatureChipToneDanger, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_DANGER},
-		// Maps accent tone.
-		{name: "accent", tone: inspectioncore.FeatureChipToneAccent, want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_ACCENT},
-		// Maps unknown tones to unspecified.
-		{name: "unknown", tone: inspectioncore.FeatureChipTone("custom"), want: apiv1.FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := convertFeatureChipTone(tc.tone)
-
-			if got != tc.want {
-				t.Errorf("convertFeatureChipTone(%q) = %v, want %v", tc.tone, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestConvertFeatureAxes verifies that convertFeatureAxes preserves axis metadata and converts every nested FeatureAxisValue field.
 func TestConvertFeatureAxes(t *testing.T) {
 	testCases := []struct {
@@ -1192,9 +1158,9 @@ func TestConvertFeatureAxes(t *testing.T) {
 		axes []inspectioncore.FeatureAxis
 		want []*apiv1.FeatureAxis
 	}{
-		// Converts axis metadata and ordered axis values including tone, icon, description, and show_dot flags.
+		// Converts axis metadata and ordered axis values including hex color, icon, and description fields.
 		{
-			name: "axis with multiple values",
+			name: "axis with colored and neutral values",
 			axes: []inspectioncore.FeatureAxis{
 				{
 					Key:                "cost",
@@ -1202,21 +1168,18 @@ func TestConvertFeatureAxes(t *testing.T) {
 					Order:              300,
 					DefaultValue:       "Light",
 					ShowChipForDefault: true,
-					ShowHeaderIcon:     true,
 					Values: []inspectioncore.FeatureAxisValue{
 						{
 							Value:       "Light",
 							Description: "Low volume",
-							Tone:        inspectioncore.FeatureChipTonePositive,
+							Color:       inspectioncore.FeatureAxisColorPositive,
 							Icon:        "signal_cellular_alt_1_bar",
-							ShowDot:     true,
 						},
 						{
-							Value:       "Heavy",
-							Description: "Can be very large",
-							Tone:        inspectioncore.FeatureChipToneDanger,
-							Icon:        "signal_cellular_alt",
-							ShowDot:     false,
+							Value:       "Neutral",
+							Description: "Default styling",
+							Color:       "",
+							Icon:        "",
 						},
 					},
 				},
@@ -1228,21 +1191,18 @@ func TestConvertFeatureAxes(t *testing.T) {
 					Order:              proto.Int32(300),
 					DefaultValue:       proto.String("Light"),
 					ShowChipForDefault: proto.Bool(true),
-					ShowHeaderIcon:     proto.Bool(true),
 					Values: []*apiv1.FeatureAxisValue{
 						{
 							Value:       proto.String("Light"),
 							Description: proto.String("Low volume"),
-							Tone:        apiv1.FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE.Enum(),
+							Color:       proto.String("#43a047"),
 							Icon:        proto.String("signal_cellular_alt_1_bar"),
-							ShowDot:     proto.Bool(true),
 						},
 						{
-							Value:       proto.String("Heavy"),
-							Description: proto.String("Can be very large"),
-							Tone:        apiv1.FeatureChipTone_FEATURE_CHIP_TONE_DANGER.Enum(),
-							Icon:        proto.String("signal_cellular_alt"),
-							ShowDot:     proto.Bool(false),
+							Value:       proto.String("Neutral"),
+							Description: proto.String("Default styling"),
+							Color:       proto.String(""),
+							Icon:        proto.String(""),
 						},
 					},
 				},

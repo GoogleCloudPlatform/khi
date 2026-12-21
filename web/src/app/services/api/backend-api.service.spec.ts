@@ -29,7 +29,6 @@ import {
 import { ViewStateService } from '../view-state.service';
 import { ProgressDialogStatusUpdator } from 'src/app/services/progress/progress-interface';
 import {
-  FeatureChipTone,
   InspectionDryRunRequest,
   InspectionDryRunResponse,
   InspectionRunRequest,
@@ -42,7 +41,6 @@ import {
   CancelInspectionResponseSchema,
   CreateInspectionResponseSchema,
   DryRunInspectionResponseSchema,
-  FeatureChipTone as ProtoFeatureChipTone,
   GetInspectionDataChunkResponseSchema,
   GetInspectionFeaturesResponseSchema,
   GetInspectionMetadataResponseSchema,
@@ -200,8 +198,8 @@ describe('BackendAPIImpl testing', () => {
     });
   });
 
-  // Converts protobuf axes, chip tones, labels, defaultEnabled, and notes into frontend feature catalog models.
-  it('converts getFeatureList axes, tones, labels, and notes from proto', async () => {
+  // Converts protobuf axes, colors, labels, defaultEnabled, and notes into frontend feature catalog models.
+  it('converts getFeatureList axes, colors, labels, and notes from proto', async () => {
     mockInspectionClient.getInspectionFeatures.and.returnValue(
       Promise.resolve(
         create(GetInspectionFeaturesResponseSchema, {
@@ -244,56 +242,18 @@ describe('BackendAPIImpl testing', () => {
               order: 10,
               defaultValue: 'Standard',
               showChipForDefault: false,
-              showHeaderIcon: false,
               values: [
                 {
                   value: 'Standard',
                   description: 'Default',
-                  tone: ProtoFeatureChipTone.UNSPECIFIED,
+                  color: '',
                   icon: '',
-                  showDot: false,
                 },
                 {
                   value: 'Preview',
                   description: 'Preview',
-                  tone: ProtoFeatureChipTone.ACCENT,
+                  color: '#43a047',
                   icon: 'science',
-                  showDot: true,
-                },
-                {
-                  value: 'OutlinedVal',
-                  description: 'Outlined',
-                  tone: ProtoFeatureChipTone.OUTLINED,
-                  icon: '',
-                  showDot: false,
-                },
-                {
-                  value: 'PositiveVal',
-                  description: 'Positive',
-                  tone: ProtoFeatureChipTone.POSITIVE,
-                  icon: '',
-                  showDot: false,
-                },
-                {
-                  value: 'CautionVal',
-                  description: 'Caution',
-                  tone: ProtoFeatureChipTone.CAUTION,
-                  icon: '',
-                  showDot: false,
-                },
-                {
-                  value: 'DangerVal',
-                  description: 'Danger',
-                  tone: ProtoFeatureChipTone.DANGER,
-                  icon: '',
-                  showDot: false,
-                },
-                {
-                  value: 'NeutralVal',
-                  description: 'Neutral',
-                  tone: ProtoFeatureChipTone.NEUTRAL,
-                  icon: '',
-                  showDot: false,
                 },
               ],
             },
@@ -344,56 +304,18 @@ describe('BackendAPIImpl testing', () => {
           order: 10,
           defaultValue: 'Standard',
           showChipForDefault: false,
-          showHeaderIcon: false,
           values: [
             {
               value: 'Standard',
               description: 'Default',
-              tone: FeatureChipTone.Neutral,
+              color: '',
               icon: '',
-              showDot: false,
             },
             {
               value: 'Preview',
               description: 'Preview',
-              tone: FeatureChipTone.Accent,
+              color: '#43a047',
               icon: 'science',
-              showDot: true,
-            },
-            {
-              value: 'OutlinedVal',
-              description: 'Outlined',
-              tone: FeatureChipTone.Outlined,
-              icon: '',
-              showDot: false,
-            },
-            {
-              value: 'PositiveVal',
-              description: 'Positive',
-              tone: FeatureChipTone.Positive,
-              icon: '',
-              showDot: false,
-            },
-            {
-              value: 'CautionVal',
-              description: 'Caution',
-              tone: FeatureChipTone.Caution,
-              icon: '',
-              showDot: false,
-            },
-            {
-              value: 'DangerVal',
-              description: 'Danger',
-              tone: FeatureChipTone.Danger,
-              icon: '',
-              showDot: false,
-            },
-            {
-              value: 'NeutralVal',
-              description: 'Neutral',
-              tone: FeatureChipTone.Neutral,
-              icon: '',
-              showDot: false,
             },
           ],
         },

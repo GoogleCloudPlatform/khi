@@ -21,75 +21,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// FeatureChipTone defines the semantic visual tone for a feature label chip or group header accent.
-type FeatureChipTone int32
-
-const (
-	// Default unspecified chip tone.
-	FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED FeatureChipTone = 0
-	// Neutral filled chip tone for general classification values.
-	FeatureChipTone_FEATURE_CHIP_TONE_NEUTRAL FeatureChipTone = 1
-	// Outlined chip tone for secondary classification values.
-	FeatureChipTone_FEATURE_CHIP_TONE_OUTLINED FeatureChipTone = 2
-	// Positive tone indicating low impact or safe defaults.
-	FeatureChipTone_FEATURE_CHIP_TONE_POSITIVE FeatureChipTone = 3
-	// Caution tone indicating moderate impact or caveats.
-	FeatureChipTone_FEATURE_CHIP_TONE_CAUTION FeatureChipTone = 4
-	// Danger tone indicating heavy volume or high impact.
-	FeatureChipTone_FEATURE_CHIP_TONE_DANGER FeatureChipTone = 5
-	// Accent tone for highlighted or specialized classification values.
-	FeatureChipTone_FEATURE_CHIP_TONE_ACCENT FeatureChipTone = 6
-)
-
-// Enum value maps for FeatureChipTone.
-var (
-	FeatureChipTone_name = map[int32]string{
-		0: "FEATURE_CHIP_TONE_UNSPECIFIED",
-		1: "FEATURE_CHIP_TONE_NEUTRAL",
-		2: "FEATURE_CHIP_TONE_OUTLINED",
-		3: "FEATURE_CHIP_TONE_POSITIVE",
-		4: "FEATURE_CHIP_TONE_CAUTION",
-		5: "FEATURE_CHIP_TONE_DANGER",
-		6: "FEATURE_CHIP_TONE_ACCENT",
-	}
-	FeatureChipTone_value = map[string]int32{
-		"FEATURE_CHIP_TONE_UNSPECIFIED": 0,
-		"FEATURE_CHIP_TONE_NEUTRAL":     1,
-		"FEATURE_CHIP_TONE_OUTLINED":    2,
-		"FEATURE_CHIP_TONE_POSITIVE":    3,
-		"FEATURE_CHIP_TONE_CAUTION":     4,
-		"FEATURE_CHIP_TONE_DANGER":      5,
-		"FEATURE_CHIP_TONE_ACCENT":      6,
-	}
-)
-
-func (x FeatureChipTone) Enum() *FeatureChipTone {
-	p := new(FeatureChipTone)
-	*p = x
-	return p
-}
-
-func (x FeatureChipTone) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (FeatureChipTone) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[0].Descriptor()
-}
-
-func (FeatureChipTone) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[0]
-}
-
-func (x FeatureChipTone) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use FeatureChipTone.Descriptor instead.
-func (FeatureChipTone) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{0}
-}
-
 // InspectionPhase indicates the high-level execution state of an inspection run.
 type InspectionPhase int32
 
@@ -135,11 +66,11 @@ func (x InspectionPhase) String() string {
 }
 
 func (InspectionPhase) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[1].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[0].Descriptor()
 }
 
 func (InspectionPhase) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[1]
+	return &file_api_v1_inspection_proto_enumTypes[0]
 }
 
 func (x InspectionPhase) Number() protoreflect.EnumNumber {
@@ -148,7 +79,7 @@ func (x InspectionPhase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use InspectionPhase.Descriptor instead.
 func (InspectionPhase) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{1}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{0}
 }
 
 // ParameterHintType defines the severity of hint messages displayed under form inputs.
@@ -196,11 +127,11 @@ func (x ParameterHintType) String() string {
 }
 
 func (ParameterHintType) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[2].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[1].Descriptor()
 }
 
 func (ParameterHintType) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[2]
+	return &file_api_v1_inspection_proto_enumTypes[1]
 }
 
 func (x ParameterHintType) Number() protoreflect.EnumNumber {
@@ -209,7 +140,7 @@ func (x ParameterHintType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ParameterHintType.Descriptor instead.
 func (ParameterHintType) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{2}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{1}
 }
 
 // ValidationTiming defines when form field validation should be triggered.
@@ -249,11 +180,11 @@ func (x ValidationTiming) String() string {
 }
 
 func (ValidationTiming) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[3].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[2].Descriptor()
 }
 
 func (ValidationTiming) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[3]
+	return &file_api_v1_inspection_proto_enumTypes[2]
 }
 
 func (x ValidationTiming) Number() protoreflect.EnumNumber {
@@ -262,7 +193,7 @@ func (x ValidationTiming) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ValidationTiming.Descriptor instead.
 func (ValidationTiming) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{3}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{2}
 }
 
 // UploadStatus indicates the server-side receiving and verification status of an uploaded file.
@@ -310,11 +241,11 @@ func (x UploadStatus) String() string {
 }
 
 func (UploadStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[4].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[3].Descriptor()
 }
 
 func (UploadStatus) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[4]
+	return &file_api_v1_inspection_proto_enumTypes[3]
 }
 
 func (x UploadStatus) Number() protoreflect.EnumNumber {
@@ -323,7 +254,7 @@ func (x UploadStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UploadStatus.Descriptor instead.
 func (UploadStatus) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{4}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{3}
 }
 
 // EstimatedCountPreset defines predefined rough estimation categories when exact count estimation is unfeasible.
@@ -359,11 +290,11 @@ func (x EstimatedCountPreset) String() string {
 }
 
 func (EstimatedCountPreset) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_inspection_proto_enumTypes[5].Descriptor()
+	return file_api_v1_inspection_proto_enumTypes[4].Descriptor()
 }
 
 func (EstimatedCountPreset) Type() protoreflect.EnumType {
-	return &file_api_v1_inspection_proto_enumTypes[5]
+	return &file_api_v1_inspection_proto_enumTypes[4]
 }
 
 func (x EstimatedCountPreset) Number() protoreflect.EnumNumber {
@@ -372,7 +303,7 @@ func (x EstimatedCountPreset) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EstimatedCountPreset.Descriptor instead.
 func (EstimatedCountPreset) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_inspection_proto_rawDescGZIP(), []int{5}
+	return file_api_v1_inspection_proto_rawDescGZIP(), []int{4}
 }
 
 // InspectionType represents a supported cluster or log platform type (e.g. GKE, Cloud Composer).
@@ -464,12 +395,10 @@ type FeatureAxisValue struct {
 	Value *string `protobuf:"bytes,1,opt,name=value" json:"value,omitempty"`
 	// Short explanation shown in group headers and fallback chip tooltips.
 	Description *string `protobuf:"bytes,2,opt,name=description" json:"description,omitempty"`
-	// Semantic visual tone used when rendering chips for this value.
-	Tone *FeatureChipTone `protobuf:"varint,3,opt,name=tone,enum=api.v1.FeatureChipTone" json:"tone,omitempty"`
+	// Optional "#RRGGBB" hex accent color for chips, facet dots, and group header icons; empty uses the default neutral style.
+	Color *string `protobuf:"bytes,3,opt,name=color" json:"color,omitempty"`
 	// Material Symbols Outlined icon name, or empty when no icon is rendered.
-	Icon *string `protobuf:"bytes,4,opt,name=icon" json:"icon,omitempty"`
-	// Whether to render a leading tone dot inside facet pills for this value.
-	ShowDot       *bool `protobuf:"varint,5,opt,name=show_dot,json=showDot" json:"show_dot,omitempty"`
+	Icon          *string `protobuf:"bytes,4,opt,name=icon" json:"icon,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -518,11 +447,11 @@ func (x *FeatureAxisValue) GetDescription() string {
 	return ""
 }
 
-func (x *FeatureAxisValue) GetTone() FeatureChipTone {
-	if x != nil && x.Tone != nil {
-		return *x.Tone
+func (x *FeatureAxisValue) GetColor() string {
+	if x != nil && x.Color != nil {
+		return *x.Color
 	}
-	return FeatureChipTone_FEATURE_CHIP_TONE_UNSPECIFIED
+	return ""
 }
 
 func (x *FeatureAxisValue) GetIcon() string {
@@ -530,13 +459,6 @@ func (x *FeatureAxisValue) GetIcon() string {
 		return *x.Icon
 	}
 	return ""
-}
-
-func (x *FeatureAxisValue) GetShowDot() bool {
-	if x != nil && x.ShowDot != nil {
-		return *x.ShowDot
-	}
-	return false
 }
 
 // FeatureAxis defines a classification dimension shared across inspection features.
@@ -552,10 +474,8 @@ type FeatureAxis struct {
 	DefaultValue *string `protobuf:"bytes,4,opt,name=default_value,json=defaultValue" json:"default_value,omitempty"`
 	// Whether chips are shown for labels synthesized from default_value.
 	ShowChipForDefault *bool `protobuf:"varint,5,opt,name=show_chip_for_default,json=showChipForDefault" json:"show_chip_for_default,omitempty"`
-	// Whether group headers display the value icon alongside the heading.
-	ShowHeaderIcon *bool `protobuf:"varint,6,opt,name=show_header_icon,json=showHeaderIcon" json:"show_header_icon,omitempty"`
 	// Pre-sorted active axis values present among the returned features.
-	Values        []*FeatureAxisValue `protobuf:"bytes,7,rep,name=values" json:"values,omitempty"`
+	Values        []*FeatureAxisValue `protobuf:"bytes,6,rep,name=values" json:"values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -621,13 +541,6 @@ func (x *FeatureAxis) GetDefaultValue() string {
 func (x *FeatureAxis) GetShowChipForDefault() bool {
 	if x != nil && x.ShowChipForDefault != nil {
 		return *x.ShowChipForDefault
-	}
-	return false
-}
-
-func (x *FeatureAxis) GetShowHeaderIcon() bool {
-	if x != nil && x.ShowHeaderIcon != nil {
-		return *x.ShowHeaderIcon
 	}
 	return false
 }
@@ -3804,21 +3717,19 @@ const file_api_v1_inspection_proto_rawDesc = "" +
 	"\x06labels\x18\x05 \x03(\v2\".api.v1.InspectionType.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"t\n" +
 	"\x10FeatureAxisValue\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\x12+\n" +
-	"\x04tone\x18\x03 \x01(\x0e2\x17.api.v1.FeatureChipToneR\x04tone\x12\x12\n" +
-	"\x04icon\x18\x04 \x01(\tR\x04icon\x12\x19\n" +
-	"\bshow_dot\x18\x05 \x01(\bR\ashowDot\"\xff\x01\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x14\n" +
+	"\x05color\x18\x03 \x01(\tR\x05color\x12\x12\n" +
+	"\x04icon\x18\x04 \x01(\tR\x04icon\"\xd5\x01\n" +
 	"\vFeatureAxis\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
 	"\x05order\x18\x03 \x01(\x05R\x05order\x12#\n" +
 	"\rdefault_value\x18\x04 \x01(\tR\fdefaultValue\x121\n" +
-	"\x15show_chip_for_default\x18\x05 \x01(\bR\x12showChipForDefault\x12(\n" +
-	"\x10show_header_icon\x18\x06 \x01(\bR\x0eshowHeaderIcon\x120\n" +
-	"\x06values\x18\a \x03(\v2\x18.api.v1.FeatureAxisValueR\x06values\"\x9c\x01\n" +
+	"\x15show_chip_for_default\x18\x05 \x01(\bR\x12showChipForDefault\x120\n" +
+	"\x06values\x18\x06 \x03(\v2\x18.api.v1.FeatureAxisValueR\x06values\"\x9c\x01\n" +
 	"\fFeatureLabel\x12\x19\n" +
 	"\baxis_key\x18\x01 \x01(\tR\aaxisKey\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12#\n" +
@@ -4016,15 +3927,7 @@ const file_api_v1_inspection_proto_rawDesc = "" +
 	"\x0emax_size_bytes\x18\x03 \x01(\x03R\fmaxSizeBytes\"g\n" +
 	"\x1eGetInspectionDataChunkResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x121\n" +
-	"\x15total_file_size_bytes\x18\x02 \x01(\x03R\x12totalFileSizeBytes*\xee\x01\n" +
-	"\x0fFeatureChipTone\x12!\n" +
-	"\x1dFEATURE_CHIP_TONE_UNSPECIFIED\x10\x00\x12\x1d\n" +
-	"\x19FEATURE_CHIP_TONE_NEUTRAL\x10\x01\x12\x1e\n" +
-	"\x1aFEATURE_CHIP_TONE_OUTLINED\x10\x02\x12\x1e\n" +
-	"\x1aFEATURE_CHIP_TONE_POSITIVE\x10\x03\x12\x1d\n" +
-	"\x19FEATURE_CHIP_TONE_CAUTION\x10\x04\x12\x1c\n" +
-	"\x18FEATURE_CHIP_TONE_DANGER\x10\x05\x12\x1c\n" +
-	"\x18FEATURE_CHIP_TONE_ACCENT\x10\x06*\xa8\x01\n" +
+	"\x15total_file_size_bytes\x18\x02 \x01(\x03R\x12totalFileSizeBytes*\xa8\x01\n" +
 	"\x0fInspectionPhase\x12 \n" +
 	"\x1cINSPECTION_PHASE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18INSPECTION_PHASE_RUNNING\x10\x01\x12\x19\n" +
@@ -4077,151 +3980,149 @@ func file_api_v1_inspection_proto_rawDescGZIP() []byte {
 	return file_api_v1_inspection_proto_rawDescData
 }
 
-var file_api_v1_inspection_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_api_v1_inspection_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_api_v1_inspection_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_api_v1_inspection_proto_goTypes = []any{
-	(FeatureChipTone)(0),                     // 0: api.v1.FeatureChipTone
-	(InspectionPhase)(0),                     // 1: api.v1.InspectionPhase
-	(ParameterHintType)(0),                   // 2: api.v1.ParameterHintType
-	(ValidationTiming)(0),                    // 3: api.v1.ValidationTiming
-	(UploadStatus)(0),                        // 4: api.v1.UploadStatus
-	(EstimatedCountPreset)(0),                // 5: api.v1.EstimatedCountPreset
-	(*InspectionType)(nil),                   // 6: api.v1.InspectionType
-	(*FeatureAxisValue)(nil),                 // 7: api.v1.FeatureAxisValue
-	(*FeatureAxis)(nil),                      // 8: api.v1.FeatureAxis
-	(*FeatureLabel)(nil),                     // 9: api.v1.FeatureLabel
-	(*FeatureNote)(nil),                      // 10: api.v1.FeatureNote
-	(*InspectionFeature)(nil),                // 11: api.v1.InspectionFeature
-	(*TaskProgressElement)(nil),              // 12: api.v1.TaskProgressElement
-	(*InspectionProgress)(nil),               // 13: api.v1.InspectionProgress
-	(*InspectionHeader)(nil),                 // 14: api.v1.InspectionHeader
-	(*InspectionError)(nil),                  // 15: api.v1.InspectionError
-	(*InspectionErrorSet)(nil),               // 16: api.v1.InspectionErrorSet
-	(*InspectionListItem)(nil),               // 17: api.v1.InspectionListItem
-	(*GroupFormField)(nil),                   // 18: api.v1.GroupFormField
-	(*TextFormField)(nil),                    // 19: api.v1.TextFormField
-	(*FileFormField)(nil),                    // 20: api.v1.FileFormField
-	(*SetOption)(nil),                        // 21: api.v1.SetOption
-	(*SetFormField)(nil),                     // 22: api.v1.SetFormField
-	(*CheckboxFormField)(nil),                // 23: api.v1.CheckboxFormField
-	(*CalloutFormField)(nil),                 // 24: api.v1.CalloutFormField
-	(*FormField)(nil),                        // 25: api.v1.FormField
-	(*InspectionQuery)(nil),                  // 26: api.v1.InspectionQuery
-	(*InspectionLog)(nil),                    // 27: api.v1.InspectionLog
-	(*InspectionJobCommand)(nil),             // 28: api.v1.InspectionJobCommand
-	(*TextParameterValue)(nil),               // 29: api.v1.TextParameterValue
-	(*SetParameterValue)(nil),                // 30: api.v1.SetParameterValue
-	(*FileParameterValue)(nil),               // 31: api.v1.FileParameterValue
-	(*CheckboxParameterValue)(nil),           // 32: api.v1.CheckboxParameterValue
-	(*ParameterValue)(nil),                   // 33: api.v1.ParameterValue
-	(*InspectionParameters)(nil),             // 34: api.v1.InspectionParameters
-	(*GetInspectionTypesRequest)(nil),        // 35: api.v1.GetInspectionTypesRequest
-	(*GetInspectionTypesResponse)(nil),       // 36: api.v1.GetInspectionTypesResponse
-	(*GetInspectionsRequest)(nil),            // 37: api.v1.GetInspectionsRequest
-	(*GetInspectionsResponse)(nil),           // 38: api.v1.GetInspectionsResponse
-	(*WatchInspectionsRequest)(nil),          // 39: api.v1.WatchInspectionsRequest
-	(*WatchInspectionsResponse)(nil),         // 40: api.v1.WatchInspectionsResponse
-	(*PullInspectionsRequest)(nil),           // 41: api.v1.PullInspectionsRequest
-	(*PullInspectionsResponse)(nil),          // 42: api.v1.PullInspectionsResponse
-	(*CreateInspectionRequest)(nil),          // 43: api.v1.CreateInspectionRequest
-	(*CreateInspectionResponse)(nil),         // 44: api.v1.CreateInspectionResponse
-	(*UpdateInspectionRequest)(nil),          // 45: api.v1.UpdateInspectionRequest
-	(*UpdateInspectionResponse)(nil),         // 46: api.v1.UpdateInspectionResponse
-	(*GetInspectionFeaturesRequest)(nil),     // 47: api.v1.GetInspectionFeaturesRequest
-	(*GetInspectionFeaturesResponse)(nil),    // 48: api.v1.GetInspectionFeaturesResponse
-	(*UpdateInspectionFeaturesRequest)(nil),  // 49: api.v1.UpdateInspectionFeaturesRequest
-	(*UpdateInspectionFeaturesResponse)(nil), // 50: api.v1.UpdateInspectionFeaturesResponse
-	(*DryRunInspectionRequest)(nil),          // 51: api.v1.DryRunInspectionRequest
-	(*DryRunInspectionResponse)(nil),         // 52: api.v1.DryRunInspectionResponse
-	(*RunInspectionRequest)(nil),             // 53: api.v1.RunInspectionRequest
-	(*RunInspectionResponse)(nil),            // 54: api.v1.RunInspectionResponse
-	(*CancelInspectionRequest)(nil),          // 55: api.v1.CancelInspectionRequest
-	(*CancelInspectionResponse)(nil),         // 56: api.v1.CancelInspectionResponse
-	(*GetInspectionMetadataRequest)(nil),     // 57: api.v1.GetInspectionMetadataRequest
-	(*GetInspectionMetadataResponse)(nil),    // 58: api.v1.GetInspectionMetadataResponse
-	(*GetInspectionDataChunkRequest)(nil),    // 59: api.v1.GetInspectionDataChunkRequest
-	(*GetInspectionDataChunkResponse)(nil),   // 60: api.v1.GetInspectionDataChunkResponse
-	nil,                                      // 61: api.v1.InspectionType.LabelsEntry
-	nil,                                      // 62: api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
+	(InspectionPhase)(0),                     // 0: api.v1.InspectionPhase
+	(ParameterHintType)(0),                   // 1: api.v1.ParameterHintType
+	(ValidationTiming)(0),                    // 2: api.v1.ValidationTiming
+	(UploadStatus)(0),                        // 3: api.v1.UploadStatus
+	(EstimatedCountPreset)(0),                // 4: api.v1.EstimatedCountPreset
+	(*InspectionType)(nil),                   // 5: api.v1.InspectionType
+	(*FeatureAxisValue)(nil),                 // 6: api.v1.FeatureAxisValue
+	(*FeatureAxis)(nil),                      // 7: api.v1.FeatureAxis
+	(*FeatureLabel)(nil),                     // 8: api.v1.FeatureLabel
+	(*FeatureNote)(nil),                      // 9: api.v1.FeatureNote
+	(*InspectionFeature)(nil),                // 10: api.v1.InspectionFeature
+	(*TaskProgressElement)(nil),              // 11: api.v1.TaskProgressElement
+	(*InspectionProgress)(nil),               // 12: api.v1.InspectionProgress
+	(*InspectionHeader)(nil),                 // 13: api.v1.InspectionHeader
+	(*InspectionError)(nil),                  // 14: api.v1.InspectionError
+	(*InspectionErrorSet)(nil),               // 15: api.v1.InspectionErrorSet
+	(*InspectionListItem)(nil),               // 16: api.v1.InspectionListItem
+	(*GroupFormField)(nil),                   // 17: api.v1.GroupFormField
+	(*TextFormField)(nil),                    // 18: api.v1.TextFormField
+	(*FileFormField)(nil),                    // 19: api.v1.FileFormField
+	(*SetOption)(nil),                        // 20: api.v1.SetOption
+	(*SetFormField)(nil),                     // 21: api.v1.SetFormField
+	(*CheckboxFormField)(nil),                // 22: api.v1.CheckboxFormField
+	(*CalloutFormField)(nil),                 // 23: api.v1.CalloutFormField
+	(*FormField)(nil),                        // 24: api.v1.FormField
+	(*InspectionQuery)(nil),                  // 25: api.v1.InspectionQuery
+	(*InspectionLog)(nil),                    // 26: api.v1.InspectionLog
+	(*InspectionJobCommand)(nil),             // 27: api.v1.InspectionJobCommand
+	(*TextParameterValue)(nil),               // 28: api.v1.TextParameterValue
+	(*SetParameterValue)(nil),                // 29: api.v1.SetParameterValue
+	(*FileParameterValue)(nil),               // 30: api.v1.FileParameterValue
+	(*CheckboxParameterValue)(nil),           // 31: api.v1.CheckboxParameterValue
+	(*ParameterValue)(nil),                   // 32: api.v1.ParameterValue
+	(*InspectionParameters)(nil),             // 33: api.v1.InspectionParameters
+	(*GetInspectionTypesRequest)(nil),        // 34: api.v1.GetInspectionTypesRequest
+	(*GetInspectionTypesResponse)(nil),       // 35: api.v1.GetInspectionTypesResponse
+	(*GetInspectionsRequest)(nil),            // 36: api.v1.GetInspectionsRequest
+	(*GetInspectionsResponse)(nil),           // 37: api.v1.GetInspectionsResponse
+	(*WatchInspectionsRequest)(nil),          // 38: api.v1.WatchInspectionsRequest
+	(*WatchInspectionsResponse)(nil),         // 39: api.v1.WatchInspectionsResponse
+	(*PullInspectionsRequest)(nil),           // 40: api.v1.PullInspectionsRequest
+	(*PullInspectionsResponse)(nil),          // 41: api.v1.PullInspectionsResponse
+	(*CreateInspectionRequest)(nil),          // 42: api.v1.CreateInspectionRequest
+	(*CreateInspectionResponse)(nil),         // 43: api.v1.CreateInspectionResponse
+	(*UpdateInspectionRequest)(nil),          // 44: api.v1.UpdateInspectionRequest
+	(*UpdateInspectionResponse)(nil),         // 45: api.v1.UpdateInspectionResponse
+	(*GetInspectionFeaturesRequest)(nil),     // 46: api.v1.GetInspectionFeaturesRequest
+	(*GetInspectionFeaturesResponse)(nil),    // 47: api.v1.GetInspectionFeaturesResponse
+	(*UpdateInspectionFeaturesRequest)(nil),  // 48: api.v1.UpdateInspectionFeaturesRequest
+	(*UpdateInspectionFeaturesResponse)(nil), // 49: api.v1.UpdateInspectionFeaturesResponse
+	(*DryRunInspectionRequest)(nil),          // 50: api.v1.DryRunInspectionRequest
+	(*DryRunInspectionResponse)(nil),         // 51: api.v1.DryRunInspectionResponse
+	(*RunInspectionRequest)(nil),             // 52: api.v1.RunInspectionRequest
+	(*RunInspectionResponse)(nil),            // 53: api.v1.RunInspectionResponse
+	(*CancelInspectionRequest)(nil),          // 54: api.v1.CancelInspectionRequest
+	(*CancelInspectionResponse)(nil),         // 55: api.v1.CancelInspectionResponse
+	(*GetInspectionMetadataRequest)(nil),     // 56: api.v1.GetInspectionMetadataRequest
+	(*GetInspectionMetadataResponse)(nil),    // 57: api.v1.GetInspectionMetadataResponse
+	(*GetInspectionDataChunkRequest)(nil),    // 58: api.v1.GetInspectionDataChunkRequest
+	(*GetInspectionDataChunkResponse)(nil),   // 59: api.v1.GetInspectionDataChunkResponse
+	nil,                                      // 60: api.v1.InspectionType.LabelsEntry
+	nil,                                      // 61: api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
 }
 var file_api_v1_inspection_proto_depIdxs = []int32{
-	61, // 0: api.v1.InspectionType.labels:type_name -> api.v1.InspectionType.LabelsEntry
-	0,  // 1: api.v1.FeatureAxisValue.tone:type_name -> api.v1.FeatureChipTone
-	7,  // 2: api.v1.FeatureAxis.values:type_name -> api.v1.FeatureAxisValue
-	9,  // 3: api.v1.InspectionFeature.labels:type_name -> api.v1.FeatureLabel
-	10, // 4: api.v1.InspectionFeature.notes:type_name -> api.v1.FeatureNote
-	1,  // 5: api.v1.InspectionProgress.phase:type_name -> api.v1.InspectionPhase
-	12, // 6: api.v1.InspectionProgress.total_progress:type_name -> api.v1.TaskProgressElement
-	12, // 7: api.v1.InspectionProgress.progresses:type_name -> api.v1.TaskProgressElement
-	15, // 8: api.v1.InspectionErrorSet.error_messages:type_name -> api.v1.InspectionError
-	14, // 9: api.v1.InspectionListItem.header:type_name -> api.v1.InspectionHeader
-	13, // 10: api.v1.InspectionListItem.progress:type_name -> api.v1.InspectionProgress
-	16, // 11: api.v1.InspectionListItem.error:type_name -> api.v1.InspectionErrorSet
-	25, // 12: api.v1.GroupFormField.children:type_name -> api.v1.FormField
-	3,  // 13: api.v1.TextFormField.validation_timing:type_name -> api.v1.ValidationTiming
-	4,  // 14: api.v1.FileFormField.status:type_name -> api.v1.UploadStatus
-	21, // 15: api.v1.SetFormField.options:type_name -> api.v1.SetOption
-	2,  // 16: api.v1.FormField.hint_type:type_name -> api.v1.ParameterHintType
-	18, // 17: api.v1.FormField.group:type_name -> api.v1.GroupFormField
-	19, // 18: api.v1.FormField.text:type_name -> api.v1.TextFormField
-	20, // 19: api.v1.FormField.file:type_name -> api.v1.FileFormField
-	22, // 20: api.v1.FormField.set:type_name -> api.v1.SetFormField
-	23, // 21: api.v1.FormField.checkbox:type_name -> api.v1.CheckboxFormField
-	24, // 22: api.v1.FormField.callout:type_name -> api.v1.CalloutFormField
-	5,  // 23: api.v1.InspectionQuery.estimated_count_preset:type_name -> api.v1.EstimatedCountPreset
-	29, // 24: api.v1.ParameterValue.text_value:type_name -> api.v1.TextParameterValue
-	30, // 25: api.v1.ParameterValue.set_value:type_name -> api.v1.SetParameterValue
-	31, // 26: api.v1.ParameterValue.file_value:type_name -> api.v1.FileParameterValue
-	32, // 27: api.v1.ParameterValue.checkbox_value:type_name -> api.v1.CheckboxParameterValue
-	33, // 28: api.v1.InspectionParameters.parameters:type_name -> api.v1.ParameterValue
-	6,  // 29: api.v1.GetInspectionTypesResponse.types:type_name -> api.v1.InspectionType
-	17, // 30: api.v1.GetInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
-	17, // 31: api.v1.WatchInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
-	17, // 32: api.v1.PullInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
-	11, // 33: api.v1.GetInspectionFeaturesResponse.features:type_name -> api.v1.InspectionFeature
-	8,  // 34: api.v1.GetInspectionFeaturesResponse.axes:type_name -> api.v1.FeatureAxis
-	62, // 35: api.v1.UpdateInspectionFeaturesRequest.feature_states:type_name -> api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
-	34, // 36: api.v1.DryRunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
-	25, // 37: api.v1.DryRunInspectionResponse.form:type_name -> api.v1.FormField
-	26, // 38: api.v1.DryRunInspectionResponse.queries:type_name -> api.v1.InspectionQuery
-	28, // 39: api.v1.DryRunInspectionResponse.job_command:type_name -> api.v1.InspectionJobCommand
-	34, // 40: api.v1.RunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
-	14, // 41: api.v1.GetInspectionMetadataResponse.header:type_name -> api.v1.InspectionHeader
-	26, // 42: api.v1.GetInspectionMetadataResponse.queries:type_name -> api.v1.InspectionQuery
-	27, // 43: api.v1.GetInspectionMetadataResponse.logs:type_name -> api.v1.InspectionLog
-	16, // 44: api.v1.GetInspectionMetadataResponse.error:type_name -> api.v1.InspectionErrorSet
-	28, // 45: api.v1.GetInspectionMetadataResponse.job_command:type_name -> api.v1.InspectionJobCommand
-	35, // 46: api.v1.InspectionService.GetInspectionTypes:input_type -> api.v1.GetInspectionTypesRequest
-	37, // 47: api.v1.InspectionService.GetInspections:input_type -> api.v1.GetInspectionsRequest
-	39, // 48: api.v1.InspectionService.WatchInspections:input_type -> api.v1.WatchInspectionsRequest
-	41, // 49: api.v1.InspectionService.PullInspections:input_type -> api.v1.PullInspectionsRequest
-	43, // 50: api.v1.InspectionService.CreateInspection:input_type -> api.v1.CreateInspectionRequest
-	45, // 51: api.v1.InspectionService.UpdateInspection:input_type -> api.v1.UpdateInspectionRequest
-	47, // 52: api.v1.InspectionService.GetInspectionFeatures:input_type -> api.v1.GetInspectionFeaturesRequest
-	49, // 53: api.v1.InspectionService.UpdateInspectionFeatures:input_type -> api.v1.UpdateInspectionFeaturesRequest
-	51, // 54: api.v1.InspectionService.DryRunInspection:input_type -> api.v1.DryRunInspectionRequest
-	53, // 55: api.v1.InspectionService.RunInspection:input_type -> api.v1.RunInspectionRequest
-	55, // 56: api.v1.InspectionService.CancelInspection:input_type -> api.v1.CancelInspectionRequest
-	57, // 57: api.v1.InspectionService.GetInspectionMetadata:input_type -> api.v1.GetInspectionMetadataRequest
-	59, // 58: api.v1.InspectionService.GetInspectionDataChunk:input_type -> api.v1.GetInspectionDataChunkRequest
-	36, // 59: api.v1.InspectionService.GetInspectionTypes:output_type -> api.v1.GetInspectionTypesResponse
-	38, // 60: api.v1.InspectionService.GetInspections:output_type -> api.v1.GetInspectionsResponse
-	40, // 61: api.v1.InspectionService.WatchInspections:output_type -> api.v1.WatchInspectionsResponse
-	42, // 62: api.v1.InspectionService.PullInspections:output_type -> api.v1.PullInspectionsResponse
-	44, // 63: api.v1.InspectionService.CreateInspection:output_type -> api.v1.CreateInspectionResponse
-	46, // 64: api.v1.InspectionService.UpdateInspection:output_type -> api.v1.UpdateInspectionResponse
-	48, // 65: api.v1.InspectionService.GetInspectionFeatures:output_type -> api.v1.GetInspectionFeaturesResponse
-	50, // 66: api.v1.InspectionService.UpdateInspectionFeatures:output_type -> api.v1.UpdateInspectionFeaturesResponse
-	52, // 67: api.v1.InspectionService.DryRunInspection:output_type -> api.v1.DryRunInspectionResponse
-	54, // 68: api.v1.InspectionService.RunInspection:output_type -> api.v1.RunInspectionResponse
-	56, // 69: api.v1.InspectionService.CancelInspection:output_type -> api.v1.CancelInspectionResponse
-	58, // 70: api.v1.InspectionService.GetInspectionMetadata:output_type -> api.v1.GetInspectionMetadataResponse
-	60, // 71: api.v1.InspectionService.GetInspectionDataChunk:output_type -> api.v1.GetInspectionDataChunkResponse
-	59, // [59:72] is the sub-list for method output_type
-	46, // [46:59] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	60, // 0: api.v1.InspectionType.labels:type_name -> api.v1.InspectionType.LabelsEntry
+	6,  // 1: api.v1.FeatureAxis.values:type_name -> api.v1.FeatureAxisValue
+	8,  // 2: api.v1.InspectionFeature.labels:type_name -> api.v1.FeatureLabel
+	9,  // 3: api.v1.InspectionFeature.notes:type_name -> api.v1.FeatureNote
+	0,  // 4: api.v1.InspectionProgress.phase:type_name -> api.v1.InspectionPhase
+	11, // 5: api.v1.InspectionProgress.total_progress:type_name -> api.v1.TaskProgressElement
+	11, // 6: api.v1.InspectionProgress.progresses:type_name -> api.v1.TaskProgressElement
+	14, // 7: api.v1.InspectionErrorSet.error_messages:type_name -> api.v1.InspectionError
+	13, // 8: api.v1.InspectionListItem.header:type_name -> api.v1.InspectionHeader
+	12, // 9: api.v1.InspectionListItem.progress:type_name -> api.v1.InspectionProgress
+	15, // 10: api.v1.InspectionListItem.error:type_name -> api.v1.InspectionErrorSet
+	24, // 11: api.v1.GroupFormField.children:type_name -> api.v1.FormField
+	2,  // 12: api.v1.TextFormField.validation_timing:type_name -> api.v1.ValidationTiming
+	3,  // 13: api.v1.FileFormField.status:type_name -> api.v1.UploadStatus
+	20, // 14: api.v1.SetFormField.options:type_name -> api.v1.SetOption
+	1,  // 15: api.v1.FormField.hint_type:type_name -> api.v1.ParameterHintType
+	17, // 16: api.v1.FormField.group:type_name -> api.v1.GroupFormField
+	18, // 17: api.v1.FormField.text:type_name -> api.v1.TextFormField
+	19, // 18: api.v1.FormField.file:type_name -> api.v1.FileFormField
+	21, // 19: api.v1.FormField.set:type_name -> api.v1.SetFormField
+	22, // 20: api.v1.FormField.checkbox:type_name -> api.v1.CheckboxFormField
+	23, // 21: api.v1.FormField.callout:type_name -> api.v1.CalloutFormField
+	4,  // 22: api.v1.InspectionQuery.estimated_count_preset:type_name -> api.v1.EstimatedCountPreset
+	28, // 23: api.v1.ParameterValue.text_value:type_name -> api.v1.TextParameterValue
+	29, // 24: api.v1.ParameterValue.set_value:type_name -> api.v1.SetParameterValue
+	30, // 25: api.v1.ParameterValue.file_value:type_name -> api.v1.FileParameterValue
+	31, // 26: api.v1.ParameterValue.checkbox_value:type_name -> api.v1.CheckboxParameterValue
+	32, // 27: api.v1.InspectionParameters.parameters:type_name -> api.v1.ParameterValue
+	5,  // 28: api.v1.GetInspectionTypesResponse.types:type_name -> api.v1.InspectionType
+	16, // 29: api.v1.GetInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
+	16, // 30: api.v1.WatchInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
+	16, // 31: api.v1.PullInspectionsResponse.inspections:type_name -> api.v1.InspectionListItem
+	10, // 32: api.v1.GetInspectionFeaturesResponse.features:type_name -> api.v1.InspectionFeature
+	7,  // 33: api.v1.GetInspectionFeaturesResponse.axes:type_name -> api.v1.FeatureAxis
+	61, // 34: api.v1.UpdateInspectionFeaturesRequest.feature_states:type_name -> api.v1.UpdateInspectionFeaturesRequest.FeatureStatesEntry
+	33, // 35: api.v1.DryRunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
+	24, // 36: api.v1.DryRunInspectionResponse.form:type_name -> api.v1.FormField
+	25, // 37: api.v1.DryRunInspectionResponse.queries:type_name -> api.v1.InspectionQuery
+	27, // 38: api.v1.DryRunInspectionResponse.job_command:type_name -> api.v1.InspectionJobCommand
+	33, // 39: api.v1.RunInspectionRequest.parameters:type_name -> api.v1.InspectionParameters
+	13, // 40: api.v1.GetInspectionMetadataResponse.header:type_name -> api.v1.InspectionHeader
+	25, // 41: api.v1.GetInspectionMetadataResponse.queries:type_name -> api.v1.InspectionQuery
+	26, // 42: api.v1.GetInspectionMetadataResponse.logs:type_name -> api.v1.InspectionLog
+	15, // 43: api.v1.GetInspectionMetadataResponse.error:type_name -> api.v1.InspectionErrorSet
+	27, // 44: api.v1.GetInspectionMetadataResponse.job_command:type_name -> api.v1.InspectionJobCommand
+	34, // 45: api.v1.InspectionService.GetInspectionTypes:input_type -> api.v1.GetInspectionTypesRequest
+	36, // 46: api.v1.InspectionService.GetInspections:input_type -> api.v1.GetInspectionsRequest
+	38, // 47: api.v1.InspectionService.WatchInspections:input_type -> api.v1.WatchInspectionsRequest
+	40, // 48: api.v1.InspectionService.PullInspections:input_type -> api.v1.PullInspectionsRequest
+	42, // 49: api.v1.InspectionService.CreateInspection:input_type -> api.v1.CreateInspectionRequest
+	44, // 50: api.v1.InspectionService.UpdateInspection:input_type -> api.v1.UpdateInspectionRequest
+	46, // 51: api.v1.InspectionService.GetInspectionFeatures:input_type -> api.v1.GetInspectionFeaturesRequest
+	48, // 52: api.v1.InspectionService.UpdateInspectionFeatures:input_type -> api.v1.UpdateInspectionFeaturesRequest
+	50, // 53: api.v1.InspectionService.DryRunInspection:input_type -> api.v1.DryRunInspectionRequest
+	52, // 54: api.v1.InspectionService.RunInspection:input_type -> api.v1.RunInspectionRequest
+	54, // 55: api.v1.InspectionService.CancelInspection:input_type -> api.v1.CancelInspectionRequest
+	56, // 56: api.v1.InspectionService.GetInspectionMetadata:input_type -> api.v1.GetInspectionMetadataRequest
+	58, // 57: api.v1.InspectionService.GetInspectionDataChunk:input_type -> api.v1.GetInspectionDataChunkRequest
+	35, // 58: api.v1.InspectionService.GetInspectionTypes:output_type -> api.v1.GetInspectionTypesResponse
+	37, // 59: api.v1.InspectionService.GetInspections:output_type -> api.v1.GetInspectionsResponse
+	39, // 60: api.v1.InspectionService.WatchInspections:output_type -> api.v1.WatchInspectionsResponse
+	41, // 61: api.v1.InspectionService.PullInspections:output_type -> api.v1.PullInspectionsResponse
+	43, // 62: api.v1.InspectionService.CreateInspection:output_type -> api.v1.CreateInspectionResponse
+	45, // 63: api.v1.InspectionService.UpdateInspection:output_type -> api.v1.UpdateInspectionResponse
+	47, // 64: api.v1.InspectionService.GetInspectionFeatures:output_type -> api.v1.GetInspectionFeaturesResponse
+	49, // 65: api.v1.InspectionService.UpdateInspectionFeatures:output_type -> api.v1.UpdateInspectionFeaturesResponse
+	51, // 66: api.v1.InspectionService.DryRunInspection:output_type -> api.v1.DryRunInspectionResponse
+	53, // 67: api.v1.InspectionService.RunInspection:output_type -> api.v1.RunInspectionResponse
+	55, // 68: api.v1.InspectionService.CancelInspection:output_type -> api.v1.CancelInspectionResponse
+	57, // 69: api.v1.InspectionService.GetInspectionMetadata:output_type -> api.v1.GetInspectionMetadataResponse
+	59, // 70: api.v1.InspectionService.GetInspectionDataChunk:output_type -> api.v1.GetInspectionDataChunkResponse
+	58, // [58:71] is the sub-list for method output_type
+	45, // [45:58] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_api_v1_inspection_proto_init() }
@@ -4248,7 +4149,7 @@ func file_api_v1_inspection_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_inspection_proto_rawDesc), len(file_api_v1_inspection_proto_rawDesc)),
-			NumEnums:      6,
+			NumEnums:      5,
 			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   1,
