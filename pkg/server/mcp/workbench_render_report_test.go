@@ -131,8 +131,8 @@ func TestWorkbenchHandler_ReadReportEmbeddersResource(t *testing.T) {
 	if !strings.Contains(gotText, "```json") {
 		t.Errorf("ReadResource(khi://report-embedders) missing json schema fence:\n%s", gotText)
 	}
-	if !strings.Contains(gotText, `"paddingSeconds"`) {
-		t.Errorf("ReadResource(khi://report-embedders) missing paddingSeconds property:\n%s", gotText)
+	if !strings.Contains(gotText, `"logId"`) {
+		t.Errorf("ReadResource(khi://report-embedders) missing logId property:\n%s", gotText)
 	}
 }
 
