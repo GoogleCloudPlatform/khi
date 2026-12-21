@@ -101,4 +101,10 @@ func TestMergeBackendServiceLocationMaps(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("MergeBackendServiceLocationMaps() diff (-want +got):\n%s", diff)
 	}
+	if diff := cmp.Diff(BackendServiceLocationMap{"bs-1": {"us-central1", "global"}}, first); diff != "" {
+		t.Errorf("first input mutated (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(BackendServiceLocationMap{"bs-1": {"asia-northeast1", "global"}, "bs-2": {"us-west1"}}, second); diff != "" {
+		t.Errorf("second input mutated (-want +got):\n%s", diff)
+	}
 }

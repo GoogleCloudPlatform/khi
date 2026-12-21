@@ -17,7 +17,6 @@ package cloudlb_impl
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -1004,6 +1003,10 @@ func TestDiscoverCAILBGraph_RetainsOnlyClusterScopedSnapshots(t *testing.T) {
 		newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
 			"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-owned",
 			map[string]any{"target": "/projects/test-project/global/targetHttpProxies/tp-owned"}, nil),
+		// ForwardingRule discovered via an owned TargetProxy rather than Ingress annotations exercises resolveForwardingRules marking allowedFRs.
+		newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+			"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-via-tp",
+			map[string]any{"target": "/projects/test-project/global/targetHttpProxies/tp-owned"}, nil),
 		newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
 			"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-other",
 			map[string]any{"target": "/projects/test-project/global/targetHttpProxies/tp-other"}, nil),
@@ -1028,18 +1031,22 @@ func TestDiscoverCAILBGraph_RetainsOnlyClusterScopedSnapshots(t *testing.T) {
 
 	got := discoverCAILBGraph(t.Context(), &fakeCAIFetcher{assets: assets}, cluster, startTime)
 
-	gotKeys := make([]string, 0, len(got.snapshots))
-	for k := range got.snapshots {
-		gotKeys = append(gotKeys, k)
+	gotAssetNames := make(map[string]string, len(got.snapshots))
+	for k, snap := range got.snapshots {
+		if snap == nil {
+			t.Errorf("got.snapshots[%q] = nil, want non-nil snapshot", k)
+			continue
+		}
+		gotAssetNames[k] = snap.TemporalAsset.GetAsset().GetName()
 	}
-	slices.Sort(gotKeys)
-	wantKeys := []string{
-		"global/backendServices/bs-owned",
-		"global/forwardingRules/fr-owned",
-		"global/targetHttpProxies/tp-owned",
-		"global/urlMaps/um-owned",
+	wantAssetNames := map[string]string{
+		"global/backendServices/bs-owned":   "//compute.googleapis.com/projects/test-project/global/backendServices/bs-owned",
+		"global/forwardingRules/fr-owned":   "//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-owned",
+		"global/forwardingRules/fr-via-tp":  "//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-via-tp",
+		"global/targetHttpProxies/tp-owned": "//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-owned",
+		"global/urlMaps/um-owned":           "//compute.googleapis.com/projects/test-project/global/urlMaps/um-owned",
 	}
-	if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
-		t.Errorf("retained snapshot keys mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(wantAssetNames, gotAssetNames); diff != "" {
+		t.Errorf("retained snapshots mismatch (-want +got):\n%s", diff)
 	}
 }

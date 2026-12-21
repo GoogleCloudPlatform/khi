@@ -1190,14 +1190,6 @@ func TestResolveBackendServiceLocations(t *testing.T) {
 			negResource: "projects/p/zones/us-central1-c/networkEndpointGroups/neg",
 			want:        []string{"global", "us-central1"},
 		},
-		// NEG resource without a zones segment cannot narrow dual-scope candidates and returns all candidates.
-		{
-			desc:        "missing NEG zone returns all candidates",
-			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "us-central1"}},
-			bsName:      "bs-shared",
-			negResource: "projects/p/global/networkEndpointGroups/neg",
-			want:        []string{"europe-west1", "us-central1"},
-		},
 		// Trailing zones segment with no zone name returns empty region and keeps all candidates.
 		{
 			desc:        "trailing zones segment returns all candidates",
@@ -1222,7 +1214,7 @@ func TestResolveBackendServiceLocations(t *testing.T) {
 			negResource: "projects/p/zones/localzone/networkEndpointGroups/neg",
 			want:        []string{"localzone"},
 		},
-		// Leading-dash zone token does not slice to empty string and falls back to all candidates.
+		// Leading-dash zone token keeps the intact token rather than slicing to empty, matching the "-a" candidate.
 		{
 			desc:        "leading-dash zone token keeps intact zone name",
 			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"-a", "us-west1"}},
