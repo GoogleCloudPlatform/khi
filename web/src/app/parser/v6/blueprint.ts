@@ -239,6 +239,7 @@ export class V6StyleAssembler implements DataAssembler<TimelineStyleChunk> {
           visible: tt.visible,
           sortPriority: tt.sortPriority,
           height: tt.height,
+          defaultCollapsed: tt.defaultCollapsed,
         })),
       );
     }

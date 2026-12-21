@@ -155,6 +155,8 @@ message TimelineType {
   HDRColor4 type_chip_background_color = 10;
   // type_chip_foreground_color is used for styling the type badge foreground/text in the timeline index or legend.
   HDRColor4 type_chip_foreground_color = 13;
+  // default_collapsed controls whether timelines of this type start collapsed when they have children.
+  bool default_collapsed = 15;
 
   oneof sort_policy_config {
     // alphabetical_policy is the configuration for alphabetical sorting.

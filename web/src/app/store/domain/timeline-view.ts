@@ -135,14 +135,73 @@ export class TimelineView {
     this.logQuery = this.backendFilter.logQuery;
     this.excludeNoLogs = this.backendFilter.excludeNoLogs;
 
-    // Initialize context with all timelines/logs initially
+    const initialTimelineIds = IdBitset.fromSequential(
+      this.store.maxTimelineId,
+    );
+    const initialCollapsed = new Set<number>();
+    for (const timeline of this.store.timelines) {
+      if (timeline.type?.defaultCollapsed && timeline.childrenCount > 0) {
+        initialCollapsed.add(timeline.id);
+        for (const descendant of timeline.descendants()) {
+          initialTimelineIds.delete(descendant.id);
+        }
+      }
+    }
+    this.collapseFilter.setCollapsedTimelineIds(initialCollapsed);
+    this._collapsedTimelineIds.set(this.collapseFilter.collapsedTimelineIds);
+
+    // Exclude default-collapsed descendants before publishing the initial context so frame 0 renders them collapsed.
     this._context.set({
-      timelineIds: IdBitset.fromSequential(this.store.maxTimelineId),
+      timelineIds: initialTimelineIds,
       logIds: IdBitset.fromSequential(this.store.logStore.maxLogId),
     });
 
     this.addFilter(this.backendFilter);
     this.addFilter(this.collapseFilter);
+  }
+
+  /**
+   * Resets collapsed timelines to those whose type enables defaultCollapsed and that have children.
+   */
+  public resetCollapseToDefaults(): void {
+    const defaults = this.computeDefaultCollapsedTimelineIds();
+    if (hasSameIds(this.collapseFilter.collapsedTimelineIds, defaults)) {
+      return;
+    }
+    this.collapseFilter.setCollapsedTimelineIds(defaults);
+    this._collapsedTimelineIds.set(this.collapseFilter.collapsedTimelineIds);
+  }
+
+  /**
+   * Expands any collapsed ancestor timelines of the specified timeline while leaving other collapsed timelines untouched.
+   * @param timeline - The target timeline whose ancestors should be expanded.
+   */
+  public expandAncestors(timeline: ReadonlyDomainElement<Timeline>): void {
+    const current = this.collapseFilter.collapsedTimelineIds;
+    let next: Set<number> | null = null;
+    let ancestor = timeline.parent;
+    while (ancestor !== null) {
+      if (current.has(ancestor.id)) {
+        next ??= new Set(current);
+        next.delete(ancestor.id);
+      }
+      ancestor = ancestor.parent;
+    }
+    if (next === null) {
+      return;
+    }
+    this.collapseFilter.setCollapsedTimelineIds(next);
+    this._collapsedTimelineIds.set(this.collapseFilter.collapsedTimelineIds);
+  }
+
+  private computeDefaultCollapsedTimelineIds(): Set<number> {
+    const collapsed = new Set<number>();
+    for (const timeline of this.store.timelines) {
+      if (timeline.type?.defaultCollapsed && timeline.childrenCount > 0) {
+        collapsed.add(timeline.id);
+      }
+    }
+    return collapsed;
   }
 
   /**
@@ -308,4 +367,19 @@ export class TimelineView {
     this.filters.clear();
     this.schedulePipeline();
   }
+}
+
+function hasSameIds(
+  left: ReadonlySet<number>,
+  right: ReadonlySet<number>,
+): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const id of left) {
+    if (!right.has(id)) {
+      return false;
+    }
+  }
+  return true;
 }

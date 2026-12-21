@@ -77,6 +77,9 @@ describe('SessionUrlSyncService', () => {
   let selectedLogSignal: WritableSignal<ReadonlyDomainElement<Log> | null>;
   let fakeData: InspectionData;
   let fakeTimelineView: TimelineView;
+  let expandAllTimelinesSpy: jasmine.Spy;
+  let resetCollapseToDefaultsSpy: jasmine.Spy;
+  let expandAncestorsSpy: jasmine.Spy;
 
   let mockLoader: jasmine.SpyObj<InspectionDataLoaderService>;
   let mockSelectionManager: jasmine.SpyObj<SelectionManager>;
@@ -166,8 +169,13 @@ describe('SessionUrlSyncService', () => {
       },
     } as unknown as InspectionData;
 
+    expandAllTimelinesSpy = jasmine.createSpy('expandAllTimelines');
+    resetCollapseToDefaultsSpy = jasmine.createSpy('resetCollapseToDefaults');
+    expandAncestorsSpy = jasmine.createSpy('expandAncestors');
     fakeTimelineView = {
-      expandAllTimelines: jasmine.createSpy('expandAllTimelines'),
+      expandAllTimelines: expandAllTimelinesSpy,
+      resetCollapseToDefaults: resetCollapseToDefaultsSpy,
+      expandAncestors: expandAncestorsSpy,
       isFiltering: isFilteringSignal,
       timelineQuery: timelineQuerySignal,
       logQuery: logQuerySignal,
@@ -940,5 +948,65 @@ describe('SessionUrlSyncService', () => {
     expect(mockRemoteStorageClient.importInspection).not.toHaveBeenCalled();
     expect(mockProgress.show).not.toHaveBeenCalled();
     expect(mockSnackBar.open).not.toHaveBeenCalled();
+  });
+
+  // Resets collapse state to defaults on initial load without expanding all timelines or ancestors when timelineId is absent.
+  it('resets collapse state to defaults on load when no timelineId is present', async () => {
+    currentSearch = '?inspectionId=insp-1';
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(resetCollapseToDefaultsSpy).toHaveBeenCalledTimes(1);
+    expect(expandAllTimelinesSpy).not.toHaveBeenCalled();
+    expect(expandAncestorsSpy).not.toHaveBeenCalled();
+  });
+
+  // Expands ancestors of the target timeline and waits for filtering to settle before selecting it.
+  it('expands target timeline ancestors and waits for filtering before selecting', async () => {
+    currentSearch = '?inspectionId=insp-1&timelineId=3';
+    expandAncestorsSpy.and.callFake(() => {
+      isFilteringSignal.set(true);
+    });
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+    const selectionCallsWhileFiltering =
+      mockSelectionManager.onSelectTimeline.calls.count();
+    isFilteringSignal.set(false);
+    TestBed.flushEffects();
+    await flushAsyncWork();
+
+    expect(resetCollapseToDefaultsSpy).toHaveBeenCalledTimes(1);
+    expect(expandAncestorsSpy).toHaveBeenCalledOnceWith(fakeTimeline);
+    expect(selectionCallsWhileFiltering).toBe(0);
+    expect(mockSelectionManager.onSelectTimeline).toHaveBeenCalledOnceWith(
+      fakeTimeline,
+    );
+  });
+
+  // Skips selecting the target timeline when destroyed while waiting for filtering after expanding ancestors.
+  it('skips selection when destroyed while waiting for filtering after expandAncestors', async () => {
+    currentSearch = '?inspectionId=insp-1&timelineId=3';
+    expandAncestorsSpy.and.callFake(() => {
+      isFilteringSignal.set(true);
+    });
+    const childInjector = createEnvironmentInjector(
+      [SessionUrlSyncService],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const service = childInjector.get(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+    childInjector.destroy();
+    isFilteringSignal.set(false);
+    TestBed.flushEffects();
+    await flushAsyncWork();
+
+    expect(expandAncestorsSpy).toHaveBeenCalledOnceWith(fakeTimeline);
+    expect(mockSelectionManager.onSelectTimeline).not.toHaveBeenCalled();
   });
 });

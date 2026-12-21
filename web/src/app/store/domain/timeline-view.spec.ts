@@ -18,6 +18,8 @@ import { TimelineView } from 'src/app/store/domain/timeline-view';
 import { TimelineStore } from 'src/app/store/domain/timeline-store';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { LogStore } from 'src/app/store/domain/log-store';
+import { InternPoolStore } from 'src/app/store/domain/intern-pool-store';
+import { StyleStore } from 'src/app/store/domain/style-store';
 import {
   LogTimelineFilter,
   LogTimelineFilterContext,
@@ -459,5 +461,177 @@ describe('TimelineView', () => {
 
     expect(view.filteredTimelines().map((t) => t.id)).toEqual([1, 2, 5]);
     expect(view.filteredLogIds().has(4)).toBeTrue();
+  });
+
+  function createHierarchicalTimelineStore(): TimelineStore {
+    const internPool = InternPoolStore.create();
+    const styleStore = new StyleStore();
+    const logStore = LogStore.create(internPool, styleStore, 0);
+    const store = TimelineStore.create(internPool, styleStore, logStore);
+    const color = { r: 0, g: 0, b: 0, a: 1 };
+
+    styleStore.addTimelineTypes([
+      {
+        id: 1,
+        label: 'pod',
+        description: 'Pod',
+        icon: '',
+        backgroundColor: color,
+        foregroundColor: color,
+        typeChipBackgroundColor: color,
+        typeChipForegroundColor: color,
+        visible: true,
+        sortPriority: 0,
+        height: 1,
+      },
+      {
+        id: 2,
+        label: 'container',
+        description: 'Container',
+        icon: '',
+        backgroundColor: color,
+        foregroundColor: color,
+        typeChipBackgroundColor: color,
+        typeChipForegroundColor: color,
+        visible: true,
+        sortPriority: 1,
+        height: 1,
+        defaultCollapsed: true,
+      },
+    ]);
+    internPool.addStrings([{ id: 1, value: 'node' }]);
+
+    // Tree layout: 1 -> 2 (defaultCollapsed) -> 3 (defaultCollapsed) -> 4;
+    // 1 -> 5 (defaultCollapsed leaf); 1 -> 6 (defaultCollapsed) -> 7.
+    const nodes = [
+      { id: 1, timelineTypeId: 1, parentTimelineId: 0 },
+      { id: 2, timelineTypeId: 2, parentTimelineId: 1 },
+      { id: 3, timelineTypeId: 2, parentTimelineId: 2 },
+      { id: 4, timelineTypeId: 1, parentTimelineId: 3 },
+      { id: 5, timelineTypeId: 2, parentTimelineId: 1 },
+      { id: 6, timelineTypeId: 2, parentTimelineId: 1 },
+      { id: 7, timelineTypeId: 1, parentTimelineId: 6 },
+    ];
+    for (const node of nodes) {
+      store.addTimeline({
+        ...node,
+        nameStringId: 1,
+        revisionIds: [],
+        eventIds: [],
+      });
+    }
+    return store;
+  }
+
+  // Excludes descendants of defaultCollapsed parents synchronously on construction while ignoring leaf defaultCollapsed timelines.
+  it('collapses defaultCollapsed parent timelines on frame 0 and skips leaves', async () => {
+    const store = createHierarchicalTimelineStore();
+
+    const view = new TimelineView(store);
+    const frame0Collapsed = Array.from(view.collapsedTimelineIds()).sort(
+      (a, b) => a - b,
+    );
+    const frame0Visible = view.filteredTimelines().map((t) => t.id);
+    await waitForFiltering(view);
+
+    expect(frame0Collapsed).toEqual([2, 3, 6]);
+    expect(frame0Visible).toEqual([1, 2, 5, 6]);
+    expect(
+      Array.from(view.collapsedTimelineIds()).sort((a, b) => a - b),
+    ).toEqual([2, 3, 6]);
+    expect(view.filteredTimelines().map((t) => t.id)).toEqual([1, 2, 5, 6]);
+  });
+
+  // Restores default collapsed timelines after expanding all timelines.
+  it('restores default collapse state via resetCollapseToDefaults after expandAllTimelines', async () => {
+    const store = createHierarchicalTimelineStore();
+    const view = new TimelineView(store);
+    view.expandAllTimelines();
+    await waitForFiltering(view);
+
+    view.resetCollapseToDefaults();
+    await waitForFiltering(view);
+
+    expect(
+      Array.from(view.collapsedTimelineIds()).sort((a, b) => a - b),
+    ).toEqual([2, 3, 6]);
+    expect(view.filteredTimelines().map((t) => t.id)).toEqual([1, 2, 5, 6]);
+  });
+
+  // Restores default collapsed timelines when the active set matches the default size but holds different IDs.
+  it('restores default collapse state when same-sized collapsed set differs', async () => {
+    const store = createHierarchicalTimelineStore();
+    const view = new TimelineView(store);
+    view.toggleTimelineCollapse(2);
+    view.collapseTimeline(1);
+    await waitForFiltering(view);
+
+    view.resetCollapseToDefaults();
+    await waitForFiltering(view);
+
+    expect(
+      Array.from(view.collapsedTimelineIds()).sort((a, b) => a - b),
+    ).toEqual([2, 3, 6]);
+    expect(view.filteredTimelines().map((t) => t.id)).toEqual([1, 2, 5, 6]);
+  });
+
+  // Skips re-running the filter pipeline when resetCollapseToDefaults is called while already at defaults.
+  it('does not rerun filtering when resetCollapseToDefaults sees no change', async () => {
+    const store = createHierarchicalTimelineStore();
+    const view = new TimelineView(store);
+    const probeFilter: LogTimelineFilter = {
+      displayName: 'Probe',
+      priority: 10,
+      process: jasmine
+        .createSpy('process')
+        .and.callFake((ctx: LogTimelineFilterContext) => Promise.resolve(ctx)),
+    };
+    view.addFilter(probeFilter);
+    await waitForFiltering(view);
+    (probeFilter.process as jasmine.Spy).calls.reset();
+
+    view.resetCollapseToDefaults();
+    await waitForFiltering(view);
+
+    expect(probeFilter.process).not.toHaveBeenCalled();
+  });
+
+  // Expands every collapsed ancestor of a nested target without expanding unrelated collapsed siblings.
+  it('expands collapsed ancestors to reveal a nested descendant', async () => {
+    const store = createHierarchicalTimelineStore();
+    const view = new TimelineView(store);
+    await waitForFiltering(view);
+
+    view.expandAncestors(store.getTimeline(4));
+    await waitForFiltering(view);
+
+    expect(Array.from(view.collapsedTimelineIds())).toEqual([6]);
+    expect(view.filteredTimelines().map((t) => t.id)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+  });
+
+  // Leaves a collapsed timeline itself collapsed and avoids re-running filtering when it has no collapsed ancestors.
+  it('does not rerun filtering when expandAncestors finds no collapsed ancestors', async () => {
+    const store = createHierarchicalTimelineStore();
+    const view = new TimelineView(store);
+    const probeFilter: LogTimelineFilter = {
+      displayName: 'Probe',
+      priority: 10,
+      process: jasmine
+        .createSpy('process')
+        .and.callFake((ctx: LogTimelineFilterContext) => Promise.resolve(ctx)),
+    };
+    view.addFilter(probeFilter);
+    await waitForFiltering(view);
+    (probeFilter.process as jasmine.Spy).calls.reset();
+
+    view.expandAncestors(store.getTimeline(2));
+    await waitForFiltering(view);
+
+    expect(probeFilter.process).not.toHaveBeenCalled();
+    expect(
+      Array.from(view.collapsedTimelineIds()).sort((a, b) => a - b),
+    ).toEqual([2, 3, 6]);
   });
 });

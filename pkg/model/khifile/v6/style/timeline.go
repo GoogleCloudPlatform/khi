@@ -45,14 +45,15 @@ var (
 )
 
 var (
-	_ TimelineSortOpt = (*alphabeticalSortOpt)(nil)
-	_ TimelineSortOpt = (*chronologicalSortOpt)(nil)
-	_ TimelineSortOpt = (*groupedChronologicalSortOpt)(nil)
+	_ TimelineTypeOpt = (*alphabeticalSortOpt)(nil)
+	_ TimelineTypeOpt = (*chronologicalSortOpt)(nil)
+	_ TimelineTypeOpt = (*groupedChronologicalSortOpt)(nil)
+	_ TimelineTypeOpt = (*defaultCollapsedOpt)(nil)
 )
 
-// TimelineSortOpt is an interface to configure the sorting policy of a timeline type.
-type TimelineSortOpt interface {
-	// ApplyToTimelineType applies the sort policy configuration to the given TimelineType.
+// TimelineTypeOpt configures optional properties on a TimelineType during registration.
+type TimelineTypeOpt interface {
+	// ApplyToTimelineType applies the option configuration to the given TimelineType.
 	ApplyToTimelineType(t *pb.TimelineType)
 }
 
@@ -67,6 +68,8 @@ type chronologicalSortOpt struct {
 type groupedChronologicalSortOpt struct {
 	delimiter string
 }
+
+type defaultCollapsedOpt struct{}
 
 // GetIconAtlas returns the embedded IconAtlas instance cached globally.
 func GetIconAtlas() *pb.IconAtlas {
@@ -108,32 +111,37 @@ func LockRegistry() {
 	locked = true
 }
 
-// AlphabeticalSortPolicy returns a TimelineSortOpt that configures a timeline type to sort its child timelines alphabetically.
+// AlphabeticalSortPolicy returns a TimelineTypeOpt that configures a timeline type to sort its child timelines alphabetically.
 // prioritizedNames is a list of timeline names that should appear first in the specified order.
-func AlphabeticalSortPolicy(prioritizedNames ...string) TimelineSortOpt {
+func AlphabeticalSortPolicy(prioritizedNames ...string) TimelineTypeOpt {
 	return &alphabeticalSortOpt{
 		prioritizedNames: prioritizedNames,
 	}
 }
 
-// ChronologicalSortPolicy returns a TimelineSortOpt that configures a timeline type to sort its child timelines chronologically.
+// ChronologicalSortPolicy returns a TimelineTypeOpt that configures a timeline type to sort its child timelines chronologically.
 // chronologicalSearchDepth defines the maximum recursion depth for searching child timelines to find the oldest log entry; values <= 0 allow unlimited depth.
-func ChronologicalSortPolicy(chronologicalSearchDepth int32) TimelineSortOpt {
+func ChronologicalSortPolicy(chronologicalSearchDepth int32) TimelineTypeOpt {
 	return &chronologicalSortOpt{
 		chronologicalSearchDepth: chronologicalSearchDepth,
 	}
 }
 
-// GroupedChronologicalSortPolicy returns a TimelineSortOpt that configures a timeline type to sort its child timelines hierarchically by grouping tokens with a delimiter and ordering them chronologically.
-func GroupedChronologicalSortPolicy(delimiter string) TimelineSortOpt {
+// GroupedChronologicalSortPolicy returns a TimelineTypeOpt that configures a timeline type to sort its child timelines hierarchically by grouping tokens with a delimiter and ordering them chronologically.
+func GroupedChronologicalSortPolicy(delimiter string) TimelineTypeOpt {
 	return &groupedChronologicalSortOpt{
 		delimiter: delimiter,
 	}
 }
 
+// DefaultCollapsed returns a TimelineTypeOpt that marks a timeline type as collapsed by default when it has children.
+func DefaultCollapsed() TimelineTypeOpt {
+	return &defaultCollapsedOpt{}
+}
+
 // MustRegisterTimelineType registers a TimelineType, assigns a unique ID to it,
 // and returns the generated pointer. This allows for global inline initialization in inspection packages.
-func MustRegisterTimelineType(label string, description string, icon string, height float32, backgroundColor Color, foregroundColor Color, typeChipBackgroundColor Color, typeChipForegroundColor Color, visible bool, sortPriority int32, sortOpt TimelineSortOpt) *pb.TimelineType {
+func MustRegisterTimelineType(label string, description string, icon string, height float32, backgroundColor Color, foregroundColor Color, typeChipBackgroundColor Color, typeChipForegroundColor Color, visible bool, sortPriority int32, opts ...TimelineTypeOpt) *pb.TimelineType {
 	mustVerifyColor(backgroundColor, "background", "timeline type", label)
 	mustVerifyColor(foregroundColor, "foreground", "timeline type", label)
 	mustVerifyColor(typeChipBackgroundColor, "type chip background", "timeline type", label)
@@ -158,8 +166,10 @@ func MustRegisterTimelineType(label string, description string, icon string, hei
 		Visible:                 proto.Bool(visible),
 		SortPriority:            proto.Int32(sortPriority),
 	}
-	if sortOpt != nil {
-		sortOpt.ApplyToTimelineType(timelineType)
+	for _, opt := range opts {
+		if opt != nil {
+			opt.ApplyToTimelineType(timelineType)
+		}
 	}
 	timelineTypes = append(timelineTypes, timelineType)
 	return timelineType
@@ -308,6 +318,11 @@ func (o *groupedChronologicalSortOpt) ApplyToTimelineType(timelineType *pb.Timel
 			Delimiter: proto.String(o.delimiter),
 		},
 	}
+}
+
+// ApplyToTimelineType enables default_collapsed on the given TimelineType.
+func (o *defaultCollapsedOpt) ApplyToTimelineType(timelineType *pb.TimelineType) {
+	timelineType.DefaultCollapsed = proto.Bool(true)
 }
 
 func mustVerifyColor(color Color, role string, styleKind string, label string) {
