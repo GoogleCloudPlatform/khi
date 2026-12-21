@@ -28,6 +28,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/dpv2policy"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
@@ -73,9 +74,17 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Dataplane V2 Network Policy Logs",
-		Description:    "Gather GKE Dataplane V2 network policy logs (policy-action) to visualize allowed and denied connections on the timelines of the source and destination Pods and the network policies that decided them. Note: Network policy logging must be enabled on the cluster, and the log volume can be large in clusters with heavy traffic.",
+		Description:    "Allowed and denied connections on source and destination Pods and matching NetworkPolicies.",
 		Order:          3500,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNetworking,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Can be very large on clusters with heavy traffic. Filter by "Node names" in Step 3.`),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			gcpcommon.NewOptInLogNote("Requires network policy logging to be enabled on the cluster."),
+		},
 	}),
 )
 

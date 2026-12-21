@@ -62,10 +62,15 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		return &onPremAuditTimelineMapper{}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "On-Premises API Logs",
-		Description:    "Gather Anthos On-Premises audit logs to visualize cluster lifecycle events (creation, deletion, enrollment, unenrollment, and upgrades) on timelines.",
+		Title:          "GDCV Audit Logs",
+		Description:    "Cluster creation, enrollment, upgrade, unenrollment, and deletion events for GDCV.",
 		Order:          9500,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainControlPlaneAndLifecycle,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostLight,
+		},
 	}),
 )
 

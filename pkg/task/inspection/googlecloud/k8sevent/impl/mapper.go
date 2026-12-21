@@ -77,9 +77,14 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "Kubernetes Event Logs",
-		Description:    "Gather Kubernetes event logs to visualize cluster events on associated resource timelines.",
+		Description:    "Kubernetes Events (such as scheduling, scaling, and warnings) for each affected resource.",
 		Order:          2000,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainCoreKubernetes,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostMedium.WithTooltip(`Volume grows with cluster activity and can spike during incidents. Filter by "Namespaces" in Step 3.`),
+		},
 	}),
 )
 

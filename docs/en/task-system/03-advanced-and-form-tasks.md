@@ -67,9 +67,20 @@ When an inspection starts, the runner checks that all key-value pairs in the mod
 
 The FeatureTask label is a special label that exposes a task as a toggleable feature on KHI's "New Inspection" screen.
 By specifying this label on main feature tasks such as mappers, you allow users to enable or disable the feature.
+Pass an `inspectioncore.FeatureTaskSpec` with display metadata, sort order, default state, and classification `Labels`.
 
 ```go
-inspectioncore.FeatureTaskLabel("Feature label", "Detailed description of the feature", 1000, true)
+inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+    Title:          "Feature label",
+    Description:    "Detailed description of the feature",
+    Order:          1000,
+    DefaultEnabled: true,
+    Labels: []inspectioncore.FeatureLabel{
+        inspectioncore.DomainCoreKubernetes,
+        gcpcommon.SourceCloudLogging,
+        inspectioncore.CostLight,
+    },
+})
 ```
 
 ## 3. Task Utilities for Discovering Information from Logs (`Inventory` and `Discovery` Tasks)

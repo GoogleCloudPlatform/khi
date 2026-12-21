@@ -14,6 +14,134 @@
 
 package inspectioncore
 
+const (
+	// FeatureAxisKeyDomain identifies the classification axis describing the investigation domain of a feature.
+	FeatureAxisKeyDomain = "domain"
+
+	// FeatureAxisKeySource identifies the classification axis describing the telemetry or data source of a feature.
+	FeatureAxisKeySource = "source"
+
+	// FeatureAxisKeyCost identifies the classification axis describing expected query volume or latency cost of a feature.
+	FeatureAxisKeyCost = "cost"
+
+	// FeatureAxisColorPositive specifies the "#RRGGBB" accent color preset for low-impact values.
+	FeatureAxisColorPositive = "#43a047"
+
+	// FeatureAxisColorCaution specifies the "#RRGGBB" accent color preset for moderate-impact values.
+	FeatureAxisColorCaution = "#d97706"
+
+	// FeatureAxisColorDanger specifies the "#RRGGBB" accent color preset for heavy-volume or high-impact values.
+	FeatureAxisColorDanger = "#e53935"
+)
+
+var (
+	// FeatureAxisDomain groups features by investigation domain.
+	FeatureAxisDomain = FeatureAxis{
+		Key:                FeatureAxisKeyDomain,
+		Label:              "By domain",
+		Order:              100,
+		DefaultValue:       "",
+		ShowChipForDefault: true,
+		Values: []FeatureAxisValue{
+			{
+				Value:       "Core Kubernetes",
+				Description: "Audit logs, events, container output, and initial resource snapshots",
+				Icon:        "deployed_code",
+				Order:       200,
+			},
+			{
+				Value:       "Control Plane & Lifecycle",
+				Description: "Control plane components, cluster lifecycle, and autoscaling",
+				Icon:        "settings",
+				Order:       300,
+			},
+			{
+				Value:       "Nodes & Compute",
+				Description: "Node daemons, VM lifecycle, disks, and serial console output",
+				Icon:        "dns",
+				Order:       400,
+			},
+			{
+				Value:       "Networking",
+				Description: "Load balancers, network policies, and Network Endpoint Groups",
+				Icon:        "hub",
+				Order:       500,
+			},
+			{
+				Value:       "Service Mesh",
+				Description: "Mesh request traffic, Traffic Director, and istiod control plane",
+				Icon:        "language",
+				Order:       600,
+			},
+		},
+	}
+
+	// FeatureAxisSource groups features by underlying data or log source.
+	FeatureAxisSource = FeatureAxis{
+		Key:                FeatureAxisKeySource,
+		Label:              "By source",
+		Order:              200,
+		DefaultValue:       "",
+		ShowChipForDefault: true,
+	}
+
+	// FeatureAxisCost groups features by relative query volume and API latency impact.
+	FeatureAxisCost = FeatureAxis{
+		Key:                FeatureAxisKeyCost,
+		Label:              "By cost",
+		Order:              300,
+		DefaultValue:       "",
+		ShowChipForDefault: true,
+		Values: []FeatureAxisValue{
+			{
+				Value:       "Light",
+				Description: "Low volume and fast (safe to leave on)",
+				Color:       FeatureAxisColorPositive,
+				Icon:        "signal_cellular_alt_1_bar",
+				Order:       100,
+			},
+			{
+				Value:       "Medium",
+				Description: "Moderate volume or fetch time on large clusters",
+				Color:       FeatureAxisColorCaution,
+				Icon:        "signal_cellular_alt_2_bar",
+				Order:       200,
+			},
+			{
+				Value:       "Heavy",
+				Description: "Can be very large (filter in Step 3)",
+				Color:       FeatureAxisColorDanger,
+				Icon:        "signal_cellular_alt",
+				Order:       300,
+			},
+		},
+	}
+
+	// DomainCoreKubernetes labels a feature belonging to core Kubernetes telemetry and initial resource snapshots.
+	DomainCoreKubernetes = FeatureAxisDomain.NewLabel("Core Kubernetes")
+
+	// DomainControlPlaneAndLifecycle labels a feature covering control plane components, cluster lifecycle, or autoscaling.
+	DomainControlPlaneAndLifecycle = FeatureAxisDomain.NewLabel("Control Plane & Lifecycle")
+
+	// DomainNodesAndCompute labels a feature covering node daemons, VM lifecycle, disks, or serial console logs.
+	DomainNodesAndCompute = FeatureAxisDomain.NewLabel("Nodes & Compute")
+
+	// DomainNetworking labels a feature covering load balancers, network policies, or Network Endpoint Groups.
+	DomainNetworking = FeatureAxisDomain.NewLabel("Networking")
+
+	// DomainServiceMesh labels a feature covering service mesh traffic, configuration, or control plane telemetry.
+	DomainServiceMesh = FeatureAxisDomain.NewLabel("Service Mesh")
+
+	// CostLight labels a feature with low expected volume and fast execution.
+	CostLight = FeatureAxisCost.NewLabel("Light")
+
+	// CostMedium labels a feature with moderate expected volume or latency.
+	CostMedium = FeatureAxisCost.NewLabel("Medium")
+
+	// CostHeavy labels a feature that can produce very large log volumes.
+	CostHeavy = FeatureAxisCost.NewLabel("Heavy")
+)
+
 // FeatureAxisValue defines a registered value within a FeatureAxis.
 type FeatureAxisValue struct {
 	// Value is the canonical identifier for this axis entry.

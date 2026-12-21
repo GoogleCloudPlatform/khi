@@ -73,10 +73,15 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 		}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          `GCE Network Logs`,
-		Description:    `Gather GCE Network API logs to visualize the provisioning and status transitions of Network Endpoint Groups (NEGs) on timelines.`,
+		Title:          "Compute Engine NEG Audit Logs",
+		Description:    "Network Endpoint Group (NEG) changes, including creation, deletion, and attaching or detaching endpoints.",
 		Order:          7000,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainNetworking,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostMedium.WithTooltip("Volume grows with NEG count and endpoint changes. Cannot be filtered in Step 3. Use a short time range."),
+		},
 	}),
 )
 

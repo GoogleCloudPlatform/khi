@@ -17,6 +17,7 @@ package composerairflow_impl
 import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/composerairflow"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -30,9 +31,14 @@ var composerLogsTailTask = coretask.DefineTailTask(
 		composerairflow.AirflowOtherLogToTimelineMapperTaskID.Ref(),
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
-		Title:          "Managed Service for Apache Airflow Logs",
-		Description:    "Gather Managed Service for Apache Airflow logs, including airflow-worker, airflow-scheduler, and airflow-dag-processor-manager, to visualize general environment operations on timelines.",
+		Title:          "Managed Airflow Logs",
+		Description:    "Worker, scheduler, and DAG processor logs for Managed Airflow environments, DAGs, and components.",
 		Order:          2500,
 		DefaultEnabled: true,
+		Labels: []inspectioncore.FeatureLabel{
+			gcpcommon.DomainManagedAirflow,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostMedium.WithTooltip(`Volume grows with DAG count and active worker tasks. Filter by "Managed Airflow Components" in Step 3.`),
+		},
 	}),
 )

@@ -14,7 +14,10 @@
 
 package gcpcommon
 
-import "github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
+import (
+	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
+)
 
 const (
 	// InspectionTypeLabelKeyProduct is the label key for the Google Cloud product name running on the cluster.
@@ -30,6 +33,58 @@ const (
 	InspectionTypeLabelKeyClusterSubType = "cloud.google.com/cluster_subtype"
 )
 
-// RequestOptionalInputResourceNameTaskLabel is a label assigned to a task that requests the Cloud Logging resource name optionally.
-// The value is the query ID.
-var RequestOptionalInputResourceNameTaskLabel = typedmap.NewTypedKey[string]("request-optional-input-resource-name")
+var (
+	// RequestOptionalInputResourceNameTaskLabel is a label assigned to a task that requests the Cloud Logging resource name optionally.
+	// The value is the query ID.
+	RequestOptionalInputResourceNameTaskLabel = typedmap.NewTypedKey[string]("request-optional-input-resource-name")
+
+	// FeatureAxisValues lists Google Cloud domain and telemetry source values contributed to the core feature axes.
+	FeatureAxisValues = []inspectioncore.FeatureAxisValueGroup{
+		{
+			AxisKey: inspectioncore.FeatureAxisKeyDomain,
+			Values: []inspectioncore.FeatureAxisValue{
+				{
+					Value:       "Managed Airflow",
+					Description: "Managed Service for Apache Airflow logs and API",
+					Icon:        "air",
+					Order:       100,
+				},
+			},
+		},
+		{
+			AxisKey: inspectioncore.FeatureAxisKeySource,
+			Values: []inspectioncore.FeatureAxisValue{
+				{
+					Value:       "Cloud Logging",
+					Description: "Admin audit, runtime, event, node, container, access, and flow logs",
+					Icon:        "terminal",
+					Order:       100,
+				},
+				{
+					Value:       "Cloud Asset Inventory",
+					Description: "Point-in-time resource snapshot API (ListAssets)",
+					Icon:        "layers",
+					Order:       200,
+				},
+			},
+		},
+	}
+
+	// DomainManagedAirflow labels a feature belonging to Managed Airflow.
+	DomainManagedAirflow = inspectioncore.FeatureAxisDomain.NewLabel("Managed Airflow")
+
+	// SourceCloudLogging labels a feature reading from Cloud Logging, including Cloud Audit Logs.
+	SourceCloudLogging = inspectioncore.FeatureAxisSource.NewLabel("Cloud Logging")
+
+	// SourceCloudAssetInventory labels a feature reading from the Cloud Asset Inventory API.
+	SourceCloudAssetInventory = inspectioncore.FeatureAxisSource.NewLabel("Cloud Asset Inventory")
+)
+
+// NewOptInLogNote returns a FeatureNote indicating that a feature requires opt-in logging configuration.
+func NewOptInLogNote(tooltip string) inspectioncore.FeatureNote {
+	return inspectioncore.FeatureNote{
+		Icon:    "tune",
+		Label:   "Opt-in log",
+		Tooltip: tooltip,
+	}
+}

@@ -234,8 +234,8 @@ func TestInspectionTaskServer_FeatureAxesMerging(t *testing.T) {
 
 	gotAxes := server.GetAllFeatureAxes()
 
-	if len(gotAxes) != 1 {
-		t.Fatalf("len(GetAllFeatureAxes()) = %d, want 1", len(gotAxes))
+	if len(gotAxes) != 4 {
+		t.Fatalf("len(GetAllFeatureAxes()) = %d, want 4", len(gotAxes))
 	}
 	wantAxis := inspectioncore.FeatureAxis{
 		Key:   "channel",
@@ -250,8 +250,8 @@ func TestInspectionTaskServer_FeatureAxesMerging(t *testing.T) {
 	if diff := cmp.Diff(wantAxis, gotAxes[0]); diff != "" {
 		t.Errorf("first axis mismatch (-want +got):\n%s", diff)
 	}
-	gotKeys := []string{gotAxes[0].Key}
-	wantKeys := []string{"channel"}
+	gotKeys := []string{gotAxes[0].Key, gotAxes[1].Key, gotAxes[2].Key, gotAxes[3].Key}
+	wantKeys := []string{"channel", "domain", "source", "cost"}
 	if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
 		t.Errorf("axis keys mismatch (-want +got):\n%s", diff)
 	}
@@ -275,8 +275,8 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					Name: "custom",
 					FeatureAxes: []inspectioncore.FeatureAxis{
 						{
-							Key:   "source",
-							Label: "By source",
+							Key:   "tier",
+							Label: "By tier",
 							Values: []inspectioncore.FeatureAxisValue{
 								{Value: "Default", Order: 1},
 								{Value: "Highlighted", Color: "#43a047", Order: 5},
@@ -333,13 +333,6 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 			modules: []Module{
 				{
 					Name: "custom",
-					FeatureAxes: []inspectioncore.FeatureAxis{
-						{
-							Key:    "domain",
-							Label:  "By domain",
-							Values: []inspectioncore.FeatureAxisValue{{Value: "Core Kubernetes", Order: 200}},
-						},
-					},
 					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
 						{
 							AxisKey: "domain",
@@ -384,7 +377,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					Name: "custom",
 					FeatureAxes: []inspectioncore.FeatureAxis{
 						{
-							Key: "cost",
+							Key: "tier",
 							Values: []inspectioncore.FeatureAxisValue{
 								{Value: "Light", Color: "#12345", Order: 10},
 							},
@@ -392,7 +385,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					},
 				},
 			},
-			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "#12345"`,
+			wantErrSubstr: `feature axis "tier" value "Light" has invalid color "#12345"`,
 		},
 		// Rejects an axis value color longer than "#RRGGBB".
 		{
@@ -402,7 +395,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					Name: "custom",
 					FeatureAxes: []inspectioncore.FeatureAxis{
 						{
-							Key: "cost",
+							Key: "tier",
 							Values: []inspectioncore.FeatureAxisValue{
 								{Value: "Light", Color: "#1234567", Order: 10},
 							},
@@ -410,7 +403,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					},
 				},
 			},
-			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "#1234567"`,
+			wantErrSubstr: `feature axis "tier" value "Light" has invalid color "#1234567"`,
 		},
 		// Rejects a 7-character axis value color missing the leading '#' prefix.
 		{
@@ -420,7 +413,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					Name: "custom",
 					FeatureAxes: []inspectioncore.FeatureAxis{
 						{
-							Key: "cost",
+							Key: "tier",
 							Values: []inspectioncore.FeatureAxisValue{
 								{Value: "Light", Color: "!123456", Order: 10},
 							},
@@ -428,7 +421,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					},
 				},
 			},
-			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "!123456"`,
+			wantErrSubstr: `feature axis "tier" value "Light" has invalid color "!123456"`,
 		},
 		// Rejects an axis value color containing non-hex characters.
 		{
@@ -438,7 +431,7 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					Name: "custom",
 					FeatureAxes: []inspectioncore.FeatureAxis{
 						{
-							Key: "cost",
+							Key: "tier",
 							Values: []inspectioncore.FeatureAxisValue{
 								{Value: "Light", Color: "#12345g", Order: 10},
 							},
@@ -446,15 +439,14 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 					},
 				},
 			},
-			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "#12345g"`,
+			wantErrSubstr: `feature axis "tier" value "Light" has invalid color "#12345g"`,
 		},
 		// Rejects a malformed color contributed through a FeatureAxisValueGroup.
 		{
 			name: "invalid color in value group",
 			modules: []Module{
 				{
-					Name:        "custom",
-					FeatureAxes: []inspectioncore.FeatureAxis{{Key: "source", Label: "By source"}},
+					Name: "custom",
 					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
 						{
 							AxisKey: "source",

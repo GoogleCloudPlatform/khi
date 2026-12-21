@@ -67,9 +67,17 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
 		Title:          "CSM Traffic Logs",
-		Description:    "Gather CSM traffic logs to visualize network traffic flows and latency under client or server Pod timelines.",
+		Description:    "Service mesh request traffic and latency for Pods and Services.",
 		Order:          10000,
 		DefaultEnabled: false,
+		Labels: []inspectioncore.FeatureLabel{
+			inspectioncore.DomainServiceMesh,
+			gcpcommon.SourceCloudLogging,
+			inspectioncore.CostHeavy.WithTooltip(`Can be very large on active service meshes. Excludes OK responses by default. Filter by "Namespaces" and "Envoy response flags" in Step 3.`),
+		},
+		Notes: []inspectioncore.FeatureNote{
+			gcpcommon.NewOptInLogNote("Requires Telemetry API or Envoy access logging to be enabled."),
+		},
 	}),
 )
 

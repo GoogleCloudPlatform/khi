@@ -215,12 +215,17 @@ var MyMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
     func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[MyGroupData] {
         return &MyMapper{}
     },
-    inspectioncore.FeatureTaskLabel(
-        "Custom App Logs",
-        "Parser and timeline mapping for Custom App logs.",
-        9000,
-        false,
-    ),
+    inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+        Title:          "Custom App Logs",
+        Description:    "Application runtime logs from Custom App.",
+        Order:          9000,
+        DefaultEnabled: false,
+        Labels: []inspectioncore.FeatureLabel{
+            inspectioncore.DomainCoreKubernetes,
+            gcpcommon.SourceCloudLogging,
+            inspectioncore.CostLight,
+        },
+    }),
 )
 ```
 

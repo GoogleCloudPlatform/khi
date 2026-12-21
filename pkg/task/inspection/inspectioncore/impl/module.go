@@ -16,7 +16,15 @@ package inspectioncore_impl
 
 import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
+
+// FeatureAxes lists the core provider-agnostic feature classification axes registered on every server.
+var FeatureAxes = []inspectioncore.FeatureAxis{
+	inspectioncore.FeatureAxisDomain,
+	inspectioncore.FeatureAxisSource,
+	inspectioncore.FeatureAxisCost,
+}
 
 // Tasks are the tasks that every inspection type uses, such as the inspection time, the inspection name form and the serializer.
 // The inspection server registers them in NewServer because this package cannot import the package that defines Module.
