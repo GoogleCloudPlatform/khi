@@ -193,11 +193,11 @@ func featuresText(id, name string, enabledIDs ...string) string {
 		if enabled[s.id] {
 			flag = "yes"
 		}
-		rows[i] = fmt.Sprintf("| `%s` | %s | %s | %s |", s.id, s.name, s.desc, flag)
+		rows[i] = fmt.Sprintf("| `%s` | %s | %s |  |  | %s |", s.id, s.name, s.desc, flag)
 	}
 	return fmt.Sprintf("# Inspection `%s`\n\n- Name: %s\n- Type: Google Kubernetes Engine (`gcp-gke`)\n\n"+
 		"To change the enabled features, call `update_inspection_features` with the IDs of all features to enable. Then call `dry_run_inspection`.\n\n"+
-		"## Features\n\n| ID | Name | Description | Enabled |\n| --- | --- | --- | --- |\n%s", id, name, strings.Join(rows, "\n"))
+		"## Features\n\n| ID | Name | Description | Cost | Notes | Enabled |\n| --- | --- | --- | --- | --- | --- |\n%s", id, name, strings.Join(rows, "\n"))
 }
 
 // toolsTestEnv is an MCP client session connected to an inspection server with test feature tasks.
@@ -631,4 +631,60 @@ func TestInspectionTools_NamedInspectionLifecycle(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestInspectionTools_CreateInspectionIncludesCostAndNotes verifies that create_inspection renders cost values (with and without tooltips, skipping non-cost labels) and advisory notes in the Markdown table.
+func TestInspectionTools_CreateInspectionIncludesCostAndNotes(t *testing.T) {
+	env := newToolsTestEnv(t)
+	lightTask := coretask.DefineConstant[any](
+		taskid.NewDefaultImplementationID[any]("k8s-event-logs"),
+		"ok",
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Kubernetes Event Logs",
+			Description: "Kubernetes Events for each affected resource.",
+			Order:       8,
+			Labels: []inspectioncore.FeatureLabel{
+				inspectioncore.DomainCoreKubernetes,
+				inspectioncore.CostLight,
+			},
+		}),
+	)
+	heavyTask := coretask.DefineConstant[any](
+		taskid.NewDefaultImplementationID[any]("lb-l7-logs"),
+		"ok",
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Cloud LB L7 Access Logs",
+			Description: "HTTP and HTTPS request logs from Application Load Balancers (L7).",
+			Order:       9,
+			Labels: []inspectioncore.FeatureLabel{
+				inspectioncore.CostHeavy.WithTooltip(`Can be very large if 2xx traffic is included.`),
+			},
+			Notes: []inspectioncore.FeatureNote{
+				{Icon: "layers", Label: "Also uses CAI", Tooltip: "Queries Cloud Asset Inventory."},
+				{Icon: "tune", Label: "Opt-in log", Tooltip: "Requires logging to be enabled."},
+			},
+		}),
+	)
+	for _, task := range []coretask.UntypedTask{lightTask, heavyTask} {
+		if err := env.server.AddTask(task); err != nil {
+			t.Fatalf("failed to add labeled task %s: %v", task.UntypedID(), err)
+		}
+	}
+
+	text, isError := callTool(t, env.ctx, env.session, "create_inspection", map[string]any{
+		"inspectionTypeId": "gcp-gke",
+	})
+	if isError {
+		t.Fatalf("create_inspection returned error: %s", text)
+	}
+
+	wantRows := []string{
+		"| `k8s-event-logs#default` | Kubernetes Event Logs | Kubernetes Events for each affected resource. | Light |  | no |",
+		"| `lb-l7-logs#default` | Cloud LB L7 Access Logs | HTTP and HTTPS request logs from Application Load Balancers (L7). | Heavy: Can be very large if 2xx traffic is included. | Also uses CAI: Queries Cloud Asset Inventory.; Opt-in log: Requires logging to be enabled. | no |",
+	}
+	for _, wantRow := range wantRows {
+		if !strings.Contains(text, wantRow) {
+			t.Errorf("create_inspection output missing expected row:\nwant substring: %s\ngot:\n%s", wantRow, text)
+		}
+	}
 }
