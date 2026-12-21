@@ -117,6 +117,7 @@ func TestMustLBTimeline(t *testing.T) {
 	}
 }
 
+// TestMustGCPResourceTimeline verifies that Cloud LB GCP resource paths nest under project, location, resource type, and resource name.
 func TestMustGCPResourceTimeline(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)

@@ -352,6 +352,7 @@ func TestMustGCPProjectTimeline(t *testing.T) {
 	}
 }
 
+// TestMustGCPLocationTimeline verifies location path creation under a project, empty-name fallback, and parent-type panic guards.
 func TestMustGCPLocationTimeline(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
@@ -420,17 +421,21 @@ func TestMustGCPLocationTimeline(t *testing.T) {
 				if got == nil {
 					t.Fatal("expected timeline path to be not nil")
 				}
+				if got.Parent != tc.parent {
+					t.Errorf("got parent %v, want %v", got.Parent, tc.parent)
+				}
 				if got.Type.GetId() != TimelineTypeGCPLocation.GetId() {
 					t.Errorf("got type %v, want %v", got.Type, TimelineTypeGCPLocation)
 				}
-				if diff := cmp.Diff(tc.wantName, got.Name.Resolve()); diff != "" {
-					t.Errorf("MustGCPLocationTimeline() mismatch (-want +got):\n%s", diff)
+				if gotName := got.Name.Resolve(); gotName != tc.wantName {
+					t.Errorf("MustGCPLocationTimeline() name = %q, want %q", gotName, tc.wantName)
 				}
 			}
 		})
 	}
 }
 
+// TestMustGCPResourceTypeTimeline verifies resource-type path creation under either a project or location parent and panic guards for other parent types.
 func TestMustGCPResourceTypeTimeline(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
@@ -505,8 +510,11 @@ func TestMustGCPResourceTypeTimeline(t *testing.T) {
 				if got == nil {
 					t.Fatal("expected timeline path to be not nil")
 				}
-				if diff := cmp.Diff(tc.wantName, got.Name.Resolve()); diff != "" {
-					t.Errorf("MustGCPResourceTypeTimeline() mismatch (-want +got):\n%s", diff)
+				if got.Parent != tc.parent {
+					t.Errorf("got parent %v, want %v", got.Parent, tc.parent)
+				}
+				if gotName := got.Name.Resolve(); gotName != tc.wantName {
+					t.Errorf("MustGCPResourceTypeTimeline() name = %q, want %q", gotName, tc.wantName)
 				}
 			}
 		})

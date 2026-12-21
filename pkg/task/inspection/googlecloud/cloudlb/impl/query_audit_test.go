@@ -25,6 +25,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
+// TestGenerateAuditLogStructuredQueries verifies dry-run previews, empty-target skipping, proxy expansion, scoped deduplication, and ProjectID-only completeness checks.
 func TestGenerateAuditLogStructuredQueries(t *testing.T) {
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "test-cluster", Location: "us-central1"}
 	svc := newServiceIdentity("default", "svc")
@@ -73,13 +74,13 @@ protoPayload.resourceName:"/global/backendServices/bs-a"`,
 				},
 			},
 		},
-		// Target proxies expand across all four Compute Engine proxy collections and scoped backend services suppress duplicate unscoped fallback entries.
+		// Missing ClusterName or Location does not mark the query incomplete when ProjectID is present, and malformed keys are ignored while scoped backend services suppress unscoped duplicates.
 		{
-			desc:    "run mode expands proxies, deduplicates scoped backend services, and marks incomplete cluster",
+			desc:    "run mode expands proxies, ignores malformed keys, and stays complete with ProjectID only",
 			mode:    inspectioncore.TaskModeRun,
 			cluster: k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project"},
 			targets: buildCoreAuditTargetSet(
-				cloudlb.ResourceIdentityMap{"us-central1/fr-1": svc},
+				cloudlb.ResourceIdentityMap{"us-central1/fr-1": svc, "/missing-scope": svc, "global/": svc, "": svc},
 				cloudlb.ResourceIdentityMap{"global/um-1": svc},
 				cloudlb.ResourceIdentityMap{"global/tp-1": svc},
 				cloudlb.ResourceIdentityMap{"global/bs-1": svc, "bs-1": svc, "bs-unscoped": svc},
@@ -90,6 +91,21 @@ protoPayload.resourceName:"/global/backendServices/bs-a"`,
 					Query: `LOG_ID("cloudaudit.googleapis.com/activity")
 protoPayload.serviceName="compute.googleapis.com"
 protoPayload.resourceName:("/backendServices/bs-unscoped" OR "/global/backendServices/bs-1" OR "/global/targetHttpProxies/tp-1" OR "/global/targetHttpsProxies/tp-1" OR "/global/targetSslProxies/tp-1" OR "/global/targetTcpProxies/tp-1" OR "/global/urlMaps/um-1" OR "/regions/us-central1/forwardingRules/fr-1" OR "/regions/us-central1/targetPools/pool-1")`,
+					Incomplete: false,
+				},
+			},
+		},
+		// Missing ProjectID marks the generated run-mode query as incomplete.
+		{
+			desc:    "run mode marks query incomplete when ProjectID is empty",
+			mode:    inspectioncore.TaskModeRun,
+			cluster: k8scommon.GoogleCloudClusterIdentity{ClusterName: "test-cluster", Location: "us-central1"},
+			targets: buildCoreAuditTargetSet(nil, nil, nil, cloudlb.ResourceIdentityMap{"global/bs-a": svc}, nil),
+			want: []renderedL7Query{
+				{
+					Query: `LOG_ID("cloudaudit.googleapis.com/activity")
+protoPayload.serviceName="compute.googleapis.com"
+protoPayload.resourceName:"/global/backendServices/bs-a"`,
 					Incomplete: true,
 				},
 			},
@@ -112,8 +128,8 @@ protoPayload.resourceName:("/backendServices/bs-unscoped" OR "/global/backendSer
 	}
 }
 
+// TestGenerateAuditLogStructuredQueries_Batching verifies that exceeding maxAuditSuffixesPerQuery splits resource filters into multiple queries.
 func TestGenerateAuditLogStructuredQueries_Batching(t *testing.T) {
-	// Exceeding maxAuditSuffixesPerQuery splits suffixes into deterministic batches.
 	cluster := k8scommon.GoogleCloudClusterIdentity{ProjectID: "test-project", ClusterName: "c", Location: "us-central1"}
 	svc := newServiceIdentity("default", "svc")
 	frs := make(cloudlb.ResourceIdentityMap, maxAuditSuffixesPerQuery+5)
@@ -127,6 +143,7 @@ func TestGenerateAuditLogStructuredQueries_Batching(t *testing.T) {
 	}
 }
 
+// TestParseComputeResourceRef_AndTargetMatching verifies URL parsing, canonical keys, suffix formatting, and exact vs unscoped target matching across valid and malformed inputs.
 func TestParseComputeResourceRef_AndTargetMatching(t *testing.T) {
 	svc := newServiceIdentity("default", "svc")
 	targets := buildCoreAuditTargetSet(
@@ -184,6 +201,22 @@ func TestParseComputeResourceRef_AndTargetMatching(t *testing.T) {
 			wantSuffix:    "/zones/us-central1-a/instanceGroups/ig-1",
 			wantMatch:     false,
 		},
+		// Unscoped resource URL without global/regions/zones produces empty canonical key and suffix and does not match.
+		{
+			desc:          "unknown scope kind returns empty canonical key and suffix",
+			raw:           "projects/test-project/locations/us-central1/backendServices/bs-other",
+			wantCanonical: "",
+			wantSuffix:    "",
+			wantMatch:     false,
+		},
+		// Malformed short URL produces empty fields and never matches.
+		{
+			desc:          "malformed short path is rejected",
+			raw:           "invalid",
+			wantCanonical: "",
+			wantSuffix:    "",
+			wantMatch:     false,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -197,6 +230,56 @@ func TestParseComputeResourceRef_AndTargetMatching(t *testing.T) {
 			}
 			if got := targets.matches(ref); got != tc.wantMatch {
 				t.Errorf("matches() = %v, want %v", got, tc.wantMatch)
+			}
+		})
+	}
+}
+
+// TestComputeResourceRefFormattingBoundaries verifies empty-field guards on canonicalKey and resourceNameSuffix.
+func TestComputeResourceRefFormattingBoundaries(t *testing.T) {
+	testCases := []struct {
+		desc          string
+		ref           computeResourceRef
+		wantCanonical string
+		wantSuffix    string
+	}{
+		// Missing scope returns empty canonicalKey and empty regional suffix.
+		{
+			desc:          "missing scope",
+			ref:           computeResourceRef{scopeKind: "regions", resourceType: "backendServices", name: "bs-a"},
+			wantCanonical: "",
+			wantSuffix:    "",
+		},
+		// Missing resourceType returns empty canonicalKey and empty suffix.
+		{
+			desc:          "missing resourceType",
+			ref:           computeResourceRef{scope: "global", scopeKind: "global", name: "bs-a"},
+			wantCanonical: "",
+			wantSuffix:    "",
+		},
+		// Missing name returns empty canonicalKey and empty suffix.
+		{
+			desc:          "missing name",
+			ref:           computeResourceRef{scope: "global", scopeKind: "global", resourceType: "backendServices"},
+			wantCanonical: "",
+			wantSuffix:    "",
+		},
+		// Unknown scopeKind returns canonicalKey when scope is set but empty resourceNameSuffix.
+		{
+			desc:          "unknown scopeKind",
+			ref:           computeResourceRef{scope: "us-central1", scopeKind: "other", resourceType: "backendServices", name: "bs-a"},
+			wantCanonical: "us-central1/backendServices/bs-a",
+			wantSuffix:    "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			if got := tc.ref.canonicalKey(); got != tc.wantCanonical {
+				t.Errorf("canonicalKey() = %q, want %q", got, tc.wantCanonical)
+			}
+			if got := tc.ref.resourceNameSuffix(); got != tc.wantSuffix {
+				t.Errorf("resourceNameSuffix() = %q, want %q", got, tc.wantSuffix)
 			}
 		})
 	}

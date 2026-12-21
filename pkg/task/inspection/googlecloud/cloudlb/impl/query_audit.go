@@ -132,7 +132,7 @@ func (s *auditResourceTargetSet) addRef(ref computeResourceRef) {
 }
 
 func (s *auditResourceTargetSet) addUnscoped(resourceType, name string) {
-	if resourceType == "" || name == "" {
+	if name == "" {
 		return
 	}
 	s.unscoped[resourceType+"/"+name] = struct{}{}
@@ -235,7 +235,7 @@ func generateAuditLogStructuredQueries(
 		return nil
 	}
 
-	incomplete := !cluster.IsComplete()
+	incomplete := cluster.ProjectID == ""
 	groups := gcpqueryutil.SplitToChildGroups(targets.suffixes, maxAuditSuffixesPerQuery)
 	queries := make([]*logestimator.StructuredLogQuery, 0, len(groups))
 	for _, group := range groups {
