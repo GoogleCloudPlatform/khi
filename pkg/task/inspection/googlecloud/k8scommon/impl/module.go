@@ -44,5 +44,6 @@ var Module = coreinspection.Module{
 		negNamesInventoryTask,
 		negNamesDiscoveryTask,
 		negToBackendServiceInventoryTask,
+		backendServiceLocationInventoryTask,
 	},
 }

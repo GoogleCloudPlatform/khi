@@ -117,4 +117,22 @@ var (
 
 	// AuditLogToTimelineMapperTaskID is the task ID for mapping Cloud Load Balancing resource audit logs onto GCP resource timelines.
 	AuditLogToTimelineMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "audit/timeline-mapper")
+
+	// CAILBSnapshotRawLogsTaskID is the task ID for converting resolved Cloud Load Balancing CAI snapshots into raw log entries.
+	CAILBSnapshotRawLogsTaskID = taskid.NewDefaultImplementationID[[]*log.Log](TaskIDPrefix + "audit/cai-snapshot-raw-logs")
+
+	// CAILBSnapshotIngesterTaskID is the task ID for ingesting Cloud Load Balancing CAI snapshot log metadata.
+	CAILBSnapshotIngesterTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "audit/cai-snapshot-ingester")
+
+	// CAILBSnapshotGrouperTaskID is the task ID for grouping Cloud Load Balancing CAI snapshot logs by canonical resource identity.
+	CAILBSnapshotGrouperTaskID = taskid.NewDefaultImplementationID[inspectiontaskbase.LogGroupMap](TaskIDPrefix + "audit/cai-snapshot-grouper")
+
+	// CAILBSnapshotMapperTaskID is the task ID for staging initial Cloud Load Balancing CAI snapshot revisions onto GCP resource timelines.
+	CAILBSnapshotMapperTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "audit/cai-snapshot-mapper")
+
+	// AuditTailTaskID is the feature tail task that pulls in both Cloud Load Balancing resource audit log mapping and initial CAI snapshot staging.
+	AuditTailTaskID = taskid.NewDefaultImplementationID[struct{}](TaskIDPrefix + "audit/tail")
+
+	// BackendServiceLocationDiscoveryTaskID is the task ID for projecting BackendService short name to GCP location mappings into the shared k8scommon inventory.
+	BackendServiceLocationDiscoveryTaskID = taskid.NewDefaultImplementationID[k8scommon.BackendServiceLocationMap](TaskIDPrefix + "discovery/backend-service-location")
 )

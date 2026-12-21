@@ -136,11 +136,11 @@ func TestMapAuditLog_InsertLROPreservesRequestBody(t *testing.T) {
 		Request:        mustNodeReader(t, map[string]any{"@type": "type.googleapis.com/compute.backendServices.insert"}),
 	})
 
-	cs1, state, err := mapAuditLog(ctx, firstLog, nil, targets)
+	cs1, state, err := mapAuditLog(ctx, firstLog, nil, targets, nil)
 	if err != nil {
 		t.Fatalf("first mapAuditLog() error = %v", err)
 	}
-	cs2, state, err := mapAuditLog(ctx, lastLog, state, targets)
+	cs2, state, err := mapAuditLog(ctx, lastLog, state, targets, nil)
 	if err != nil {
 		t.Fatalf("last mapAuditLog() error = %v", err)
 	}
@@ -223,11 +223,11 @@ func TestMapAuditLog_SetLabelsRetainsExistingManifest(t *testing.T) {
 		Status:         -1,
 	})
 
-	csStart, state, err := mapAuditLog(ctx, setLabelsStart, state, targets)
+	csStart, state, err := mapAuditLog(ctx, setLabelsStart, state, targets, nil)
 	if err != nil {
 		t.Fatalf("setLabels start error = %v", err)
 	}
-	csEnd, state, err := mapAuditLog(ctx, setLabelsEnd, state, targets)
+	csEnd, state, err := mapAuditLog(ctx, setLabelsEnd, state, targets, nil)
 	if err != nil {
 		t.Fatalf("setLabels end error = %v", err)
 	}
@@ -287,7 +287,7 @@ func TestMapAuditLog_ImmediateOperations(t *testing.T) {
 				Status:         tc.status,
 				Request:        reqNode,
 			})
-			cs, _, err := mapAuditLog(ctx, l, nil, targets)
+			cs, _, err := mapAuditLog(ctx, l, nil, targets, nil)
 			if err != nil {
 				t.Fatalf("mapAuditLog() error = %v", err)
 			}
@@ -327,7 +327,7 @@ func TestMapAuditLog_DeleteClearsStateAndReinsertPreservesBody(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.insert",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-ins", OperationFirst: true, Status: -1,
-	}), state, targets)
+	}), state, targets, nil)
 	if err != nil {
 		t.Fatalf("insert start error = %v", err)
 	}
@@ -343,7 +343,7 @@ func TestMapAuditLog_DeleteClearsStateAndReinsertPreservesBody(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.delete",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-del", OperationLast: true, Status: 0,
-	}), state, targets)
+	}), state, targets, nil)
 	if err != nil {
 		t.Fatalf("delete end error = %v", err)
 	}
@@ -373,7 +373,7 @@ func TestMapAuditLog_FailedInsertRecoversDeleted(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.insert",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-fail", OperationFirst: true, Status: -1,
-	}), nil, targets)
+	}), nil, targets, nil)
 	if err != nil {
 		t.Fatalf("insert start error = %v", err)
 	}
@@ -381,7 +381,7 @@ func TestMapAuditLog_FailedInsertRecoversDeleted(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.insert",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-fail", OperationLast: true, Status: 3, StatusMessage: "UNSUPPORTED_OPERATION",
-	}), st, targets)
+	}), st, targets, nil)
 	if err != nil {
 		t.Fatalf("insert end error = %v", err)
 	}
@@ -412,7 +412,7 @@ func TestMapAuditLog_FailedDeleteRecoversExisting(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.delete",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-del", OperationFirst: true, Status: -1,
-	}), nil, targets)
+	}), nil, targets, nil)
 	if err != nil {
 		t.Fatalf("delete start error = %v", err)
 	}
@@ -420,7 +420,7 @@ func TestMapAuditLog_FailedDeleteRecoversExisting(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.delete",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-del", OperationLast: true, Status: 9,
-	}), stDel, targets)
+	}), stDel, targets, nil)
 	if err != nil {
 		t.Fatalf("delete end error = %v", err)
 	}
@@ -457,7 +457,7 @@ func TestMapAuditLog_FailedPatchEmitsEventOnly(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.patch",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-patch", OperationFirst: true, Status: -1,
-	}), nil, targets)
+	}), nil, targets, nil)
 	if err != nil {
 		t.Fatalf("patch start error = %v", err)
 	}
@@ -465,7 +465,7 @@ func TestMapAuditLog_FailedPatchEmitsEventOnly(t *testing.T) {
 		ProjectID: "my-project", MethodName: "v1.compute.backendServices.patch",
 		ResourceName: "projects/my-project/global/backendServices/bs-a",
 		OperationID:  "op-patch", OperationLast: true, Status: 3,
-	}), st, targets)
+	}), st, targets, nil)
 	if err != nil {
 		t.Fatalf("patch end error = %v", err)
 	}
@@ -543,7 +543,7 @@ func TestMapAuditLog_EndingWithoutStartPrependsLogNotFound(t *testing.T) {
 				ProjectID: "my-project", MethodName: tc.method,
 				ResourceName: "projects/my-project/global/backendServices/bs-a",
 				OperationID:  tc.opID, OperationLast: true, Status: 0, Request: reqReader,
-			}), nil, targets)
+			}), nil, targets, nil)
 			if err != nil {
 				t.Fatalf("mapAuditLog() error = %v", err)
 			}
@@ -553,6 +553,46 @@ func TestMapAuditLog_EndingWithoutStartPrependsLogNotFound(t *testing.T) {
 				HasRevision(resPath, &wantFinal, cmpBody)
 		})
 	}
+}
+
+// TestMapAuditLog_CAIInitialSnapshotSkipsLogNotFound verifies that a pre-seeded CAI snapshot suppresses duplicate ExistingLogNotFound revisions and restores the baseline manifest when a delete fails.
+func TestMapAuditLog_CAIInitialSnapshotSkipsLogNotFound(t *testing.T) {
+	t0 := time.Date(2026, 12, 15, 1, 25, 0, 0, time.UTC)
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+	targets := newAuditMapperTestTargets()
+	resPath := cloudlb.MustGCPResourceTimeline(ctx, "my-project", "global", "backendServices", "bs-a")
+	caiBody := mustNodeReader(t, map[string]any{"protocol": "TCP"}).Node
+	initial := map[string]structured.Node{"global/backendServices/bs-a": caiBody}
+
+	csStart, st, err := mapAuditLog(ctx, testlog.NewMockLog(t0, gcpcommon.GCPAuditLogFieldSet{
+		ProjectID: "my-project", MethodName: "v1.compute.backendServices.delete",
+		ResourceName: "projects/my-project/global/backendServices/bs-a",
+		OperationID:  "op-del-cai", OperationFirst: true, Status: -1,
+	}), nil, targets, initial)
+	if err != nil {
+		t.Fatalf("delete start error = %v", err)
+	}
+	csFail, _, err := mapAuditLog(ctx, testlog.NewMockLog(t0.Add(time.Second), gcpcommon.GCPAuditLogFieldSet{
+		ProjectID: "my-project", MethodName: "v1.compute.backendServices.delete",
+		ResourceName: "projects/my-project/global/backendServices/bs-a",
+		OperationID:  "op-del-cai", OperationLast: true, Status: 9,
+	}), st, targets, initial)
+	if err != nil {
+		t.Fatalf("delete fail error = %v", err)
+	}
+
+	if got := len(csStart.GetRevisions(resPath)); got != 1 {
+		t.Fatalf("delete start staged %d revisions, want 1 (no duplicate ExistingLogNotFound)", got)
+	}
+	testchangeset.AssertTimeline(t, csStart).
+		HasRevision(resPath, &khifilev6.StagingRevision{
+			VerbType: k8saudit.VerbDelete, StateType: gcpcommon.RevisionStateGCPResourceDeleting, ChangedTime: t0, ResourceBody: caiBody,
+		}, testutil.CompareStructuredNode())
+	testchangeset.AssertTimeline(t, csFail).
+		HasRevision(resPath, &khifilev6.StagingRevision{
+			VerbType: k8saudit.VerbUpdate, StateType: gcpcommon.RevisionStateGCPResourceExisting, ChangedTime: t0.Add(time.Second), ResourceBody: caiBody,
+		}, testutil.CompareStructuredNode())
 }
 
 // TestMapAuditLog_UnmatchedResourceSkipped verifies that a substring-matched audit log outside the target set returns a nil changeset.
@@ -566,7 +606,7 @@ func TestMapAuditLog_UnmatchedResourceSkipped(t *testing.T) {
 		ResourceName: "projects/my-project/global/backendServices/bs-a-other",
 	})
 
-	cs, _, err := mapAuditLog(ctx, l, nil, newAuditMapperTestTargets())
+	cs, _, err := mapAuditLog(ctx, l, nil, newAuditMapperTestTargets(), nil)
 	if err != nil {
 		t.Fatalf("mapAuditLog() error = %v", err)
 	}

@@ -15,10 +15,15 @@
 package cloudlb_impl
 
 import (
+	"context"
+	"strings"
+
 	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/cloudlb"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
 var (
@@ -56,6 +61,30 @@ var (
 	targetPoolToServiceInventoryTask = defineResourceMapInventoryTask(
 		cloudlb.TargetPoolToServiceInventoryTaskID,
 		cloudlb.TagTargetPoolToServiceDiscovery,
+	)
+
+	// backendServiceLocationDiscoveryTask projects scoped BackendService keys into the shared k8scommon location inventory when Cloud LB discovery is active.
+	backendServiceLocationDiscoveryTask = inspectiontaskbase.DefineInspectionTask(
+		cloudlb.BackendServiceLocationDiscoveryTaskID,
+		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[k8scommon.BackendServiceLocationMap] {
+			bsInput := coretask.Use(b, cloudlb.BackendServiceToServiceInventoryTaskID.Ref())
+			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (k8scommon.BackendServiceLocationMap, error) {
+				if taskMode != inspectioncore.TaskModeRun {
+					return k8scommon.BackendServiceLocationMap{}, nil
+				}
+				result := make(k8scommon.BackendServiceLocationMap)
+				for _, key := range cloudlb.SortedResourceIdentityKeys(bsInput.Get(ctx)) {
+					scope, name, ok := strings.Cut(key, "/")
+					if !ok || scope == "" || name == "" {
+						continue
+					}
+					k8scommon.AddBackendServiceLocation(result, name, scope)
+				}
+				return result, nil
+			}
+		},
+		coretask.ProvidesTag(k8scommon.TagBackendServiceLocationDiscovery),
+		coretask.WithFeatureGate(cloudlb.ForwardingRuleToEntryInventoryTaskID.Ref()),
 	)
 )
 

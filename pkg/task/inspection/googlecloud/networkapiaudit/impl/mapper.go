@@ -66,10 +66,11 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 	},
 	func(b *coretask.Binder) inspectiontaskbase.TimelineMapper[*perNEGHistoryModificationStatus] {
 		return &networkAuditTimelineMapper{
-			clusterIdentity:     coretask.Use(b, k8scommon.ClusterIdentityTaskID.Ref()),
-			negs:                coretask.Use(b, k8scommon.NEGNamesInventoryTaskID.Ref()),
-			ipLeases:            coretask.Use(b, k8saudit.IPLeaseHistoryInventoryTaskID.Ref()),
-			negToBackendService: coretask.Use(b, k8scommon.NEGToBackendServiceInventoryTaskID.Ref()),
+			clusterIdentity:         coretask.Use(b, k8scommon.ClusterIdentityTaskID.Ref()),
+			negs:                    coretask.Use(b, k8scommon.NEGNamesInventoryTaskID.Ref()),
+			ipLeases:                coretask.Use(b, k8saudit.IPLeaseHistoryInventoryTaskID.Ref()),
+			negToBackendService:     coretask.Use(b, k8scommon.NEGToBackendServiceInventoryTaskID.Ref()),
+			backendServiceLocations: coretask.Use(b, k8scommon.BackendServiceLocationInventoryTaskID.Ref()),
 		}
 	},
 	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
@@ -110,28 +111,43 @@ type perNEGHistoryModificationStatus struct {
 
 // networkAuditInputs holds the input values that mapNetworkAuditLog reads.
 type networkAuditInputs struct {
-	clusterIdentity     k8scommon.GoogleCloudClusterIdentity
-	negs                k8scommon.NEGNameToResourceIdentityMap
-	ipLeases            k8saudit.IPLeaseHistory
-	negToBackendService k8scommon.NEGToBackendServiceMap
+	clusterIdentity         k8scommon.GoogleCloudClusterIdentity
+	negs                    k8scommon.NEGNameToResourceIdentityMap
+	ipLeases                k8saudit.IPLeaseHistory
+	negToBackendService     k8scommon.NEGToBackendServiceMap
+	backendServiceLocations k8scommon.BackendServiceLocationMap
+}
+
+type backendServiceNEGRevisionArgs struct {
+	inputs          networkAuditInputs
+	audit           *gcpcommon.GCPAuditLogFieldSet
+	negName         string
+	subresourceName string
+	shortMethodName string
+	isKnown         bool
+	changedTime     time.Time
+	verb            *pb.Verb
+	state           *pb.RevisionState
 }
 
 // networkAuditTimelineMapper maps GCE Network API audit logs to resource timelines and operations in KHI v6 format.
 type networkAuditTimelineMapper struct {
 	inspectiontaskbase.SinglePassMapperBase[*perNEGHistoryModificationStatus]
-	clusterIdentity     coretask.Input[k8scommon.GoogleCloudClusterIdentity]
-	negs                coretask.Input[k8scommon.NEGNameToResourceIdentityMap]
-	ipLeases            coretask.Input[k8saudit.IPLeaseHistory]
-	negToBackendService coretask.Input[k8scommon.NEGToBackendServiceMap]
+	clusterIdentity         coretask.Input[k8scommon.GoogleCloudClusterIdentity]
+	negs                    coretask.Input[k8scommon.NEGNameToResourceIdentityMap]
+	ipLeases                coretask.Input[k8saudit.IPLeaseHistory]
+	negToBackendService     coretask.Input[k8scommon.NEGToBackendServiceMap]
+	backendServiceLocations coretask.Input[k8scommon.BackendServiceLocationMap]
 }
 
 // ProcessLogByGroup maps the NEG audit log to resource timelines as state revisions.
 func (m *networkAuditTimelineMapper) ProcessLogByGroup(ctx context.Context, l *log.Log, prevGroupData *perNEGHistoryModificationStatus) (*khifilev6.TimelineChangeSet, *perNEGHistoryModificationStatus, error) {
 	return mapNetworkAuditLog(ctx, l, prevGroupData, networkAuditInputs{
-		clusterIdentity:     m.clusterIdentity.Get(ctx),
-		negs:                m.negs.Get(ctx),
-		ipLeases:            m.ipLeases.Get(ctx),
-		negToBackendService: m.negToBackendService.Get(ctx),
+		clusterIdentity:         m.clusterIdentity.Get(ctx),
+		negs:                    m.negs.Get(ctx),
+		ipLeases:                m.ipLeases.Get(ctx),
+		negToBackendService:     m.negToBackendService.Get(ctx),
+		backendServiceLocations: m.backendServiceLocations.Get(ctx),
 	})
 }
 
@@ -255,7 +271,6 @@ func processEndpointRevisions(
 	verb *pb.Verb,
 	state *pb.RevisionState,
 ) {
-	negToBS := inputs.negToBackendService
 	ipLeases := inputs.ipLeases
 
 	for _, endpoint := range negRequest.NetworkEndpoints {
@@ -301,12 +316,10 @@ func processEndpointRevisions(
 		addEndpointRevisions(cs, negSubresourcePath, shortMethodName, isKnown, l.Timestamp, verb, state, auditFieldSet.PrincipalEmail)
 
 		// Add revisions to each associated BackendService's NEG subresource timeline.
-		for _, bsName := range negToBS[negName] {
-			// BackendService is usually global in the context of gsmrsvd backends.
-			bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, inputs.clusterIdentity.ProjectID, "backendServices", bsName)
-			bsNegSubresourcePath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, bsSubresourceName)
-			addEndpointRevisions(cs, bsNegSubresourcePath, shortMethodName, isKnown, l.Timestamp, verb, state, auditFieldSet.PrincipalEmail)
-		}
+		addBackendServiceNEGRevisions(ctx, cs, backendServiceNEGRevisionArgs{
+			inputs: inputs, audit: auditFieldSet, negName: negName, subresourceName: bsSubresourceName,
+			shortMethodName: shortMethodName, isKnown: isKnown, changedTime: l.Timestamp, verb: verb, state: state,
+		})
 
 		prevGroupData.KnownEndpoints[endpointKey] = true
 	}
@@ -318,6 +331,52 @@ func getNegNameFromResourceName(resourceName string) string {
 		return resourceName
 	}
 	return resourceName[lastSlashIndex+1:]
+}
+
+func addBackendServiceNEGRevisions(ctx context.Context, cs *khifilev6.TimelineChangeSet, args backendServiceNEGRevisionArgs) {
+	for _, bsName := range args.inputs.negToBackendService[args.negName] {
+		for _, location := range resolveBackendServiceLocations(args.inputs.backendServiceLocations, bsName, args.audit.ResourceName) {
+			bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, args.inputs.clusterIdentity.ProjectID, location, "backendServices", bsName)
+			bsNegSubresourcePath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, args.subresourceName)
+			addEndpointRevisions(cs, bsNegSubresourcePath, args.shortMethodName, args.isKnown, args.changedTime, args.verb, args.state, args.audit.PrincipalEmail)
+		}
+	}
+}
+
+func resolveBackendServiceLocations(locations k8scommon.BackendServiceLocationMap, bsName, negResourceName string) []string {
+	candidates := locations[bsName]
+	if len(candidates) == 0 {
+		// Kubernetes NEG events report only the BackendService short name; Traffic Director backends are global.
+		return []string{"global"}
+	}
+	negRegion := regionFromZoneResourceName(negResourceName)
+	if negRegion == "" {
+		return candidates
+	}
+	var matched []string
+	for _, loc := range candidates {
+		if loc == "global" || loc == negRegion {
+			matched = append(matched, loc)
+		}
+	}
+	if len(matched) == 0 {
+		return candidates
+	}
+	return matched
+}
+
+func regionFromZoneResourceName(resourceName string) string {
+	parts := strings.Split(strings.TrimRight(resourceName, "/"), "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == "zones" {
+			zone := parts[i+1]
+			if idx := strings.LastIndex(zone, "-"); idx > 0 {
+				return zone[:idx]
+			}
+			return zone
+		}
+	}
+	return ""
 }
 
 func getInstanceNameFromResourceName(instance string) string {

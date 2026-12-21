@@ -205,7 +205,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 					}, testutil.CompareStructuredNode())
 
 				for _, bsName := range []string{"test-bs", "test-bs-2"} {
-					bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", bsName)
+					bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", bsName)
 					wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-pod")
 
 					testchangeset.AssertTimeline(t, cs).
@@ -297,7 +297,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointAttached,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-pod")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -380,7 +380,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointAttaching,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-node")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -462,7 +462,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointAttached,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-node")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -551,7 +551,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointDetaching,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-node")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -639,7 +639,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointDetached,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-node")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -737,7 +737,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointDetaching,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-pod")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -834,7 +834,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						StateType:   networkapiaudit.RevisionStateNEGEndpointDetached,
 					}, testutil.CompareStructuredNode())
 
-				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "backendServices", "test-bs")
+				bsPath := networkapiaudit.MustGCPResourceTimeline(ctx, "test-project", "global", "backendServices", "test-bs")
 				wantBSNEGPath := networkapiaudit.MustNEGUnderResourceTimeline(ctx, bsPath, "test-pod")
 
 				testchangeset.AssertTimeline(t, cs).
@@ -1152,6 +1152,83 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 						t.Errorf("KnownEndpoints mismatch (-want +got):\n%s", diff)
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestResolveBackendServiceLocations verifies global fallback, regional routing, NEG-zone region filtering, and edge-case zone paths.
+func TestResolveBackendServiceLocations(t *testing.T) {
+	testCases := []struct {
+		desc        string
+		locations   k8scommon.BackendServiceLocationMap
+		bsName      string
+		negResource string
+		want        []string
+	}{
+		// Missing location entries default to global to match Traffic Director backends reported by name only.
+		{
+			desc:        "unknown backend service defaults to global",
+			locations:   k8scommon.BackendServiceLocationMap{},
+			bsName:      "gsmrsvd-bs",
+			negResource: "projects/p/zones/us-central1-a/networkEndpointGroups/neg",
+			want:        []string{"global"},
+		},
+		// Regional backend service routes to its exact region.
+		{
+			desc:        "regional backend service resolves to region",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-reg": {"us-central1"}},
+			bsName:      "bs-reg",
+			negResource: "projects/p/zones/us-central1-b/networkEndpointGroups/neg",
+			want:        []string{"us-central1"},
+		},
+		// Dual-scope backend service filters out unrelated regions based on the NEG zone.
+		{
+			desc:        "dual-scope filters by NEG zone region",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "global", "us-central1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/us-central1-c/networkEndpointGroups/neg",
+			want:        []string{"global", "us-central1"},
+		},
+		// Trailing zones segment with no zone name returns empty region and keeps all candidates.
+		{
+			desc:        "trailing zones segment returns all candidates",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "us-central1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones",
+			want:        []string{"europe-west1", "us-central1"},
+		},
+		// NEG zone in a region not present in candidates falls back to all candidates instead of dropping the link.
+		{
+			desc:        "unmatched NEG region falls back to all candidates",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "us-west1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/asia-northeast1-a/networkEndpointGroups/neg",
+			want:        []string{"europe-west1", "us-west1"},
+		},
+		// Dashless zone token is treated as its own region string.
+		{
+			desc:        "dashless zone token matches candidate directly",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"localzone", "us-west1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/localzone/networkEndpointGroups/neg",
+			want:        []string{"localzone"},
+		},
+		// Leading-dash zone token keeps the intact token rather than slicing to empty, matching the "-a" candidate.
+		{
+			desc:        "leading-dash zone token keeps intact zone name",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"-a", "us-west1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/-a/networkEndpointGroups/neg",
+			want:        []string{"-a"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			got := resolveBackendServiceLocations(tc.locations, tc.bsName, tc.negResource)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("resolveBackendServiceLocations() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
