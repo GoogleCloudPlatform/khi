@@ -25,10 +25,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-const (
-	embedTypeLogQuery = "log_query"
-	maxPaddingSeconds = 3600
-)
+const embedTypeLogQuery = "log_query"
 
 var lqlStringReplacer = strings.NewReplacer(
 	`\`, `\\`,
@@ -41,9 +38,8 @@ var lqlStringReplacer = strings.NewReplacer(
 type logQueryEmbedder struct{}
 
 type logQueryArgs struct {
-	InspectionID   string `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
-	LogID          string `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
-	PaddingSeconds *int   `yaml:"paddingSeconds" json:"paddingSeconds,omitempty" jsonschema:"Timestamp padding in seconds (0..3600, default 0, GCP logs only; keeps insertId)."`
+	InspectionID string `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
+	LogID        string `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
 }
 
 func (e *logQueryEmbedder) Type() string {
@@ -70,13 +66,6 @@ func (e *logQueryEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req
 		return []DirectiveDiagnostic{*decodeDiag}
 	}
 	logID, diags := validateLogTargetArgs(req.Line, args.InspectionID, args.LogID, ectx)
-	padding := 0
-	if args.PaddingSeconds != nil {
-		padding = *args.PaddingSeconds
-	}
-	if padding < 0 || padding > maxPaddingSeconds {
-		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.paddingSeconds", fmt.Sprintf("paddingSeconds must be between 0 and %d", maxPaddingSeconds)))
-	}
 	if len(diags) > 0 {
 		return diags
 	}
@@ -90,10 +79,7 @@ func (e *logQueryEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req
 			*newDiag(req.Line, CodeInvalidArgument, "args.logId", fmt.Sprintf("log %q has neither insertId nor auditID", args.LogID)),
 		}
 	}
-	if meta.InsertID == "" && padding > 0 {
-		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.paddingSeconds", "paddingSeconds is only supported for logs with insertId"))
-	}
-	return diags
+	return nil
 }
 
 func (e *logQueryEmbedder) Render(ctx context.Context, ectx *EmbedContext, req EmbedRequest) (string, error) {
@@ -116,20 +102,16 @@ func (e *logQueryEmbedder) Render(ctx context.Context, ectx *EmbedContext, req E
 	if err != nil {
 		return "", err
 	}
-	padding := 0
-	if args.PaddingSeconds != nil {
-		padding = *args.PaddingSeconds
-	}
-	rendered, supported := renderLogQuery(meta, summary, padding)
+	rendered, supported := renderLogQuery(meta, summary)
 	if !supported {
 		return "", newDiagError(req.Line, CodeInvalidArgument, "args.logId", fmt.Sprintf("log %q has neither insertId nor auditID", args.LogID))
 	}
 	return rendered, nil
 }
 
-func renderLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeconds int) (string, bool) {
+func renderLogQuery(meta workbench.LogQueryMetadata, summary string) (string, bool) {
 	if meta.InsertID != "" {
-		return renderGCPLogQuery(meta, summary, paddingSeconds), true
+		return renderGCPLogQuery(meta, summary), true
 	}
 	if meta.AuditID != "" {
 		return renderAuditJQQuery(meta, summary), true
@@ -137,29 +119,17 @@ func renderLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeco
 	return "", false
 }
 
-func renderGCPLogQuery(meta workbench.LogQueryMetadata, summary string, paddingSeconds int) string {
+func renderGCPLogQuery(meta workbench.LogQueryMetadata, summary string) string {
 	var lines []string
 	if summary != "" {
 		lines = append(lines, fmt.Sprintf(`-- Log query for "%s"`, escapeLQLString(md.InlineText(summary))))
 	}
 	lines = append(lines, fmt.Sprintf(`insertId="%s"`, escapeLQLString(meta.InsertID)))
-	if paddingSeconds == 0 {
-		ts := meta.RawTimestamp
-		if ts == "" {
-			ts = meta.Time.UTC().Format(time.RFC3339Nano)
-		}
-		lines = append(lines, fmt.Sprintf(`timestamp="%s"`, escapeLQLString(ts)))
-	} else {
-		base := meta.Time.UTC()
-		if meta.RawTimestamp != "" {
-			if parsed, err := time.Parse(time.RFC3339Nano, meta.RawTimestamp); err == nil {
-				base = parsed.UTC()
-			}
-		}
-		pad := time.Duration(paddingSeconds) * time.Second
-		lines = append(lines, fmt.Sprintf(`timestamp >= "%s"`, base.Add(-pad).Format(time.RFC3339Nano)))
-		lines = append(lines, fmt.Sprintf(`timestamp <= "%s"`, base.Add(pad).Format(time.RFC3339Nano)))
+	ts := meta.RawTimestamp
+	if ts == "" {
+		ts = meta.Time.UTC().Format(time.RFC3339Nano)
 	}
+	lines = append(lines, fmt.Sprintf(`timestamp="%s"`, escapeLQLString(ts)))
 	return md.Fence("log", strings.Join(lines, "\n"))
 }
 

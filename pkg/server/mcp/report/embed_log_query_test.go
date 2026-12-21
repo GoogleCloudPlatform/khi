@@ -24,15 +24,16 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// TestLogQueryEmbedder_Render verifies GCP LQL exact/padded queries, default summary comments, escaping, and non-GCP jq queries.
+// TestLogQueryEmbedder_Render verifies GCP LQL exact queries, raw timestamp precedence, default summary comments, escaping, and non-GCP jq queries.
 func TestLogQueryEmbedder_Render(t *testing.T) {
 	at := time.Date(2026, 1, 15, 10, 12, 4, 123456000, time.UTC)
+	indexedAt := time.Date(2026, 1, 15, 10, 12, 0, 0, time.UTC)
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
 		"insp-1": {
 			{
 				summary: `patch "pod"
 line2`,
-				at: at,
+				at: indexedAt,
 				yamlBody: `insertId: "abc-123"
 timestamp: "2026-01-15T10:12:04.123456Z"
 logName: "projects/p/logs/cloudaudit.googleapis.com%2Factivity"
@@ -55,13 +56,6 @@ stageTimestamp: "2026-01-15T10:12:04.123456Z"
 				at:       at,
 				yamlBody: `auditID: "only-audit"`,
 			},
-			{
-				summary: "differs from raw timestamp",
-				at:      at,
-				yamlBody: `insertId: "raw-ts-diff"
-timestamp: "2026-01-15T10:12:09Z"
-`,
-			},
 		},
 	})
 	testCases := []struct {
@@ -69,7 +63,7 @@ timestamp: "2026-01-15T10:12:09Z"
 		directive string
 		want      string
 	}{
-		// Renders an exact GCP LQL query preserving raw timestamp and prepending the escaped summary comment.
+		// Renders an exact GCP LQL query preferring raw timestamp over indexed time, omitting logName, and prepending the escaped summary comment.
 		{
 			name: "GCP exact timestamp with comment",
 			directive: `<!-- khi:embed
@@ -83,25 +77,6 @@ args:
 				`-- Log query for "patch \"pod\" line2"`,
 				`insertId="abc-123"`,
 				`timestamp="2026-01-15T10:12:04.123456Z"`,
-				"```",
-			}, "\n"),
-		},
-		// Renders a padded GCP LQL query keeping insertId, omitting logName, and escaping the summary comment.
-		{
-			name: "GCP padded with comment",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "1"
-  paddingSeconds: 60
--->`,
-			want: strings.Join([]string{
-				"```log",
-				`-- Log query for "patch \"pod\" line2"`,
-				`insertId="abc-123"`,
-				`timestamp >= "2026-01-15T10:11:04.123456Z"`,
-				`timestamp <= "2026-01-15T10:13:04.123456Z"`,
 				"```",
 			}, "\n"),
 		},
@@ -152,25 +127,6 @@ args:
 				"```",
 			}, "\n"),
 		},
-		// Uses RawTimestamp rather than indexed Time when computing padded GCP windows at the maximum paddingSeconds bound of 3600.
-		{
-			name: "GCP padded prefers raw timestamp",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "5"
-  paddingSeconds: 3600
--->`,
-			want: strings.Join([]string{
-				"```log",
-				`-- Log query for "differs from raw timestamp"`,
-				`insertId="raw-ts-diff"`,
-				`timestamp >= "2026-01-15T09:12:09Z"`,
-				`timestamp <= "2026-01-15T11:12:09Z"`,
-				"```",
-			}, "\n"),
-		},
 	}
 
 	for _, tc := range testCases {
@@ -195,7 +151,7 @@ args:
 	}
 }
 
-// TestLogQueryEmbedder_Validate verifies padding bounds, unsupported logs, unknown args, and GCP-only option enforcement on non-GCP logs.
+// TestLogQueryEmbedder_Validate verifies unsupported logs, unknown args, and missing log handling.
 func TestLogQueryEmbedder_Validate(t *testing.T) {
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
 		"insp-1": {
@@ -227,21 +183,7 @@ args:
 				CodeInvalidArgument,
 			},
 		},
-		// Rejects paddingSeconds on non-GCP auditID-only logs.
-		{
-			name: "GCP-only paddingSeconds rejected on auditID log",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "2"
-  paddingSeconds: 10
--->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
-			},
-		},
-		// Rejects unknown arguments such as includeLogName or includeComment.
+		// Rejects unknown arguments such as paddingSeconds.
 		{
 			name: "unknown argument rejected",
 			directive: `<!-- khi:embed
@@ -249,49 +191,7 @@ type: log_query
 args:
   inspectionId: "insp-1"
   logId: "2"
-  includeLogName: true
--->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
-			},
-		},
-		// Rejects paddingSeconds above 3600.
-		{
-			name: "paddingSeconds above maximum",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "2"
-  paddingSeconds: 3601
--->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
-			},
-		},
-		// Rejects negative paddingSeconds.
-		{
-			name: "negative paddingSeconds",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "2"
-  paddingSeconds: -1
--->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
-			},
-		},
-		// Reports INVALID_ARGUMENT when paddingSeconds is not an integer.
-		{
-			name: "non-integer paddingSeconds",
-			directive: `<!-- khi:embed
-type: log_query
-args:
-  inspectionId: "insp-1"
-  logId: "2"
-  paddingSeconds: "ten"
+  paddingSeconds: 10
 -->`,
 			wantCodes: []string{
 				CodeInvalidArgument,
