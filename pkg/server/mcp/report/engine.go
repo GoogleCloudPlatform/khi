@@ -252,14 +252,10 @@ func formatDirectiveTarget(req EmbedRequest) string {
 	var env directiveEnvelope[struct {
 		InspectionID string `yaml:"inspectionId"`
 		LogID        string `yaml:"logId"`
-		SceneID      string `yaml:"sceneId"`
 	}]
 	if err := yaml.Unmarshal([]byte(req.RawYAML), &env); err == nil {
 		if env.Args.InspectionID != "" && env.Args.LogID != "" {
 			return fmt.Sprintf("%s / logId=%s", env.Args.InspectionID, env.Args.LogID)
-		}
-		if env.Args.SceneID != "" {
-			return env.Args.SceneID
 		}
 	}
 	return req.Type

@@ -18,11 +18,8 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
-
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 )
 
 // TestEmbedContext_LoadAndClose verifies InspectionIDs deduplication, on-demand log loading, memoization, and Close cleanup.
@@ -39,7 +36,7 @@ func TestEmbedContext_LoadAndClose(t *testing.T) {
 		"insp-b",
 		"insp-a",
 		"insp-a",
-	}, loader, scene.NewStore(time.Hour))
+	}, loader)
 	ctx := context.Background()
 
 	first, firstFound, firstErr := ectx.Log(ctx, "insp-a", 1)
@@ -86,7 +83,7 @@ func TestEmbedContext_LogSummary(t *testing.T) {
 	})
 	ectx := NewEmbedContext([]string{
 		"insp-a",
-	}, loader, scene.NewStore(time.Hour))
+	}, loader)
 	ctx := context.Background()
 
 	if _, found, err := ectx.Log(ctx, "insp-a", 1); err != nil || !found {
@@ -113,39 +110,6 @@ func TestEmbedContext_LogSummary(t *testing.T) {
 	}
 }
 
-// TestEmbedContext_SceneCachesErrors verifies Scene returns and caches ErrUnknownScene and ErrExpiredScene.
-func TestEmbedContext_SceneCachesErrors(t *testing.T) {
-	loader := newTestLogLoader(t, nil)
-	expiredStore := scene.NewStore(0)
-	expired := issueTestScene(t, expiredStore, "insp-a", nil)
-	ectx := NewEmbedContext([]string{
-		"insp-a",
-	}, loader, expiredStore)
-
-	_, firstExpiredErr := ectx.Scene(expired.SceneID)
-	_, secondExpiredErr := ectx.Scene(expired.SceneID)
-	_, missingErr := ectx.Scene("scn_missing")
-
-	if !errors.Is(firstExpiredErr, scene.ErrExpiredScene) {
-		t.Errorf("first expired Scene() err = %v, want ErrExpiredScene", firstExpiredErr)
-	}
-	if !errors.Is(secondExpiredErr, scene.ErrExpiredScene) {
-		t.Errorf("cached expired Scene() err = %v, want ErrExpiredScene", secondExpiredErr)
-	}
-	if !errors.Is(missingErr, scene.ErrUnknownScene) {
-		t.Errorf("missing Scene() err = %v, want ErrUnknownScene", missingErr)
-	}
-	if len(ectx.scenes) != 2 {
-		t.Errorf("len(ectx.scenes) = %d, want 2", len(ectx.scenes))
-	}
-	if !errors.Is(ectx.scenes[expired.SceneID].err, scene.ErrExpiredScene) {
-		t.Errorf("cached scenes[%q].err = %v, want ErrExpiredScene", expired.SceneID, ectx.scenes[expired.SceneID].err)
-	}
-	if !errors.Is(ectx.scenes["scn_missing"].err, scene.ErrUnknownScene) {
-		t.Errorf("cached scenes[%q].err = %v, want ErrUnknownScene", "scn_missing", ectx.scenes["scn_missing"].err)
-	}
-}
-
 // TestEmbedContext_SourceSharedAcrossMetadataAndLog verifies a loaded log source is shared across LogQueryMetadata and Log without reloading, including missing IDs, and Close releases it.
 func TestEmbedContext_SourceSharedAcrossMetadataAndLog(t *testing.T) {
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
@@ -162,7 +126,7 @@ func TestEmbedContext_SourceSharedAcrossMetadataAndLog(t *testing.T) {
 	})
 	ectx := NewEmbedContext([]string{
 		"insp-a",
-	}, loader, scene.NewStore(time.Hour))
+	}, loader)
 	ctx := context.Background()
 
 	meta, metaFound, metaErr := ectx.LogQueryMetadata(ctx, "insp-a", 2)

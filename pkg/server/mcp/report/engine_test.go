@@ -18,12 +18,10 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 )
 
 // TestEngine_RenderIdempotent verifies paired marker rendering is idempotent, supports empty bodies, and ignores validation warnings.
@@ -56,7 +54,7 @@ func TestEngine_RenderIdempotent(t *testing.T) {
 	eng := NewEngine(reg)
 	ectx := NewEmbedContext([]string{
 		"insp-1",
-	}, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
+	}, newTestLogLoader(t, nil))
 	input := `Before
 
 <!-- khi:embed
@@ -187,7 +185,7 @@ type: echo
 				t.Fatalf("Register() unexpected error: %v", err)
 			}
 			eng := NewEngine(reg)
-			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
+			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil))
 
 			res, diags, err := eng.Render(context.Background(), ectx, `<!-- khi:embed
 type: echo
@@ -219,7 +217,7 @@ type: echo
 // TestEngine_RenderFailAll verifies scanner errors, unknown types, and DiagnosticError formatting are reported.
 func TestEngine_RenderFailAll(t *testing.T) {
 	eng := NewEngine(NewRegistry())
-	ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
+	ectx := NewEmbedContext(nil, newTestLogLoader(t, nil))
 	input := `  <!-- khi:embed
 type: nope
 -->
@@ -373,7 +371,7 @@ type: echo
 							{
 								Line:     req.Line,
 								Code:     tc.valDiagCode,
-								Target:   "args.sceneId",
+								Target:   "args.logId",
 								Message:  "validation failure",
 								Severity: tc.valSeverity,
 							},
@@ -385,7 +383,7 @@ type: echo
 				t.Fatalf("Register() unexpected error: %v", err)
 			}
 			eng := NewEngine(reg)
-			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
+			ectx := NewEmbedContext(nil, newTestLogLoader(t, nil))
 			scan := md.Scan(tc.markdown)
 
 			res := eng.Validate(context.Background(), ectx, scan)
@@ -411,7 +409,7 @@ type: echo
 // TestEngine_MalformedEnvelopeAndTargetFormatting verifies malformed directive envelopes are reported and formatDirectiveTarget handles partial or non-mapping args.
 func TestEngine_MalformedEnvelopeAndTargetFormatting(t *testing.T) {
 	eng := NewEngine(NewRegistry())
-	ectx := NewEmbedContext(nil, newTestLogLoader(t, nil), scene.NewStore(time.Hour))
+	ectx := NewEmbedContext(nil, newTestLogLoader(t, nil))
 
 	_, diags, err := eng.Render(context.Background(), ectx, `<!-- khi:embed
 args: {}

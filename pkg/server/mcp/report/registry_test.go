@@ -33,7 +33,6 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/common/k8saudit"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
@@ -304,18 +303,4 @@ func registerTestArchive(t *testing.T, srv *coreinspection.InspectionTaskServer,
 	}
 	repo := inspectioncore.NewFileSystemInspectionResultRepository(archivePath)
 	srv.RegisterImportedInspection(inspectionID, repo, typedmap.NewTypedMap().AsReadonly())
-}
-
-func issueTestScene(t *testing.T, store *scene.Store, inspectionID string, overlay *scene.Overlay) scene.Stored {
-	t.Helper()
-	stored, err := store.Issue("", scene.Spec{
-		InspectionID: inspectionID,
-	}, scene.Document{
-		InspectionID: inspectionID,
-		Overlay:      overlay,
-	})
-	if err != nil {
-		t.Fatalf("store.Issue() unexpected error: %v", err)
-	}
-	return stored
 }

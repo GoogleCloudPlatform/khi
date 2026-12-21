@@ -21,7 +21,6 @@ import (
 
 	"github.com/RoaringBitmap/roaring/v2"
 
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
@@ -31,16 +30,14 @@ type LogLoader interface {
 	LoadLogs(ctx context.Context, inspectionID string, logIDs *roaring.Bitmap) (*workbench.LogSource, error)
 }
 
-// EmbedContext caches loaded logs, metadata, and scenes for a single report request.
+// EmbedContext caches loaded logs and query metadata for a single report request.
 type EmbedContext struct {
 	inspectionIDs []string
 	allowed       map[string]struct{}
 	logLoader     LogLoader
-	sceneStore    *scene.Store
 	sources       map[logCacheKey]*workbench.LogSource
 	logs          map[logCacheKey]cachedRawLog
 	meta          map[logCacheKey]cachedLogMeta
-	scenes        map[string]cachedScene
 }
 
 type logCacheKey struct {
@@ -58,13 +55,8 @@ type cachedLogMeta struct {
 	found bool
 }
 
-type cachedScene struct {
-	stored scene.Stored
-	err    error
-}
-
 // NewEmbedContext creates a request-scoped EmbedContext scoped to inspectionIDs.
-func NewEmbedContext(inspectionIDs []string, logLoader LogLoader, sceneStore *scene.Store) *EmbedContext {
+func NewEmbedContext(inspectionIDs []string, logLoader LogLoader) *EmbedContext {
 	allowed := make(map[string]struct{}, len(inspectionIDs))
 	deduped := make([]string, 0, len(inspectionIDs))
 	for _, id := range inspectionIDs {
@@ -78,11 +70,9 @@ func NewEmbedContext(inspectionIDs []string, logLoader LogLoader, sceneStore *sc
 		inspectionIDs: deduped,
 		allowed:       allowed,
 		logLoader:     logLoader,
-		sceneStore:    sceneStore,
 		sources:       make(map[logCacheKey]*workbench.LogSource),
 		logs:          make(map[logCacheKey]cachedRawLog),
 		meta:          make(map[logCacheKey]cachedLogMeta),
-		scenes:        make(map[string]cachedScene),
 	}
 }
 
@@ -148,25 +138,11 @@ func (c *EmbedContext) LogQueryMetadata(ctx context.Context, inspectionID string
 	return meta, found, nil
 }
 
-// Scene returns the memoized stored scene for sceneID or its lookup error (such as scene.ErrExpiredScene or scene.ErrUnknownScene).
-func (c *EmbedContext) Scene(sceneID string) (scene.Stored, error) {
-	if cached, ok := c.scenes[sceneID]; ok {
-		return cached.stored, cached.err
-	}
-	stored, err := c.sceneStore.Get(sceneID)
-	c.scenes[sceneID] = cachedScene{
-		stored: stored,
-		err:    err,
-	}
-	return stored, err
-}
-
-// Close releases all cached log sources, metadata entries, and scene snapshots held by this context.
+// Close releases all cached log sources and metadata entries held by this context.
 func (c *EmbedContext) Close() error {
 	clear(c.sources)
 	clear(c.logs)
 	clear(c.meta)
-	clear(c.scenes)
 	return nil
 }
 
