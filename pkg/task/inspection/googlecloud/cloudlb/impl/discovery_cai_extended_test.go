@@ -72,7 +72,11 @@ func TestDiscoverCAIExtendedLBGraph(t *testing.T) {
 		caiAssetTypeBackendService,
 		"//compute.googleapis.com/projects/my-project/global/backendServices/bs-1",
 		map[string]any{
-			"healthChecks":   []any{"https://www.googleapis.com/compute/v1/projects/my-project/global/healthChecks/hc-1"},
+			"healthChecks": []any{
+				"https://www.googleapis.com/compute/v1/projects/my-project/global/healthChecks/hc-1",
+				// Referenced healthCheck omitted from CAI listing verifies seed refs are still preserved for audit queries.
+				"https://www.googleapis.com/compute/v1/projects/my-project/global/healthChecks/hc-deleted",
+			},
 			"securityPolicy": "https://www.googleapis.com/compute/v1/projects/my-project/global/securityPolicies/sp-1",
 			"backends": []any{
 				map[string]any{"group": "https://www.googleapis.com/compute/v1/projects/my-project/zones/us-central1-a/instanceGroups/ig-1"},
@@ -173,7 +177,7 @@ func TestDiscoverCAIExtendedLBGraph(t *testing.T) {
 
 	got := discoverCAIExtendedLBGraph(t.Context(), fetcher, cluster, now, core)
 
-	wantKeys := []string{
+	wantSnapKeys := []string{
 		"global/addresses/addr-by-desc",
 		"global/firewalls/k8s-cluster-id-hc",
 		"global/firewalls/k8s-fw-1",
@@ -187,12 +191,15 @@ func TestDiscoverCAIExtendedLBGraph(t *testing.T) {
 		"us-central1/addresses/addr-by-user",
 		"us-central1/addresses/addr-int-same-subnet",
 	}
+	wantRefKeys := append(append([]string(nil), wantSnapKeys...), "global/healthChecks/hc-deleted")
+	slices.Sort(wantRefKeys)
+
 	gotRefKeys := make([]string, 0, len(got.refs))
 	for k := range got.refs {
 		gotRefKeys = append(gotRefKeys, k)
 	}
 	slices.Sort(gotRefKeys)
-	if diff := cmp.Diff(wantKeys, gotRefKeys); diff != "" {
+	if diff := cmp.Diff(wantRefKeys, gotRefKeys); diff != "" {
 		t.Errorf("discoverCAIExtendedLBGraph().refs keys mismatch (-want +got):\n%s", diff)
 	}
 
@@ -201,7 +208,7 @@ func TestDiscoverCAIExtendedLBGraph(t *testing.T) {
 		gotSnapKeys = append(gotSnapKeys, k)
 	}
 	slices.Sort(gotSnapKeys)
-	if diff := cmp.Diff(wantKeys, gotSnapKeys); diff != "" {
+	if diff := cmp.Diff(wantSnapKeys, gotSnapKeys); diff != "" {
 		t.Errorf("discoverCAIExtendedLBGraph().snapshots keys mismatch (-want +got):\n%s", diff)
 	}
 
@@ -215,8 +222,8 @@ func TestDiscoverCAIExtendedLBGraph(t *testing.T) {
 	}
 }
 
-// TestExtendedLBMatchingHelpers verifies boundary cases for formatScopedAddressKey and matchesClusterID.
-func TestExtendedLBMatchingHelpers(t *testing.T) {
+// TestFormatScopedAddressKey verifies scoped IP/subnetwork key formatting and empty-input boundaries.
+func TestFormatScopedAddressKey(t *testing.T) {
 	addrData, err := structpb.NewStruct(map[string]any{
 		"address":    "10.10.0.5",
 		"subnetwork": "https://www.googleapis.com/compute/v1/projects/p/regions/us-central1/subnetworks/sub-a",
@@ -224,28 +231,70 @@ func TestExtendedLBMatchingHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStruct() error = %v", err)
 	}
-	if got := formatScopedAddressKey("us-central1", addrData, "address"); got != "us-central1/us-central1/subnetworks/sub-a/10.10.0.5" {
-		t.Errorf("formatScopedAddressKey() = %q, want %q", got, "us-central1/us-central1/subnetworks/sub-a/10.10.0.5")
-	}
-	if got := formatScopedAddressKey("", addrData, "address"); got != "" {
-		t.Errorf("formatScopedAddressKey(empty scope) = %q, want empty", got)
-	}
-	if got := formatScopedAddressKey("us-central1", addrData, "missing"); got != "" {
-		t.Errorf("formatScopedAddressKey(empty ip) = %q, want empty", got)
+
+	testCases := []struct {
+		desc  string
+		scope string
+		field string
+		want  string
+	}{
+		// Valid scope, subnetwork, and IP produce a normalized scoped address key.
+		{
+			desc:  "scoped address with subnetwork",
+			scope: "us-central1",
+			field: "address",
+			want:  "us-central1/us-central1/subnetworks/sub-a/10.10.0.5",
+		},
+		// Empty scope returns empty string instead of an unscoped key.
+		{
+			desc:  "empty scope returns empty",
+			scope: "",
+			field: "address",
+			want:  "",
+		},
+		// Missing IP field returns empty string.
+		{
+			desc:  "missing IP field returns empty",
+			scope: "us-central1",
+			field: "missing",
+			want:  "",
+		},
 	}
 
-	uid := "12345678-abcd-ef00-1111-222233334444"
-	if !matchesClusterID("12345678", uid) {
-		t.Errorf("matchesClusterID(8-char prefix) = false, want true")
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			if got := formatScopedAddressKey(tc.scope, addrData, tc.field); got != tc.want {
+				t.Errorf("formatScopedAddressKey(%q, _, %q) = %q, want %q", tc.scope, tc.field, got, tc.want)
+			}
+		})
 	}
-	if !matchesClusterID("12345678-abcd", uid) {
-		t.Errorf("matchesClusterID(dashed prefix) = false, want true")
+}
+
+// TestMatchesClusterID verifies dash-insensitive prefix matching and minimum length guards against kube-system UID.
+func TestMatchesClusterID(t *testing.T) {
+	const uid = "12345678-abcd-ef00-1111-222233334444"
+	testCases := []struct {
+		desc      string
+		clusterID string
+		uid       string
+		want      bool
+	}{
+		// 8-character prefix matches the kube-system UID.
+		{desc: "8-char prefix", clusterID: "12345678", uid: uid, want: true},
+		// Dashed cluster-id matches after dash normalization.
+		{desc: "dashed prefix", clusterID: "12345678-abcd", uid: uid, want: true},
+		// Shorter than 8 normalized characters is rejected to avoid accidental prefix collisions.
+		{desc: "7-char prefix rejected", clusterID: "1234567", uid: uid, want: false},
+		// Empty kube-system UID never matches.
+		{desc: "empty uid rejected", clusterID: "12345678", uid: "", want: false},
 	}
-	if matchesClusterID("1234567", uid) {
-		t.Errorf("matchesClusterID(7-char prefix) = true, want false")
-	}
-	if matchesClusterID("12345678", "") {
-		t.Errorf("matchesClusterID(empty uid) = true, want false")
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			if got := matchesClusterID(tc.clusterID, tc.uid); got != tc.want {
+				t.Errorf("matchesClusterID(%q, %q) = %v, want %v", tc.clusterID, tc.uid, got, tc.want)
+			}
+		})
 	}
 }
 
