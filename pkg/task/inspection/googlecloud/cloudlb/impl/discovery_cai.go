@@ -184,6 +184,7 @@ type caiResolvedLBGraph struct {
 	backendServiceToService cloudlb.ResourceIdentityMap
 	targetPoolToService     cloudlb.ResourceIdentityMap
 	vipLeases               k8saudit.IPLeaseHistory
+	kubeSystemUID           string
 	snapshots               map[string]*gcpcommon.CAIAssetSnapshot
 }
 
@@ -196,6 +197,7 @@ type caiLBDescription struct {
 	NEGServiceName           string `json:"service-name"`
 	Namespace                string `json:"namespace"`
 	ClusterUID               string `json:"cluster-uid"`
+	ClusterID                string `json:"kubernetes.io/cluster-id"`
 }
 
 type caiURLMapRecord struct {
@@ -347,6 +349,7 @@ func discoverCAILBGraph(
 }
 
 func (g *caiTopologyGraph) resolve() {
+	g.resolved.kubeSystemUID = g.kubeSystemUID
 	g.resolveNEGs()
 	g.seedFromTargetProxies()
 	g.resolveURLMaps()

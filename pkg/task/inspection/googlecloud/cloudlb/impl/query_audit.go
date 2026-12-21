@@ -53,17 +53,19 @@ var (
 			targetProxies := coretask.Use(b, cloudlb.TargetProxyToEntryInventoryTaskID.Ref())
 			backendServices := coretask.Use(b, cloudlb.BackendServiceToServiceInventoryTaskID.Ref())
 			targetPools := coretask.Use(b, cloudlb.TargetPoolToServiceInventoryTaskID.Ref())
+			extendedGraph := coretask.Use(b, caiExtendedLBGraphTaskID.Ref())
 			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (*auditResourceTargetSet, error) {
 				if taskMode != inspectioncore.TaskModeRun {
 					return newAuditResourceTargetSet(), nil
 				}
-				return buildCoreAuditTargetSet(
-					forwardingRules.Get(ctx),
-					urlMaps.Get(ctx),
-					targetProxies.Get(ctx),
-					backendServices.Get(ctx),
-					targetPools.Get(ctx),
-				), nil
+				return buildAuditTargetSet(auditTargetInputs{
+					forwardingRules: forwardingRules.Get(ctx),
+					urlMaps:         urlMaps.Get(ctx),
+					targetProxies:   targetProxies.Get(ctx),
+					backendServices: backendServices.Get(ctx),
+					targetPools:     targetPools.Get(ctx),
+					extendedRefs:    extendedGraph.Get(ctx).refs,
+				}), nil
 			}
 		},
 	)
@@ -86,6 +88,15 @@ var _ gcpcommon.StructuredLogQuerySource = (*auditLogQuerySource)(nil)
 type auditLogQuerySource struct {
 	clusterIdentity coretask.Input[k8scommon.GoogleCloudClusterIdentity]
 	targets         coretask.Input[*auditResourceTargetSet]
+}
+
+type auditTargetInputs struct {
+	forwardingRules cloudlb.ResourceIdentityMap
+	urlMaps         cloudlb.ResourceIdentityMap
+	targetProxies   cloudlb.ResourceIdentityMap
+	backendServices cloudlb.ResourceIdentityMap
+	targetPools     cloudlb.ResourceIdentityMap
+	extendedRefs    map[string]computeResourceRef
 }
 
 type auditResourceTargetSet struct {
@@ -194,6 +205,19 @@ func (s *auditResourceTargetSet) matches(ref computeResourceRef) bool {
 	return false
 }
 
+func buildAuditTargetSet(inputs auditTargetInputs) *auditResourceTargetSet {
+	set := newAuditResourceTargetSet()
+	set.addNonZonalMap(inputs.forwardingRules, "forwardingRules")
+	set.addNonZonalMap(inputs.urlMaps, "urlMaps")
+	set.addNonZonalMap(inputs.targetProxies, targetProxyResourceTypes...)
+	set.addNonZonalMap(inputs.backendServices, "backendServices")
+	set.addNonZonalMap(inputs.targetPools, "targetPools")
+	for _, ref := range inputs.extendedRefs {
+		set.addRef(ref)
+	}
+	return set.finalize()
+}
+
 func buildCoreAuditTargetSet(
 	forwardingRules cloudlb.ResourceIdentityMap,
 	urlMaps cloudlb.ResourceIdentityMap,
@@ -201,13 +225,13 @@ func buildCoreAuditTargetSet(
 	backendServices cloudlb.ResourceIdentityMap,
 	targetPools cloudlb.ResourceIdentityMap,
 ) *auditResourceTargetSet {
-	set := newAuditResourceTargetSet()
-	set.addNonZonalMap(forwardingRules, "forwardingRules")
-	set.addNonZonalMap(urlMaps, "urlMaps")
-	set.addNonZonalMap(targetProxies, targetProxyResourceTypes...)
-	set.addNonZonalMap(backendServices, "backendServices")
-	set.addNonZonalMap(targetPools, "targetPools")
-	return set.finalize()
+	return buildAuditTargetSet(auditTargetInputs{
+		forwardingRules: forwardingRules,
+		urlMaps:         urlMaps,
+		targetProxies:   targetProxies,
+		backendServices: backendServices,
+		targetPools:     targetPools,
+	})
 }
 
 // generateAuditLogStructuredQueries builds Cloud Logging queries for Compute Engine LB activity audit logs.
