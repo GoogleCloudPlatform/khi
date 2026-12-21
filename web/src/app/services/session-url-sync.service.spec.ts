@@ -973,15 +973,15 @@ describe('SessionUrlSyncService', () => {
 
     service.openFromQueryParams();
     await flushAsyncWork();
-
-    expect(resetCollapseToDefaultsSpy).toHaveBeenCalledTimes(1);
-    expect(expandAncestorsSpy).toHaveBeenCalledOnceWith(fakeTimeline);
-    expect(mockSelectionManager.onSelectTimeline).not.toHaveBeenCalled();
-
+    const selectionCallsWhileFiltering =
+      mockSelectionManager.onSelectTimeline.calls.count();
     isFilteringSignal.set(false);
     TestBed.flushEffects();
     await flushAsyncWork();
 
+    expect(resetCollapseToDefaultsSpy).toHaveBeenCalledTimes(1);
+    expect(expandAncestorsSpy).toHaveBeenCalledOnceWith(fakeTimeline);
+    expect(selectionCallsWhileFiltering).toBe(0);
     expect(mockSelectionManager.onSelectTimeline).toHaveBeenCalledOnceWith(
       fakeTimeline,
     );

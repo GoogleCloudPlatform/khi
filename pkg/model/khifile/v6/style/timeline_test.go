@@ -650,24 +650,86 @@ func TestRegisterTimelineTypeWithSortPolicy(t *testing.T) {
 // TestRegisterTimelineTypeWithDefaultCollapsed verifies DefaultCollapsed configures default_collapsed alongside optional sort policies.
 func TestRegisterTimelineTypeWithDefaultCollapsed(t *testing.T) {
 	testCases := []struct {
-		name                 string
-		opts                 []TimelineTypeOpt
-		wantDefaultCollapsed bool
-		wantSortPolicy       *pb.TimelineType
+		name string
+		opts []TimelineTypeOpt
+		want *pb.TimelineType
 	}{
 		// Enables default_collapsed without requiring a sort policy.
 		{
-			name:                 "default collapsed only",
-			opts:                 []TimelineTypeOpt{DefaultCollapsed()},
-			wantDefaultCollapsed: true,
-			wantSortPolicy:       &pb.TimelineType{},
+			name: "default collapsed only",
+			opts: []TimelineTypeOpt{DefaultCollapsed()},
+			want: &pb.TimelineType{
+				Id:               proto.Uint32(1),
+				Label:            proto.String("Container"),
+				Description:      proto.String("Desc"),
+				Icon:             proto.String("icon"),
+				Height:           proto.Float32(1.0),
+				Visible:          proto.Bool(true),
+				SortPriority:     proto.Int32(1),
+				DefaultCollapsed: proto.Bool(true),
+				BackgroundColor: &pb.HDRColor4{
+					R: proto.Float32(1),
+					G: proto.Float32(1),
+					B: proto.Float32(1),
+					A: proto.Float32(1),
+				},
+				ForegroundColor: &pb.HDRColor4{
+					R: proto.Float32(0),
+					G: proto.Float32(0),
+					B: proto.Float32(0),
+					A: proto.Float32(1),
+				},
+				TypeChipBackgroundColor: &pb.HDRColor4{
+					R: proto.Float32(0),
+					G: proto.Float32(0),
+					B: proto.Float32(0),
+					A: proto.Float32(1),
+				},
+				TypeChipForegroundColor: &pb.HDRColor4{
+					R: proto.Float32(1),
+					G: proto.Float32(1),
+					B: proto.Float32(1),
+					A: proto.Float32(1),
+				},
+			},
 		},
 		// Applies both a sort policy and default_collapsed when passed together.
 		{
-			name:                 "sort policy and default collapsed",
-			opts:                 []TimelineTypeOpt{AlphabeticalSortPolicy("a"), DefaultCollapsed()},
-			wantDefaultCollapsed: true,
-			wantSortPolicy: &pb.TimelineType{
+			name: "sort policy and default collapsed",
+			opts: []TimelineTypeOpt{AlphabeticalSortPolicy("a"), DefaultCollapsed()},
+			want: &pb.TimelineType{
+				Id:               proto.Uint32(1),
+				Label:            proto.String("Container"),
+				Description:      proto.String("Desc"),
+				Icon:             proto.String("icon"),
+				Height:           proto.Float32(1.0),
+				Visible:          proto.Bool(true),
+				SortPriority:     proto.Int32(1),
+				DefaultCollapsed: proto.Bool(true),
+				BackgroundColor: &pb.HDRColor4{
+					R: proto.Float32(1),
+					G: proto.Float32(1),
+					B: proto.Float32(1),
+					A: proto.Float32(1),
+				},
+				ForegroundColor: &pb.HDRColor4{
+					R: proto.Float32(0),
+					G: proto.Float32(0),
+					B: proto.Float32(0),
+					A: proto.Float32(1),
+				},
+				TypeChipBackgroundColor: &pb.HDRColor4{
+					R: proto.Float32(0),
+					G: proto.Float32(0),
+					B: proto.Float32(0),
+					A: proto.Float32(1),
+				},
+				TypeChipForegroundColor: &pb.HDRColor4{
+					R: proto.Float32(1),
+					G: proto.Float32(1),
+					B: proto.Float32(1),
+					A: proto.Float32(1),
+				},
 				SortPolicyConfig: &pb.TimelineType_AlphabeticalPolicy{
 					AlphabeticalPolicy: &pb.AlphabeticalSortPolicy{
 						PrioritizedNames: []string{"a"},
@@ -677,10 +739,41 @@ func TestRegisterTimelineTypeWithDefaultCollapsed(t *testing.T) {
 		},
 		// Keeps default_collapsed disabled when the option is omitted.
 		{
-			name:                 "no options",
-			opts:                 nil,
-			wantDefaultCollapsed: false,
-			wantSortPolicy:       &pb.TimelineType{},
+			name: "no options",
+			opts: nil,
+			want: &pb.TimelineType{
+				Id:           proto.Uint32(1),
+				Label:        proto.String("Container"),
+				Description:  proto.String("Desc"),
+				Icon:         proto.String("icon"),
+				Height:       proto.Float32(1.0),
+				Visible:      proto.Bool(true),
+				SortPriority: proto.Int32(1),
+				BackgroundColor: &pb.HDRColor4{
+					R: proto.Float32(1),
+					G: proto.Float32(1),
+					B: proto.Float32(1),
+					A: proto.Float32(1),
+				},
+				ForegroundColor: &pb.HDRColor4{
+					R: proto.Float32(0),
+					G: proto.Float32(0),
+					B: proto.Float32(0),
+					A: proto.Float32(1),
+				},
+				TypeChipBackgroundColor: &pb.HDRColor4{
+					R: proto.Float32(0),
+					G: proto.Float32(0),
+					B: proto.Float32(0),
+					A: proto.Float32(1),
+				},
+				TypeChipForegroundColor: &pb.HDRColor4{
+					R: proto.Float32(1),
+					G: proto.Float32(1),
+					B: proto.Float32(1),
+					A: proto.Float32(1),
+				},
+			},
 		},
 	}
 
@@ -692,17 +785,11 @@ func TestRegisterTimelineTypeWithDefaultCollapsed(t *testing.T) {
 			registered := MustRegisterTimelineType("Container", "Desc", "icon", 1.0, ColorWhite, ColorBlack, ColorBlack, ColorWhite, true, 1, tc.opts...)
 			chunk := GenerateChunkWithoutIconAtlas()
 
-			if registered.GetDefaultCollapsed() != tc.wantDefaultCollapsed {
-				t.Errorf("registered.GetDefaultCollapsed() = %v, want %v", registered.GetDefaultCollapsed(), tc.wantDefaultCollapsed)
+			if diff := cmp.Diff(tc.want, registered, protocmp.Transform()); diff != "" {
+				t.Errorf("MustRegisterTimelineType() mismatch (-want +got):\n%s", diff)
 			}
-			if len(chunk.TimelineTypes) != 1 {
-				t.Fatalf("len(chunk.TimelineTypes) = %d, want 1", len(chunk.TimelineTypes))
-			}
-			if chunk.TimelineTypes[0].GetDefaultCollapsed() != tc.wantDefaultCollapsed {
-				t.Errorf("chunk.TimelineTypes[0].GetDefaultCollapsed() = %v, want %v", chunk.TimelineTypes[0].GetDefaultCollapsed(), tc.wantDefaultCollapsed)
-			}
-			if diff := cmp.Diff(tc.wantSortPolicy.SortPolicyConfig, registered.SortPolicyConfig, protocmp.Transform()); diff != "" {
-				t.Errorf("MustRegisterTimelineType() sort policy config mismatch (-want +got):\n%s", diff)
+			if diff := cmp.Diff([]*pb.TimelineType{tc.want}, chunk.TimelineTypes, protocmp.Transform()); diff != "" {
+				t.Errorf("chunk.TimelineTypes mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
