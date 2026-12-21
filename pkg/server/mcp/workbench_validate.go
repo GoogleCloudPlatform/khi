@@ -62,7 +62,7 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 	}
 
 	scan := md.Scan(reportText)
-	ectx := report.NewEmbedContext(inspectionIDs, h.manager, h.sceneStore)
+	ectx := report.NewEmbedContext(inspectionIDs, h.manager)
 	defer func() {
 		_ = ectx.Close()
 	}()

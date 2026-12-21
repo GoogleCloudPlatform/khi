@@ -93,7 +93,7 @@ func (h *WorkbenchHandler) handleRenderReport(ctx context.Context, _ *mcpsdk.Cal
 		return errRes, nil, err
 	}
 
-	ectx := report.NewEmbedContext(inspectionIDs, h.manager, h.sceneStore)
+	ectx := report.NewEmbedContext(inspectionIDs, h.manager)
 	defer func() {
 		_ = ectx.Close()
 	}()
