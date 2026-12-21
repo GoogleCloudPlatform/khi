@@ -58,8 +58,10 @@
         @if (chip.interactive) {
           <button
             type="button"
-            [class]="'feature-chip chip-interactive tone-' + chip.tone"
+            class="feature-chip chip-interactive"
+            [class.chip-colored]="chip.color !== ''"
             [class.chip-filtered]="chip.filtered"
+            [style.--chip-color]="chip.color || null"
             [matTooltip]="chip.tooltip"
             matTooltipClass="feature-selector-tooltip"
             (click)="onChipClick($event, chip)"
@@ -71,7 +73,9 @@
           </button>
         } @else {
           <span
-            [class]="'feature-chip tone-' + chip.tone"
+            class="feature-chip"
+            [class.chip-colored]="chip.color !== ''"
+            [style.--chip-color]="chip.color || null"
             [matTooltip]="chip.tooltip"
             matTooltipClass="feature-selector-tooltip"
           >
@@ -147,8 +151,11 @@
               [class.dimmed]="pill.dimmed"
               (click)="selectFacetValue(currentAxis.key, pill.value)"
             >
-              @if (pill.showDot) {
-                <span [class]="'facet-dot dot-' + pill.tone"></span>
+              @if (pill.color) {
+                <span
+                  class="facet-dot"
+                  [style.background-color]="pill.color"
+                ></span>
               }
               <span class="facet-pill-label">{{ pill.label }}</span>
               <span class="facet-pill-count">{{ pill.count }}</span>
@@ -245,7 +252,8 @@
                 <span class="axis-key-tag">{{ group.axisKey }}</span>
                 @if (group.headerIcon) {
                   <mat-icon
-                    [class]="'group-header-icon icon-' + group.headerTone"
+                    class="group-header-icon"
+                    [style.color]="group.headerColor || null"
                   >
                     {{ group.headerIcon }}
                   </mat-icon>

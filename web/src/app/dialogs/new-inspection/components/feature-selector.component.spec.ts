@@ -19,7 +19,6 @@ import { By } from '@angular/platform-browser';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import {
   FeatureAxis,
-  FeatureChipTone,
   InspectionFeature,
 } from 'src/app/common/schema/api-types';
 import { FeatureSelectorComponent } from 'src/app/dialogs/new-inspection/components/feature-selector.component';
@@ -32,21 +31,18 @@ const mockAxes: readonly FeatureAxis[] = [
     order: 100,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Kubernetes',
         description: 'Core Kubernetes telemetry',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'deployed_code',
-        showDot: false,
       },
       {
         value: 'Cloud Asset Inventory',
         description: 'Initial resource snapshot history',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'layers',
-        showDot: false,
       },
     ],
   },
@@ -56,28 +52,24 @@ const mockAxes: readonly FeatureAxis[] = [
     order: 200,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Cloud Audit Logs',
         description: 'Admin and Kubernetes API activity',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'description',
-        showDot: false,
       },
       {
         value: 'Cloud Logging',
         description: 'Runtime log streams',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'terminal',
-        showDot: false,
       },
       {
         value: 'Cloud Asset Inventory',
         description: 'Resource snapshot history API',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'layers',
-        showDot: false,
       },
     ],
   },
@@ -87,28 +79,24 @@ const mockAxes: readonly FeatureAxis[] = [
     order: 300,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: true,
     values: [
       {
         value: 'Light',
         description: 'Low volume',
-        tone: FeatureChipTone.Positive,
+        color: '#43a047',
         icon: 'signal_cellular_alt_1_bar',
-        showDot: true,
       },
       {
         value: 'Medium',
         description: 'Moderate volume',
-        tone: FeatureChipTone.Caution,
+        color: '#d97706',
         icon: 'signal_cellular_alt_2_bar',
-        showDot: true,
       },
       {
         value: 'Heavy',
         description: 'Very large volume',
-        tone: FeatureChipTone.Danger,
+        color: '#e53935',
         icon: 'signal_cellular_alt',
-        showDot: true,
       },
     ],
   },
@@ -118,21 +106,18 @@ const mockAxes: readonly FeatureAxis[] = [
     order: 400,
     defaultValue: 'Standard',
     showChipForDefault: false,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Standard',
         description: 'Default release channel',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: '',
-        showDot: false,
       },
       {
         value: 'Preview',
         description: 'Optional preview features',
-        tone: FeatureChipTone.Accent,
+        color: '#00796b',
         icon: 'science',
-        showDot: true,
       },
     ],
   },
@@ -1310,5 +1295,52 @@ describe('FeatureSelectorComponent', () => {
 
     expect(keyEvent.defaultPrevented).toBeFalse();
     expect(inputEl.value).toBe('audit');
+  });
+
+  // Applies hex color styling to colored chips, facet dots, and group header icons while leaving neutral values unstyled.
+  it('should apply hex color styles to chips, facet dots, and group header icons only when color is set', () => {
+    fixture.componentRef.setInput('features', mockLargeFeatures);
+    fixture.componentRef.setInput('axes', mockAxes);
+    fixture.detectChanges();
+
+    // Default active axis is "product" (neutral values with icons and no color).
+    expect(fixture.debugElement.queryAll(By.css('.facet-dot')).length).toBe(0);
+    const neutralHeaderIcons = fixture.debugElement.queryAll(
+      By.css('.group-header-icon'),
+    );
+    expect(neutralHeaderIcons.length).toBe(2);
+    expect(neutralHeaderIcons[0].nativeElement.style.color).toBe('');
+
+    // Switch to "cost" axis (colored values with icons).
+    const segmentButtons = fixture.debugElement.queryAll(
+      By.css('.segment-button'),
+    );
+    const costButton = segmentButtons.find((btn) =>
+      btn.nativeElement.textContent.includes('By cost'),
+    );
+    expect(costButton).toBeTruthy();
+    costButton!.nativeElement.click();
+    fixture.detectChanges();
+
+    const dots = fixture.debugElement.queryAll(By.css('.facet-dot'));
+    expect(dots.length).toBe(3);
+    expect(dots[0].nativeElement.style.backgroundColor).toBe(
+      'rgb(67, 160, 71)',
+    );
+    const coloredHeaderIcons = fixture.debugElement.queryAll(
+      By.css('.group-header-icon'),
+    );
+    expect(coloredHeaderIcons.length).toBe(3);
+    expect(coloredHeaderIcons[0].nativeElement.style.color).toBe(
+      'rgb(67, 160, 71)',
+    );
+
+    const coloredChips = fixture.debugElement.queryAll(
+      By.css('.feature-chip.chip-colored'),
+    );
+    expect(coloredChips.length).toBeGreaterThan(0);
+    expect(
+      coloredChips[0].nativeElement.style.getPropertyValue('--chip-color'),
+    ).toBe('#43a047');
   });
 });

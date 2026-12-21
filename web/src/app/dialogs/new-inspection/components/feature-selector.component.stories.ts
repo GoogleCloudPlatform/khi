@@ -17,7 +17,6 @@
 import { Meta, StoryObj } from '@storybook/angular';
 import {
   FeatureAxis,
-  FeatureChipTone,
   InspectionFeature,
 } from 'src/app/common/schema/api-types';
 import { FeatureSelectorComponent } from 'src/app/dialogs/new-inspection/components/feature-selector.component';
@@ -29,21 +28,18 @@ const baseAxes: readonly FeatureAxis[] = [
     order: 100,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Kubernetes',
         description: 'Audit trail, events, node daemons & containers',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'deployed_code',
-        showDot: false,
       },
       {
         value: 'Cloud Asset Inventory',
         description: 'Initial resource snapshot history',
-        tone: FeatureChipTone.Neutral,
+        color: '',
         icon: 'layers',
-        showDot: false,
       },
     ],
   },
@@ -53,28 +49,24 @@ const baseAxes: readonly FeatureAxis[] = [
     order: 200,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: false,
     values: [
       {
         value: 'Cloud Audit Logs',
         description: 'cloudaudit.googleapis.com activity',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'description',
-        showDot: false,
       },
       {
         value: 'Cloud Logging',
         description: 'Runtime and node log streams',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'terminal',
-        showDot: false,
       },
       {
         value: 'Cloud Asset Inventory',
         description: 'Resource snapshot history API',
-        tone: FeatureChipTone.Outlined,
+        color: '',
         icon: 'layers',
-        showDot: false,
       },
     ],
   },
@@ -84,28 +76,24 @@ const baseAxes: readonly FeatureAxis[] = [
     order: 300,
     defaultValue: '',
     showChipForDefault: true,
-    showHeaderIcon: true,
     values: [
       {
         value: 'Light',
         description: 'Low volume & fast',
-        tone: FeatureChipTone.Positive,
+        color: '#43a047',
         icon: 'signal_cellular_alt_1_bar',
-        showDot: true,
       },
       {
         value: 'Medium',
         description: 'Moderate volume or API latency',
-        tone: FeatureChipTone.Caution,
+        color: '#d97706',
         icon: 'signal_cellular_alt_2_bar',
-        showDot: true,
       },
       {
         value: 'Heavy',
         description: 'Can be very large',
-        tone: FeatureChipTone.Danger,
+        color: '#e53935',
         icon: 'signal_cellular_alt',
-        showDot: true,
       },
     ],
   },
@@ -117,21 +105,18 @@ const accentAxis: FeatureAxis = {
   order: 400,
   defaultValue: 'Standard',
   showChipForDefault: false,
-  showHeaderIcon: false,
   values: [
     {
       value: 'Standard',
       description: 'Generally available features',
-      tone: FeatureChipTone.Neutral,
+      color: '',
       icon: '',
-      showDot: false,
     },
     {
       value: 'Preview',
       description: 'Optional preview features',
-      tone: FeatureChipTone.Accent,
+      color: '#00796b',
       icon: 'science',
-      showDot: true,
     },
   ],
 };

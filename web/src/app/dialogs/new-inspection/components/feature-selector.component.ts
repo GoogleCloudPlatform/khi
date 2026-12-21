@@ -32,7 +32,6 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { BreaklinePipe } from 'src/app/common/breakline.pipe';
 import {
   FeatureAxis,
-  FeatureChipTone,
   InspectionFeature,
 } from 'src/app/common/schema/api-types';
 import {
@@ -96,7 +95,6 @@ interface PopoverStateSource {
   },
 })
 export class FeatureSelectorComponent {
-  protected readonly FeatureChipTone = FeatureChipTone;
   protected readonly popoverPositions: ConnectedPosition[] = [
     ...SELECTED_POPOVER_POSITIONS,
   ];

@@ -40,26 +40,7 @@ $neutral-bg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 100);
 $neutral-border: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 300);
 $neutral-text: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 800);
 
-$positive-bg: mat.m2-get-color-from-palette(mat.$m2-green-palette, 50);
-$positive-border: mat.m2-get-color-from-palette(mat.$m2-green-palette, 200);
-$positive-dot: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
-$positive-text: mat.m2-get-color-from-palette(mat.$m2-green-palette, 800);
-
-$caution-bg: mat.m2-get-color-from-palette(mat.$m2-amber-palette, 50);
-$caution-border: mat.m2-get-color-from-palette(mat.$m2-amber-palette, 300);
-$caution-dot: mat.m2-get-color-from-palette(mat.$m2-amber-palette, 700);
-$caution-text: mat.m2-get-color-from-palette(mat.$m2-amber-palette, 900);
-
-$danger-bg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 50);
-$danger-border: mat.m2-get-color-from-palette(mat.$m2-red-palette, 200);
-$danger-dot: mat.m2-get-color-from-palette(mat.$m2-red-palette, 600);
-$danger-text: mat.m2-get-color-from-palette(mat.$m2-red-palette, 800);
 $error-text: mat.m2-get-color-from-palette(mat.$m2-red-palette, 700);
-
-$accent-bg: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 50);
-$accent-border: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 200);
-$accent-dot: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 600);
-$accent-text: mat.m2-get-color-from-palette(mat.$m2-teal-palette, 800);
 
 $scrollbar-shadow: rgba(
   mat.m2-get-color-from-palette(mat.$m2-gray-palette, 50),
@@ -289,27 +270,6 @@ $mono-font: 'Google Sans Code', monospace;
   width: 7px;
 }
 
-.dot-neutral,
-.dot-outlined {
-  background-color: $text-hint;
-}
-
-.dot-positive {
-  background-color: $positive-dot;
-}
-
-.dot-caution {
-  background-color: $caution-dot;
-}
-
-.dot-danger {
-  background-color: $danger-dot;
-}
-
-.dot-accent {
-  background-color: $accent-dot;
-}
-
 .active-filters {
   align-items: center;
   display: grid;
@@ -513,30 +473,10 @@ $mono-font: 'Google Sans Code', monospace;
 }
 
 .group-header-icon {
+  color: $text-muted;
   font-size: 16px;
   height: 16px;
   width: 16px;
-}
-
-.icon-neutral,
-.icon-outlined {
-  color: $text-muted;
-}
-
-.icon-positive {
-  color: $positive-dot;
-}
-
-.icon-caution {
-  color: $caution-dot;
-}
-
-.icon-danger {
-  color: $danger-dot;
-}
-
-.icon-accent {
-  color: $accent-dot;
 }
 
 .group-title {
@@ -676,9 +616,12 @@ $mono-font: 'Google Sans Code', monospace;
 
 .feature-chip {
   align-items: center;
+  background-color: $neutral-bg;
+  border-color: $neutral-border;
   border-radius: 12px;
   border-style: solid;
   border-width: 1px;
+  color: $neutral-text;
   display: inline-flex;
   font-size: 11px;
   font-weight: 500;
@@ -686,6 +629,12 @@ $mono-font: 'Google Sans Code', monospace;
   line-height: 16px;
   max-width: 100%;
   padding: 2px 8px;
+}
+
+.chip-colored {
+  background-color: color-mix(in srgb, var(--chip-color) 10%, white);
+  border-color: color-mix(in srgb, var(--chip-color) 30%, white);
+  color: color-mix(in srgb, var(--chip-color) 70%, black);
 }
 
 .chip-interactive {
@@ -710,42 +659,6 @@ $mono-font: 'Google Sans Code', monospace;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.tone-neutral {
-  background-color: $neutral-bg;
-  border-color: $neutral-border;
-  color: $neutral-text;
-}
-
-.tone-outlined {
-  background-color: $surface-bg;
-  border-color: $border-default;
-  color: $text-secondary;
-}
-
-.tone-positive {
-  background-color: $positive-bg;
-  border-color: $positive-border;
-  color: $positive-text;
-}
-
-.tone-caution {
-  background-color: $caution-bg;
-  border-color: $caution-border;
-  color: $caution-text;
-}
-
-.tone-danger {
-  background-color: $danger-bg;
-  border-color: $danger-border;
-  color: $danger-text;
-}
-
-.tone-accent {
-  background-color: $accent-bg;
-  border-color: $accent-border;
-  color: $accent-text;
 }
 
 .chip-note {
