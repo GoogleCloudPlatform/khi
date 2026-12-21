@@ -161,7 +161,7 @@ func (h *WorkbenchHandler) Register(srv *mcpsdk.Server) {
 
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{
 		Name:        "validate_report",
-		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections. Checks non-fenced inline code spans against inspection logs, validates khi:embed directives (see khi://report-embedders), and warns on raw log or LQL fenced blocks outside expanded embeds. Bodies inside paired khi:embed:begin/end markers are skipped by downstream log checks; re-run render_report to refresh them. Supply either reportUploadId or short inline report, not both.",
+		Description: "Validate a Markdown troubleshooting report or writeup against one or more inspections. Checks non-fenced inline code spans against inspection logs and validates khi:embed directives (see khi://report-embedders). Bodies inside paired khi:embed:begin/end markers are skipped by downstream log checks; re-run render_report to refresh them. Supply either reportUploadId or short inline report, not both.",
 	}, h.handleValidateReport)
 }
 

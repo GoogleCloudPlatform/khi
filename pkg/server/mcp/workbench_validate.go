@@ -31,6 +31,11 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
+const (
+	ruleIDEmbedSyntax    = "embed-syntax"
+	ruleIDEmbedDirective = "embed-directive"
+)
+
 // RequestReportUploadInput defines the input parameters for the request_report_upload MCP tool.
 type RequestReportUploadInput struct{}
 
@@ -74,7 +79,6 @@ func (h *WorkbenchHandler) handleValidateReport(ctx context.Context, _ *mcpsdk.C
 		inspectionIDs,
 		reportText,
 		workbench.NewLogExistenceRuleForSpans(filteredSpans),
-		report.NewRawLogEmbedRule(scan.FencedCodeBlocks, embedRes.SkippedRanges),
 	)
 	if err != nil {
 		return mapInspectionValidationError(ctx, err)
@@ -160,11 +164,20 @@ func filterInlineSpansOutsideRanges(spans []md.InlineCodeSpan, skipped [][2]int)
 	}
 	out := make([]md.InlineCodeSpan, 0, len(spans))
 	for _, span := range spans {
-		if !report.IsInsideAnyRange(span.Start, span.End, skipped) {
+		if !isInsideAnyRange(span.Start, span.End, skipped) {
 			out = append(out, span)
 		}
 	}
 	return out
+}
+
+func isInsideAnyRange(start int, end int, ranges [][2]int) bool {
+	for _, r := range ranges {
+		if start >= r[0] && end <= r[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func mergeEmbedValidationResults(res *workbench.ReportValidationResult, syntaxErrors []md.DirectiveError, embedDiags []report.DirectiveDiagnostic) {
@@ -175,7 +188,7 @@ func mergeEmbedValidationResults(res *workbench.ReportValidationResult, syntaxEr
 	}
 	for _, se := range syntaxErrors {
 		res.Findings = append(res.Findings, workbench.ValidationFinding{
-			RuleID:   report.RuleIDEmbedSyntax,
+			RuleID:   ruleIDEmbedSyntax,
 			Line:     se.Line,
 			Message:  fmt.Sprintf("[%s] %s", report.CodeInvalidArgument, se.Message),
 			Severity: workbench.ValidationSeverityError,
@@ -187,7 +200,7 @@ func mergeEmbedValidationResults(res *workbench.ReportValidationResult, syntaxEr
 			sev = workbench.ValidationSeverityWarning
 		}
 		res.Findings = append(res.Findings, workbench.ValidationFinding{
-			RuleID:   report.RuleIDEmbedDirective,
+			RuleID:   ruleIDEmbedDirective,
 			Line:     d.Line,
 			Target:   d.Target,
 			Message:  fmt.Sprintf("[%s] %s", d.Code, d.Message),
@@ -196,25 +209,23 @@ func mergeEmbedValidationResults(res *workbench.ReportValidationResult, syntaxEr
 	}
 	prefixRules := []workbench.ValidationRuleSummary{
 		{
-			ID:           report.RuleIDEmbedSyntax,
+			ID:           ruleIDEmbedSyntax,
 			Description:  "khi:embed HTML comment directives must be syntactically valid and properly paired.",
 			FindingCount: len(syntaxErrors),
 		},
 		{
-			ID:           report.RuleIDEmbedDirective,
+			ID:           ruleIDEmbedDirective,
 			Description:  "khi:embed directive arguments and targets must be valid.",
 			FindingCount: len(embedDiags),
 		},
 	}
 	res.Rules = append(prefixRules, res.Rules...)
 	slices.SortStableFunc(res.Findings, func(a, b workbench.ValidationFinding) int {
-		if c := cmp.Compare(a.Line, b.Line); c != 0 {
-			return c
-		}
-		if c := cmp.Compare(a.RuleID, b.RuleID); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Target, b.Target)
+		return cmp.Or(
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.RuleID, b.RuleID),
+			cmp.Compare(a.Target, b.Target),
+		)
 	})
 }
 

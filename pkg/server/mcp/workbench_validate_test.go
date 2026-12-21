@@ -122,7 +122,6 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 				"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 				"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
-				"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 				"",
 				"## Findings",
 				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
@@ -150,7 +149,6 @@ func TestWorkbenchHandler_HandleValidateReport(t *testing.T) {
 				"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 				"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
-				"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 			}, "\n")),
 		},
 		// Rejects an empty inspectionIds slice with INVALID_ARGUMENT.
@@ -292,7 +290,6 @@ func TestWorkbenchHandler_HandleValidateReport_MultipleInspections(t *testing.T)
 				"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 				"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
-				"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 			}, "\n")),
 		},
 		// Flags tokens exclusive to insp-2 when only insp-1 is passed.
@@ -313,7 +310,6 @@ func TestWorkbenchHandler_HandleValidateReport_MultipleInspections(t *testing.T)
 				"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 				"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
-				"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 				"",
 				"## Findings",
 				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
@@ -341,7 +337,6 @@ func TestWorkbenchHandler_HandleValidateReport_MultipleInspections(t *testing.T)
 				"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 				"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
-				"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 				"",
 				"## Findings",
 				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
@@ -435,7 +430,6 @@ func TestWorkbenchHandler_ValidateReportToolSchema(t *testing.T) {
 		"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 		"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 		"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
-		"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 	}, "\n")
 	if diff := cmp.Diff(wantText, gotText); diff != "" {
 		t.Errorf("CallTool(validate_report) output mismatch (-want +got):\n%s", diff)
@@ -745,7 +739,6 @@ func TestWorkbenchHandler_HandleValidateReport_Uploaded(t *testing.T) {
 				"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 				"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 				"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
-				"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 				"",
 				"## Findings",
 				"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
@@ -907,7 +900,6 @@ func TestWorkbenchHandler_ReportUploadRoundTrip(t *testing.T) {
 		"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 		"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 		"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (1 findings)",
-		"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 		"",
 		"## Findings",
 		"Verify each flagged item with `search_timelines`, `search_logs`, or `get_log`, and remove or correct values that do not exist in the checked inspections.",
@@ -933,7 +925,6 @@ func TestWorkbenchHandler_ReportUploadRoundTrip(t *testing.T) {
 		"- `embed-syntax`: khi:embed HTML comment directives must be syntactically valid and properly paired. (0 findings)",
 		"- `embed-directive`: khi:embed directive arguments and targets must be valid. (0 findings)",
 		"- `log-existence`: Inline code spans (`...`) must exist in the inspection logs. (0 findings)",
-		"- `raw-log-embed`: Fenced code blocks outside expanded embeds should use khi:embed directives instead of raw logs or LQL. (0 findings)",
 	}, "\n")
 	checkToolResult(t, "validate_report", secondText, secondIsErr, wantSecond, false)
 }
