@@ -20,48 +20,43 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
-	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
-	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 )
 
-// TestLogEmbedder_RenderOptions verifies recursive managedFields stripping, includeManagedFields, includeHeader escaping, and JSONPath slicing.
-func TestLogEmbedder_RenderOptions(t *testing.T) {
-	at := time.Date(2026, 10, 1, 10, 12, 4, 0, time.UTC)
+// TestLogEmbedder_Render verifies verbatim YAML rendering including managedFields preservation and dynamic backtick fencing.
+func TestLogEmbedder_Render(t *testing.T) {
 	loader := newTestLogLoader(t, map[string][]testLogSpec{
 		"insp-1": {
 			{
-				summary: `patch pod <!-- bad -->
-next`,
-				at:       at,
-				severity: inspectioncore.SeverityError,
-				yamlBody: `insertId: "abc-1"
+				summary: "patch pod",
+				yamlBody: `insertId: abc-1
 protoPayload:
-  methodName: "patch"
+  methodName: patch
   request:
     metadata:
       managedFields:
-        - manager: "kubectl"
-      name: "web-1"
-spec:
-  managedFields:
-    - keep: "yes"
+        - manager: kubectl
+      name: web-1
 `,
+			},
+			{
+				summary:  "with fences",
+				yamlBody: "msg: \"```x```\"\n",
 			},
 		},
 	})
+
 	testCases := []struct {
 		name      string
 		directive string
 		want      string
 	}{
-		// Strips nested metadata.managedFields by default while preserving spec.managedFields and omitting the header.
+		// Renders the full log YAML body verbatim without stripping metadata.managedFields.
 		{
-			name: "default strips nested managedFields",
+			name: "verbatim yaml preserves managedFields",
 			directive: `<!-- khi:embed
 type: log
 args:
@@ -69,125 +64,36 @@ args:
   logId: "1"
 -->`,
 			want: "```yaml" + "\n" + `insertId: abc-1
-protoPayload:
-  methodName: patch
-  request:
-    metadata:
-      name: web-1
-spec:
-  managedFields:
-    - keep: "yes"` + "\n" + "```",
-		},
-		// Keeps metadata.managedFields when includeManagedFields is true and escapes HTML comment openers in the optional header.
-		{
-			name: "includeManagedFields and escaped header",
-			directive: `<!-- khi:embed
-type: log
-args:
-  inspectionId: "insp-1"
-  logId: "1"
-  includeManagedFields: true
-  includeHeader: true
-  maxBytes: 256
-  maxLines: 20
--->`,
-			want: strings.Join([]string{
-				"Log 1 | 2026-10-01T10:12:04Z | ERROR | k8s audit | patch pod &lt;!-- bad --> next",
-				"",
-				"```yaml",
-				`insertId: abc-1
 protoPayload:
   methodName: patch
   request:
     metadata:
       managedFields: 
       - manager: kubectl
-      name: web-1
-spec:
-  managedFields: 
-  - keep: "yes"`,
-				"```",
-			}, "\n"),
+      name: web-1` + "\n" + "```",
 		},
-		// Slices matching JSONPath selectors, emits omitted-line markers, and ignores an unmatched sibling selector when another matches.
+		// Expands the outer fence to four backticks when the log body contains triple backticks.
 		{
-			name: "paths keeps matching selector across partial miss",
+			name: "triple backticks in body widen outer fence",
 			directive: `<!-- khi:embed
 type: log
 args:
   inspectionId: "insp-1"
-  logId: "1"
-  paths:
-    - "protoPayload.methodName"
-    - "protoPayload.doesNotExist"
+  logId: "2"
 -->`,
-			want: "```yaml" + "\n" + `# ... (1 line omitted)
-protoPayload:
-  methodName: patch
-# ... (6 lines omitted)` + "\n" + "```",
-		},
-		// Truncates output to maxLines-1 content lines plus the trailing truncation notice at the minimum maxLines boundary of 2.
-		{
-			name: "maxLines minimum boundary truncates with notice",
-			directive: `<!-- khi:embed
-type: log
-args:
-  inspectionId: "insp-1"
-  logId: "1"
-  maxLines: 2
--->`,
-			want: "```yaml" + "\n" + `insertId: abc-1
-# ... (truncated: showing 1 of 9 lines)` + "\n" + "```",
-		},
-		// Accepts the upper maxLines bound and a large maxBytes value without altering a 9-line payload.
-		{
-			name: "large maxLines and maxBytes accepted",
-			directive: `<!-- khi:embed
-type: log
-args:
-  inspectionId: "insp-1"
-  logId: "1"
-  maxLines: 2000
-  maxBytes: 262144
--->`,
-			want: "```yaml" + "\n" + `insertId: abc-1
-protoPayload:
-  methodName: patch
-  request:
-    metadata:
-      name: web-1
-spec:
-  managedFields:
-    - keep: "yes"` + "\n" + "```",
-		},
-		// Keeps all 9 lines untouched when maxLines equals the exact line count.
-		{
-			name: "maxLines equals line count without truncating",
-			directive: `<!-- khi:embed
-type: log
-args:
-  inspectionId: "insp-1"
-  logId: "1"
-  maxLines: 9
--->`,
-			want: "```yaml" + "\n" + `insertId: abc-1
-protoPayload:
-  methodName: patch
-  request:
-    metadata:
-      name: web-1
-spec:
-  managedFields:
-    - keep: "yes"` + "\n" + "```",
+			want: "````yaml" + "\n" + `msg: "` + "```x```" + `"` + "\n" + "````",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			eng := NewEngine(NewDefaultRegistry())
-			ectx := NewEmbedContext([]string{
-				"insp-1",
-			}, loader, scene.NewStore(time.Hour))
+			ectx := NewEmbedContext([]string{"insp-1"}, loader)
+			t.Cleanup(func() {
+				if closeErr := ectx.Close(); closeErr != nil {
+					t.Errorf("Close() unexpected error: %v", closeErr)
+				}
+			})
 
 			res, diags, err := eng.Render(context.Background(), ectx, tc.directive)
 
@@ -198,75 +104,88 @@ spec:
 				t.Fatalf("Render() unexpected diagnostics: %+v", diags)
 			}
 			if diff := cmp.Diff(wrapTestEmbed(tc.directive, tc.want), res.Markdown); diff != "" {
-				t.Errorf("Render() mismatch (-want +got):\n%s", diff)
-			}
-			if len(res.Expanded) != 1 || res.Expanded[0].Target != "insp-1 / logId=1" {
-				t.Errorf("Expanded = %+v, want single target \"insp-1 / logId=1\"", res.Expanded)
+				t.Errorf("Markdown mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-// TestLogEmbedder_ValidateAndNoMatch verifies argument validation, bounds checks, JSONPath syntax checks, missing logs, and EMBED_NO_MATCH.
-func TestLogEmbedder_ValidateAndNoMatch(t *testing.T) {
-	loader := newTestLogLoader(t, map[string][]testLogSpec{
-		"insp-1": {
-			{
-				summary:  "ok",
-				yamlBody: `insertId: "abc-1"`,
-			},
-		},
-	})
+// TestLogEmbedder_Validate verifies argument checks, inspection scope, unknown keys, missing logs, and loader errors.
+func TestLogEmbedder_Validate(t *testing.T) {
+	type diagKey struct {
+		code   string
+		target string
+	}
+
 	testCases := []struct {
 		name      string
 		directive string
-		wantCodes []string
+		loadErr   error
+		want      []diagKey
 	}{
-		// Reports INVALID_ARGUMENT when inspectionId and logId are omitted.
+		// Accepts a valid inspectionId and existing logId with no diagnostics.
 		{
-			name: "missing required args",
+			name: "valid directive",
 			directive: `<!-- khi:embed
 type: log
+args:
+  inspectionId: "insp-1"
+  logId: "1"
 -->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
-				CodeInvalidArgument,
+		},
+		// Reports missing inspectionId and missing logId together.
+		{
+			name: "missing required arguments",
+			directive: `<!-- khi:embed
+type: log
+args: {}
+-->`,
+			want: []diagKey{
+				{code: CodeInvalidArgument, target: "args.inspectionId"},
+				{code: CodeInvalidArgument, target: "args.logId"},
 			},
 		},
-		// Reports INVALID_ARGUMENT when inspectionId is not in scope.
+		// Rejects an inspectionId outside the request's allowed inspectionIds.
 		{
-			name: "out of scope inspection",
+			name: "disallowed inspectionId",
 			directive: `<!-- khi:embed
 type: log
 args:
   inspectionId: "insp-other"
   logId: "1"
 -->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
+			want: []diagKey{
+				{code: CodeInvalidArgument, target: "args.inspectionId"},
 			},
 		},
-		// Reports INVALID_ARGUMENT for zero logId, out-of-range maxLines/maxBytes, and malformed JSONPath.
+		// Rejects a zero logId as INVALID_ARGUMENT.
 		{
-			name: "invalid bounds and JSONPath",
+			name: "zero logId",
 			directive: `<!-- khi:embed
 type: log
 args:
   inspectionId: "insp-1"
   logId: "0"
-  maxLines: 1
-  maxBytes: 100
-  paths:
-    - "$.bad["
 -->`,
-			wantCodes: []string{
-				CodeInvalidArgument,
-				CodeInvalidArgument,
-				CodeInvalidArgument,
-				CodeInvalidArgument,
+			want: []diagKey{
+				{code: CodeInvalidArgument, target: "args.logId"},
 			},
 		},
-		// Reports EMBED_TARGET_NOT_FOUND when the log ID does not exist.
+		// Rejects unknown fields in args during YAML decoding.
+		{
+			name: "unknown arg field rejected",
+			directive: `<!-- khi:embed
+type: log
+args:
+  inspectionId: "insp-1"
+  logId: "1"
+  unknownField: true
+-->`,
+			want: []diagKey{
+				{code: CodeInvalidArgument, target: "args"},
+			},
+		},
+		// Reports EMBED_TARGET_NOT_FOUND when the logId does not exist in the inspection.
 		{
 			name: "missing log",
 			directive: `<!-- khi:embed
@@ -275,190 +194,152 @@ args:
   inspectionId: "insp-1"
   logId: "99"
 -->`,
-			wantCodes: []string{
-				CodeTargetNotFound,
+			want: []diagKey{
+				{code: CodeTargetNotFound, target: "args.logId"},
 			},
 		},
-		// Reports EMBED_TARGET_NOT_FOUND when every JSONPath selector misses.
+		// Reports INVALID_ARGUMENT when loading log query metadata returns an error.
 		{
-			name: "all paths miss",
+			name: "metadata loader error",
 			directive: `<!-- khi:embed
 type: log
 args:
   inspectionId: "insp-1"
   logId: "1"
-  paths:
-    - "missing.a"
-    - "missing.b"
 -->`,
-			wantCodes: []string{
-				CodeTargetNotFound,
+			loadErr: errors.New("archive unreadable"),
+			want: []diagKey{
+				{code: CodeInvalidArgument, target: "args.logId"},
 			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			loader := newTestLogLoader(t, map[string][]testLogSpec{
+				"insp-1": {
+					{
+						summary:  "existing",
+						yamlBody: "insertId: id-1\n",
+					},
+				},
+			})
+			if tc.loadErr != nil {
+				loader.errByInspection["insp-1"] = tc.loadErr
+			}
 			eng := NewEngine(NewDefaultRegistry())
-			ectx := NewEmbedContext([]string{
-				"insp-1",
-			}, loader, scene.NewStore(time.Hour))
+			ectx := NewEmbedContext([]string{"insp-1"}, loader)
+			t.Cleanup(func() {
+				if closeErr := ectx.Close(); closeErr != nil {
+					t.Errorf("Close() unexpected error: %v", closeErr)
+				}
+			})
 
-			_, diags, err := eng.Render(context.Background(), ectx, tc.directive)
+			val := eng.Validate(context.Background(), ectx, md.Scan(tc.directive))
 
-			if err != nil {
-				t.Fatalf("Render() unexpected error: %v", err)
+			var got []diagKey
+			for _, d := range val.Diagnostics {
+				got = append(got, diagKey{
+					code:   d.Code,
+					target: d.Target,
+				})
 			}
-			gotCodes := make([]string, len(diags))
-			for i, d := range diags {
-				gotCodes[i] = d.Code
-			}
-			if diff := cmp.Diff(tc.wantCodes, gotCodes); diff != "" {
-				t.Errorf("codes mismatch (-want +got):\n%s", diff)
+			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(diagKey{})); diff != "" {
+				t.Errorf("Validate() diagnostics mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-// TestLogEmbedder_Truncation verifies maxLines, maxBytes, and UTF-8 rune-safe single-line truncation.
-func TestLogEmbedder_Truncation(t *testing.T) {
+// TestLogEmbedder_DirectRenderErrors verifies direct Render handling of decode errors, invalid logId, missing logs, and loader failures.
+func TestLogEmbedder_DirectRenderErrors(t *testing.T) {
+	loaderErr := errors.New("disk read failed")
 	testCases := []struct {
-		name             string
-		lines            []string
-		totalLines       int
-		truncatedByLines bool
-		budget           int
-		want             string
+		name         string
+		rawYAML      string
+		loadErr      error
+		wantDiagCode string
+		wantErr      error
 	}{
-		// Keeps all lines untouched when their joined size equals budget.
+		// Returns a DiagnosticError with INVALID_ARGUMENT when args YAML cannot be decoded.
 		{
-			name: "fits within budget",
-			lines: []string{
-				"a: 1",
-				"b: 2",
-			},
-			totalLines: 2,
-			budget:     9,
-			want: `a: 1
-b: 2`,
+			name: "decode error",
+			rawYAML: `type: log
+args:
+  unknownKey: 1
+`,
+			wantDiagCode: CodeInvalidArgument,
 		},
-		// Truncates to the largest 2-line prefix fitting exactly alongside the truncation notice and replaces an earlier maxLines notice.
+		// Returns a DiagnosticError with INVALID_ARGUMENT when logId is not a positive uint32.
 		{
-			name: "truncates lines with exact 2-line budget",
-			lines: []string{
-				"a: 1",
-				"b: 2",
-				"c: 3",
-				"# ... (truncated: showing 3 of 10 lines)",
-			},
-			totalLines:       10,
-			truncatedByLines: true,
-			budget:           50,
-			want: `a: 1
-b: 2
-# ... (truncated: showing 2 of 10 lines)`,
-		},
-		// Drops the trailing notice when budget only fits the truncated first line and ellipsis.
-		{
-			name: "tiny budget keeps truncated first line without notice",
-			lines: []string{
-				"abcdefghij",
-			},
-			totalLines: 1,
-			budget:     6,
-			want:       "abc...",
-		},
-		// Truncates a single multibyte UTF-8 line at a rune boundary when even one line plus notice exceeds budget.
-		{
-			name: "single long UTF-8 line",
-			lines: []string{
-				"msg: " + strings.Repeat("あ", 20),
-			},
-			totalLines: 1,
-			budget:     52,
-			want: `msg: あ...
-# ... (truncated: showing 1 of 1 lines)`,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := fitLogLinesToBudget(tc.lines, tc.totalLines, tc.truncatedByLines, tc.budget)
-
-			if !utf8.ValidString(got) {
-				t.Fatalf("fitLogLinesToBudget() produced invalid UTF-8: %q", got)
-			}
-			if len(got) > tc.budget {
-				t.Errorf("len(got) = %d, exceeds budget %d: %q", len(got), tc.budget, got)
-			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("fitLogLinesToBudget() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// TestLogEmbedder_DirectEdgeCases verifies direct Validate decode errors, direct Render missing and empty-body paths, backtick fencing, and exact-fit UTF-8 truncation.
-func TestLogEmbedder_DirectEdgeCases(t *testing.T) {
-	loader := newTestLogLoader(t, map[string][]testLogSpec{
-		"insp-1": {
-			{
-				summary:  "with fences",
-				yamlBody: "msg: \"```x```\"\n",
-			},
-		},
-	})
-	emb := &logEmbedder{}
-	ectx := NewEmbedContext([]string{
-		"insp-1",
-	}, loader, scene.NewStore(time.Hour))
-	ctx := context.Background()
-
-	valDiags := emb.Validate(ctx, ectx, EmbedRequest{
-		Line: 4,
-		RawYAML: `type: log
+			name: "invalid logId",
+			rawYAML: `type: log
 args:
   inspectionId: "insp-1"
-  maxLines: "bad"
+  logId: "not-a-number"
 `,
-	})
-	_, missingErr := emb.Render(ctx, ectx, EmbedRequest{
-		Line: 5,
-		RawYAML: `type: log
+			wantDiagCode: CodeInvalidArgument,
+		},
+		// Returns a DiagnosticError with EMBED_TARGET_NOT_FOUND when the log does not exist.
+		{
+			name: "missing log",
+			rawYAML: `type: log
 args:
   inspectionId: "insp-1"
   logId: "99"
 `,
-	})
-	fencedOut, fencedErr := emb.Render(ctx, ectx, EmbedRequest{
-		Line: 6,
-		RawYAML: `type: log
+			wantDiagCode: CodeTargetNotFound,
+		},
+		// Propagates infrastructure errors from EmbedContext.Log without wrapping as a DiagnosticError.
+		{
+			name: "loader error propagated",
+			rawYAML: `type: log
 args:
   inspectionId: "insp-1"
   logId: "1"
 `,
-	})
-	emptyLines, emptyErr := extractLogLines("", "", nil, 1)
-	exactTrunc := truncateUTF8WithEllipsis("abcd", 4)
+			loadErr: loaderErr,
+			wantErr: loaderErr,
+		},
+	}
 
-	if len(valDiags) != 1 || valDiags[0].Code != CodeInvalidArgument {
-		t.Errorf("Validate() diags = %+v, want single %s", valDiags, CodeInvalidArgument)
-	}
-	var missingDiag *DiagnosticError
-	if !errors.As(missingErr, &missingDiag) || missingDiag.Diagnostic.Code != CodeTargetNotFound {
-		t.Errorf("Render(missing) err = %v, want %s", missingErr, CodeTargetNotFound)
-	}
-	if fencedErr != nil {
-		t.Fatalf("Render(backticks) unexpected error: %v", fencedErr)
-	}
-	if !strings.HasPrefix(fencedOut, "````yaml") {
-		t.Errorf("Render(backticks) = %q, want 4-backtick yaml fence", fencedOut)
-	}
-	if emptyErr != nil || len(emptyLines) != 0 {
-		t.Errorf("extractLogLines(empty) = (%v, %v), want (nil, nil)", emptyLines, emptyErr)
-	}
-	if exactTrunc != "abcd" {
-		t.Errorf("truncateUTF8WithEllipsis(\"abcd\", 4) = %q, want \"abcd\"", exactTrunc)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			loader := newTestLogLoader(t, map[string][]testLogSpec{
+				"insp-1": {
+					{
+						summary:  "existing",
+						yamlBody: "insertId: id-1\n",
+					},
+				},
+			})
+			if tc.loadErr != nil {
+				loader.errByInspection["insp-1"] = tc.loadErr
+			}
+			ectx := NewEmbedContext([]string{"insp-1"}, loader)
+			t.Cleanup(func() {
+				if closeErr := ectx.Close(); closeErr != nil {
+					t.Errorf("Close() unexpected error: %v", closeErr)
+				}
+			})
+			emb := &logEmbedder{}
+
+			_, err := emb.Render(context.Background(), ectx, EmbedRequest{
+				Line:    5,
+				RawYAML: tc.rawYAML,
+			})
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("Render() err = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			var diagErr *DiagnosticError
+			if !errors.As(err, &diagErr) || diagErr.Diagnostic.Code != tc.wantDiagCode {
+				t.Errorf("Render() err = %v, want *DiagnosticError(%s)", err, tc.wantDiagCode)
+			}
+		})
 	}
 }
 

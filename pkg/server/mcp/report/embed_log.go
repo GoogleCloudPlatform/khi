@@ -16,39 +16,20 @@ package report
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"slices"
 	"strconv"
-	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
-	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 )
 
-const (
-	embedTypeLog = "log"
-
-	defaultLogMaxLines = 200
-	minLogMaxLines     = 2
-	maxLogMaxLines     = 2000
-	defaultLogMaxBytes = 65536
-	minLogMaxBytes     = 256
-)
+const embedTypeLog = "log"
 
 type logEmbedder struct{}
 
 type logArgs struct {
-	InspectionID         string   `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
-	LogID                string   `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
-	IncludeManagedFields *bool    `yaml:"includeManagedFields" json:"includeManagedFields,omitempty" jsonschema:"Defaults to false. When false, strips metadata.managedFields recursively across all YAML mappings."`
-	IncludeHeader        *bool    `yaml:"includeHeader" json:"includeHeader,omitempty" jsonschema:"Defaults to false. Prepend a single-line UTC timestamp, severity, log type, and summary header."`
-	Paths                []string `yaml:"paths" json:"paths,omitempty" jsonschema:"Optional JSONPath selectors; fails if none match."`
-	MaxLines             *int     `yaml:"maxLines" json:"maxLines,omitempty" jsonschema:"Maximum output lines (2..2000, default 200), including the trailing truncation notice."`
-	MaxBytes             *int     `yaml:"maxBytes" json:"maxBytes,omitempty" jsonschema:"Maximum fenced YAML body bytes (minimum 256, default 65536)."`
+	InspectionID string `yaml:"inspectionId" json:"inspectionId" jsonschema:"Target inspection ID within the request inspectionIds."`
+	LogID        string `yaml:"logId" json:"logId" jsonschema:"Positive uint32 log ID."`
 }
 
 func (e *logEmbedder) Type() string {
@@ -58,7 +39,7 @@ func (e *logEmbedder) Type() string {
 func (e *logEmbedder) Describe() EmbedderSpec {
 	return EmbedderSpec{
 		Type:       embedTypeLog,
-		Summary:    "Render a log entry body as a YAML fenced code block.",
+		Summary:    "Render a log entry body verbatim as a YAML fenced code block.",
 		ArgsSchema: MustArgsSchema[logArgs](),
 		Example: `<!-- khi:embed
 type: log
@@ -75,17 +56,6 @@ func (e *logEmbedder) Validate(ctx context.Context, ectx *EmbedContext, req Embe
 		return []DirectiveDiagnostic{*decodeDiag}
 	}
 	logID, diags := validateLogTargetArgs(req.Line, args.InspectionID, args.LogID, ectx)
-	if args.MaxLines != nil && (*args.MaxLines < minLogMaxLines || *args.MaxLines > maxLogMaxLines) {
-		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.maxLines", fmt.Sprintf("maxLines must be between %d and %d", minLogMaxLines, maxLogMaxLines)))
-	}
-	if args.MaxBytes != nil && *args.MaxBytes < minLogMaxBytes {
-		diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.maxBytes", fmt.Sprintf("maxBytes must be at least %d", minLogMaxBytes)))
-	}
-	for _, p := range args.Paths {
-		if err := scene.ValidateJSONPath(p); err != nil {
-			diags = append(diags, *newDiag(req.Line, CodeInvalidArgument, "args.paths", fmt.Sprintf("invalid JSONPath %q: %v", p, err)))
-		}
-	}
 	if len(diags) > 0 {
 		return diags
 	}
@@ -111,149 +81,7 @@ func (e *logEmbedder) Render(ctx context.Context, ectx *EmbedContext, req EmbedR
 	if !found {
 		return "", newDiagError(req.Line, CodeTargetNotFound, "args.logId", fmt.Sprintf("log %q not found in %s", args.LogID, args.InspectionID))
 	}
-
-	body := detail.YAMLBody
-	if !ptrOrDefault(args.IncludeManagedFields, false) {
-		body = workbench.StripManagedFields(body)
-	}
-	lines, err := extractLogLines(body, detail.Summary, args.Paths, req.Line)
-	if err != nil {
-		return "", err
-	}
-
-	totalLines := len(lines)
-	maxLines := ptrOrDefault(args.MaxLines, defaultLogMaxLines)
-	truncatedByLines := false
-	if totalLines > maxLines {
-		lines = append(slices.Clone(lines[:maxLines-1]), formatTruncatedLine(maxLines-1, totalLines))
-		truncatedByLines = true
-	}
-
-	header := ""
-	if ptrOrDefault(args.IncludeHeader, false) {
-		header = formatLogHeader(detail)
-	}
-	budget := ptrOrDefault(args.MaxBytes, defaultLogMaxBytes)
-	finalBody := fitLogLinesToBudget(lines, totalLines, truncatedByLines, budget)
-	fenced := md.Fence("yaml", finalBody)
-	if header == "" {
-		return fenced, nil
-	}
-	return fmt.Sprintf("%s\n\n%s", header, fenced), nil
-}
-
-func extractLogLines(yamlBody string, summary string, paths []string, line int) ([]string, error) {
-	if len(paths) == 0 {
-		return workbench.SplitLines(yamlBody), nil
-	}
-	sliced, err := sliceLogBodyAnyPath(yamlBody, summary, paths)
-	if err != nil {
-		var notFound *scene.SliceQueryNotFoundError
-		if errors.As(err, &notFound) {
-			return nil, newDiagError(line, CodeTargetNotFound, "args.paths", err.Error())
-		}
-		return nil, newDiagError(line, CodeInvalidArgument, "args.paths", err.Error())
-	}
-	if len(sliced.Lines) == 0 {
-		return nil, newDiagError(line, CodeTargetNotFound, "args.paths", "no YAML lines matched the requested paths")
-	}
-	out := make([]string, len(sliced.Lines))
-	for i, l := range sliced.Lines {
-		if l.Kind == scene.ExcerptLineKindOmitted {
-			out[i] = fmt.Sprintf("# ... (%s)", l.Text)
-			continue
-		}
-		out[i] = l.Text
-	}
-	return out, nil
-}
-
-// sliceLogBodyAnyPath slices yamlBody across all matching JSONPath selectors, failing with
-// SliceQueryNotFoundError only when every selector matches zero nodes.
-func sliceLogBodyAnyPath(yamlBody string, summary string, paths []string) (*scene.LogSliceResult, error) {
-	windows := make([]scene.SliceWindow, len(paths))
-	for i, p := range paths {
-		windows[i] = scene.SliceWindow{
-			Path: p,
-		}
-	}
-	includeSummary := false
-	var lastNotFound error
-	for len(windows) > 0 {
-		res, err := scene.SliceLogBody(yamlBody, summary, scene.LogSliceOptions{
-			Windows:        windows,
-			IncludeSummary: &includeSummary,
-		})
-		if err == nil {
-			return res, nil
-		}
-		var notFound *scene.SliceQueryNotFoundError
-		if !errors.As(err, &notFound) || notFound.WindowIndex < 0 || notFound.WindowIndex >= len(windows) {
-			return nil, err
-		}
-		lastNotFound = err
-		windows = slices.Delete(windows, notFound.WindowIndex, notFound.WindowIndex+1)
-	}
-	return nil, lastNotFound
-}
-
-func fitLogLinesToBudget(lines []string, totalLines int, truncatedByLines bool, budget int) string {
-	joined := strings.Join(lines, "\n")
-	if len(joined) <= budget {
-		return joined
-	}
-	baseLines := lines
-	if truncatedByLines && len(baseLines) > 0 {
-		baseLines = baseLines[:len(baseLines)-1]
-	}
-	prefixBytes := 0
-	bestCount := 0
-	for i, line := range baseLines {
-		nextBytes := prefixBytes + len(line)
-		if i > 0 {
-			nextBytes++
-		}
-		notice := formatTruncatedLine(i+1, totalLines)
-		if nextBytes+1+len(notice) > budget {
-			break
-		}
-		prefixBytes = nextBytes
-		bestCount = i + 1
-	}
-	if bestCount > 0 {
-		return strings.Join(baseLines[:bestCount], "\n") + "\n" + formatTruncatedLine(bestCount, totalLines)
-	}
-	notice := formatTruncatedLine(1, totalLines)
-	if len(notice)+1+len("...") <= budget {
-		return truncateUTF8WithEllipsis(baseLines[0], budget-len(notice)-1) + "\n" + notice
-	}
-	return truncateUTF8WithEllipsis(baseLines[0], budget)
-}
-
-func truncateUTF8WithEllipsis(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	keep := maxBytes - len("...")
-	for keep > 0 && !utf8.RuneStart(s[keep]) {
-		keep--
-	}
-	return s[:keep] + "..."
-}
-
-func formatTruncatedLine(shown int, total int) string {
-	return fmt.Sprintf("# ... (truncated: showing %d of %d lines)", shown, total)
-}
-
-func formatLogHeader(detail *workbench.RawLogDetail) string {
-	return fmt.Sprintf(
-		"Log %d | %s | %s | %s | %s",
-		detail.LogID,
-		detail.Time.UTC().Format(time.RFC3339Nano),
-		cleanInline(detail.Severity.GetLabel()),
-		cleanInline(detail.LogType),
-		cleanInline(detail.Summary),
-	)
+	return md.Fence("yaml", detail.YAMLBody), nil
 }
 
 func lookupValidatedLogMeta(ctx context.Context, ectx *EmbedContext, line int, inspectionID string, logID uint32) (workbench.LogQueryMetadata, *DirectiveDiagnostic) {
@@ -294,16 +122,4 @@ func parsePositiveUint32(raw string) (uint32, error) {
 		return 0, fmt.Errorf("logId %q must be a positive uint32 string", raw)
 	}
 	return uint32(v), nil
-}
-
-func cleanInline(s string) string {
-	return md.EscapeHTMLCommentOpen(md.InlineText(s))
-}
-
-// ptrOrDefault returns *ptr when non-nil, or fallback when an optional YAML field pointer is omitted (nil).
-func ptrOrDefault[T any](ptr *T, fallback T) T {
-	if ptr == nil {
-		return fallback
-	}
-	return *ptr
 }
