@@ -301,7 +301,7 @@ func formatMaskedSuggestedFilename(rawFilename string, replacer *MaskReplacer) s
 	return masked + "-masked.khi"
 }
 
-// writeMaskedMetadataChunk rewrites inspection titles, suggested filenames, and query strings in a metadata chunk.
+// writeMaskedMetadataChunk rewrites inspection titles, suggested filenames, query strings, and filter vocabulary example names in a metadata chunk.
 func writeMaskedMetadataChunk(
 	rawChunk *RawChunk,
 	writer *Writer,
@@ -319,8 +319,7 @@ func writeMaskedMetadataChunk(
 		if header := item.GetHeader(); header != nil {
 			header.InspectionName = proto.String(formatMaskedInspectionName(header.GetInspectionName(), replacer))
 			header.SuggestedFilename = proto.String(formatMaskedSuggestedFilename(header.GetSuggestedFilename(), replacer))
-		}
-		if queryMeta := item.GetQuery(); queryMeta != nil {
+		} else if queryMeta := item.GetQuery(); queryMeta != nil {
 			for _, q := range queryMeta.Queries {
 				if q == nil {
 					continue
@@ -328,12 +327,23 @@ func writeMaskedMetadataChunk(
 				q.Name = proto.String(replacer.Replace(q.GetName()))
 				q.Query = proto.String(replacer.Replace(q.GetQuery()))
 			}
+		} else if vocab := item.GetFilterVocabulary(); vocab != nil {
+			maskFilterVocabulary(vocab, replacer)
 		}
 	}
 	if err := writer.WriteChunk(ChunkTypeMetadata, &metaChunk); err != nil {
 		return fmt.Errorf("failed to write masked metadata chunk: %w", err)
 	}
 	return emitProgress(endFrac, "Masking inspection metadata...")
+}
+
+// maskFilterVocabulary rewrites timeline example names in place while preserving static labels, counts, and log types.
+func maskFilterVocabulary(vocab *pbv6.FilterVocabularyMetadata, replacer *MaskReplacer) {
+	for _, timelineType := range vocab.TimelineTypes {
+		for i, name := range timelineType.ExampleNames {
+			timelineType.ExampleNames[i] = replacer.Replace(name)
+		}
+	}
 }
 
 // writeMaskedInternPoolChunk masks all strings in an intern pool chunk and writes the compressed chunk.

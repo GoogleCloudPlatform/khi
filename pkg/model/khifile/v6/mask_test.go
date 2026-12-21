@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/testing/protocmp"
 
 	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile"
 	pbv6 "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
@@ -455,4 +456,222 @@ func TestExportMaskedKHIFile(t *testing.T) {
 			t.Errorf("ExportMaskedKHIFile() error = %v, want %v", err, wantErr)
 		}
 	})
+}
+
+// TestExportMaskedKHIFile_FilterVocabulary verifies that ExportMaskedKHIFile masks timeline example names while preserving static vocabulary fields and empty or absent vocabularies.
+func TestExportMaskedKHIFile_FilterVocabulary(t *testing.T) {
+	defaultRules := []MaskRule{
+		{
+			Target:      "test-cluster",
+			Replacement: "<masked_1>",
+		},
+		{
+			Target:      "test-ns",
+			Replacement: "<masked_2>",
+		},
+		{
+			Target:      "test-pod",
+			Replacement: "<masked_3>",
+		},
+		{
+			Target:      "namespace",
+			Replacement: "<masked_label>",
+		},
+		{
+			Target:      "k8s_audit",
+			Replacement: "<masked_log>",
+		},
+	}
+
+	testCases := []struct {
+		name  string
+		vocab *pbv6.FilterVocabularyMetadata
+		want  *pbv6.FilterVocabularyMetadata
+	}{
+		// Masks exact and partial substring matches across multiple timeline types while keeping label, name_count, and log_types untouched even when rules match them.
+		{
+			name: "masks example names and preserves static fields",
+			vocab: &pbv6.FilterVocabularyMetadata{
+				TimelineTypes: []*pbv6.TimelineTypeVocabulary{
+					{
+						Label:     proto.String("namespace"),
+						NameCount: proto.Uint32(3),
+						ExampleNames: []string{
+							"default",
+							"test-ns",
+							"app-test-ns-1",
+						},
+					},
+					{
+						Label:     proto.String("pod"),
+						NameCount: proto.Uint32(5),
+						ExampleNames: []string{
+							"test-pod-test-cluster-0",
+							"nginx",
+						},
+					},
+				},
+				LogTypes: []string{
+					"k8s_audit",
+					"k8s_event",
+				},
+			},
+			want: &pbv6.FilterVocabularyMetadata{
+				TimelineTypes: []*pbv6.TimelineTypeVocabulary{
+					{
+						Label:     proto.String("namespace"),
+						NameCount: proto.Uint32(3),
+						ExampleNames: []string{
+							"default",
+							"<masked_2>",
+							"app-<masked_2>-1",
+						},
+					},
+					{
+						Label:     proto.String("pod"),
+						NameCount: proto.Uint32(5),
+						ExampleNames: []string{
+							"<masked_3>-<masked_1>-0",
+							"nginx",
+						},
+					},
+				},
+				LogTypes: []string{
+					"k8s_audit",
+					"k8s_event",
+				},
+			},
+		},
+		// Keeps a timeline type entry with no example names intact alongside its static label, count, and log types.
+		{
+			name: "handles empty example names",
+			vocab: &pbv6.FilterVocabularyMetadata{
+				TimelineTypes: []*pbv6.TimelineTypeVocabulary{
+					{
+						Label:        proto.String("node"),
+						NameCount:    proto.Uint32(0),
+						ExampleNames: []string{},
+					},
+				},
+				LogTypes: []string{
+					"k8s_audit",
+				},
+			},
+			want: &pbv6.FilterVocabularyMetadata{
+				TimelineTypes: []*pbv6.TimelineTypeVocabulary{
+					{
+						Label:     proto.String("node"),
+						NameCount: proto.Uint32(0),
+					},
+				},
+				LogTypes: []string{
+					"k8s_audit",
+				},
+			},
+		},
+		// Exports a metadata-only archive without filter vocabulary and keeps filter vocabulary absent.
+		{
+			name:  "handles archive without filter vocabulary",
+			vocab: nil,
+			want:  nil,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			items := []*pbv6.MetadataItem{
+				{
+					Payload: &pbv6.MetadataItem_Header{
+						Header: &pbv6.HeaderMetadata{
+							InspectionName: proto.String("Cluster test-cluster"),
+						},
+					},
+				},
+			}
+			if tc.vocab != nil {
+				items = append(items, &pbv6.MetadataItem{
+					Payload: &pbv6.MetadataItem_FilterVocabulary{
+						FilterVocabulary: tc.vocab,
+					},
+				})
+			}
+			source := buildMetadataOnlyArchive(t, items)
+			var out bytes.Buffer
+
+			err := ExportMaskedKHIFile(
+				context.Background(),
+				bytes.NewReader(source),
+				int64(len(source)),
+				&out,
+				NewMaskReplacer(defaultRules),
+				nil,
+			)
+
+			if err != nil {
+				t.Fatalf("ExportMaskedKHIFile() unexpected error: %v", err)
+			}
+			got := readFilterVocabularyFromArchive(t, out.Bytes())
+			if diff := cmp.Diff(tc.want, got, protocmp.Transform()); diff != "" {
+				t.Errorf("ExportMaskedKHIFile() filter vocabulary mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// buildMetadataOnlyArchive writes a KHI v6 archive containing a single metadata chunk with the provided items.
+func buildMetadataOnlyArchive(t *testing.T, items []*pbv6.MetadataItem) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf)
+	if err != nil {
+		t.Fatalf("failed to create fixture writer: %v", err)
+	}
+	meta := &pbv6.MetadataChunk{
+		Metadata: items,
+	}
+	if err := w.WriteChunk(ChunkTypeMetadata, meta); err != nil {
+		t.Fatalf("failed to write metadata chunk: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("failed to close fixture writer: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// readFilterVocabularyFromArchive decodes the metadata chunk of an exported KHI archive and returns its filter vocabulary item, if present.
+func readFilterVocabularyFromArchive(t *testing.T, data []byte) *pbv6.FilterVocabularyMetadata {
+	t.Helper()
+	r, err := NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("failed to read exported archive: %v", err)
+	}
+
+	var got *pbv6.FilterVocabularyMetadata
+	sawMetadata := false
+	for {
+		chunk, err := r.NextChunk()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("failed to read chunk: %v", err)
+		}
+		if chunk.Type != ChunkTypeMetadata {
+			continue
+		}
+		sawMetadata = true
+		var meta pbv6.MetadataChunk
+		if err := proto.Unmarshal(chunk.Data, &meta); err != nil {
+			t.Fatalf("failed to unmarshal metadata chunk: %v", err)
+		}
+		for _, item := range meta.Metadata {
+			if vocab := item.GetFilterVocabulary(); vocab != nil {
+				got = vocab
+			}
+		}
+	}
+	if !sawMetadata {
+		t.Fatal("exported archive did not contain a metadata chunk")
+	}
+	return got
 }
