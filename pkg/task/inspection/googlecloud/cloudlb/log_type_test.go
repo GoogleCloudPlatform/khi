@@ -41,6 +41,13 @@ func TestLogTypesRegistered(t *testing.T) {
 			wantLabel:       "cloud lb l4",
 			wantDescription: "Cloud Load Balancing L4 Flow and Proxy Logs",
 		},
+		// Cloud LB audit log type registers with the expected label and description.
+		{
+			desc:            "resource audit log type",
+			logType:         LogTypeCloudLBAudit,
+			wantLabel:       "cloud lb audit",
+			wantDescription: "Cloud Load Balancing Resource Audit Logs",
+		},
 	}
 
 	for _, tc := range testCases {

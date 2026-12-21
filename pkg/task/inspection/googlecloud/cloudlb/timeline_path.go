@@ -20,6 +20,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
 	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -43,4 +44,12 @@ func MustLBTimeline(ctx context.Context, resourceTimeline *khifilev6.TimelinePat
 		Name: timelineName,
 		Type: timelineType,
 	})
+}
+
+// MustGCPResourceTimeline returns the timeline path for a Cloud Load Balancing GCP resource under project, location, resource type, and resource name.
+func MustGCPResourceTimeline(ctx context.Context, projectID, location, resourceType, resourceName string) *khifilev6.TimelinePath {
+	projectPath := gcpcommon.MustGCPProjectTimeline(ctx, projectID)
+	locationPath := gcpcommon.MustGCPLocationTimeline(ctx, projectPath, location)
+	typePath := gcpcommon.MustGCPResourceTypeTimeline(ctx, locationPath, resourceType)
+	return gcpcommon.MustGCPResourceTimeline(ctx, typePath, resourceName)
 }

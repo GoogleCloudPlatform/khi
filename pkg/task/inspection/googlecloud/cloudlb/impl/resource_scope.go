@@ -51,9 +51,34 @@ type negStatusAnnotation struct {
 
 type computeResourceRef struct {
 	scope        string
+	scopeKind    string
 	resourceType string
 	name         string
 	key          string
+}
+
+func (r computeResourceRef) canonicalKey() string {
+	if r.scope == "" || r.resourceType == "" || r.name == "" {
+		return ""
+	}
+	return r.scope + "/" + r.resourceType + "/" + r.name
+}
+
+func (r computeResourceRef) resourceNameSuffix() string {
+	if r.resourceType == "" || r.name == "" {
+		return ""
+	}
+	switch r.scopeKind {
+	case cloudlb.GlobalResourceScope:
+		return "/global/" + r.resourceType + "/" + r.name
+	case "regions", "zones":
+		if r.scope == "" {
+			return ""
+		}
+		return "/" + r.scopeKind + "/" + r.scope + "/" + r.resourceType + "/" + r.name
+	default:
+		return ""
+	}
 }
 
 func parseComputeResourceRef(rawURL string) computeResourceRef {
@@ -67,14 +92,18 @@ func parseComputeResourceRef(rawURL string) computeResourceRef {
 		return computeResourceRef{}
 	}
 	scope := ""
+	scopeKind := ""
 	switch {
 	case parts[len(parts)-3] == cloudlb.GlobalResourceScope:
 		scope = cloudlb.GlobalResourceScope
-	case len(parts) >= 4 && parts[len(parts)-4] == "regions":
+		scopeKind = cloudlb.GlobalResourceScope
+	case len(parts) >= 4 && (parts[len(parts)-4] == "regions" || parts[len(parts)-4] == "zones"):
+		scopeKind = parts[len(parts)-4]
 		scope = parts[len(parts)-3]
 	}
 	return computeResourceRef{
 		scope:        scope,
+		scopeKind:    scopeKind,
 		resourceType: resType,
 		name:         name,
 		key:          cloudlb.FormatScopedResourceKey(scope, name),

@@ -63,6 +63,10 @@ var Module = coreinspection.Module{
 		l4LogIngesterTask,
 		l4LogGrouperTask,
 		l4LogToTimelineMapperTask,
+		auditTargetSetTask,
+		auditLogIngesterTask,
+		auditLogGrouperTask,
+		auditLogToTimelineMapperTask,
 	},
 	SubModules: []coreinspection.Module{
 		{
@@ -71,6 +75,7 @@ var Module = coreinspection.Module{
 			Tasks: []coretask.UntypedTask{
 				l7ListLogEntriesTask,
 				l4ListLogEntriesTask,
+				auditListLogEntriesTask,
 			},
 		},
 	},

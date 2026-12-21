@@ -37,4 +37,12 @@ var (
 		style.MustForceConvertSRGBHex("#0277BD"),
 		style.ColorWhite,
 	)
+
+	// LogTypeCloudLBAudit is the log type of Compute Engine Cloud Load Balancing resource audit logs.
+	LogTypeCloudLBAudit = style.MustRegisterLogType(
+		"cloud lb audit",
+		"Cloud Load Balancing Resource Audit Logs",
+		style.MustForceConvertSRGBHex("#D97706"),
+		style.ColorWhite,
+	)
 )

@@ -352,11 +352,96 @@ func TestMustGCPProjectTimeline(t *testing.T) {
 	}
 }
 
+// TestMustGCPLocationTimeline verifies location path creation under a project, empty-name fallback, and parent-type panic guards.
+func TestMustGCPLocationTimeline(t *testing.T) {
+	builder := khifilev6.NewTestBuilder(id.NewGenerator())
+	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
+
+	projectTimeline := MustGCPProjectTimeline(ctx, "test-project")
+	invalidParentTimeline := builder.TimelineAccumulator.GetPath(nil, khifilev6.PathSegment{
+		Name: "invalid",
+		Type: TimelineTypeOperation,
+	})
+
+	testCases := []struct {
+		name      string
+		parent    *khifilev6.TimelinePath
+		location  string
+		wantPanic bool
+		panicMsg  string
+		wantName  string
+	}{
+		// Valid location under a project creates a location child segment with the supplied name.
+		{
+			name:     "valid location",
+			parent:   projectTimeline,
+			location: "us-central1",
+			wantName: "us-central1",
+		},
+		// Non-project parent triggers a panic guarding the timeline hierarchy.
+		{
+			name:      "invalid parent type",
+			parent:    invalidParentTimeline,
+			location:  "global",
+			wantPanic: true,
+			panicMsg:  "parent timeline path must be GCPProject type",
+		},
+		// Nil parent triggers a panic guarding the timeline hierarchy.
+		{
+			name:      "nil parent",
+			parent:    nil,
+			location:  "global",
+			wantPanic: true,
+			panicMsg:  "parent timeline path must be GCPProject type",
+		},
+		// Empty location defaults to "unknown".
+		{
+			name:     "empty location",
+			parent:   projectTimeline,
+			location: "",
+			wantName: "unknown",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantPanic {
+				defer func() {
+					r := recover()
+					if r == nil {
+						t.Error("expected panic but did not panic")
+					} else if errStr := fmt.Sprintf("%v", r); !strings.Contains(errStr, tc.panicMsg) {
+						t.Errorf("expected panic message to contain %q, got %q", tc.panicMsg, errStr)
+					}
+				}()
+			}
+
+			got := MustGCPLocationTimeline(ctx, tc.parent, tc.location)
+			if !tc.wantPanic {
+				if got == nil {
+					t.Fatal("expected timeline path to be not nil")
+				}
+				if got.Parent != tc.parent {
+					t.Errorf("got parent %v, want %v", got.Parent, tc.parent)
+				}
+				if got.Type.GetId() != TimelineTypeGCPLocation.GetId() {
+					t.Errorf("got type %v, want %v", got.Type, TimelineTypeGCPLocation)
+				}
+				if gotName := got.Name.Resolve(); gotName != tc.wantName {
+					t.Errorf("MustGCPLocationTimeline() name = %q, want %q", gotName, tc.wantName)
+				}
+			}
+		})
+	}
+}
+
+// TestMustGCPResourceTypeTimeline verifies resource-type path creation under either a project or location parent and panic guards for other parent types.
 func TestMustGCPResourceTypeTimeline(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
 
 	projectTimeline := MustGCPProjectTimeline(ctx, "test-project")
+	locationTimeline := MustGCPLocationTimeline(ctx, projectTimeline, "global")
 	invalidParentTimeline := builder.TimelineAccumulator.GetPath(nil, khifilev6.PathSegment{
 		Name: "invalid",
 		Type: TimelineTypeOperation,
@@ -370,20 +455,31 @@ func TestMustGCPResourceTypeTimeline(t *testing.T) {
 		panicMsg     string
 		wantName     string
 	}{
+		// Project parent produces a resource type timeline directly under the project.
 		{
-			name:         "valid type",
+			name:         "valid type under project",
 			parent:       projectTimeline,
 			resourceType: "meshes",
 			wantPanic:    false,
 			wantName:     "meshes",
 		},
+		// Location parent produces a resource type timeline nested under the location.
+		{
+			name:         "valid type under location",
+			parent:       locationTimeline,
+			resourceType: "backendServices",
+			wantPanic:    false,
+			wantName:     "backendServices",
+		},
+		// Non-project/non-location parent panics with the expected guard message.
 		{
 			name:         "invalid parent type",
 			parent:       invalidParentTimeline,
 			resourceType: "meshes",
 			wantPanic:    true,
-			panicMsg:     "parent timeline path must be GCPProject type",
+			panicMsg:     "parent timeline path must be GCPProject or GCPLocation type",
 		},
+		// Empty resource type defaults to "unknown".
 		{
 			name:         "empty resource type",
 			parent:       projectTimeline,
@@ -414,8 +510,11 @@ func TestMustGCPResourceTypeTimeline(t *testing.T) {
 				if got == nil {
 					t.Fatal("expected timeline path to be not nil")
 				}
-				if diff := cmp.Diff(tc.wantName, got.Name.Resolve()); diff != "" {
-					t.Errorf("MustGCPResourceTypeTimeline() mismatch (-want +got):\n%s", diff)
+				if got.Parent != tc.parent {
+					t.Errorf("got parent %v, want %v", got.Parent, tc.parent)
+				}
+				if gotName := got.Name.Resolve(); gotName != tc.wantName {
+					t.Errorf("MustGCPResourceTypeTimeline() name = %q, want %q", gotName, tc.wantName)
 				}
 			}
 		})
