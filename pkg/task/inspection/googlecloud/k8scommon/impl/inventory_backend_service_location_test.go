@@ -22,6 +22,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/k8scommon"
 )
 
+// TestMergeBackendServiceLocations verifies that merging backend service location maps deduplicates, sorts, and drops empty entries.
 func TestMergeBackendServiceLocations(t *testing.T) {
 	// Merging multiple location maps deduplicates and sorts locations per BackendService while ignoring empty entries.
 	got, err := mergeBackendServiceLocations([]k8scommon.BackendServiceLocationMap{

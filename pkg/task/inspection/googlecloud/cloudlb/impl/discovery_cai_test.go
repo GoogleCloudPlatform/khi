@@ -17,6 +17,7 @@ package cloudlb_impl
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -974,5 +975,71 @@ func TestDiscoverCAILBGraph(t *testing.T) {
 				t.Errorf("CAIListAssetsRequest diff (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestDiscoverCAILBGraph_RetainsOnlyClusterScopedSnapshots verifies that CAI snapshots are retained strictly for resolved cluster-owned core LB assets and exclude unowned resources.
+func TestDiscoverCAILBGraph_RetainsOnlyClusterScopedSnapshots(t *testing.T) {
+	startTime := time.Date(2026, 12, 15, 2, 10, 0, 0, time.UTC)
+	cluster := k8scommon.GoogleCloudClusterIdentity{
+		ProjectID:   "test-project",
+		ClusterName: "test-cluster",
+		Location:    "us-central1",
+	}
+	k8sBase := "//container.googleapis.com/projects/test-project/locations/us-central1/clusters/test-cluster/k8s"
+	assets := []*assetpb.Asset{
+		newTestCAIAsset(t, caiAssetTypeK8sIngress,
+			k8sBase+"/namespaces/app/apis/networking.k8s.io/v1/ingresses/ing-1",
+			map[string]any{
+				"metadata": map[string]any{
+					"name":      "ing-1",
+					"namespace": "app",
+					"annotations": map[string]any{
+						annIngressForwardingRule: "fr-owned",
+						annIngressTargetProxy:    "tp-owned",
+						annIngressURLMap:         "um-owned",
+					},
+				},
+			}, nil),
+		newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+			"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-owned",
+			map[string]any{"target": "/projects/test-project/global/targetHttpProxies/tp-owned"}, nil),
+		newTestCAIAsset(t, caiAssetTypeGlobalForwardingRule,
+			"//compute.googleapis.com/projects/test-project/global/forwardingRules/fr-other",
+			map[string]any{"target": "/projects/test-project/global/targetHttpProxies/tp-other"}, nil),
+		newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
+			"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-owned",
+			map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-owned"}, nil),
+		newTestCAIAsset(t, caiAssetTypeTargetHTTPProxy,
+			"//compute.googleapis.com/projects/test-project/global/targetHttpProxies/tp-other",
+			map[string]any{"urlMap": "/projects/test-project/global/urlMaps/um-other"}, nil),
+		newTestCAIAsset(t, caiAssetTypeURLMap,
+			"//compute.googleapis.com/projects/test-project/global/urlMaps/um-owned",
+			map[string]any{"defaultService": "/projects/test-project/global/backendServices/bs-owned"}, nil),
+		newTestCAIAsset(t, caiAssetTypeBackendService,
+			"//compute.googleapis.com/projects/test-project/global/backendServices/bs-owned",
+			map[string]any{"name": "bs-owned"}, nil),
+		newTestCAIAsset(t, caiAssetTypeBackendService,
+			"//compute.googleapis.com/projects/test-project/global/backendServices/bs-other",
+			map[string]any{"name": "bs-other"}, nil),
+		// Malformed asset name without a scope is ignored by snapshot collection.
+		newTestCAIAsset(t, caiAssetTypeBackendService, "invalid-name", map[string]any{"name": "bad"}, nil),
+	}
+
+	got := discoverCAILBGraph(t.Context(), &fakeCAIFetcher{assets: assets}, cluster, startTime)
+
+	gotKeys := make([]string, 0, len(got.snapshots))
+	for k := range got.snapshots {
+		gotKeys = append(gotKeys, k)
+	}
+	slices.Sort(gotKeys)
+	wantKeys := []string{
+		"global/backendServices/bs-owned",
+		"global/forwardingRules/fr-owned",
+		"global/targetHttpProxies/tp-owned",
+		"global/urlMaps/um-owned",
+	}
+	if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
+		t.Errorf("retained snapshot keys mismatch (-want +got):\n%s", diff)
 	}
 }

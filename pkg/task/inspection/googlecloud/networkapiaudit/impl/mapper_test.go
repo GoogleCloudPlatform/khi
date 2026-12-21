@@ -1157,6 +1157,7 @@ func TestNetworkAuditTimelineMapper_ProcessLogByGroup(t *testing.T) {
 	}
 }
 
+// TestResolveBackendServiceLocations verifies global fallback, regional routing, NEG-zone region filtering, and edge-case zone paths.
 func TestResolveBackendServiceLocations(t *testing.T) {
 	testCases := []struct {
 		desc        string
@@ -1188,6 +1189,46 @@ func TestResolveBackendServiceLocations(t *testing.T) {
 			bsName:      "bs-shared",
 			negResource: "projects/p/zones/us-central1-c/networkEndpointGroups/neg",
 			want:        []string{"global", "us-central1"},
+		},
+		// NEG resource without a zones segment cannot narrow dual-scope candidates and returns all candidates.
+		{
+			desc:        "missing NEG zone returns all candidates",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "us-central1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/global/networkEndpointGroups/neg",
+			want:        []string{"europe-west1", "us-central1"},
+		},
+		// Trailing zones segment with no zone name returns empty region and keeps all candidates.
+		{
+			desc:        "trailing zones segment returns all candidates",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "us-central1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones",
+			want:        []string{"europe-west1", "us-central1"},
+		},
+		// NEG zone in a region not present in candidates falls back to all candidates instead of dropping the link.
+		{
+			desc:        "unmatched NEG region falls back to all candidates",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"europe-west1", "us-west1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/asia-northeast1-a/networkEndpointGroups/neg",
+			want:        []string{"europe-west1", "us-west1"},
+		},
+		// Dashless zone token is treated as its own region string.
+		{
+			desc:        "dashless zone token matches candidate directly",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"localzone", "us-west1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/localzone/networkEndpointGroups/neg",
+			want:        []string{"localzone"},
+		},
+		// Leading-dash zone token does not slice to empty string and falls back to all candidates.
+		{
+			desc:        "leading-dash zone token keeps intact zone name",
+			locations:   k8scommon.BackendServiceLocationMap{"bs-shared": {"-a", "us-west1"}},
+			bsName:      "bs-shared",
+			negResource: "projects/p/zones/-a/networkEndpointGroups/neg",
+			want:        []string{"-a"},
 		},
 	}
 

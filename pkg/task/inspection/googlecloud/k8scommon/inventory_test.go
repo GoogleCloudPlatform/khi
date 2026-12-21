@@ -70,3 +70,35 @@ func TestMergeNEGToBackendServiceMaps(t *testing.T) {
 		t.Errorf("MergeNEGToBackendServiceMaps() mutated first input (-want +got):\n%s", diff)
 	}
 }
+
+// TestAddBackendServiceLocation verifies that AddBackendServiceLocation deduplicates and sorts locations while ignoring empty keys or values.
+func TestAddBackendServiceLocation(t *testing.T) {
+	got := make(BackendServiceLocationMap)
+	AddBackendServiceLocation(got, "", "global")
+	AddBackendServiceLocation(got, "bs-1", "")
+	AddBackendServiceLocation(got, "bs-1", "us-central1")
+	AddBackendServiceLocation(got, "bs-1", "global")
+	AddBackendServiceLocation(got, "bs-1", "us-central1")
+
+	want := BackendServiceLocationMap{
+		"bs-1": {"global", "us-central1"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("AddBackendServiceLocation() diff (-want +got):\n%s", diff)
+	}
+}
+
+// TestMergeBackendServiceLocationMaps verifies that merging combines location maps into a new deduplicated, sorted map without mutating inputs.
+func TestMergeBackendServiceLocationMaps(t *testing.T) {
+	first := BackendServiceLocationMap{"bs-1": {"us-central1", "global"}}
+	second := BackendServiceLocationMap{"bs-1": {"asia-northeast1", "global"}, "bs-2": {"us-west1"}}
+
+	got := MergeBackendServiceLocationMaps(nil, first, second)
+	want := BackendServiceLocationMap{
+		"bs-1": {"asia-northeast1", "global", "us-central1"},
+		"bs-2": {"us-west1"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("MergeBackendServiceLocationMaps() diff (-want +got):\n%s", diff)
+	}
+}
