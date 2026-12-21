@@ -1,0 +1,17 @@
+# Report embedders
+{{- range . }}
+
+## {{ code .Type }}
+
+- Summary: {{ .Summary }}
+{{- if .ArgsSchemaJSON }}
+
+Arguments schema (JSON Schema for YAML `args`):
+
+{{ fence "json" .ArgsSchemaJSON }}
+{{- end }}
+
+Example:
+
+{{ fence "markdown" .Example }}
+{{- end }}

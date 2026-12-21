@@ -1,0 +1,25 @@
+# Rendered report
+
+- Inspections: {{ range $i, $id := .InspectionIDs }}{{ if $i }}, {{ end }}{{ code $id }}{{ end }}
+- Directives expanded: {{ len .Expanded }}
+- Output size: {{ .OutputBytes }} bytes
+{{- if .IsInline }}
+
+{{ fence "markdown" .InlineBody }}
+{{- else }}
+- Suggested filename: {{ code .FileName }}
+- Download URL: {{ code .DownloadURL }}
+- Expires at: {{ time .ExpiresAt }}
+
+{{ fence "sh" .CurlCommand }}
+{{- end }}
+{{- if .Expanded }}
+
+## Expanded directives
+
+| Line | Type | Target | Output bytes |
+| --- | --- | --- | --- |
+{{- range .Expanded }}
+| {{ .Line }} | {{ cell .Type }} | {{ cell .Target }} | {{ .OutputBytes }} |
+{{- end }}
+{{- end }}

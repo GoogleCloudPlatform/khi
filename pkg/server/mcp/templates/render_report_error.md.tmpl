@@ -1,0 +1,9 @@
+Error: EMBED_VALIDATION_FAILED
+
+- {{ len . }} directive error(s) found; no artifact was issued.
+
+| Line | Code | Target | Message |
+| --- | --- | --- | --- |
+{{- range . }}
+| {{ .Line }} | {{ .Code }} | {{ if .Target }}{{ cell .Target }}{{ else }}-{{ end }} | {{ cell .Message }} |
+{{- end }}

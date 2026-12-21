@@ -29,8 +29,8 @@ import (
 const serverInstructions = "KHI builds K8s timelines from logs. " +
 	"Read khi://inspections, khi://inspection-types, or khi://remote-storage. " +
 	"Run create_inspection, update_inspection_features, dry_run_inspection (Errors: 0), run_inspection, wait_inspection. " +
-	"Use search_timelines, search_logs, render_timelines, get_timeline_logs, get_log, get_resource_revisions/manifest/diff; request_report_upload/validate_report; export_inspection or remote storage tools. " +
-	"Use Filter vocabulary CEL and show Applied filter values for Web UI."
+	"Use search_timelines, search_logs, render_timelines, get_timeline_logs, get_log, get_resource_revisions/manifest/diff; request_report_upload/validate_report/render_report; export_inspection or remote storage. " +
+	"Use Filter vocabulary CEL and show Applied filter."
 
 // DomainHandler registers tools, resources, and resource templates to an MCP server.
 type DomainHandler interface {
