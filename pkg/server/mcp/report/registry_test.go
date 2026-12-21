@@ -153,7 +153,9 @@ func TestNewDefaultRegistry(t *testing.T) {
 			t.Errorf("spec %q has empty args schema", spec.Type)
 		}
 	}
-	wantTypes := []string{}
+	wantTypes := []string{
+		"log",
+	}
 	if diff := cmp.Diff(wantTypes, gotTypes); diff != "" {
 		t.Errorf("default registry types mismatch (-want +got):\n%s", diff)
 	}
