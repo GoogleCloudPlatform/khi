@@ -155,12 +155,20 @@ var (
 			cloudlb.AuditLogToTimelineMapperTaskID.Ref(),
 			cloudlb.CAILBSnapshotMapperTaskID.Ref(),
 		},
-		inspectioncore.FeatureTaskLabel(
-			"Cloud LB Resource Audit Logs",
-			"Gather Compute Engine activity audit logs and initial Cloud Asset Inventory snapshots for discovered Cloud Load Balancing resources under project/location/resourceType/resource timelines.",
-			3700,
-			false,
-		),
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Cloud LB Resource Audit Logs",
+			Description:    "Compute Engine activity audit logs and initial Cloud Asset Inventory snapshots for Cloud Load Balancing resources.",
+			Order:          3700,
+			DefaultEnabled: false,
+			Labels: []inspectioncore.FeatureLabel{
+				inspectioncore.DomainNetworking,
+				gcpcommon.SourceCloudLogging,
+				inspectioncore.CostMedium.WithTooltip("Fetch time grows with the number of load balancer resources in the project. Cannot be filtered in Step 3. Use a short time range."),
+			},
+			Notes: []inspectioncore.FeatureNote{
+				noteAlsoUsesCAI,
+			},
+		}),
 	)
 )
 
