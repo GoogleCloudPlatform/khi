@@ -585,8 +585,8 @@ func TestMustGCPResourceTimeline(t *testing.T) {
 				if got == nil {
 					t.Fatal("expected timeline path to be not nil")
 				}
-				if diff := cmp.Diff(tc.wantName, got.Name.Resolve()); diff != "" {
-					t.Errorf("MustGCPResourceTimeline() mismatch (-want +got):\n%s", diff)
+				if gotName := got.Name.Resolve(); gotName != tc.wantName {
+					t.Errorf("MustGCPResourceTimeline() name = %q, want %q", gotName, tc.wantName)
 				}
 				if got.Type.GetId() != TimelineTypeGCPResource.GetId() {
 					t.Errorf("MustGCPResourceTimeline() type ID = %d, want fallback %d", got.Type.GetId(), TimelineTypeGCPResource.GetId())
@@ -596,6 +596,7 @@ func TestMustGCPResourceTimeline(t *testing.T) {
 	}
 }
 
+// TestGCPResourceTimelineType verifies that all 15 Compute Engine LB collections map to distinct height-1.0 timeline types and unregistered collections fall back to TimelineTypeGCPResource.
 func TestGCPResourceTimelineType(t *testing.T) {
 	builder := khifilev6.NewTestBuilder(id.NewGenerator())
 	ctx := khictx.WithValue(t.Context(), inspectioncore.Builder, builder)
