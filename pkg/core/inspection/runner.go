@@ -16,6 +16,7 @@ package coreinspection
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -182,31 +183,52 @@ func (i *InspectionTaskRunner) SetInspectionType(inspectionType string) error {
 	return i.SetFeatureList(defaultFeatureIds)
 }
 
-// FeatureList returns the list of available features for the current inspection type.
-func (i *InspectionTaskRunner) FeatureList() ([]FeatureListItem, error) {
+// FeatureList returns the ordered features and active classification axes for the current inspection type.
+func (i *InspectionTaskRunner) FeatureList() (FeatureCatalog, error) {
 	if i.availableTasks == nil {
-		return nil, fmt.Errorf("inspection type is not yet initialized")
+		return FeatureCatalog{}, fmt.Errorf("inspection type is not yet initialized")
 	}
 	featureSet := coretask.Subset(i.availableTasks, filter.NewEnabledFilter(inspectioncore.LabelKeyInspectionFeatureFlag, false))
-	features := []FeatureListItem{}
-	for _, featureTask := range featureSet.GetAll() {
+	featureTasks := featureSet.GetAll()
+	features := make([]FeatureListItem, 0, len(featureTasks))
+	rawLabelsByID := make(map[string]map[string]inspectioncore.FeatureLabel, len(featureTasks))
+	for _, featureTask := range featureTasks {
+		idStr := featureTask.UntypedID().String()
 		label := typedmap.GetOrDefault(featureTask.Labels(), inspectioncore.LabelKeyFeatureTaskTitle, fmt.Sprintf("No label Set!(%s)", featureTask.UntypedID()))
 		description := typedmap.GetOrDefault(featureTask.Labels(), inspectioncore.LabelKeyFeatureTaskDescription, "")
 		order := typedmap.GetOrDefault(featureTask.Labels(), inspectioncore.LabelKeyFeatureTaskOrder, DefaultFeatureTaskOrder)
-		enabled := false
-		if v, exist := i.enabledFeatures[featureTask.UntypedID().String()]; exist && v {
-			enabled = true
+		defaultEnabled := typedmap.GetOrDefault(featureTask.Labels(), inspectioncore.LabelKeyInspectionDefaultFeatureFlag, false)
+		rawLabels := typedmap.GetOrDefault(featureTask.Labels(), inspectioncore.LabelKeyFeatureTaskLabels, nil)
+		notes := slices.Clone(typedmap.GetOrDefault(featureTask.Labels(), inspectioncore.LabelKeyFeatureTaskNotes, nil))
+		enabled := i.enabledFeatures[idStr]
+		if len(rawLabels) > 0 {
+			byAxis := make(map[string]inspectioncore.FeatureLabel, len(rawLabels))
+			for _, lbl := range rawLabels {
+				byAxis[lbl.AxisKey] = lbl
+			}
+			rawLabelsByID[idStr] = byAxis
 		}
 		features = append(features, FeatureListItem{
-			Id:          featureTask.UntypedID().String(),
-			Label:       label,
-			Description: description,
-			Enabled:     enabled,
-			Order:       order,
+			Id:             idStr,
+			Label:          label,
+			Description:    description,
+			Enabled:        enabled,
+			DefaultEnabled: defaultEnabled,
+			Notes:          notes,
+			Order:          order,
 		})
 	}
-	slices.SortFunc(features, func(a FeatureListItem, b FeatureListItem) int { return a.Order - b.Order })
-	return features, nil
+	slices.SortFunc(features, func(a FeatureListItem, b FeatureListItem) int {
+		if orderCmp := cmp.Compare(a.Order, b.Order); orderCmp != 0 {
+			return orderCmp
+		}
+		return strings.Compare(a.Id, b.Id)
+	})
+	activeAxes := resolveFeatureCatalogAxes(features, rawLabelsByID, i.inspectionServer.GetAllFeatureAxes())
+	return FeatureCatalog{
+		Features: features,
+		Axes:     activeAxes,
+	}, nil
 }
 
 // SetFeatureList sets the list of enabled features for the inspection.
@@ -698,6 +720,93 @@ func deduplicateTasksByPriority(tasks []coretask.UntypedTask) []coretask.Untyped
 		return strings.Compare(a.UntypedID().ReferenceIDString(), b.UntypedID().ReferenceIDString())
 	})
 	return deduplicated
+}
+
+// resolveFeatureCatalogAxes fills axis defaults, filters to active axes, trims unused axis values, and appends resolved labels onto features in axis order.
+func resolveFeatureCatalogAxes(
+	features []FeatureListItem,
+	rawLabelsByID map[string]map[string]inspectioncore.FeatureLabel,
+	registeredAxes []inspectioncore.FeatureAxis,
+) []inspectioncore.FeatureAxis {
+	activeAxes := make([]inspectioncore.FeatureAxis, 0, len(registeredAxes))
+	for _, axis := range registeredAxes {
+		if trimmedAxis, active := resolveSingleFeatureAxis(features, rawLabelsByID, axis); active {
+			activeAxes = append(activeAxes, trimmedAxis)
+		}
+	}
+	return activeAxes
+}
+
+// resolveSingleFeatureAxis resolves one axis across features, returning the value-trimmed axis and appending labels when the axis is active.
+func resolveSingleFeatureAxis(
+	features []FeatureListItem,
+	rawLabelsByID map[string]map[string]inspectioncore.FeatureLabel,
+	axis inspectioncore.FeatureAxis,
+) (inspectioncore.FeatureAxis, bool) {
+	type resolvedLabel struct {
+		label inspectioncore.FeatureLabel
+		found bool
+	}
+	resolved := make([]resolvedLabel, len(features))
+	distinctValues := make(map[string]struct{})
+	hasVisibleChip := false
+	for idx, feature := range features {
+		lbl, found := resolveFeatureAxisLabel(rawLabelsByID[feature.Id], axis)
+		if !found {
+			continue
+		}
+		resolved[idx] = resolvedLabel{
+			label: lbl,
+			found: true,
+		}
+		distinctValues[lbl.Value] = struct{}{}
+		if !lbl.Defaulted || axis.ShowChipForDefault {
+			hasVisibleChip = true
+		}
+	}
+	// Only axis.DefaultValue is synthesized with Defaulted=true, so any axis with multiple values has a visible chip.
+	if !hasVisibleChip {
+		return inspectioncore.FeatureAxis{}, false
+	}
+	axis.Values = filterAxisValues(axis.Values, distinctValues)
+	for idx, entry := range resolved {
+		if entry.found {
+			features[idx].Labels = append(features[idx].Labels, entry.label)
+		}
+	}
+	return axis, true
+}
+
+// resolveFeatureAxisLabel returns the explicit label for axis on a feature, or synthesizes a defaulted label when axis.DefaultValue is non-empty.
+func resolveFeatureAxisLabel(
+	rawLabels map[string]inspectioncore.FeatureLabel,
+	axis inspectioncore.FeatureAxis,
+) (inspectioncore.FeatureLabel, bool) {
+	if lbl, found := rawLabels[axis.Key]; found {
+		return lbl, true
+	}
+	if axis.DefaultValue == "" {
+		return inspectioncore.FeatureLabel{}, false
+	}
+	return inspectioncore.FeatureLabel{
+		AxisKey:   axis.Key,
+		Value:     axis.DefaultValue,
+		Defaulted: true,
+	}, true
+}
+
+// filterAxisValues retains only axis values present in presentValues while preserving their existing order.
+func filterAxisValues(
+	values []inspectioncore.FeatureAxisValue,
+	presentValues map[string]struct{},
+) []inspectioncore.FeatureAxisValue {
+	trimmed := make([]inspectioncore.FeatureAxisValue, 0, len(values))
+	for _, val := range values {
+		if _, present := presentValues[val.Value]; present {
+			trimmed = append(trimmed, val)
+		}
+	}
+	return trimmed
 }
 
 func makeLogger(minLevel slog.Level, logBuffer *bytes.Buffer, withColor bool) slog.Handler {

@@ -34,12 +34,12 @@ var tailTask = coretask.DefineTailTask(
 		caik8s.ClusterResourceTaskIDs.TimelineMapper.Ref(),
 		caik8s.GKEResourceTaskIDs.TimelineMapper.Ref(),
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Cloud Asset Inventory Resource Snapshots",
-		"Query Cloud Asset Inventory for pre-existing resource snapshots to populate initial resource manifests and revisions before the inspection start time. Note: Querying asset history can take a long time on large clusters.",
-		8500,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Cloud Asset Inventory Resource Snapshots",
+		Description:    "Query Cloud Asset Inventory for pre-existing resource snapshots to populate initial resource manifests and revisions before the inspection start time. Note: Querying asset history can take a long time on large clusters.",
+		Order:          8500,
+		DefaultEnabled: true,
+	}),
 )
 
 func bindClusterResourceInitialRevisionMapper(b *coretask.Binder) gcpcommon.CAIInitialRevisionMapper[*k8saudit.ResourceIdentity] {

@@ -75,12 +75,12 @@ var logToTimelineMapperTask = inspectiontaskbase.DefineLogToTimelineMapperTask(
 			finder: coretask.Use(b, k8saudit.ResourceUIDPatternFinderTaskID.Ref()),
 		}
 	},
-	inspectioncore.FeatureTaskLabel(
-		"Kubernetes Event Logs",
-		"Gather Kubernetes event logs to visualize cluster events on associated resource timelines.",
-		2000,
-		true,
-	),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Event Logs",
+		Description:    "Gather Kubernetes event logs to visualize cluster events on associated resource timelines.",
+		Order:          2000,
+		DefaultEnabled: true,
+	}),
 )
 
 var _ inspectiontaskbase.TimelineMapper[struct{}] = (*k8sEventTimelineMapper)(nil)

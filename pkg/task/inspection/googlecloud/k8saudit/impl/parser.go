@@ -46,5 +46,10 @@ var gcpK8sAuditLogParserTailTask = coretask.DefineTailTask(
 		commonk8saudit.EndpointResourceLogToTimelineMapperTaskID.Ref(),
 		commonk8saudit.ContainerLogToTimelineMapperTaskID.Ref(),
 	},
-	inspectioncore.FeatureTaskLabel("Kubernetes Audit Logs", `Gather Kubernetes audit logs to visualize resource modifications and API call histories on associated timelines.`, 1001, true),
+	inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+		Title:          "Kubernetes Audit Logs",
+		Description:    `Gather Kubernetes audit logs to visualize resource modifications and API call histories on associated timelines.`,
+		Order:          1001,
+		DefaultEnabled: true,
+	}),
 )
