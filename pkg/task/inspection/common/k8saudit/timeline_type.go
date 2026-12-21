@@ -79,7 +79,7 @@ var (
 		style.ChronologicalSortPolicy(1),
 	)
 	// TimelineTypeContainer is the timeline type style for Kubernetes containers.
-	TimelineTypeContainer = style.MustSetTimelineTypeDefaultCollapsed(style.MustRegisterTimelineType(
+	TimelineTypeContainer = style.MustRegisterTimelineType(
 		"container",
 		"Lifecycle states and logs of the container",
 		"activity_zone",
@@ -91,7 +91,8 @@ var (
 		true,
 		5000,
 		style.AlphabeticalSortPolicy(),
-	))
+		style.DefaultCollapsed(),
+	)
 	// TimelineTypeSession is the timeline type style for long-running interactive Kubernetes subresource sessions (exec, attach, and portforward).
 	TimelineTypeSession = style.MustRegisterTimelineType(
 		"session",

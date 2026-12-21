@@ -92,60 +92,6 @@ func TestRegisterTimelineType(t *testing.T) {
 	}
 }
 
-// TestMustSetTimelineTypeDefaultCollapsed verifies MustSetTimelineTypeDefaultCollapsed enables DefaultCollapsed on the returned and registered timeline type.
-func TestMustSetTimelineTypeDefaultCollapsed(t *testing.T) {
-	reset()
-	t.Cleanup(reset)
-	registered := MustRegisterTimelineType("Container", "Desc", "icon", 1.0, ColorWhite, ColorBlack, ColorBlack, ColorWhite, true, 1, nil)
-	initialDefaultCollapsed := registered.GetDefaultCollapsed()
-
-	got := MustSetTimelineTypeDefaultCollapsed(registered)
-	chunk := GenerateChunkWithoutIconAtlas()
-
-	if initialDefaultCollapsed {
-		t.Errorf("initial GetDefaultCollapsed() = true, want false")
-	}
-	if got != registered {
-		t.Errorf("MustSetTimelineTypeDefaultCollapsed() returned a different pointer")
-	}
-	if !got.GetDefaultCollapsed() {
-		t.Errorf("got.GetDefaultCollapsed() = false, want true")
-	}
-	if len(chunk.TimelineTypes) != 1 {
-		t.Fatalf("len(chunk.TimelineTypes) = %d, want 1", len(chunk.TimelineTypes))
-	}
-	if !chunk.TimelineTypes[0].GetDefaultCollapsed() {
-		t.Errorf("chunk.TimelineTypes[0].GetDefaultCollapsed() = false, want true")
-	}
-}
-
-// TestMustSetTimelineTypeDefaultCollapsedPanicsWhenLocked verifies MustSetTimelineTypeDefaultCollapsed panics after LockRegistry without mutating the timeline type.
-func TestMustSetTimelineTypeDefaultCollapsedPanicsWhenLocked(t *testing.T) {
-	reset()
-	t.Cleanup(reset)
-	registered := MustRegisterTimelineType("Container", "Desc", "icon", 1.0, ColorWhite, ColorBlack, ColorBlack, ColorWhite, true, 1, nil)
-	LockRegistry()
-	wantPanic := `failed to register timeline type style "Container": style-related registrations must be done in task/inspection/**/contract packages during package initialization. Did you call it from outside of the contract or not at package initialization timing?`
-
-	gotPanic := capturePanic(func() {
-		MustSetTimelineTypeDefaultCollapsed(registered)
-	})
-
-	if gotPanic == nil {
-		t.Fatalf("expected panic, but did not panic")
-	}
-	msg, ok := gotPanic.(string)
-	if !ok {
-		t.Fatalf("expected panic message to be a string, got %T", gotPanic)
-	}
-	if msg != wantPanic {
-		t.Errorf("panic message = %q, want %q", msg, wantPanic)
-	}
-	if registered.GetDefaultCollapsed() {
-		t.Errorf("registered.GetDefaultCollapsed() = true after panic, want false")
-	}
-}
-
 // TestRegisterConcurrent verifies thread-safe sequential 1-based verb ID allocation under concurrent registration.
 func TestRegisterConcurrent(t *testing.T) {
 	reset()
@@ -637,7 +583,7 @@ func TestMustRegisterInvalidColorPanics(t *testing.T) {
 func TestRegisterTimelineTypeWithSortPolicy(t *testing.T) {
 	testCases := []struct {
 		name     string
-		sortOpt  TimelineSortOpt
+		sortOpt  TimelineTypeOpt
 		wantType *pb.TimelineType
 	}{
 		// Configures alphabetical sort policy with prioritized timeline names.
@@ -695,6 +641,67 @@ func TestRegisterTimelineTypeWithSortPolicy(t *testing.T) {
 			got := registered.SortPolicyConfig
 			want := tc.wantType.SortPolicyConfig
 			if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+				t.Errorf("MustRegisterTimelineType() sort policy config mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestRegisterTimelineTypeWithDefaultCollapsed verifies DefaultCollapsed configures default_collapsed alongside optional sort policies.
+func TestRegisterTimelineTypeWithDefaultCollapsed(t *testing.T) {
+	testCases := []struct {
+		name                 string
+		opts                 []TimelineTypeOpt
+		wantDefaultCollapsed bool
+		wantSortPolicy       *pb.TimelineType
+	}{
+		// Enables default_collapsed without requiring a sort policy.
+		{
+			name:                 "default collapsed only",
+			opts:                 []TimelineTypeOpt{DefaultCollapsed()},
+			wantDefaultCollapsed: true,
+			wantSortPolicy:       &pb.TimelineType{},
+		},
+		// Applies both a sort policy and default_collapsed when passed together.
+		{
+			name:                 "sort policy and default collapsed",
+			opts:                 []TimelineTypeOpt{AlphabeticalSortPolicy("a"), DefaultCollapsed()},
+			wantDefaultCollapsed: true,
+			wantSortPolicy: &pb.TimelineType{
+				SortPolicyConfig: &pb.TimelineType_AlphabeticalPolicy{
+					AlphabeticalPolicy: &pb.AlphabeticalSortPolicy{
+						PrioritizedNames: []string{"a"},
+					},
+				},
+			},
+		},
+		// Keeps default_collapsed disabled when the option is omitted.
+		{
+			name:                 "no options",
+			opts:                 nil,
+			wantDefaultCollapsed: false,
+			wantSortPolicy:       &pb.TimelineType{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			reset()
+			t.Cleanup(reset)
+
+			registered := MustRegisterTimelineType("Container", "Desc", "icon", 1.0, ColorWhite, ColorBlack, ColorBlack, ColorWhite, true, 1, tc.opts...)
+			chunk := GenerateChunkWithoutIconAtlas()
+
+			if registered.GetDefaultCollapsed() != tc.wantDefaultCollapsed {
+				t.Errorf("registered.GetDefaultCollapsed() = %v, want %v", registered.GetDefaultCollapsed(), tc.wantDefaultCollapsed)
+			}
+			if len(chunk.TimelineTypes) != 1 {
+				t.Fatalf("len(chunk.TimelineTypes) = %d, want 1", len(chunk.TimelineTypes))
+			}
+			if chunk.TimelineTypes[0].GetDefaultCollapsed() != tc.wantDefaultCollapsed {
+				t.Errorf("chunk.TimelineTypes[0].GetDefaultCollapsed() = %v, want %v", chunk.TimelineTypes[0].GetDefaultCollapsed(), tc.wantDefaultCollapsed)
+			}
+			if diff := cmp.Diff(tc.wantSortPolicy.SortPolicyConfig, registered.SortPolicyConfig, protocmp.Transform()); diff != "" {
 				t.Errorf("MustRegisterTimelineType() sort policy config mismatch (-want +got):\n%s", diff)
 			}
 		})
