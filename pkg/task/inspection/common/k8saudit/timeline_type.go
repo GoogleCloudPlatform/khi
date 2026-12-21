@@ -91,7 +91,6 @@ var (
 		true,
 		5000,
 		style.AlphabeticalSortPolicy(),
-		style.DefaultCollapsed(),
 	)
 	// TimelineTypeSession is the timeline type style for long-running interactive Kubernetes subresource sessions (exec, attach, and portforward).
 	TimelineTypeSession = style.MustRegisterTimelineType(
