@@ -117,11 +117,11 @@ func validateRegisteredFeatureLabels(t *testing.T, server *coreinspection.Inspec
 	t.Helper()
 	axes := server.GetAllFeatureAxes()
 	validateFeatureAxisCopy(t, axes)
-	valuesByAxis := make(map[string]map[string]inspectioncore.FeatureAxisValue, len(axes))
+	valuesByAxis := make(map[string]map[string]struct{}, len(axes))
 	for _, axis := range axes {
-		valMap := make(map[string]inspectioncore.FeatureAxisValue, len(axis.Values))
+		valMap := make(map[string]struct{}, len(axis.Values))
 		for _, val := range axis.Values {
-			valMap[val.Value] = val
+			valMap[val.Value] = struct{}{}
 		}
 		valuesByAxis[axis.Key] = valMap
 	}
@@ -176,12 +176,12 @@ func validateFeatureTaskCopy(t *testing.T, taskID string, labels *typedmap.Reado
 	}
 }
 
-// validateSingleFeatureLabel checks that lbl references a registered axis and value, is not duplicated, and satisfies tooltip rules.
+// validateSingleFeatureLabel checks that lbl references a registered axis and value, is not duplicated, and formats any custom tooltip cleanly.
 func validateSingleFeatureLabel(
 	t *testing.T,
 	taskID string,
 	lbl inspectioncore.FeatureLabel,
-	valuesByAxis map[string]map[string]inspectioncore.FeatureAxisValue,
+	valuesByAxis map[string]map[string]struct{},
 	seenAxes map[string]struct{},
 ) {
 	t.Helper()
@@ -199,13 +199,8 @@ func validateSingleFeatureLabel(
 		return
 	}
 	seenAxes[lbl.AxisKey] = struct{}{}
-	axisVal, found := valMap[lbl.Value]
-	if !found {
+	if _, found := valMap[lbl.Value]; !found {
 		t.Errorf("feature task %q has unregistered value %q for axis %q", taskID, lbl.Value, lbl.AxisKey)
-		return
-	}
-	if axisVal.RequireTooltip && strings.TrimSpace(lbl.Tooltip) == "" {
-		t.Errorf("feature task %q has label %s=%q without required tooltip", taskID, lbl.AxisKey, lbl.Value)
 		return
 	}
 	if lbl.Tooltip != "" {

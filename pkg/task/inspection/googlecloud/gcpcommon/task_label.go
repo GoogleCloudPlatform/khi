@@ -46,7 +46,6 @@ var (
 				{
 					Value:       "Managed Airflow",
 					Description: "Managed Service for Apache Airflow logs and API",
-					Tone:        inspectioncore.FeatureChipToneNeutral,
 					Icon:        "air",
 					Order:       100,
 				},
@@ -58,14 +57,12 @@ var (
 				{
 					Value:       "Cloud Logging",
 					Description: "Admin audit, runtime, event, node, container, access, and flow logs",
-					Tone:        inspectioncore.FeatureChipToneOutlined,
 					Icon:        "terminal",
 					Order:       100,
 				},
 				{
 					Value:       "Cloud Asset Inventory",
 					Description: "Point-in-time resource snapshot API (ListAssets)",
-					Tone:        inspectioncore.FeatureChipToneOutlined,
 					Icon:        "layers",
 					Order:       200,
 				},

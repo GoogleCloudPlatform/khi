@@ -37,7 +37,6 @@ var Module = coreinspection.Module{
 				{
 					Value:       "Log file",
 					Description: "Local JSONL audit and event log files",
-					Tone:        inspectioncore.FeatureChipToneOutlined,
 					Icon:        "upload",
 					Order:       300,
 				},

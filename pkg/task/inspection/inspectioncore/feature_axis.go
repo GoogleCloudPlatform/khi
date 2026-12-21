@@ -141,6 +141,7 @@ var (
 	// CostHeavy labels a feature that can produce very large log volumes.
 	CostHeavy = FeatureAxisCost.NewLabel("Heavy")
 )
+
 // FeatureAxisValue defines a registered value within a FeatureAxis.
 type FeatureAxisValue struct {
 	// Value is the canonical identifier for this axis entry.
