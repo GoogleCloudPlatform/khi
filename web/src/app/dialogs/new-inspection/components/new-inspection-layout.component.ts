@@ -25,6 +25,7 @@ import {
 import { MatDialogModule } from '@angular/material/dialog';
 import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import {
+  FeatureAxis,
   InspectionFeature,
   InspectionType,
 } from 'src/app/common/schema/api-types';
@@ -32,6 +33,7 @@ import { FeatureSelectorComponent } from 'src/app/dialogs/new-inspection/compone
 import { InspectionTypeSelectorComponent } from 'src/app/dialogs/new-inspection/components/inspection-type-selector.component';
 import { ParameterInputStepComponent } from 'src/app/dialogs/new-inspection/components/parameter-input-step.component';
 import { ParameterStore } from 'src/app/dialogs/new-inspection/components/service/parameter-store';
+import { FeatureSelectionMap } from 'src/app/dialogs/new-inspection/types/feature-selector.types';
 import {
   NewInspectionStepIndex,
   ParameterStepViewModel,
@@ -92,6 +94,11 @@ export class NewInspectionLayoutComponent {
   readonly features = input.required<readonly InspectionFeature[]>();
 
   /**
+   * The active feature classification axes for the selected inspection type.
+   */
+  readonly featureAxes = input.required<readonly FeatureAxis[]>();
+
+  /**
    * Store holding current, default, and validated parameter values.
    */
   readonly parameterStore = input.required<ParameterStore>();
@@ -126,9 +133,9 @@ export class NewInspectionLayoutComponent {
   readonly selectInspectionType = output<InspectionType>();
 
   /**
-   * Emitted when a feature is toggled by its ID.
+   * Emitted when one or more feature enabled states are updated.
    */
-  readonly toggleFeature = output<string>();
+  readonly updateFeatureStates = output<FeatureSelectionMap>();
 
   /**
    * Emitted when the run inspection button is clicked.
