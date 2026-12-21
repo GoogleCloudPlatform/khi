@@ -39,6 +39,7 @@ const (
 
 var (
 	_ Embedder = (*logEmbedder)(nil)
+	_ Embedder = (*logQueryEmbedder)(nil)
 )
 
 // Severity classifies a DirectiveDiagnostic as an error or a warning.
@@ -126,6 +127,7 @@ func NewDefaultRegistry() *Registry {
 	r := NewRegistry()
 	for _, emb := range []Embedder{
 		&logEmbedder{},
+		&logQueryEmbedder{},
 	} {
 		if err := r.Register(emb); err != nil {
 			panic(fmt.Sprintf("report: failed to register built-in embedder %q: %v", emb.Type(), err))

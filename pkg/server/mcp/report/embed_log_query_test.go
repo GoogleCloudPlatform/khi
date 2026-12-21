@@ -1,0 +1,282 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package report
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+// TestLogQueryEmbedder_Render verifies GCP LQL exact queries, raw timestamp precedence, default summary comments, escaping, and non-GCP jq queries.
+func TestLogQueryEmbedder_Render(t *testing.T) {
+	at := time.Date(2026, 1, 15, 10, 12, 4, 123456000, time.UTC)
+	indexedAt := time.Date(2026, 1, 15, 10, 12, 0, 0, time.UTC)
+	loader := newTestLogLoader(t, map[string][]testLogSpec{
+		"insp-1": {
+			{
+				summary: `patch "pod"
+line2`,
+				at: indexedAt,
+				yamlBody: `insertId: "abc-123"
+timestamp: "2026-01-15T10:12:04.123456Z"
+logName: "projects/p/logs/cloudaudit.googleapis.com%2Factivity"
+`,
+			},
+			{
+				summary:  "",
+				at:       at,
+				yamlBody: `insertId: "fallback-ts"`,
+			},
+			{
+				summary: "patch pod api-7d9f",
+				at:      at,
+				yamlBody: `auditID: "9f8e7d6c"
+stageTimestamp: "2026-01-15T10:12:04.123456Z"
+`,
+			},
+			{
+				summary:  "",
+				at:       at,
+				yamlBody: `auditID: "only-audit"`,
+			},
+		},
+	})
+	testCases := []struct {
+		name      string
+		directive string
+		want      string
+	}{
+		// Renders an exact GCP LQL query preferring raw timestamp over indexed time, omitting logName, and prepending the escaped summary comment.
+		{
+			name: "GCP exact timestamp with comment",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "1"
+-->`,
+			want: strings.Join([]string{
+				"```log",
+				`-- Log query for "patch \"pod\" line2"`,
+				`insertId="abc-123"`,
+				`timestamp="2026-01-15T10:12:04.123456Z"`,
+				"```",
+			}, "\n"),
+		},
+		// Falls back to the indexed UTC timestamp and omits comment when summary is empty.
+		{
+			name: "GCP fallback timestamp and empty summary",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "2"
+-->`,
+			want: strings.Join([]string{
+				"```log",
+				`insertId="fallback-ts"`,
+				`timestamp="2026-01-15T10:12:04.123456Z"`,
+				"```",
+			}, "\n"),
+		},
+		// Renders a jq query with auditID, stageTimestamp, and summary comment for non-GCP audit logs.
+		{
+			name: "non-GCP jq with stageTimestamp and comment",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "3"
+-->`,
+			want: strings.Join([]string{
+				"```jq",
+				`# Log query for "patch pod api-7d9f"`,
+				`select(.auditID == "9f8e7d6c" and .stageTimestamp == "2026-01-15T10:12:04.123456Z")`,
+				"```",
+			}, "\n"),
+		},
+		// Omits stageTimestamp and comment from the jq selector when both are absent.
+		{
+			name: "non-GCP jq without stageTimestamp or summary",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "4"
+-->`,
+			want: strings.Join([]string{
+				"```jq",
+				`select(.auditID == "only-audit")`,
+				"```",
+			}, "\n"),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			eng := NewEngine(NewDefaultRegistry())
+			ectx := NewEmbedContext([]string{
+				"insp-1",
+			}, loader)
+
+			res, diags, err := eng.Render(context.Background(), ectx, tc.directive)
+
+			if err != nil {
+				t.Fatalf("Render() unexpected error: %v", err)
+			}
+			if len(diags) != 0 {
+				t.Fatalf("Render() unexpected diagnostics: %+v", diags)
+			}
+			if diff := cmp.Diff(wrapTestEmbed(tc.directive, tc.want), res.Markdown); diff != "" {
+				t.Errorf("Render() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestLogQueryEmbedder_Validate verifies unsupported logs, unknown args, and missing log handling.
+func TestLogQueryEmbedder_Validate(t *testing.T) {
+	loader := newTestLogLoader(t, map[string][]testLogSpec{
+		"insp-1": {
+			{
+				summary:  "no id",
+				yamlBody: `message: "plain"`,
+			},
+			{
+				summary:  "audit only",
+				yamlBody: `auditID: "a-1"`,
+			},
+		},
+	})
+	testCases := []struct {
+		name      string
+		directive string
+		wantCodes []string
+	}{
+		// Reports INVALID_ARGUMENT when a log has neither insertId nor auditID.
+		{
+			name: "unsupported log without insertId or auditID",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "1"
+-->`,
+			wantCodes: []string{
+				CodeInvalidArgument,
+			},
+		},
+		// Rejects unknown arguments such as paddingSeconds.
+		{
+			name: "unknown argument rejected",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "2"
+  paddingSeconds: 10
+-->`,
+			wantCodes: []string{
+				CodeInvalidArgument,
+			},
+		},
+		// Reports EMBED_TARGET_NOT_FOUND for an absent log ID.
+		{
+			name: "missing log",
+			directive: `<!-- khi:embed
+type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "77"
+-->`,
+			wantCodes: []string{
+				CodeTargetNotFound,
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			eng := NewEngine(NewDefaultRegistry())
+			ectx := NewEmbedContext([]string{
+				"insp-1",
+			}, loader)
+
+			_, diags, err := eng.Render(context.Background(), ectx, tc.directive)
+
+			if err != nil {
+				t.Fatalf("Render() unexpected error: %v", err)
+			}
+			gotCodes := make([]string, len(diags))
+			for i, d := range diags {
+				gotCodes[i] = d.Code
+				if d.Line != 1 {
+					t.Errorf("diags[%d].Line = %d, want 1", i, d.Line)
+				}
+			}
+			if diff := cmp.Diff(tc.wantCodes, gotCodes); diff != "" {
+				t.Errorf("codes mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestLogQueryEmbedder_DirectRenderErrors verifies direct Render returns EMBED_TARGET_NOT_FOUND and INVALID_ARGUMENT.
+func TestLogQueryEmbedder_DirectRenderErrors(t *testing.T) {
+	loader := newTestLogLoader(t, map[string][]testLogSpec{
+		"insp-1": {
+			{
+				summary:  "plain",
+				yamlBody: `message: "no ids"`,
+			},
+		},
+	})
+	emb := &logQueryEmbedder{}
+	ectx := NewEmbedContext([]string{
+		"insp-1",
+	}, loader)
+	ctx := context.Background()
+
+	_, missingErr := emb.Render(ctx, ectx, EmbedRequest{
+		Line: 3,
+		RawYAML: `type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "99"
+`,
+	})
+	_, unsupportedErr := emb.Render(ctx, ectx, EmbedRequest{
+		Line: 4,
+		RawYAML: `type: log_query
+args:
+  inspectionId: "insp-1"
+  logId: "1"
+`,
+	})
+
+	var missingDiag *DiagnosticError
+	if !errors.As(missingErr, &missingDiag) || missingDiag.Diagnostic.Code != CodeTargetNotFound {
+		t.Errorf("Render(missing) err = %v, want %s", missingErr, CodeTargetNotFound)
+	}
+	var unsupportedDiag *DiagnosticError
+	if !errors.As(unsupportedErr, &unsupportedDiag) || unsupportedDiag.Diagnostic.Code != CodeInvalidArgument {
+		t.Errorf("Render(unsupported) err = %v, want %s", unsupportedErr, CodeInvalidArgument)
+	}
+}

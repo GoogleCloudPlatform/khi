@@ -155,6 +155,7 @@ func TestNewDefaultRegistry(t *testing.T) {
 	}
 	wantTypes := []string{
 		"log",
+		"log_query",
 	}
 	if diff := cmp.Diff(wantTypes, gotTypes); diff != "" {
 		t.Errorf("default registry types mismatch (-want +got):\n%s", diff)
