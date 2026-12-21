@@ -34,6 +34,7 @@ import (
 	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/cdp"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/report"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/uploadurl"
@@ -48,6 +49,10 @@ type mcpOriginOutcome struct {
 
 type testStreamAsset struct {
 	data []byte
+}
+
+type testReportEmbedder struct {
+	embedType string
 }
 
 func TestMCPServerInitializer(t *testing.T) {
@@ -930,6 +935,82 @@ func TestMCPServerInitializer_ReportUploads(t *testing.T) {
 	}
 }
 
+// TestBuildReportRegistry verifies extra embedder registration alongside defaults and duplicate rejection.
+func TestBuildReportRegistry(t *testing.T) {
+	defaultSpecs := report.NewDefaultRegistry().List()
+	defaultTypes := make([]string, len(defaultSpecs))
+	for i, spec := range defaultSpecs {
+		defaultTypes[i] = spec.Type
+	}
+	wantWithCustom := append([]string{
+		"custom_note",
+	}, defaultTypes...)
+	testCases := []struct {
+		name        string
+		extraTypes  []string
+		wantErrPart string
+		wantTypes   []string
+	}{
+		// Registers an extra embedder alongside the default registry embedders.
+		{
+			name: "registers extra embedder",
+			extraTypes: []string{
+				"custom_note",
+			},
+			wantTypes: wantWithCustom,
+		},
+		// Rejects a duplicate extra embedder sharing an already registered type.
+		{
+			name: "rejects duplicate embedder",
+			extraTypes: []string{
+				"custom_note",
+				"custom_note",
+			},
+			wantErrPart: "custom_note",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := coreinit.NewEngine(context.Background())
+			t.Cleanup(func() {
+				if termErr := engine.Terminate(); termErr != nil {
+					t.Errorf("engine.Terminate() failed: %v", termErr)
+				}
+			})
+			ctx := engine.Context()
+			for _, extraType := range tc.extraTypes {
+				AddReportEmbedders(ctx, testReportEmbedder{
+					embedType: extraType,
+				})
+			}
+
+			reg, err := buildReportRegistry(ctx)
+
+			if tc.wantErrPart != "" {
+				if err == nil {
+					t.Fatalf("buildReportRegistry() err = nil, want error containing %q", tc.wantErrPart)
+				}
+				if !strings.Contains(err.Error(), tc.wantErrPart) {
+					t.Errorf("buildReportRegistry() err = %q, want substring %q", err.Error(), tc.wantErrPart)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("buildReportRegistry() unexpected error: %v", err)
+			}
+			specs := reg.List()
+			gotTypes := make([]string, len(specs))
+			for i, spec := range specs {
+				gotTypes[i] = spec.Type
+			}
+			if diff := cmp.Diff(tc.wantTypes, gotTypes); diff != "" {
+				t.Errorf("registry types mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func mcpTransportHasTool(t *testing.T, transport mcpsdk.Transport, toolName string) bool {
 	t.Helper()
 	clientCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -950,4 +1031,24 @@ func mcpTransportHasTool(t *testing.T, transport mcpsdk.Transport, toolName stri
 	return slices.ContainsFunc(tools.Tools, func(tool *mcpsdk.Tool) bool {
 		return tool.Name == toolName
 	})
+}
+
+func (e testReportEmbedder) Type() string {
+	return e.embedType
+}
+
+func (e testReportEmbedder) Describe() report.EmbedderSpec {
+	return report.EmbedderSpec{
+		Type:    e.embedType,
+		Summary: "test embedder",
+		Example: "example",
+	}
+}
+
+func (e testReportEmbedder) Validate(_ context.Context, _ *report.EmbedContext, _ report.EmbedRequest) []report.DirectiveDiagnostic {
+	return nil
+}
+
+func (e testReportEmbedder) Render(_ context.Context, _ *report.EmbedContext, _ report.EmbedRequest) (string, error) {
+	return "ok", nil
 }

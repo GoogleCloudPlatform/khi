@@ -1,0 +1,182 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package report
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/RoaringBitmap/roaring/v2"
+
+	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
+)
+
+// LogLoader loads a LogSource holding the requested 1-based log IDs for an inspection.
+type LogLoader interface {
+	// LoadLogs returns a LogSource containing the requested log IDs for inspectionID, omitting absent IDs.
+	LoadLogs(ctx context.Context, inspectionID string, logIDs *roaring.Bitmap) (*workbench.LogSource, error)
+}
+
+// EmbedContext caches loaded logs and query metadata for a single report request.
+type EmbedContext struct {
+	inspectionIDs []string
+	allowed       map[string]struct{}
+	logLoader     LogLoader
+	sources       map[logCacheKey]*workbench.LogSource
+	logs          map[logCacheKey]cachedRawLog
+	meta          map[logCacheKey]cachedLogMeta
+}
+
+type logCacheKey struct {
+	inspectionID string
+	logID        uint32
+}
+
+type cachedRawLog struct {
+	detail *workbench.RawLogDetail
+	found  bool
+}
+
+type cachedLogMeta struct {
+	meta  workbench.LogQueryMetadata
+	found bool
+}
+
+// NewEmbedContext creates a request-scoped EmbedContext scoped to inspectionIDs.
+func NewEmbedContext(inspectionIDs []string, logLoader LogLoader) *EmbedContext {
+	allowed := make(map[string]struct{}, len(inspectionIDs))
+	deduped := make([]string, 0, len(inspectionIDs))
+	for _, id := range inspectionIDs {
+		if _, seen := allowed[id]; seen {
+			continue
+		}
+		allowed[id] = struct{}{}
+		deduped = append(deduped, id)
+	}
+	return &EmbedContext{
+		inspectionIDs: deduped,
+		allowed:       allowed,
+		logLoader:     logLoader,
+		sources:       make(map[logCacheKey]*workbench.LogSource),
+		logs:          make(map[logCacheKey]cachedRawLog),
+		meta:          make(map[logCacheKey]cachedLogMeta),
+	}
+}
+
+// InspectionIDs returns a copy of the deduplicated inspection IDs in scope for this request.
+func (c *EmbedContext) InspectionIDs() []string {
+	return slices.Clone(c.inspectionIDs)
+}
+
+// HasInspection reports whether id is in scope for this request.
+func (c *EmbedContext) HasInspection(id string) bool {
+	_, ok := c.allowed[id]
+	return ok
+}
+
+// Log returns the memoized raw log detail for (inspectionID, logID), reporting found=false when the log does not exist.
+func (c *EmbedContext) Log(ctx context.Context, inspectionID string, logID uint32) (*workbench.RawLogDetail, bool, error) {
+	key := logCacheKey{
+		inspectionID: inspectionID,
+		logID:        logID,
+	}
+	if cached, ok := c.logs[key]; ok {
+		return cached.detail, cached.found, nil
+	}
+	src, err := c.sourceForLog(ctx, inspectionID, logID)
+	if err != nil {
+		return nil, false, err
+	}
+	detail, err := src.RawLogDetail(logID)
+	if errors.Is(err, workbench.ErrLogNotFound) {
+		c.logs[key] = cachedRawLog{
+			found: false,
+		}
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	c.logs[key] = cachedRawLog{
+		detail: detail,
+		found:  true,
+	}
+	return detail, true, nil
+}
+
+// LogQueryMetadata returns the memoized zero-YAML query metadata for (inspectionID, logID), reporting found=false when absent.
+func (c *EmbedContext) LogQueryMetadata(ctx context.Context, inspectionID string, logID uint32) (workbench.LogQueryMetadata, bool, error) {
+	key := logCacheKey{
+		inspectionID: inspectionID,
+		logID:        logID,
+	}
+	if cached, ok := c.meta[key]; ok {
+		return cached.meta, cached.found, nil
+	}
+	src, err := c.sourceForLog(ctx, inspectionID, logID)
+	if err != nil {
+		return workbench.LogQueryMetadata{}, false, err
+	}
+	meta, found := src.LogQueryMetadata(logID)
+	c.meta[key] = cachedLogMeta{
+		meta:  meta,
+		found: found,
+	}
+	return meta, found, nil
+}
+
+// Close releases all cached log sources and metadata entries held by this context.
+func (c *EmbedContext) Close() error {
+	clear(c.sources)
+	clear(c.logs)
+	clear(c.meta)
+	return nil
+}
+
+func (c *EmbedContext) logSummary(ctx context.Context, inspectionID string, logID uint32) (string, error) {
+	key := logCacheKey{
+		inspectionID: inspectionID,
+		logID:        logID,
+	}
+	if cached, ok := c.logs[key]; ok && cached.found {
+		return cached.detail.Summary, nil
+	}
+	src, err := c.sourceForLog(ctx, inspectionID, logID)
+	if err != nil {
+		return "", err
+	}
+	entry := src.LookupLog(logID)
+	if entry == nil || entry.ID == 0 {
+		return "", nil
+	}
+	return src.InternPool.ResolveStringFromID(entry.SummaryStringID), nil
+}
+
+func (c *EmbedContext) sourceForLog(ctx context.Context, inspectionID string, logID uint32) (*workbench.LogSource, error) {
+	key := logCacheKey{
+		inspectionID: inspectionID,
+		logID:        logID,
+	}
+	if src, ok := c.sources[key]; ok {
+		return src, nil
+	}
+	src, err := c.logLoader.LoadLogs(ctx, inspectionID, roaring.BitmapOf(logID))
+	if err != nil {
+		return nil, err
+	}
+	c.sources[key] = src
+	return src, nil
+}
