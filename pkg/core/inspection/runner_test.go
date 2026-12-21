@@ -1074,7 +1074,7 @@ func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
 							Values: []inspectioncore.FeatureAxisValue{
 								{
 									Value: "Core Kubernetes",
-									Tone:  inspectioncore.FeatureChipTone("neutral"),
+									Color: "#43a047",
 									Order: 200,
 								},
 							},
@@ -1154,7 +1154,7 @@ func TestInspectionTaskRunner_FeatureListCatalog(t *testing.T) {
 						Values: []inspectioncore.FeatureAxisValue{
 							{
 								Value: "Core Kubernetes",
-								Tone:  inspectioncore.FeatureChipTone("neutral"),
+								Color: "#43a047",
 								Order: 200,
 							},
 						},

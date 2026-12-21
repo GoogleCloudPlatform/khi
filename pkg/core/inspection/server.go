@@ -16,6 +16,7 @@ package coreinspection
 
 import (
 	"cmp"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -276,16 +277,13 @@ func (s *InspectionTaskServer) GetAllFeatureAxes() []inspectioncore.FeatureAxis 
 	return axes
 }
 
-// ValidateFeatureAxisValues checks that every registered FeatureAxisValueGroup targets a known axis and that no axis contains duplicate values.
+// ValidateFeatureAxisValues checks that every registered FeatureAxisValueGroup targets a known axis, no axis contains duplicate values, and every color is empty or "#RRGGBB".
 func (s *InspectionTaskServer) ValidateFeatureAxisValues() error {
 	seenByAxis := make(map[string]map[string]struct{}, len(s.featureAxes))
 	for _, axis := range s.featureAxes {
 		seen := make(map[string]struct{}, len(axis.Values))
-		for _, val := range axis.Values {
-			if _, exists := seen[val.Value]; exists {
-				return fmt.Errorf("feature axis %q has duplicate value %q", axis.Key, val.Value)
-			}
-			seen[val.Value] = struct{}{}
+		if err := validateFeatureAxisValueEntries(axis.Key, axis.Values, seen); err != nil {
+			return err
 		}
 		seenByAxis[axis.Key] = seen
 	}
@@ -294,11 +292,8 @@ func (s *InspectionTaskServer) ValidateFeatureAxisValues() error {
 		if !exists {
 			return fmt.Errorf("feature axis value group references unknown axis %q", group.AxisKey)
 		}
-		for _, val := range group.Values {
-			if _, dup := seen[val.Value]; dup {
-				return fmt.Errorf("feature axis %q has duplicate value %q", group.AxisKey, val.Value)
-			}
-			seen[val.Value] = struct{}{}
+		if err := validateFeatureAxisValueEntries(group.AxisKey, group.Values, seen); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -349,4 +344,30 @@ func (s *InspectionTaskServer) RegisterImportedInspection(id string, store inspe
 	s.inspections[id] = runner
 	s.inspectionsMu.Unlock()
 	return runner
+}
+
+// validateFeatureAxisValueEntries records each value in seen while rejecting duplicates and malformed colors.
+func validateFeatureAxisValueEntries(axisKey string, values []inspectioncore.FeatureAxisValue, seen map[string]struct{}) error {
+	for _, val := range values {
+		if _, exists := seen[val.Value]; exists {
+			return fmt.Errorf("feature axis %q has duplicate value %q", axisKey, val.Value)
+		}
+		if !isValidHexColor(val.Color) {
+			return fmt.Errorf("feature axis %q value %q has invalid color %q", axisKey, val.Value, val.Color)
+		}
+		seen[val.Value] = struct{}{}
+	}
+	return nil
+}
+
+// isValidHexColor reports whether raw is empty (default neutral) or a 6-digit "#RRGGBB" hex color.
+func isValidHexColor(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	if len(raw) != 7 || raw[0] != '#' {
+		return false
+	}
+	_, err := hex.DecodeString(raw[1:])
+	return err == nil
 }

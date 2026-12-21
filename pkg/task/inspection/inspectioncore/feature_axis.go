@@ -14,25 +14,18 @@
 
 package inspectioncore
 
-// FeatureChipTone specifies the semantic visual tone of a feature label chip or group header accent.
-type FeatureChipTone string
-
 // FeatureAxisValue defines a registered value within a FeatureAxis.
 type FeatureAxisValue struct {
 	// Value is the canonical identifier for this axis entry.
 	Value string
 	// Description explains the value in group headers and fallback chip tooltips.
 	Description string
-	// Tone selects the semantic chip tone rendered for this value.
-	Tone FeatureChipTone
+	// Color is an optional "#RRGGBB" hex accent color for chips, facet dots, and group header icons; empty uses the default neutral style.
+	Color string
 	// Icon names the Material Symbols Outlined glyph to render, or stays empty for no icon.
 	Icon string
 	// Order sets the ascending display order within the axis.
 	Order int
-	// ShowDot reports whether facet pills show a leading tone indicator dot.
-	ShowDot bool
-	// RequireTooltip instructs conformance validation to reject features using this value without a custom tooltip.
-	RequireTooltip bool
 }
 
 // FeatureAxis defines a provider-agnostic classification dimension shared across inspection features.
@@ -47,8 +40,6 @@ type FeatureAxis struct {
 	DefaultValue string
 	// ShowChipForDefault reports whether labels synthesized from DefaultValue render as visible chips.
 	ShowChipForDefault bool
-	// ShowHeaderIcon reports whether group headers show the axis value icon.
-	ShowHeaderIcon bool
 	// Values lists the initial values registered alongside the axis definition.
 	Values []FeatureAxisValue
 }

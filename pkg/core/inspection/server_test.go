@@ -260,24 +260,33 @@ func TestInspectionTaskServer_FeatureAxesMerging(t *testing.T) {
 	}
 }
 
-// TestInspectionTaskServer_ValidateFeatureAxisValues verifies that unknown axis keys and duplicate values are rejected.
+// TestInspectionTaskServer_ValidateFeatureAxisValues verifies that unknown axis keys, duplicate values, and malformed hex colors are rejected.
 func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 	testCases := []struct {
 		name          string
 		modules       []Module
 		wantErrSubstr string
 	}{
-		// Succeeds when every value group matches a registered axis and all values are unique.
+		// Succeeds when every value group matches a registered axis, values are unique, and colors are empty or valid "#RRGGBB" hex strings.
 		{
 			name: "valid axis value group",
 			modules: []Module{
 				{
-					Name:        "custom",
-					FeatureAxes: []inspectioncore.FeatureAxis{{Key: "source", Label: "By source"}},
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key:   "source",
+							Label: "By source",
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Default", Order: 1},
+								{Value: "Highlighted", Color: "#43a047", Order: 5},
+							},
+						},
+					},
 					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
 						{
 							AxisKey: "source",
-							Values:  []inspectioncore.FeatureAxisValue{{Value: "Custom Stream", Order: 10}},
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Custom Stream", Color: "#E53935", Order: 10}},
 						},
 					},
 				},
@@ -366,6 +375,95 @@ func TestInspectionTaskServer_ValidateFeatureAxisValues(t *testing.T) {
 				},
 			},
 			wantErrSubstr: `feature axis "tier" has duplicate value "Silver"`,
+		},
+		// Rejects an axis value color shorter than "#RRGGBB".
+		{
+			name: "invalid short color in axis definition",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key: "cost",
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Light", Color: "#12345", Order: 10},
+							},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "#12345"`,
+		},
+		// Rejects an axis value color longer than "#RRGGBB".
+		{
+			name: "invalid long color in axis definition",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key: "cost",
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Light", Color: "#1234567", Order: 10},
+							},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "#1234567"`,
+		},
+		// Rejects a 7-character axis value color missing the leading '#' prefix.
+		{
+			name: "invalid prefix color in axis definition",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key: "cost",
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Light", Color: "!123456", Order: 10},
+							},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "!123456"`,
+		},
+		// Rejects an axis value color containing non-hex characters.
+		{
+			name: "non-hex color in axis definition",
+			modules: []Module{
+				{
+					Name: "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{
+						{
+							Key: "cost",
+							Values: []inspectioncore.FeatureAxisValue{
+								{Value: "Light", Color: "#12345g", Order: 10},
+							},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "cost" value "Light" has invalid color "#12345g"`,
+		},
+		// Rejects a malformed color contributed through a FeatureAxisValueGroup.
+		{
+			name: "invalid color in value group",
+			modules: []Module{
+				{
+					Name:        "custom",
+					FeatureAxes: []inspectioncore.FeatureAxis{{Key: "source", Label: "By source"}},
+					FeatureAxisValues: []inspectioncore.FeatureAxisValueGroup{
+						{
+							AxisKey: "source",
+							Values:  []inspectioncore.FeatureAxisValue{{Value: "Custom", Color: "red", Order: 10}},
+						},
+					},
+				},
+			},
+			wantErrSubstr: `feature axis "source" value "Custom" has invalid color "red"`,
 		},
 	}
 
