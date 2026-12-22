@@ -316,8 +316,8 @@ func (m *Manager) Save(ctx context.Context, req SaveRequest, onProgress Progress
 	if uploadRes == nil {
 		return nil, errors.New("remote storage provider returned nil upload result")
 	}
-	if uploadRes.Overwritten {
-		m.invalidateCachedImportsForOverwrite(uploadRes.Entry.ID, req.Parameters)
+	if overwrittenID := strings.TrimSpace(uploadRes.Entry.ID); uploadRes.Overwritten && overwrittenID != "" {
+		m.invalidateCachedImportsForOverwrite(overwrittenID, req.Parameters)
 	}
 
 	return &SaveResult{
@@ -604,20 +604,15 @@ func (m *Manager) waitForInFlightImport(
 // invalidateCachedImportsForOverwrite removes completed imports and prevents caching in-flight imports
 // that may reference an overwritten remote entry under the same parameters.
 func (m *Manager) invalidateCachedImportsForOverwrite(entryID string, params map[string]string) {
-	trimmedID := strings.TrimSpace(entryID)
-	if trimmedID == "" {
-		return
-	}
-
 	paramsKey := buildNormalizedParametersKey(params)
-	entryKey := buildImportSourceKey(DownloadRequest{EntryID: trimmedID}, paramsKey)
+	entryKey := buildImportSourceKey(DownloadRequest{EntryID: entryID}, paramsKey)
 
 	m.importMu.Lock()
 	defer m.importMu.Unlock()
 
 	delete(m.completedImports, entryKey)
 	for k, cached := range m.completedImports {
-		if cached.paramsKey == paramsKey && strings.TrimSpace(cached.result.SourceEntry.ID) == trimmedID {
+		if cached.paramsKey == paramsKey && strings.TrimSpace(cached.result.SourceEntry.ID) == entryID {
 			delete(m.completedImports, k)
 		}
 	}

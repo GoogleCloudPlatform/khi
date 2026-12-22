@@ -1447,172 +1447,212 @@ func TestManager_Import_ReusesCompletedImport(t *testing.T) {
 		Kind:      EntryKindInspectionFile,
 		SizeBytes: int64(len(validArchive)),
 	}
-	var downloadCalls atomic.Int32
-	provider := &stubProvider{
-		info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
-		downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
-			downloadCalls.Add(1)
-			if _, err := dest.Write(validArchive); err != nil {
-				return nil, err
-			}
-			if req.EntryID == "entry-unnamed" {
-				return nil, nil
-			}
-			return &sourceEntry, nil
-		},
-	}
-	manager, server, indexMgr := newTestManager(t, provider, true)
-
-	firstParams := map[string]string{"b": "2", "a": "1"}
-	first, err := manager.Import(context.Background(), ImportRequest{
-		EntryID:    " entry-1 ",
-		Parameters: firstParams,
-	}, func(TransferProgress) error { return nil })
-	if err != nil {
-		t.Fatalf("first Import() unexpected error: %v", err)
-	}
-	indexMgr.Wait()
-	idxBefore, ok := indexMgr.GetCachedTrigramIndex(first.InspectionID)
-	if !ok {
-		t.Fatalf("expected cached TrigramIndex for %q after initial import", first.InspectionID)
-	}
-
-	// Mutate both the caller's parameter map and returned result to verify defensive cloning.
-	firstParams["a"] = "mutated"
-	first.InspectionName = "mutated-name"
-	first.SourceEntry.Name = "mutated.khi"
-
-	var reuseProgress []TransferProgress
-	second, err := manager.Import(context.Background(), ImportRequest{
-		EntryID:    "entry-1",
-		Parameters: map[string]string{"a": "1", "b": "2"},
-	}, func(p TransferProgress) error {
-		reuseProgress = append(reuseProgress, p)
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("second Import() unexpected error: %v", err)
-	}
-	indexMgr.Wait()
-
 	wantResult := &ImportResult{
 		InspectionID:   "inspection-imported-1",
 		InspectionName: "Remote-Cluster",
 		FileSizeBytes:  int64(len(validArchive)),
 		SourceEntry:    sourceEntry,
 	}
-	if diff := cmp.Diff(wantResult, second); diff != "" {
-		t.Errorf("reused Import() mismatch (-want +got):\n%s", diff)
-	}
-	wantProgress := []TransferProgress{
-		{
-			ProgressPercentage: 100,
-			BytesTransferred:   int64(len(validArchive)),
-			TotalBytes:         int64(len(validArchive)),
-			Message:            "Reusing imported remote-cluster.khi",
-		},
-	}
-	if diff := cmp.Diff(wantProgress, reuseProgress); diff != "" {
-		t.Errorf("reused progress mismatch (-want +got):\n%s", diff)
-	}
-	if downloadCalls.Load() != 1 {
-		t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
-	}
-	idxAfter, ok := indexMgr.GetCachedTrigramIndex(second.InspectionID)
-	if !ok || idxAfter != idxBefore {
-		t.Errorf("expected cached TrigramIndex pointer to remain unchanged on cache hit (ok=%v, same=%v)", ok, idxAfter == idxBefore)
+	newReuseProvider := func(downloadCalls *atomic.Int32) *stubProvider {
+		return &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+			downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				downloadCalls.Add(1)
+				if _, err := dest.Write(validArchive); err != nil {
+					return nil, err
+				}
+				if req.EntryID == "entry-unnamed" {
+					return nil, nil
+				}
+				return &sourceEntry, nil
+			},
+		}
 	}
 
-	// Verify nil onProgress succeeds cleanly on cache hit.
-	third, err := manager.Import(context.Background(), ImportRequest{
-		EntryID:    "entry-1",
-		Parameters: map[string]string{"a": "1", "b": "2"},
-	}, nil)
-	if err != nil {
-		t.Fatalf("Import() with nil onProgress failed: %v", err)
-	}
-	if diff := cmp.Diff(wantResult, third); diff != "" {
-		t.Errorf("third Import() mismatch (-want +got):\n%s", diff)
-	}
+	// Reuses completed import across trimmed EntryID and reordered parameters while returning defensive copies and preserving ready search indexes.
+	t.Run("reuses normalized request with defensive copies and preserved index", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, server, indexMgr := newTestManager(t, newReuseProvider(&downloadCalls), true)
+		firstParams := map[string]string{"b": "2", "a": "1"}
+		first, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    " entry-1 ",
+			Parameters: firstParams,
+		}, func(TransferProgress) error { return nil })
+		if err != nil {
+			t.Fatalf("first Import() unexpected error: %v", err)
+		}
+		indexMgr.Wait()
+		idxBefore, ok := indexMgr.GetCachedTrigramIndex(first.InspectionID)
+		if !ok {
+			t.Fatalf("expected cached TrigramIndex for %q after initial import", first.InspectionID)
+		}
+		// Mutate both the caller's parameter map and returned result to verify defensive cloning.
+		firstParams["a"] = "mutated"
+		first.InspectionName = "mutated-name"
+		first.SourceEntry.Name = "mutated.khi"
+		var reuseProgress []TransferProgress
 
-	// Verify failing onProgress returns its error without evicting the cached entry.
-	errProgress := errors.New("progress callback failed")
-	_, progressErr := manager.Import(context.Background(), ImportRequest{
-		EntryID:    "entry-1",
-		Parameters: map[string]string{"a": "1", "b": "2"},
-	}, func(TransferProgress) error { return errProgress })
-	if !errors.Is(progressErr, errProgress) {
-		t.Fatalf("Import() error = %v, want %v", progressErr, errProgress)
-	}
-	afterProgressErr, err := manager.Import(context.Background(), ImportRequest{
-		EntryID:    "entry-1",
-		Parameters: map[string]string{"a": "1", "b": "2"},
-	}, nil)
-	if err != nil {
-		t.Fatalf("Import() after progress error failed: %v", err)
-	}
-	if diff := cmp.Diff(wantResult, afterProgressErr); diff != "" {
-		t.Errorf("Import() after progress error mismatch (-want +got):\n%s", diff)
-	}
+		second, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    "entry-1",
+			Parameters: map[string]string{"a": "1", "b": "2"},
+		}, func(p TransferProgress) error {
+			reuseProgress = append(reuseProgress, p)
+			return nil
+		})
+		indexMgr.Wait()
 
-	// Verify a canceled context fails before invoking onProgress even when cached.
-	canceledCtx, cancel := context.WithCancel(context.Background())
-	cancel()
-	canceledProgressCalls := 0
-	_, canceledErr := manager.Import(canceledCtx, ImportRequest{
-		EntryID:    "entry-1",
-		Parameters: map[string]string{"a": "1", "b": "2"},
-	}, func(TransferProgress) error {
-		canceledProgressCalls++
-		return nil
+		if err != nil {
+			t.Fatalf("second Import() unexpected error: %v", err)
+		}
+		if diff := cmp.Diff(wantResult, second); diff != "" {
+			t.Errorf("reused Import() mismatch (-want +got):\n%s", diff)
+		}
+		wantProgress := []TransferProgress{
+			{
+				ProgressPercentage: 100,
+				BytesTransferred:   int64(len(validArchive)),
+				TotalBytes:         int64(len(validArchive)),
+				Message:            "Reusing imported remote-cluster.khi",
+			},
+		}
+		if diff := cmp.Diff(wantProgress, reuseProgress); diff != "" {
+			t.Errorf("reused progress mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+		idxAfter, ok := indexMgr.GetCachedTrigramIndex(second.InspectionID)
+		if !ok || idxAfter != idxBefore {
+			t.Errorf("expected cached TrigramIndex pointer to remain unchanged on cache hit (ok=%v, same=%v)", ok, idxAfter == idxBefore)
+		}
+		if len(server.GetAllRunners()) != 1 {
+			t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
 	})
-	if !errors.Is(canceledErr, context.Canceled) {
-		t.Errorf("Import(canceledCtx) error = %v, want context.Canceled", canceledErr)
-	}
-	if canceledProgressCalls != 0 {
-		t.Errorf("canceledProgressCalls = %d, want 0", canceledProgressCalls)
-	}
-	if downloadCalls.Load() != 1 {
-		t.Errorf("downloadCalls after cached calls = %d, want 1", downloadCalls.Load())
-	}
 
-	// Verify nil and empty parameters normalize identically and empty SourceEntry.Name uses fallback reuse message.
-	unnamedFirst, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-unnamed", Parameters: nil}, nil)
-	if err != nil {
-		t.Fatalf("unnamed first Import() failed: %v", err)
-	}
-	var fallbackProgress []TransferProgress
-	unnamedSecond, err := manager.Import(context.Background(), ImportRequest{
-		EntryID:    "entry-unnamed",
-		Parameters: map[string]string{},
-	}, func(p TransferProgress) error {
-		fallbackProgress = append(fallbackProgress, p)
-		return nil
+	// Reuses completed import cleanly when onProgress is nil.
+	t.Run("reuses completed import when onProgress is nil", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, _, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil); err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+
+		got, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+
+		if err != nil {
+			t.Fatalf("Import() with nil onProgress failed: %v", err)
+		}
+		if diff := cmp.Diff(wantResult, got); diff != "" {
+			t.Errorf("reused Import() mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
 	})
-	if err != nil {
-		t.Fatalf("unnamed second Import() failed: %v", err)
-	}
-	if diff := cmp.Diff(unnamedFirst, unnamedSecond); diff != "" {
-		t.Errorf("unnamed reused Import() mismatch (-want +got):\n%s", diff)
-	}
-	wantFallbackProgress := []TransferProgress{
-		{
-			ProgressPercentage: 100,
-			BytesTransferred:   int64(len(validArchive)),
-			TotalBytes:         int64(len(validArchive)),
-			Message:            "Reusing imported archive",
-		},
-	}
-	if diff := cmp.Diff(wantFallbackProgress, fallbackProgress); diff != "" {
-		t.Errorf("fallback progress mismatch (-want +got):\n%s", diff)
-	}
-	if downloadCalls.Load() != 2 {
-		t.Errorf("final downloadCalls = %d, want 2", downloadCalls.Load())
-	}
-	if len(server.GetAllRunners()) != 2 {
-		t.Errorf("registered runners = %d, want 2", len(server.GetAllRunners()))
-	}
-	assertNoTempFilesRemain(t, manager.dataDir)
+
+	// Returns onProgress error on cache hit without evicting the cached entry for subsequent callers.
+	t.Run("returns onProgress error without evicting cached import", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, _, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil); err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+		errProgress := errors.New("progress callback failed")
+
+		_, progressErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, func(TransferProgress) error {
+			return errProgress
+		})
+		afterProgressErr, afterErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+
+		if !errors.Is(progressErr, errProgress) {
+			t.Errorf("Import() error = %v, want %v", progressErr, errProgress)
+		}
+		if afterErr != nil {
+			t.Fatalf("Import() after progress error failed: %v", afterErr)
+		}
+		if diff := cmp.Diff(wantResult, afterProgressErr); diff != "" {
+			t.Errorf("Import() after progress error mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+	})
+
+	// Fails with context.Canceled before invoking onProgress when caller context is already canceled on a cache hit.
+	t.Run("returns context.Canceled before invoking onProgress on cache hit", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, _, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil); err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		canceledProgressCalls := 0
+
+		_, canceledErr := manager.Import(canceledCtx, ImportRequest{EntryID: "entry-1"}, func(TransferProgress) error {
+			canceledProgressCalls++
+			return nil
+		})
+
+		if !errors.Is(canceledErr, context.Canceled) {
+			t.Errorf("Import(canceledCtx) error = %v, want context.Canceled", canceledErr)
+		}
+		if canceledProgressCalls != 0 {
+			t.Errorf("canceledProgressCalls = %d, want 0", canceledProgressCalls)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+	})
+
+	// Normalizes nil and empty parameters identically and uses the fallback reuse message when SourceEntry.Name is empty.
+	t.Run("normalizes nil and empty parameters with fallback reuse progress message", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, server, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		unnamedFirst, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    "entry-unnamed",
+			Parameters: nil,
+		}, nil)
+		if err != nil {
+			t.Fatalf("unnamed first Import() failed: %v", err)
+		}
+		var fallbackProgress []TransferProgress
+
+		unnamedSecond, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    "entry-unnamed",
+			Parameters: map[string]string{},
+		}, func(p TransferProgress) error {
+			fallbackProgress = append(fallbackProgress, p)
+			return nil
+		})
+
+		if err != nil {
+			t.Fatalf("unnamed second Import() failed: %v", err)
+		}
+		if diff := cmp.Diff(unnamedFirst, unnamedSecond); diff != "" {
+			t.Errorf("unnamed reused Import() mismatch (-want +got):\n%s", diff)
+		}
+		wantFallbackProgress := []TransferProgress{
+			{
+				ProgressPercentage: 100,
+				BytesTransferred:   int64(len(validArchive)),
+				TotalBytes:         int64(len(validArchive)),
+				Message:            "Reusing imported archive",
+			},
+		}
+		if diff := cmp.Diff(wantFallbackProgress, fallbackProgress); diff != "" {
+			t.Errorf("fallback progress mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+		if len(server.GetAllRunners()) != 1 {
+			t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
+	})
 }
 
 // TestManager_Import_EvictsStaleCachedImport verifies that a cached import whose inspection is no longer registered
@@ -2826,14 +2866,22 @@ func runImportConcurrentRaceRound(
 ) {
 	t.Helper()
 	sharedID := fmt.Sprintf("shared-%d", round)
+	cancelID := fmt.Sprintf("cancel-%d", round)
 	overwriteID := fmt.Sprintf("overwrite-%d", round)
 	uriTarget := fmt.Sprintf("https://storage.example/race-%d", round)
 
 	startGate := make(chan struct{})
-	sharedIDs := make([]string, workers)
+	sharedResults := make([]*ImportResult, workers)
 	sharedErrs := make([]error, workers)
-	overwriteIDs := make([]string, workers)
+	cancelSteadyResults := make([]*ImportResult, workers)
+	cancelSteadyErrs := make([]error, workers)
+	cancelAbortedErrs := make([]error, workers)
+	overwriteResults := make([]*ImportResult, workers)
 	overwriteErrs := make([]error, workers)
+	overwriteReqs := [2]ImportRequest{
+		{EntryID: overwriteID},
+		{URI: uriTarget},
+	}
 	noopProgress := func(TransferProgress) error { return nil }
 	var wg sync.WaitGroup
 
@@ -2842,30 +2890,39 @@ func runImportConcurrentRaceRound(
 		go func(idx int) {
 			defer wg.Done()
 			<-startGate
-			res, err := manager.Import(context.Background(), ImportRequest{
+			sharedResults[idx], sharedErrs[idx] = manager.Import(context.Background(), ImportRequest{
 				EntryID:    sharedID,
 				Parameters: map[string]string{"round": fmt.Sprintf("%d", round)},
 			}, noopProgress)
-			sharedErrs[idx] = err
-			if res != nil {
-				sharedIDs[idx] = res.InspectionID
-			}
 		}(w)
 
-		overwriteReq := ImportRequest{EntryID: overwriteID}
-		if w%2 == 1 {
-			overwriteReq = ImportRequest{URI: uriTarget}
-		}
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startGate
+			cancelSteadyResults[idx], cancelSteadyErrs[idx] = manager.Import(context.Background(), ImportRequest{
+				EntryID: cancelID,
+			}, noopProgress)
+		}(w)
+
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			cancelCtx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			<-startGate
+			go cancel()
+			_, cancelAbortedErrs[idx] = manager.Import(cancelCtx, ImportRequest{
+				EntryID: cancelID,
+			}, noopProgress)
+		}(w)
+
 		wg.Add(1)
 		go func(idx int, req ImportRequest) {
 			defer wg.Done()
 			<-startGate
-			res, err := manager.Import(context.Background(), req, noopProgress)
-			overwriteErrs[idx] = err
-			if res != nil {
-				overwriteIDs[idx] = res.InspectionID
-			}
-		}(w, overwriteReq)
+			overwriteResults[idx], overwriteErrs[idx] = manager.Import(context.Background(), req, noopProgress)
+		}(w, overwriteReqs[w%2])
 	}
 
 	wg.Add(1)
@@ -2884,16 +2941,25 @@ func runImportConcurrentRaceRound(
 
 	for w := range workers {
 		if sharedErrs[w] != nil {
-			t.Errorf("round %d worker %d shared Import() error: %v", round, w, sharedErrs[w])
+			t.Fatalf("round %d worker %d shared Import() error: %v", round, w, sharedErrs[w])
 		}
-		if sharedIDs[w] != sharedIDs[0] {
-			t.Errorf("round %d worker %d InspectionID = %q, want %q", round, w, sharedIDs[w], sharedIDs[0])
+		if sharedResults[w].InspectionID != sharedResults[0].InspectionID {
+			t.Errorf("round %d worker %d InspectionID = %q, want %q", round, w, sharedResults[w].InspectionID, sharedResults[0].InspectionID)
+		}
+		if cancelSteadyErrs[w] != nil {
+			t.Fatalf("round %d worker %d cancel-race steady Import() error: %v", round, w, cancelSteadyErrs[w])
+		}
+		if server.GetInspection(cancelSteadyResults[w].InspectionID) == nil {
+			t.Errorf("round %d worker %d missing registered cancel-race inspection %q", round, w, cancelSteadyResults[w].InspectionID)
+		}
+		if cancelAbortedErrs[w] != nil && !errors.Is(cancelAbortedErrs[w], context.Canceled) {
+			t.Errorf("round %d worker %d canceling Import() error = %v, want nil or context.Canceled", round, w, cancelAbortedErrs[w])
 		}
 		if overwriteErrs[w] != nil {
-			t.Errorf("round %d worker %d overwrite Import() error: %v", round, w, overwriteErrs[w])
+			t.Fatalf("round %d worker %d overwrite Import() error: %v", round, w, overwriteErrs[w])
 		}
-		if server.GetInspection(overwriteIDs[w]) == nil {
-			t.Errorf("round %d worker %d missing registered inspection %q", round, w, overwriteIDs[w])
+		if server.GetInspection(overwriteResults[w].InspectionID) == nil {
+			t.Errorf("round %d worker %d missing registered inspection %q", round, w, overwriteResults[w].InspectionID)
 		}
 	}
 	rawCount, ok := downloadsByTarget.Load(sharedID)
