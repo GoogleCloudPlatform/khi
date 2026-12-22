@@ -19,8 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -123,8 +128,34 @@ type Manager struct {
 	indexManager     *workbench.InspectionIndexManager
 	dataDir          string
 	idGenerator      idgenerator.IDGenerator
+	closeCtx         context.Context
+	closeCancel      context.CancelFunc
+	importMu         sync.Mutex
+	closed           bool
+	completedImports map[string]cachedImport
+	inFlightImports  map[string]*inFlightImport
 	importJobs       *streamingutil.AsyncJobManager[TransferProgress, *ImportResult]
 	saveJobs         *streamingutil.AsyncJobManager[TransferProgress, *SaveResult]
+}
+
+type cachedImport struct {
+	result    ImportResult
+	paramsKey string
+}
+
+type inFlightImport struct {
+	done      chan struct{}
+	paramsKey string
+	isURI     bool
+	skipCache bool
+	canceled  bool
+	err       error
+}
+
+type importSlot struct {
+	cached         *ImportResult
+	ownFlight      *inFlightImport
+	existingFlight *inFlightImport
 }
 
 type resolvedInspectionArchive struct {
@@ -149,12 +180,18 @@ func NewManager(
 		dataDir = ioConfig.DataDestination
 	}
 
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+
 	return &Manager{
 		provider:         provider,
 		inspectionServer: inspectionServer,
 		indexManager:     indexManager,
 		dataDir:          dataDir,
 		idGenerator:      idgenerator.NewPrefixIDGenerator("inspection-imported-"),
+		closeCtx:         closeCtx,
+		closeCancel:      closeCancel,
+		completedImports: make(map[string]cachedImport),
+		inFlightImports:  make(map[string]*inFlightImport),
 		importJobs: streamingutil.NewAsyncJobManager[TransferProgress, *ImportResult](
 			defaultTransferAbandonTimeout,
 			defaultTransferRetentionTTL,
@@ -168,8 +205,13 @@ func NewManager(
 	}
 }
 
-// Close stops background transfer cleaners and cancels any in-flight asynchronous transfers.
+// Close stops background transfer cleaners and cancels any in-flight imports and asynchronous transfers.
 func (m *Manager) Close() {
+	m.importMu.Lock()
+	m.closed = true
+	m.importMu.Unlock()
+
+	m.closeCancel()
 	m.importJobs.Close()
 	m.saveJobs.Close()
 }
@@ -200,54 +242,37 @@ func (m *Manager) ListEntries(ctx context.Context, req ListRequest) (*ListResult
 
 // Import downloads a remote .khi archive to a temporary file, validates and registers it locally,
 // and starts background indexing when an indexManager is configured.
+// Repeated imports of the same normalized source reuse the registered inspection while it remains
+// available, and concurrent imports of the same source wait for the active download.
+// Passing a nil onProgress disables progress notifications.
 func (m *Manager) Import(ctx context.Context, req ImportRequest, onProgress ProgressFunc) (*ImportResult, error) {
 	downloadReq, err := m.validateImportRequest(req)
 	if err != nil {
 		return nil, err
 	}
-
-	tempFile, err := os.CreateTemp(m.dataDir, "remote-import-*.khi.tmp")
-	if err != nil {
-		return nil, fmt.Errorf("failed to create temporary import file: %w", err)
-	}
-	tempFilePath := tempFile.Name()
-	defer os.Remove(tempFilePath)
-
-	sourceEntry, downloadErr := m.provider.DownloadEntry(ctx, downloadReq, tempFile, onProgress)
-	closeErr := tempFile.Close()
-	if downloadErr != nil {
-		return nil, downloadErr
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("failed to close temporary import file: %w", closeErr)
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	finalized, err := importinspection.RegisterKHIFile(m.inspectionServer, tempFilePath, m.dataDir, m.idGenerator)
-	if err != nil {
-		if errors.Is(err, importinspection.ErrInvalidKHIFile) {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidKHIFile, err)
+	paramsKey := buildNormalizedParametersKey(downloadReq.Parameters)
+	sourceKey := buildImportSourceKey(downloadReq, paramsKey)
+	notifiedWaiting := false
+
+	for {
+		slot, err := m.acquireImportSlot(sourceKey, paramsKey, downloadReq.URI != "")
+		if err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("failed to register imported inspection: %w", err)
+		if slot.cached != nil {
+			return emitCachedImportResult(slot.cached, onProgress)
+		}
+		if slot.ownFlight != nil {
+			return m.runLeadingImport(ctx, sourceKey, downloadReq, slot.ownFlight, onProgress)
+		}
+		if err := m.waitForInFlightImport(ctx, slot.existingFlight, onProgress, &notifiedWaiting); err != nil {
+			return nil, err
+		}
 	}
-
-	if m.indexManager != nil {
-		m.indexManager.InvalidateInspectionIndex(finalized.InspectionID)
-		m.indexManager.StartAsyncIndexing(context.WithoutCancel(ctx), finalized.InspectionID)
-	}
-
-	var entry Entry
-	if sourceEntry != nil {
-		entry = *sourceEntry
-	}
-	return &ImportResult{
-		InspectionID:   finalized.InspectionID,
-		InspectionName: finalized.InspectionName,
-		FileSizeBytes:  finalized.FileSize,
-		SourceEntry:    entry,
-	}, nil
 }
 
 // Save validates that the local inspection archive is ready and streams it to the active remote storage provider.
@@ -290,6 +315,9 @@ func (m *Manager) Save(ctx context.Context, req SaveRequest, onProgress Progress
 	}
 	if uploadRes == nil {
 		return nil, errors.New("remote storage provider returned nil upload result")
+	}
+	if overwrittenID := strings.TrimSpace(uploadRes.Entry.ID); uploadRes.Overwritten && overwrittenID != "" {
+		m.invalidateCachedImportsForOverwrite(overwrittenID, req.Parameters)
 	}
 
 	return &SaveResult{
@@ -400,6 +428,201 @@ func (m *Manager) CancelTransfer(ctx context.Context, transferID string) (*Trans
 	return nil, err
 }
 
+// acquireImportSlot resolves whether the caller hits a live cached import, waits on an active flight,
+// or becomes the leader for sourceKey.
+func (m *Manager) acquireImportSlot(sourceKey string, paramsKey string, isURI bool) (importSlot, error) {
+	m.importMu.Lock()
+	defer m.importMu.Unlock()
+
+	if m.closed {
+		return importSlot{}, context.Canceled
+	}
+	if cached, ok := m.completedImports[sourceKey]; ok {
+		if m.inspectionServer.GetInspection(cached.result.InspectionID) != nil {
+			return importSlot{cached: cloneImportResult(cached.result)}, nil
+		}
+		delete(m.completedImports, sourceKey)
+	}
+	if existing, ok := m.inFlightImports[sourceKey]; ok {
+		return importSlot{existingFlight: existing}, nil
+	}
+
+	ownFlight := &inFlightImport{
+		done:      make(chan struct{}),
+		paramsKey: paramsKey,
+		isURI:     isURI,
+	}
+	m.inFlightImports[sourceKey] = ownFlight
+	return importSlot{ownFlight: ownFlight}, nil
+}
+
+// runLeadingImport executes a deduplicated import as the active leader and notifies waiters on completion.
+// Passing a nil onProgress disables progress notifications.
+func (m *Manager) runLeadingImport(
+	ctx context.Context,
+	sourceKey string,
+	downloadReq DownloadRequest,
+	ownFlight *inFlightImport,
+	onProgress ProgressFunc,
+) (*ImportResult, error) {
+	runCtx, cancelRun := context.WithCancel(ctx)
+	stopCloseWatch := context.AfterFunc(m.closeCtx, cancelRun)
+
+	var callbackFailed atomic.Bool
+	var result ImportResult
+	var runErr error
+
+	defer func() {
+		stopCloseWatch()
+		cancelRun()
+		canceled := ctx.Err() != nil || callbackFailed.Load() || m.closeCtx.Err() != nil
+		m.finishLeadingImport(sourceKey, ownFlight, result, runErr, canceled)
+	}()
+
+	var trackedProgress ProgressFunc
+	if onProgress != nil {
+		trackedProgress = func(progress TransferProgress) error {
+			if err := onProgress(progress); err != nil {
+				callbackFailed.Store(true)
+				return err
+			}
+			return nil
+		}
+	}
+
+	result, runErr = m.executeImport(runCtx, downloadReq, trackedProgress)
+	if runErr != nil {
+		return nil, runErr
+	}
+	return cloneImportResult(result), nil
+}
+
+// executeImport downloads, validates, registers, and schedules indexing for a single remote .khi archive.
+func (m *Manager) executeImport(
+	ctx context.Context,
+	downloadReq DownloadRequest,
+	onProgress ProgressFunc,
+) (ImportResult, error) {
+	tempFile, err := os.CreateTemp(m.dataDir, "remote-import-*.khi.tmp")
+	if err != nil {
+		return ImportResult{}, fmt.Errorf("failed to create temporary import file: %w", err)
+	}
+	tempFilePath := tempFile.Name()
+	defer os.Remove(tempFilePath)
+
+	sourceEntry, downloadErr := m.provider.DownloadEntry(ctx, downloadReq, tempFile, onProgress)
+	closeErr := tempFile.Close()
+	if downloadErr != nil {
+		return ImportResult{}, downloadErr
+	}
+	if closeErr != nil {
+		return ImportResult{}, fmt.Errorf("failed to close temporary import file: %w", closeErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return ImportResult{}, err
+	}
+
+	finalized, err := importinspection.RegisterKHIFile(m.inspectionServer, tempFilePath, m.dataDir, m.idGenerator)
+	if err != nil {
+		if errors.Is(err, importinspection.ErrInvalidKHIFile) {
+			return ImportResult{}, fmt.Errorf("%w: %w", ErrInvalidKHIFile, err)
+		}
+		return ImportResult{}, fmt.Errorf("failed to register imported inspection: %w", err)
+	}
+
+	if m.indexManager != nil {
+		m.indexManager.InvalidateInspectionIndex(finalized.InspectionID)
+		m.indexManager.StartAsyncIndexing(context.WithoutCancel(ctx), finalized.InspectionID)
+	}
+
+	var entry Entry
+	if sourceEntry != nil {
+		entry = *sourceEntry
+	}
+	return ImportResult{
+		InspectionID:   finalized.InspectionID,
+		InspectionName: finalized.InspectionName,
+		FileSizeBytes:  finalized.FileSize,
+		SourceEntry:    entry,
+	}, nil
+}
+
+// finishLeadingImport publishes the terminal state of ownFlight, caches eligible successes, and wakes waiters.
+func (m *Manager) finishLeadingImport(
+	sourceKey string,
+	ownFlight *inFlightImport,
+	result ImportResult,
+	err error,
+	canceled bool,
+) {
+	m.importMu.Lock()
+	if m.inFlightImports[sourceKey] == ownFlight {
+		delete(m.inFlightImports, sourceKey)
+	}
+	ownFlight.err = err
+	ownFlight.canceled = canceled
+	if err == nil && !ownFlight.canceled && !m.closed && !ownFlight.skipCache {
+		m.completedImports[sourceKey] = cachedImport{
+			result:    result,
+			paramsKey: ownFlight.paramsKey,
+		}
+	}
+	m.importMu.Unlock()
+
+	close(ownFlight.done)
+}
+
+// waitForInFlightImport notifies waiting progress once (when onProgress is non-nil) and blocks until flight completes, ctx is canceled, or the Manager closes.
+func (m *Manager) waitForInFlightImport(
+	ctx context.Context,
+	flight *inFlightImport,
+	onProgress ProgressFunc,
+	notifiedWaiting *bool,
+) error {
+	if onProgress != nil && !*notifiedWaiting {
+		*notifiedWaiting = true
+		if err := onProgress(TransferProgress{
+			ProgressPercentage: 0,
+			Message:            "Waiting for in-progress import",
+		}); err != nil {
+			return err
+		}
+	}
+	select {
+	case <-flight.done:
+		if flight.err != nil && !flight.canceled {
+			return flight.err
+		}
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-m.closeCtx.Done():
+		return context.Canceled
+	}
+}
+
+// invalidateCachedImportsForOverwrite removes completed imports and prevents caching in-flight imports
+// that may reference an overwritten remote entry under the same parameters.
+func (m *Manager) invalidateCachedImportsForOverwrite(entryID string, params map[string]string) {
+	paramsKey := buildNormalizedParametersKey(params)
+	entryKey := buildImportSourceKey(DownloadRequest{EntryID: entryID}, paramsKey)
+
+	m.importMu.Lock()
+	defer m.importMu.Unlock()
+
+	delete(m.completedImports, entryKey)
+	for k, cached := range m.completedImports {
+		if cached.paramsKey == paramsKey && strings.TrimSpace(cached.result.SourceEntry.ID) == entryID {
+			delete(m.completedImports, k)
+		}
+	}
+	for k, flight := range m.inFlightImports {
+		if k == entryKey || (flight.isURI && flight.paramsKey == paramsKey) {
+			flight.skipCache = true
+		}
+	}
+}
+
 func (m *Manager) validateImportRequest(req ImportRequest) (DownloadRequest, error) {
 	if m.provider == nil {
 		return DownloadRequest{}, ErrDisabled
@@ -424,7 +647,7 @@ func (m *Manager) validateImportRequest(req ImportRequest) (DownloadRequest, err
 	return DownloadRequest{
 		EntryID:    entryID,
 		URI:        uri,
-		Parameters: req.Parameters,
+		Parameters: maps.Clone(req.Parameters),
 	}, nil
 }
 
@@ -498,6 +721,76 @@ func (m *Manager) resolveInspectionArchive(inspectionID string) (resolvedInspect
 		sizeBytes: int64(sizeBytes),
 		header:    header,
 	}, nil
+}
+
+// buildNormalizedParametersKey encodes params into a collision-free length-prefixed canonical key.
+func buildNormalizedParametersKey(params map[string]string) string {
+	if len(params) == 0 {
+		return "0;"
+	}
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	var b strings.Builder
+	b.WriteString(strconv.Itoa(len(keys)))
+	b.WriteByte(';')
+	for _, k := range keys {
+		writeLengthPrefixed(&b, k)
+		writeLengthPrefixed(&b, params[k])
+	}
+	return b.String()
+}
+
+// buildImportSourceKey builds a collision-free deduplication key distinguishing entry IDs from URIs.
+func buildImportSourceKey(req DownloadRequest, paramsKey string) string {
+	var b strings.Builder
+	if req.URI != "" {
+		b.WriteString("uri:")
+		writeLengthPrefixed(&b, req.URI)
+	} else {
+		b.WriteString("entry:")
+		writeLengthPrefixed(&b, req.EntryID)
+	}
+	b.WriteString(paramsKey)
+	return b.String()
+}
+
+func writeLengthPrefixed(b *strings.Builder, value string) {
+	b.WriteString(strconv.Itoa(len(value)))
+	b.WriteByte(':')
+	b.WriteString(value)
+	b.WriteByte(';')
+}
+
+func cloneImportResult(res ImportResult) *ImportResult {
+	cloned := res
+	return &cloned
+}
+
+// emitCachedImportResult emits a 100% completion progress update when onProgress is non-nil and returns cached.
+func emitCachedImportResult(cached *ImportResult, onProgress ProgressFunc) (*ImportResult, error) {
+	if onProgress != nil {
+		if err := onProgress(completedImportProgress(*cached)); err != nil {
+			return nil, err
+		}
+	}
+	return cached, nil
+}
+
+func completedImportProgress(res ImportResult) TransferProgress {
+	message := "Reusing imported archive"
+	if res.SourceEntry.Name != "" {
+		message = fmt.Sprintf("Reusing imported %s", res.SourceEntry.Name)
+	}
+	return TransferProgress{
+		ProgressPercentage: 100,
+		BytesTransferred:   res.FileSizeBytes,
+		TotalBytes:         res.FileSizeBytes,
+		Message:            message,
+	}
 }
 
 func resolveSaveFileName(requested string, suggestedFileName string, inspectionName string, inspectionID string) (string, error) {

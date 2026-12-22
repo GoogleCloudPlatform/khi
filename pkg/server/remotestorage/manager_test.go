@@ -18,12 +18,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -1306,6 +1309,1665 @@ func TestManager_AsyncTransfers_Errors(t *testing.T) {
 	}
 	if !errors.Is(cancelSaveCtxErr, context.Canceled) {
 		t.Errorf("CancelTransfer(save, canceled ctx) error = %v, want context.Canceled", cancelSaveCtxErr)
+	}
+}
+
+// TestBuildImportSourceKey verifies deterministic source key normalization and delimiter collision freedom.
+func TestBuildImportSourceKey(t *testing.T) {
+	testCases := []struct {
+		name      string
+		reqA      DownloadRequest
+		reqB      DownloadRequest
+		wantEqual bool
+	}{
+		// Normalizes nil and empty parameter maps to identical source keys.
+		{
+			name:      "nil and empty parameters match",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: nil},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{}},
+			wantEqual: true,
+		},
+		// Sorts parameter keys so map order does not affect the source key.
+		{
+			name:      "reordered parameters match",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"b": "2", "a": "1", "c": "3"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"c": "3", "a": "1", "b": "2"}},
+			wantEqual: true,
+		},
+		// Keeps EntryID and URI keys disjoint even when their target strings match.
+		{
+			name:      "entry ID and URI with same value differ",
+			reqA:      DownloadRequest{EntryID: "same-target"},
+			reqB:      DownloadRequest{URI: "same-target"},
+			wantEqual: false,
+		},
+		// Distinguishes requests with different parameter values.
+		{
+			name:      "different parameter values differ",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"bucket": "prod"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"bucket": "staging"}},
+			wantEqual: false,
+		},
+		// Distinguishes requests with different parameter keys.
+		{
+			name:      "different parameter keys differ",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"k1": "v"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"k2": "v"}},
+			wantEqual: false,
+		},
+		// Preserves exact whitespace in parameter values without trimming.
+		{
+			name:      "parameter value whitespace is preserved",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"bucket": "prod"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"bucket": " prod "}},
+			wantEqual: false,
+		},
+		// Preserves exact whitespace in parameter keys without trimming.
+		{
+			name:      "parameter key whitespace is preserved",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"bucket": "prod"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{" bucket ": "prod"}},
+			wantEqual: false,
+		},
+		// Prevents collisions when colon characters shift across key and value boundaries.
+		{
+			name:      "colon framing prevents key-value collision",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a:b": "c"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a": "b:c"}},
+			wantEqual: false,
+		},
+		// Prevents collisions when semicolons appear inside keys and values.
+		{
+			name:      "semicolon framing prevents pair boundary collision",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a": "b;c", "d": "e"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a": "b", "c;d": "e"}},
+			wantEqual: false,
+		},
+		// Prevents collisions when equals signs appear inside keys and values.
+		{
+			name:      "equals framing prevents collision",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a=b": "c"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a": "b=c"}},
+			wantEqual: false,
+		},
+		// Prevents collisions between target delimiter bytes and encoded parameter counts.
+		{
+			name:      "target framing prevents target-parameter collision",
+			reqA:      DownloadRequest{EntryID: "a;0;"},
+			reqB:      DownloadRequest{EntryID: "a", Parameters: map[string]string{"0": ""}},
+			wantEqual: false,
+		},
+		// Prevents collisions when NUL bytes appear in keys and values.
+		{
+			name:      "NUL framing prevents collision",
+			reqA:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a\x00b": "c"}},
+			reqB:      DownloadRequest{EntryID: "entry-1", Parameters: map[string]string{"a": "b\x00c"}},
+			wantEqual: false,
+		},
+		// Prevents collisions when newline characters appear in keys and values.
+		{
+			name: "newline framing prevents collision",
+			reqA: DownloadRequest{
+				EntryID: "entry-1",
+				Parameters: map[string]string{
+					`a
+b`: "c",
+				},
+			},
+			reqB: DownloadRequest{
+				EntryID: "entry-1",
+				Parameters: map[string]string{
+					"a": `b
+c`,
+				},
+			},
+			wantEqual: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			keyA := buildImportSourceKey(tc.reqA, buildNormalizedParametersKey(tc.reqA.Parameters))
+			keyB := buildImportSourceKey(tc.reqB, buildNormalizedParametersKey(tc.reqB.Parameters))
+
+			if gotEqual := keyA == keyB; gotEqual != tc.wantEqual {
+				t.Errorf("key equality = %v, want %v (keyA=%q, keyB=%q)", gotEqual, tc.wantEqual, keyA, keyB)
+			}
+		})
+	}
+}
+
+// TestManager_Import_ReusesCompletedImport verifies repeated normalized imports reuse the registered inspection,
+// emit completed progress, return defensive copies, preserve ready search indexes, and respect canceled contexts.
+func TestManager_Import_ReusesCompletedImport(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Remote-Cluster", "remote-cluster.khi")
+	sourceEntry := Entry{
+		ID:        "entry-1",
+		Name:      "remote-cluster.khi",
+		Kind:      EntryKindInspectionFile,
+		SizeBytes: int64(len(validArchive)),
+	}
+	wantResult := &ImportResult{
+		InspectionID:   "inspection-imported-1",
+		InspectionName: "Remote-Cluster",
+		FileSizeBytes:  int64(len(validArchive)),
+		SourceEntry:    sourceEntry,
+	}
+	newReuseProvider := func(downloadCalls *atomic.Int32) *stubProvider {
+		return &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+			downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				downloadCalls.Add(1)
+				if _, err := dest.Write(validArchive); err != nil {
+					return nil, err
+				}
+				if req.EntryID == "entry-unnamed" {
+					return nil, nil
+				}
+				return &sourceEntry, nil
+			},
+		}
+	}
+
+	// Reuses completed import across trimmed EntryID and reordered parameters while returning defensive copies and preserving ready search indexes.
+	t.Run("reuses normalized request with defensive copies and preserved index", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, server, indexMgr := newTestManager(t, newReuseProvider(&downloadCalls), true)
+		firstParams := map[string]string{"b": "2", "a": "1"}
+		first, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    " entry-1 ",
+			Parameters: firstParams,
+		}, func(TransferProgress) error { return nil })
+		if err != nil {
+			t.Fatalf("first Import() unexpected error: %v", err)
+		}
+		indexMgr.Wait()
+		idxBefore, ok := indexMgr.GetCachedTrigramIndex(first.InspectionID)
+		if !ok {
+			t.Fatalf("expected cached TrigramIndex for %q after initial import", first.InspectionID)
+		}
+		// Mutate both the caller's parameter map and returned result to verify defensive cloning.
+		firstParams["a"] = "mutated"
+		first.InspectionName = "mutated-name"
+		first.SourceEntry.Name = "mutated.khi"
+		var reuseProgress []TransferProgress
+
+		second, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    "entry-1",
+			Parameters: map[string]string{"a": "1", "b": "2"},
+		}, func(p TransferProgress) error {
+			reuseProgress = append(reuseProgress, p)
+			return nil
+		})
+		indexMgr.Wait()
+
+		if err != nil {
+			t.Fatalf("second Import() unexpected error: %v", err)
+		}
+		if diff := cmp.Diff(wantResult, second); diff != "" {
+			t.Errorf("reused Import() mismatch (-want +got):\n%s", diff)
+		}
+		wantProgress := []TransferProgress{
+			{
+				ProgressPercentage: 100,
+				BytesTransferred:   int64(len(validArchive)),
+				TotalBytes:         int64(len(validArchive)),
+				Message:            "Reusing imported remote-cluster.khi",
+			},
+		}
+		if diff := cmp.Diff(wantProgress, reuseProgress); diff != "" {
+			t.Errorf("reused progress mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+		idxAfter, ok := indexMgr.GetCachedTrigramIndex(second.InspectionID)
+		if !ok || idxAfter != idxBefore {
+			t.Errorf("expected cached TrigramIndex pointer to remain unchanged on cache hit (ok=%v, same=%v)", ok, idxAfter == idxBefore)
+		}
+		if len(server.GetAllRunners()) != 1 {
+			t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
+	})
+
+	// Reuses completed import cleanly when onProgress is nil.
+	t.Run("reuses completed import when onProgress is nil", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, _, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil); err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+
+		got, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+
+		if err != nil {
+			t.Fatalf("Import() with nil onProgress failed: %v", err)
+		}
+		if diff := cmp.Diff(wantResult, got); diff != "" {
+			t.Errorf("reused Import() mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+	})
+
+	// Returns onProgress error on cache hit without evicting the cached entry for subsequent callers.
+	t.Run("returns onProgress error without evicting cached import", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, _, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil); err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+		errProgress := errors.New("progress callback failed")
+
+		_, progressErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, func(TransferProgress) error {
+			return errProgress
+		})
+		afterProgressErr, afterErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+
+		if !errors.Is(progressErr, errProgress) {
+			t.Errorf("Import() error = %v, want %v", progressErr, errProgress)
+		}
+		if afterErr != nil {
+			t.Fatalf("Import() after progress error failed: %v", afterErr)
+		}
+		if diff := cmp.Diff(wantResult, afterProgressErr); diff != "" {
+			t.Errorf("Import() after progress error mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+	})
+
+	// Fails with context.Canceled before invoking onProgress when caller context is already canceled on a cache hit.
+	t.Run("returns context.Canceled before invoking onProgress on cache hit", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, _, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil); err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		canceledProgressCalls := 0
+
+		_, canceledErr := manager.Import(canceledCtx, ImportRequest{EntryID: "entry-1"}, func(TransferProgress) error {
+			canceledProgressCalls++
+			return nil
+		})
+
+		if !errors.Is(canceledErr, context.Canceled) {
+			t.Errorf("Import(canceledCtx) error = %v, want context.Canceled", canceledErr)
+		}
+		if canceledProgressCalls != 0 {
+			t.Errorf("canceledProgressCalls = %d, want 0", canceledProgressCalls)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+	})
+
+	// Normalizes nil and empty parameters identically and uses the fallback reuse message when SourceEntry.Name is empty.
+	t.Run("normalizes nil and empty parameters with fallback reuse progress message", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		manager, server, _ := newTestManager(t, newReuseProvider(&downloadCalls), false)
+		unnamedFirst, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    "entry-unnamed",
+			Parameters: nil,
+		}, nil)
+		if err != nil {
+			t.Fatalf("unnamed first Import() failed: %v", err)
+		}
+		var fallbackProgress []TransferProgress
+
+		unnamedSecond, err := manager.Import(context.Background(), ImportRequest{
+			EntryID:    "entry-unnamed",
+			Parameters: map[string]string{},
+		}, func(p TransferProgress) error {
+			fallbackProgress = append(fallbackProgress, p)
+			return nil
+		})
+
+		if err != nil {
+			t.Fatalf("unnamed second Import() failed: %v", err)
+		}
+		if diff := cmp.Diff(unnamedFirst, unnamedSecond); diff != "" {
+			t.Errorf("unnamed reused Import() mismatch (-want +got):\n%s", diff)
+		}
+		wantFallbackProgress := []TransferProgress{
+			{
+				ProgressPercentage: 100,
+				BytesTransferred:   int64(len(validArchive)),
+				TotalBytes:         int64(len(validArchive)),
+				Message:            "Reusing imported archive",
+			},
+		}
+		if diff := cmp.Diff(wantFallbackProgress, fallbackProgress); diff != "" {
+			t.Errorf("fallback progress mismatch (-want +got):\n%s", diff)
+		}
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+		if len(server.GetAllRunners()) != 1 {
+			t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
+	})
+}
+
+// TestManager_Import_EvictsStaleCachedImport verifies that a cached import whose inspection is no longer registered
+// is evicted, re-downloaded, re-registered, and cached under the new inspection ID.
+func TestManager_Import_EvictsStaleCachedImport(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Stale-Cluster", "stale-cluster.khi")
+	var downloadCalls atomic.Int32
+	provider := &stubProvider{
+		info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+		downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+			downloadCalls.Add(1)
+			_, err := dest.Write(validArchive)
+			return &Entry{ID: req.EntryID, Name: "stale.khi", Kind: EntryKindInspectionFile}, err
+		},
+	}
+	manager, _, _ := newTestManager(t, provider, false)
+
+	first, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-stale"}, nil)
+	if err != nil {
+		t.Fatalf("first Import() failed: %v", err)
+	}
+
+	// Swap to an empty inspection server so GetInspection returns nil for the previously cached inspection ID.
+	freshServer, err := coreinspection.NewServer(&inspectioncore.IOConfig{
+		TemporaryFolder: t.TempDir(),
+		DataDestination: manager.dataDir,
+	})
+	if err != nil {
+		t.Fatalf("coreinspection.NewServer() failed: %v", err)
+	}
+	manager.inspectionServer = freshServer
+
+	second, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-stale"}, nil)
+	if err != nil {
+		t.Fatalf("second Import() after eviction failed: %v", err)
+	}
+	var thirdProgress []TransferProgress
+	third, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-stale"}, func(p TransferProgress) error {
+		thirdProgress = append(thirdProgress, p)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("third Import() failed: %v", err)
+	}
+
+	if downloadCalls.Load() != 2 {
+		t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+	}
+	if second.InspectionID == first.InspectionID {
+		t.Errorf("second.InspectionID = %q, want new ID distinct from evicted %q", second.InspectionID, first.InspectionID)
+	}
+	if freshServer.GetInspection(second.InspectionID) == nil {
+		t.Errorf("expected re-downloaded inspection %q to be registered on freshServer", second.InspectionID)
+	}
+	if diff := cmp.Diff(second, third); diff != "" {
+		t.Errorf("third Import() mismatch (-want +got):\n%s", diff)
+	}
+	wantThirdProgress := []TransferProgress{
+		{
+			ProgressPercentage: 100,
+			BytesTransferred:   int64(len(validArchive)),
+			TotalBytes:         int64(len(validArchive)),
+			Message:            "Reusing imported stale.khi",
+		},
+	}
+	if diff := cmp.Diff(wantThirdProgress, thirdProgress); diff != "" {
+		t.Errorf("third progress mismatch (-want +got):\n%s", diff)
+	}
+	assertNoTempFilesRemain(t, manager.dataDir)
+}
+
+// TestManager_Import_DeduplicatesConcurrentInFlight verifies in-flight coalescing across direct Import calls,
+// asynchronous transfer APIs, waiter progress notifications, and concurrency for distinct keys.
+func TestManager_Import_DeduplicatesConcurrentInFlight(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Concurrent-Cluster", "concurrent-cluster.khi")
+
+	t.Run("concurrent Import calls share one download and emit waiter progress", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var downloadCalls atomic.Int32
+			leaderStarted := make(chan struct{})
+			releaseLeader := make(chan struct{})
+			sourceEntry := Entry{
+				ID:        "entry-shared",
+				Name:      "shared.khi",
+				Kind:      EntryKindInspectionFile,
+				SizeBytes: int64(len(validArchive)),
+			}
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					downloadCalls.Add(1)
+					if onProgress != nil {
+						if err := onProgress(TransferProgress{ProgressPercentage: 50, Message: "Downloading"}); err != nil {
+							return nil, err
+						}
+					}
+					close(leaderStarted)
+					<-releaseLeader
+					_, err := dest.Write(validArchive)
+					return &sourceEntry, err
+				},
+			}
+			manager, _, _ := newTestManager(t, provider, false)
+
+			type importOutcome struct {
+				res *ImportResult
+				err error
+			}
+			leaderCh := make(chan importOutcome, 1)
+			go func() {
+				res, err := manager.Import(context.Background(), ImportRequest{
+					EntryID:    "entry-shared",
+					Parameters: map[string]string{"b": "2", "a": "1"},
+				}, func(TransferProgress) error { return nil })
+				leaderCh <- importOutcome{res: res, err: err}
+			}()
+			<-leaderStarted
+
+			var waiterProgressMu sync.Mutex
+			var waiterProgress []TransferProgress
+			waiterCh := make(chan importOutcome, 1)
+			go func() {
+				res, err := manager.Import(context.Background(), ImportRequest{
+					EntryID:    " entry-shared ",
+					Parameters: map[string]string{"a": "1", "b": "2"},
+				}, func(p TransferProgress) error {
+					waiterProgressMu.Lock()
+					waiterProgress = append(waiterProgress, p)
+					waiterProgressMu.Unlock()
+					return nil
+				})
+				waiterCh <- importOutcome{res: res, err: err}
+			}()
+			synctest.Wait()
+
+			if downloadCalls.Load() != 1 {
+				t.Errorf("downloadCalls while waiting = %d, want 1", downloadCalls.Load())
+			}
+			close(releaseLeader)
+			leaderOut := <-leaderCh
+			waiterOut := <-waiterCh
+
+			if leaderOut.err != nil {
+				t.Fatalf("leader Import() failed: %v", leaderOut.err)
+			}
+			if waiterOut.err != nil {
+				t.Fatalf("waiter Import() failed: %v", waiterOut.err)
+			}
+			if downloadCalls.Load() != 1 {
+				t.Errorf("final downloadCalls = %d, want 1", downloadCalls.Load())
+			}
+			wantResult := &ImportResult{
+				InspectionID:   "inspection-imported-1",
+				InspectionName: "Concurrent-Cluster",
+				FileSizeBytes:  int64(len(validArchive)),
+				SourceEntry:    sourceEntry,
+			}
+			if diff := cmp.Diff(wantResult, leaderOut.res); diff != "" {
+				t.Errorf("leader result mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(wantResult, waiterOut.res); diff != "" {
+				t.Errorf("waiter result mismatch (-want +got):\n%s", diff)
+			}
+
+			// Mutating the leader's returned struct must not mutate the waiter's copy.
+			leaderOut.res.InspectionName = "mutated-leader"
+			if waiterOut.res.InspectionName != "Concurrent-Cluster" {
+				t.Errorf("waiterOut.res.InspectionName = %q, want %q", waiterOut.res.InspectionName, "Concurrent-Cluster")
+			}
+
+			wantWaiterProgress := []TransferProgress{
+				{
+					ProgressPercentage: 0,
+					Message:            "Waiting for in-progress import",
+				},
+				{
+					ProgressPercentage: 100,
+					BytesTransferred:   int64(len(validArchive)),
+					TotalBytes:         int64(len(validArchive)),
+					Message:            "Reusing imported shared.khi",
+				},
+			}
+			waiterProgressMu.Lock()
+			gotWaiterProgress := append([]TransferProgress(nil), waiterProgress...)
+			waiterProgressMu.Unlock()
+			if diff := cmp.Diff(wantWaiterProgress, gotWaiterProgress); diff != "" {
+				t.Errorf("waiter progress mismatch (-want +got):\n%s", diff)
+			}
+			assertNoTempFilesRemain(t, manager.dataDir)
+		})
+	})
+
+	t.Run("mixed Import, StartImportTransfer, and PollImport share one download", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var downloadCalls atomic.Int32
+			leaderStarted := make(chan struct{})
+			releaseLeader := make(chan struct{})
+			sourceEntry := Entry{
+				ID:        "entry-mixed",
+				Name:      "mixed.khi",
+				Kind:      EntryKindInspectionFile,
+				SizeBytes: int64(len(validArchive)),
+			}
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					downloadCalls.Add(1)
+					close(leaderStarted)
+					<-releaseLeader
+					_, err := dest.Write(validArchive)
+					return &sourceEntry, err
+				},
+			}
+			manager, _, _ := newTestManager(t, provider, false)
+
+			type importOutcome struct {
+				res *ImportResult
+				err error
+			}
+			leaderCh := make(chan importOutcome, 1)
+			go func() {
+				res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-mixed"}, nil)
+				leaderCh <- importOutcome{res: res, err: err}
+			}()
+			<-leaderStarted
+
+			transferStart, err := manager.StartImportTransfer(context.Background(), ImportRequest{EntryID: "entry-mixed"}, 0)
+			if err != nil {
+				t.Fatalf("StartImportTransfer() failed: %v", err)
+			}
+			pollStart, err := manager.PollImport(context.Background(), "", 0, ImportRequest{EntryID: " entry-mixed "})
+			if err != nil {
+				t.Fatalf("PollImport(start) failed: %v", err)
+			}
+			synctest.Wait()
+
+			waitingSnap, err := manager.WaitTransfer(context.Background(), transferStart.TransferID, 0)
+			if err != nil {
+				t.Fatalf("WaitTransfer(snapshot) failed: %v", err)
+			}
+			if waitingSnap.IsDone || !waitingSnap.HasProgress || waitingSnap.Progress.Message != "Waiting for in-progress import" {
+				t.Errorf("waitingSnap = %+v, want in-progress with waiting message", waitingSnap)
+			}
+
+			close(releaseLeader)
+			leaderOut := <-leaderCh
+			synctest.Wait()
+			transferDone, err := manager.WaitTransfer(context.Background(), transferStart.TransferID, 5*time.Second)
+			if err != nil {
+				t.Fatalf("WaitTransfer(done) failed: %v", err)
+			}
+			pollDone, err := manager.PollImport(context.Background(), pollStart.JobID, 0, ImportRequest{})
+			if err != nil {
+				t.Fatalf("PollImport(done) failed: %v", err)
+			}
+
+			if leaderOut.err != nil {
+				t.Fatalf("leader Import() failed: %v", leaderOut.err)
+			}
+			if downloadCalls.Load() != 1 {
+				t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+			}
+			wantResult := &ImportResult{
+				InspectionID:   "inspection-imported-1",
+				InspectionName: "Concurrent-Cluster",
+				FileSizeBytes:  int64(len(validArchive)),
+				SourceEntry:    sourceEntry,
+			}
+			if diff := cmp.Diff(wantResult, leaderOut.res); diff != "" {
+				t.Errorf("leader result mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(wantResult, transferDone.ImportResult); diff != "" {
+				t.Errorf("transfer result mismatch (-want +got):\n%s", diff)
+			}
+			if !pollDone.IsDone || pollDone.Err != nil {
+				t.Fatalf("pollDone = %+v, want completed without error", pollDone)
+			}
+			if diff := cmp.Diff(wantResult, pollDone.Result); diff != "" {
+				t.Errorf("poll result mismatch (-want +got):\n%s", diff)
+			}
+		})
+	})
+
+	t.Run("distinct keys download concurrently", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		startedA := make(chan struct{})
+		startedB := make(chan struct{})
+		releaseBoth := make(chan struct{})
+		provider := &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+			downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				downloadCalls.Add(1)
+				switch req.EntryID {
+				case "entry-a":
+					close(startedA)
+				case "entry-b":
+					close(startedB)
+				}
+				<-releaseBoth
+				_, err := dest.Write(validArchive)
+				return &Entry{ID: req.EntryID, Name: req.EntryID + ".khi", Kind: EntryKindInspectionFile}, err
+			},
+		}
+		manager, _, _ := newTestManager(t, provider, false)
+
+		type importOutcome struct {
+			res *ImportResult
+			err error
+		}
+		chA := make(chan importOutcome, 1)
+		chB := make(chan importOutcome, 1)
+		go func() {
+			res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-a"}, nil)
+			chA <- importOutcome{res: res, err: err}
+		}()
+		go func() {
+			res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-b"}, nil)
+			chB <- importOutcome{res: res, err: err}
+		}()
+
+		// Both downloads must start before either is released, proving distinct keys do not serialize.
+		<-startedA
+		<-startedB
+		close(releaseBoth)
+		outA := <-chA
+		outB := <-chB
+
+		if outA.err != nil {
+			t.Fatalf("entry-a Import() failed: %v", outA.err)
+		}
+		if outB.err != nil {
+			t.Fatalf("entry-b Import() failed: %v", outB.err)
+		}
+		if downloadCalls.Load() != 2 {
+			t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+		}
+		if outA.res.InspectionID == outB.res.InspectionID {
+			t.Errorf("distinct keys returned duplicate InspectionID %q", outA.res.InspectionID)
+		}
+	})
+}
+
+// TestManager_Import_WaiterAndLeaderCancellation verifies independent waiter cancellation, waiter progress errors,
+// leader cancellation handover, leader progress error handover, and post-download cancellation handling.
+func TestManager_Import_WaiterAndLeaderCancellation(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Cancel-Cluster", "cancel-cluster.khi")
+
+	t.Run("waiter cancellation leaves leader unaffected", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var downloadCalls atomic.Int32
+			leaderStarted := make(chan struct{})
+			releaseLeader := make(chan struct{})
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					downloadCalls.Add(1)
+					close(leaderStarted)
+					<-releaseLeader
+					_, err := dest.Write(validArchive)
+					return &Entry{ID: req.EntryID, Name: "leader.khi", Kind: EntryKindInspectionFile}, err
+				},
+			}
+			manager, _, _ := newTestManager(t, provider, false)
+
+			type importOutcome struct {
+				res *ImportResult
+				err error
+			}
+			leaderCh := make(chan importOutcome, 1)
+			go func() {
+				res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+				leaderCh <- importOutcome{res: res, err: err}
+			}()
+			<-leaderStarted
+
+			waiterCtx, cancelWaiter := context.WithCancel(context.Background())
+			waiterCh := make(chan error, 1)
+			go func() {
+				_, err := manager.Import(waiterCtx, ImportRequest{EntryID: "entry-1"}, nil)
+				waiterCh <- err
+			}()
+			synctest.Wait()
+
+			cancelWaiter()
+			waiterErr := <-waiterCh
+			close(releaseLeader)
+			leaderOut := <-leaderCh
+			cachedRes, cachedErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+
+			if !errors.Is(waiterErr, context.Canceled) {
+				t.Errorf("waiter Import() error = %v, want context.Canceled", waiterErr)
+			}
+			if leaderOut.err != nil {
+				t.Fatalf("leader Import() failed: %v", leaderOut.err)
+			}
+			if cachedErr != nil {
+				t.Fatalf("cached Import() failed: %v", cachedErr)
+			}
+			if diff := cmp.Diff(leaderOut.res, cachedRes); diff != "" {
+				t.Errorf("cached result mismatch (-want +got):\n%s", diff)
+			}
+			if downloadCalls.Load() != 1 {
+				t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+			}
+		})
+	})
+
+	t.Run("waiter onProgress error leaves leader unaffected", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			errWaiterProgress := errors.New("waiter stream broken")
+			var downloadCalls atomic.Int32
+			leaderStarted := make(chan struct{})
+			releaseLeader := make(chan struct{})
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					downloadCalls.Add(1)
+					close(leaderStarted)
+					<-releaseLeader
+					_, err := dest.Write(validArchive)
+					return &Entry{ID: req.EntryID, Name: "leader.khi", Kind: EntryKindInspectionFile}, err
+				},
+			}
+			manager, _, _ := newTestManager(t, provider, false)
+
+			type importOutcome struct {
+				res *ImportResult
+				err error
+			}
+			leaderCh := make(chan importOutcome, 1)
+			go func() {
+				res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+				leaderCh <- importOutcome{res: res, err: err}
+			}()
+			<-leaderStarted
+
+			_, waiterErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, func(TransferProgress) error {
+				return errWaiterProgress
+			})
+			close(releaseLeader)
+			leaderOut := <-leaderCh
+			cachedRes, cachedErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-1"}, nil)
+
+			if !errors.Is(waiterErr, errWaiterProgress) {
+				t.Errorf("waiter Import() error = %v, want %v", waiterErr, errWaiterProgress)
+			}
+			if leaderOut.err != nil {
+				t.Fatalf("leader Import() failed: %v", leaderOut.err)
+			}
+			if cachedErr != nil {
+				t.Fatalf("cached Import() failed: %v", cachedErr)
+			}
+			if diff := cmp.Diff(leaderOut.res, cachedRes); diff != "" {
+				t.Errorf("cached result mismatch (-want +got):\n%s", diff)
+			}
+			if downloadCalls.Load() != 1 {
+				t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+			}
+		})
+	})
+
+	t.Run("leader cancellation promotes waiter to new leader", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var downloadCalls atomic.Int32
+			firstStarted := make(chan struct{})
+			secondStarted := make(chan struct{})
+			releaseSecond := make(chan struct{})
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					switch downloadCalls.Add(1) {
+					case 1:
+						close(firstStarted)
+						<-ctx.Done()
+						return nil, ctx.Err()
+					case 2:
+						close(secondStarted)
+						<-releaseSecond
+					}
+					_, err := dest.Write(validArchive)
+					return &Entry{ID: req.EntryID, Name: "promoted.khi", Kind: EntryKindInspectionFile}, err
+				},
+			}
+			manager, server, _ := newTestManager(t, provider, false)
+
+			leaderCtx, cancelLeader := context.WithCancel(context.Background())
+			leaderCh := make(chan error, 1)
+			go func() {
+				_, err := manager.Import(leaderCtx, ImportRequest{EntryID: "entry-handover"}, nil)
+				leaderCh <- err
+			}()
+			<-firstStarted
+
+			type importOutcome struct {
+				res      *ImportResult
+				err      error
+				progress []TransferProgress
+			}
+			launchWaiter := func() <-chan importOutcome {
+				ch := make(chan importOutcome, 1)
+				go func() {
+					var progress []TransferProgress
+					res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-handover"}, func(p TransferProgress) error {
+						progress = append(progress, p)
+						return nil
+					})
+					ch <- importOutcome{res: res, err: err, progress: progress}
+				}()
+				return ch
+			}
+			waiter1Ch := launchWaiter()
+			waiter2Ch := launchWaiter()
+			synctest.Wait()
+
+			cancelLeader()
+			leaderErr := <-leaderCh
+			<-secondStarted
+			// Wait until the non-promoted waiter re-joins the promoted leader's in-flight download.
+			synctest.Wait()
+			close(releaseSecond)
+			waiter1Out := <-waiter1Ch
+			waiter2Out := <-waiter2Ch
+			cachedRes, cachedErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-handover"}, nil)
+
+			if !errors.Is(leaderErr, context.Canceled) {
+				t.Errorf("leader Import() error = %v, want context.Canceled", leaderErr)
+			}
+			if waiter1Out.err != nil {
+				t.Fatalf("waiter1 Import() failed: %v", waiter1Out.err)
+			}
+			if waiter2Out.err != nil {
+				t.Fatalf("waiter2 Import() failed: %v", waiter2Out.err)
+			}
+			if cachedErr != nil {
+				t.Fatalf("cached Import() failed: %v", cachedErr)
+			}
+			if diff := cmp.Diff(waiter1Out.res, waiter2Out.res); diff != "" {
+				t.Errorf("waiter results mismatch (-waiter1 +waiter2):\n%s", diff)
+			}
+			if diff := cmp.Diff(waiter1Out.res, cachedRes); diff != "" {
+				t.Errorf("cached result mismatch (-want +got):\n%s", diff)
+			}
+			// One waiter becomes the promoted leader (1 waiting update) and the other re-waits once then hits cache (2 updates).
+			promotedProgress, reusedProgress := waiter1Out.progress, waiter2Out.progress
+			if len(promotedProgress) > len(reusedProgress) {
+				promotedProgress, reusedProgress = reusedProgress, promotedProgress
+			}
+			wantPromotedProgress := []TransferProgress{
+				{
+					ProgressPercentage: 0,
+					Message:            "Waiting for in-progress import",
+				},
+			}
+			wantReusedProgress := []TransferProgress{
+				{
+					ProgressPercentage: 0,
+					Message:            "Waiting for in-progress import",
+				},
+				{
+					ProgressPercentage: 100,
+					BytesTransferred:   int64(len(validArchive)),
+					TotalBytes:         int64(len(validArchive)),
+					Message:            "Reusing imported promoted.khi",
+				},
+			}
+			if diff := cmp.Diff(wantPromotedProgress, promotedProgress); diff != "" {
+				t.Errorf("promoted waiter progress mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(wantReusedProgress, reusedProgress); diff != "" {
+				t.Errorf("re-waiting waiter progress mismatch (-want +got):\n%s", diff)
+			}
+			if downloadCalls.Load() != 2 {
+				t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+			}
+			if len(server.GetAllRunners()) != 1 {
+				t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+			}
+			assertNoTempFilesRemain(t, manager.dataDir)
+		})
+	})
+
+	t.Run("leader onProgress error promotes waiter to new leader", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			errLeaderProgress := errors.New("leader stream broken")
+			var downloadCalls atomic.Int32
+			firstStarted := make(chan struct{})
+			releaseFirstProgress := make(chan struct{})
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					if downloadCalls.Add(1) == 1 {
+						close(firstStarted)
+						<-releaseFirstProgress
+						if err := onProgress(TransferProgress{ProgressPercentage: 20, Message: "Downloading"}); err != nil {
+							return nil, err
+						}
+					}
+					_, err := dest.Write(validArchive)
+					return &Entry{ID: req.EntryID, Name: "promoted.khi", Kind: EntryKindInspectionFile}, err
+				},
+			}
+			manager, server, _ := newTestManager(t, provider, false)
+
+			leaderCh := make(chan error, 1)
+			go func() {
+				_, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-cb-fail"}, func(TransferProgress) error {
+					return errLeaderProgress
+				})
+				leaderCh <- err
+			}()
+			<-firstStarted
+
+			type importOutcome struct {
+				res *ImportResult
+				err error
+			}
+			waiterCh := make(chan importOutcome, 1)
+			go func() {
+				res, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-cb-fail"}, func(TransferProgress) error { return nil })
+				waiterCh <- importOutcome{res: res, err: err}
+			}()
+			synctest.Wait()
+
+			close(releaseFirstProgress)
+			leaderErr := <-leaderCh
+			waiterOut := <-waiterCh
+			cachedRes, cachedErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-cb-fail"}, nil)
+
+			if !errors.Is(leaderErr, errLeaderProgress) {
+				t.Errorf("leader Import() error = %v, want %v", leaderErr, errLeaderProgress)
+			}
+			if waiterOut.err != nil {
+				t.Fatalf("promoted waiter Import() failed: %v", waiterOut.err)
+			}
+			if cachedErr != nil {
+				t.Fatalf("cached Import() failed: %v", cachedErr)
+			}
+			if diff := cmp.Diff(waiterOut.res, cachedRes); diff != "" {
+				t.Errorf("cached result mismatch (-want +got):\n%s", diff)
+			}
+			if downloadCalls.Load() != 2 {
+				t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+			}
+			if len(server.GetAllRunners()) != 1 {
+				t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+			}
+			assertNoTempFilesRemain(t, manager.dataDir)
+		})
+	})
+
+	t.Run("mid-download cancellation with context-ignoring provider skips registration and caching", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		ctx, cancel := context.WithCancel(context.Background())
+		provider := &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+			downloadFn: func(dlCtx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				if downloadCalls.Add(1) == 1 {
+					// Cancel caller context mid-download while simulating a provider that ignores ctx.
+					cancel()
+				}
+				_, err := dest.Write(validArchive)
+				return &Entry{ID: req.EntryID, Name: "ignored-ctx.khi", Kind: EntryKindInspectionFile}, err
+			},
+		}
+		manager, server, _ := newTestManager(t, provider, false)
+
+		_, firstErr := manager.Import(ctx, ImportRequest{EntryID: "entry-ignore-ctx"}, nil)
+		if !errors.Is(firstErr, context.Canceled) {
+			t.Fatalf("first Import() error = %v, want context.Canceled", firstErr)
+		}
+		if len(server.GetAllRunners()) != 0 {
+			t.Errorf("registered runners after canceled download = %d, want 0", len(server.GetAllRunners()))
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
+
+		retryRes, retryErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-ignore-ctx"}, nil)
+		if retryErr != nil {
+			t.Fatalf("retry Import() failed: %v", retryErr)
+		}
+		if downloadCalls.Load() != 2 {
+			t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+		}
+		if server.GetInspection(retryRes.InspectionID) == nil {
+			t.Errorf("expected retry inspection %q to be registered", retryRes.InspectionID)
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
+	})
+}
+
+// TestManager_Import_DoesNotCacheErrors verifies provider and archive errors are shared with concurrent waiters,
+// never cached, and immediately recoverable on retry.
+func TestManager_Import_DoesNotCacheErrors(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Retry-Cluster", "retry-cluster.khi")
+	errTransient := errors.New("temporary network failure")
+
+	testCases := []struct {
+		name        string
+		firstErr    error
+		writeBadKHI bool
+		wantErrIs   error
+	}{
+		// Shares ErrUnauthenticated with concurrent waiter without caching and succeeds on retry.
+		{
+			name:      "ErrUnauthenticated",
+			firstErr:  ErrUnauthenticated,
+			wantErrIs: ErrUnauthenticated,
+		},
+		// Shares ErrNotFound with concurrent waiter without caching and succeeds on retry.
+		{
+			name:      "ErrNotFound",
+			firstErr:  ErrNotFound,
+			wantErrIs: ErrNotFound,
+		},
+		// Shares ErrPermissionDenied with concurrent waiter without caching and succeeds on retry.
+		{
+			name:      "ErrPermissionDenied",
+			firstErr:  ErrPermissionDenied,
+			wantErrIs: ErrPermissionDenied,
+		},
+		// Shares ErrInvalidKHIFile on corrupt archive without caching and succeeds on retry.
+		{
+			name:        "ErrInvalidKHIFile",
+			writeBadKHI: true,
+			wantErrIs:   ErrInvalidKHIFile,
+		},
+		// Shares transient provider error with concurrent waiter without caching and succeeds on retry.
+		{
+			name:      "transient download error",
+			firstErr:  errTransient,
+			wantErrIs: errTransient,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var downloadCalls atomic.Int32
+				firstStarted := make(chan struct{})
+				releaseFirst := make(chan struct{})
+				provider := &stubProvider{
+					info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+					downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+						if downloadCalls.Add(1) == 1 {
+							close(firstStarted)
+							<-releaseFirst
+							if tc.writeBadKHI {
+								_, err := dest.Write([]byte("corrupt-archive"))
+								return &Entry{ID: req.EntryID, Name: "bad.khi", Kind: EntryKindInspectionFile}, err
+							}
+							return nil, tc.firstErr
+						}
+						_, err := dest.Write(validArchive)
+						return &Entry{ID: req.EntryID, Name: "retry.khi", Kind: EntryKindInspectionFile}, err
+					},
+				}
+				manager, _, _ := newTestManager(t, provider, false)
+
+				leaderCh := make(chan error, 1)
+				go func() {
+					_, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-err"}, nil)
+					leaderCh <- err
+				}()
+				<-firstStarted
+
+				waiterCh := make(chan error, 1)
+				go func() {
+					_, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-err"}, nil)
+					waiterCh <- err
+				}()
+				synctest.Wait()
+
+				close(releaseFirst)
+				leaderErr := <-leaderCh
+				waiterErr := <-waiterCh
+				retryRes, retryErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-err"}, nil)
+				cachedRes, cachedErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-err"}, nil)
+
+				if !errors.Is(leaderErr, tc.wantErrIs) {
+					t.Errorf("leader error = %v, want %v", leaderErr, tc.wantErrIs)
+				}
+				if !errors.Is(waiterErr, tc.wantErrIs) {
+					t.Errorf("waiter error = %v, want %v", waiterErr, tc.wantErrIs)
+				}
+				if retryErr != nil {
+					t.Fatalf("retry Import() failed: %v", retryErr)
+				}
+				if cachedErr != nil {
+					t.Fatalf("cached Import() after retry failed: %v", cachedErr)
+				}
+				if diff := cmp.Diff(retryRes, cachedRes); diff != "" {
+					t.Errorf("cached retry result mismatch (-want +got):\n%s", diff)
+				}
+				if downloadCalls.Load() != 2 {
+					t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+				}
+				assertNoTempFilesRemain(t, manager.dataDir)
+			})
+		})
+	}
+}
+
+// TestManager_Close_CancelsInFlightImport verifies Close cancels active leaders and waiters with context.Canceled,
+// caches nothing, and rejects subsequent Import calls (including previously cached entries) without invoking DownloadEntry.
+func TestManager_Close_CancelsInFlightImport(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Close-Cluster", "close-cluster.khi")
+	synctest.Test(t, func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		downloadStarted := make(chan struct{})
+		provider := &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{CanImport: true}},
+			downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				downloadCalls.Add(1)
+				if req.EntryID == "entry-cached" {
+					_, err := dest.Write(validArchive)
+					return &Entry{ID: req.EntryID, Name: "cached.khi", Kind: EntryKindInspectionFile}, err
+				}
+				close(downloadStarted)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+		}
+		manager, server, _ := newTestManager(t, provider, false)
+
+		if _, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-cached"}, nil); err != nil {
+			t.Fatalf("pre-Close cached Import() failed: %v", err)
+		}
+
+		leaderCh := make(chan error, 1)
+		go func() {
+			_, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-close"}, nil)
+			leaderCh <- err
+		}()
+		<-downloadStarted
+
+		waiterCh := make(chan error, 1)
+		go func() {
+			_, err := manager.Import(context.Background(), ImportRequest{EntryID: "entry-close"}, nil)
+			waiterCh <- err
+		}()
+		synctest.Wait()
+
+		manager.Close()
+		leaderErr := <-leaderCh
+		waiterErr := <-waiterCh
+		_, postCloseNewErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-close"}, nil)
+		_, postCloseCachedErr := manager.Import(context.Background(), ImportRequest{EntryID: "entry-cached"}, nil)
+
+		if !errors.Is(leaderErr, context.Canceled) {
+			t.Errorf("leader error = %v, want context.Canceled", leaderErr)
+		}
+		if !errors.Is(waiterErr, context.Canceled) {
+			t.Errorf("waiter error = %v, want context.Canceled", waiterErr)
+		}
+		if !errors.Is(postCloseNewErr, context.Canceled) {
+			t.Errorf("post-Close new Import() error = %v, want context.Canceled", postCloseNewErr)
+		}
+		if !errors.Is(postCloseCachedErr, context.Canceled) {
+			t.Errorf("post-Close cached Import() error = %v, want context.Canceled", postCloseCachedErr)
+		}
+		if downloadCalls.Load() != 2 {
+			t.Errorf("downloadCalls = %d, want 2", downloadCalls.Load())
+		}
+		if len(server.GetAllRunners()) != 1 {
+			t.Errorf("registered runners = %d, want 1", len(server.GetAllRunners()))
+		}
+		assertNoTempFilesRemain(t, manager.dataDir)
+	})
+}
+
+// TestManager_Save_OverwriteInvalidatesCachedImport verifies overwritten saves invalidate matching EntryID caches,
+// matching SourceEntry.ID URI caches, and concurrent in-flight imports, while leaving unrelated caches intact.
+func TestManager_Save_OverwriteInvalidatesCachedImport(t *testing.T) {
+	validArchive := createTestKHIBytes(t, "Save-Cluster", "save-cluster.khi")
+
+	t.Run("overwritten save invalidates EntryID and matching URI caches only", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		provider := &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{
+				CanImport:         true,
+				CanSave:           true,
+				SupportsOverwrite: true,
+				SupportsURILookup: true,
+			}},
+			downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				downloadCalls.Add(1)
+				_, err := dest.Write(validArchive)
+				switch req.URI {
+				case "https://storage.example/target":
+					return &Entry{ID: " target-id ", Name: "target.khi", Kind: EntryKindInspectionFile}, err
+				case "https://storage.example/other":
+					return &Entry{ID: "other-id", Name: "other.khi", Kind: EntryKindInspectionFile}, err
+				default:
+					return &Entry{ID: req.EntryID, Name: req.EntryID + ".khi", Kind: EntryKindInspectionFile}, err
+				}
+			},
+			uploadFn: func(ctx context.Context, req UploadRequest, src io.Reader, onProgress ProgressFunc) (*UploadResult, error) {
+				return &UploadResult{
+					Entry:       Entry{ID: " target-id ", Name: req.FileName, Kind: EntryKindInspectionFile},
+					Overwritten: true,
+				}, nil
+			},
+		}
+		manager, server, _ := newTestManager(t, provider, false)
+		localInspID := registerTestFileInspection(t, server, manager.dataDir, "local-save", "LocalSave", validArchive)
+
+		prodParams := map[string]string{"bucket": "prod"}
+		stagingParams := map[string]string{"bucket": "staging"}
+
+		entryProdBefore, err := manager.Import(context.Background(), ImportRequest{EntryID: "target-id", Parameters: prodParams}, nil)
+		if err != nil {
+			t.Fatalf("Import(entry prod) failed: %v", err)
+		}
+		uriTargetBefore, err := manager.Import(context.Background(), ImportRequest{URI: "https://storage.example/target", Parameters: prodParams}, nil)
+		if err != nil {
+			t.Fatalf("Import(uri target) failed: %v", err)
+		}
+		uriOtherBefore, err := manager.Import(context.Background(), ImportRequest{URI: "https://storage.example/other", Parameters: prodParams}, nil)
+		if err != nil {
+			t.Fatalf("Import(uri other) failed: %v", err)
+		}
+		entryStagingBefore, err := manager.Import(context.Background(), ImportRequest{EntryID: "target-id", Parameters: stagingParams}, nil)
+		if err != nil {
+			t.Fatalf("Import(entry staging) failed: %v", err)
+		}
+
+		_, err = manager.Save(context.Background(), SaveRequest{
+			InspectionID:   localInspID,
+			ConflictPolicy: ConflictPolicyOverwrite,
+			Parameters:     prodParams,
+		}, nil)
+		if err != nil {
+			t.Fatalf("Save(overwrite) failed: %v", err)
+		}
+
+		entryProdAfter, err := manager.Import(context.Background(), ImportRequest{EntryID: "target-id", Parameters: prodParams}, nil)
+		if err != nil {
+			t.Fatalf("re-Import(entry prod) failed: %v", err)
+		}
+		uriTargetAfter, err := manager.Import(context.Background(), ImportRequest{URI: "https://storage.example/target", Parameters: prodParams}, nil)
+		if err != nil {
+			t.Fatalf("re-Import(uri target) failed: %v", err)
+		}
+		uriOtherAfter, err := manager.Import(context.Background(), ImportRequest{URI: "https://storage.example/other", Parameters: prodParams}, nil)
+		if err != nil {
+			t.Fatalf("re-Import(uri other) failed: %v", err)
+		}
+		entryStagingAfter, err := manager.Import(context.Background(), ImportRequest{EntryID: "target-id", Parameters: stagingParams}, nil)
+		if err != nil {
+			t.Fatalf("re-Import(entry staging) failed: %v", err)
+		}
+
+		if downloadCalls.Load() != 6 {
+			t.Errorf("downloadCalls = %d, want 6", downloadCalls.Load())
+		}
+		if entryProdAfter.InspectionID == entryProdBefore.InspectionID {
+			t.Errorf("expected EntryID cache for overwritten entry to be invalidated, got same ID %q", entryProdAfter.InspectionID)
+		}
+		if uriTargetAfter.InspectionID == uriTargetBefore.InspectionID {
+			t.Errorf("expected URI cache matching overwritten SourceEntry.ID to be invalidated, got same ID %q", uriTargetAfter.InspectionID)
+		}
+		if uriOtherAfter.InspectionID != uriOtherBefore.InspectionID {
+			t.Errorf("unrelated URI cache invalidated: got %q, want %q", uriOtherAfter.InspectionID, uriOtherBefore.InspectionID)
+		}
+		if entryStagingAfter.InspectionID != entryStagingBefore.InspectionID {
+			t.Errorf("different-parameters cache invalidated: got %q, want %q", entryStagingAfter.InspectionID, entryStagingBefore.InspectionID)
+		}
+	})
+
+	t.Run("non-overwritten and blank-ID overwritten saves keep cached import intact", func(t *testing.T) {
+		var downloadCalls atomic.Int32
+		var uploadCalls atomic.Int32
+		provider := &stubProvider{
+			info: ProviderInfo{Capabilities: Capabilities{CanImport: true, CanSave: true, SupportsOverwrite: true}},
+			downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+				downloadCalls.Add(1)
+				_, err := dest.Write(validArchive)
+				return &Entry{ID: req.EntryID, Name: "keep.khi", Kind: EntryKindInspectionFile}, err
+			},
+			uploadFn: func(ctx context.Context, req UploadRequest, src io.Reader, onProgress ProgressFunc) (*UploadResult, error) {
+				if uploadCalls.Add(1) == 1 {
+					return &UploadResult{
+						Entry:       Entry{ID: "keep-id", Name: req.FileName, Kind: EntryKindInspectionFile},
+						Overwritten: false,
+					}, nil
+				}
+				return &UploadResult{
+					Entry:       Entry{ID: "   ", Name: req.FileName, Kind: EntryKindInspectionFile},
+					Overwritten: true,
+				}, nil
+			},
+		}
+		manager, server, _ := newTestManager(t, provider, false)
+		localInspID := registerTestFileInspection(t, server, manager.dataDir, "local-keep", "LocalKeep", validArchive)
+
+		before, err := manager.Import(context.Background(), ImportRequest{EntryID: "keep-id"}, nil)
+		if err != nil {
+			t.Fatalf("first Import() failed: %v", err)
+		}
+		_, err = manager.Save(context.Background(), SaveRequest{
+			InspectionID:   localInspID,
+			ConflictPolicy: ConflictPolicyRename,
+		}, nil)
+		if err != nil {
+			t.Fatalf("Save(rename) failed: %v", err)
+		}
+		_, err = manager.Save(context.Background(), SaveRequest{
+			InspectionID:   localInspID,
+			ConflictPolicy: ConflictPolicyOverwrite,
+		}, nil)
+		if err != nil {
+			t.Fatalf("Save(overwrite with blank ID) failed: %v", err)
+		}
+		after, err := manager.Import(context.Background(), ImportRequest{EntryID: "keep-id"}, nil)
+		if err != nil {
+			t.Fatalf("second Import() failed: %v", err)
+		}
+
+		if downloadCalls.Load() != 1 {
+			t.Errorf("downloadCalls = %d, want 1", downloadCalls.Load())
+		}
+		if diff := cmp.Diff(before, after); diff != "" {
+			t.Errorf("cached Import() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("overwritten save skips caching matching in-flight imports without affecting unrelated flights", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var downloadsByTag sync.Map
+			startedAll := make(chan string, 4)
+			releaseFirst := make(chan struct{})
+			provider := &stubProvider{
+				info: ProviderInfo{Capabilities: Capabilities{
+					CanImport:         true,
+					CanSave:           true,
+					SupportsOverwrite: true,
+					SupportsURILookup: true,
+				}},
+				downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+					tag := req.EntryID + req.URI + "|" + req.Parameters["bucket"]
+					counterVal, _ := downloadsByTag.LoadOrStore(tag, &atomic.Int32{})
+					if counterVal.(*atomic.Int32).Add(1) == 1 {
+						startedAll <- tag
+						<-releaseFirst
+					}
+					_, err := dest.Write(validArchive)
+					entryID := req.EntryID
+					if req.URI != "" {
+						entryID = "inflight-id"
+					}
+					return &Entry{ID: entryID, Name: "inflight.khi", Kind: EntryKindInspectionFile}, err
+				},
+				uploadFn: func(ctx context.Context, req UploadRequest, src io.Reader, onProgress ProgressFunc) (*UploadResult, error) {
+					return &UploadResult{
+						Entry:       Entry{ID: "inflight-id", Name: req.FileName, Kind: EntryKindInspectionFile},
+						Overwritten: true,
+					}, nil
+				},
+			}
+			manager, server, _ := newTestManager(t, provider, false)
+			localInspID := registerTestFileInspection(t, server, manager.dataDir, "local-inflight", "LocalInFlight", validArchive)
+			prodParams := map[string]string{"bucket": "prod"}
+			stagingParams := map[string]string{"bucket": "staging"}
+
+			type importOutcome struct {
+				res *ImportResult
+				err error
+			}
+			startAsync := func(req ImportRequest) <-chan importOutcome {
+				ch := make(chan importOutcome, 1)
+				go func() {
+					res, err := manager.Import(context.Background(), req, nil)
+					ch <- importOutcome{res: res, err: err}
+				}()
+				return ch
+			}
+
+			entryLeaderCh := startAsync(ImportRequest{EntryID: "inflight-id", Parameters: prodParams})
+			uriProdLeaderCh := startAsync(ImportRequest{URI: "https://storage.example/inflight", Parameters: prodParams})
+			uriStagingLeaderCh := startAsync(ImportRequest{URI: "https://storage.example/inflight", Parameters: stagingParams})
+			otherEntryProdLeaderCh := startAsync(ImportRequest{EntryID: "other-inflight-id", Parameters: prodParams})
+			for range 4 {
+				<-startedAll
+			}
+
+			entryWaiterCh := startAsync(ImportRequest{EntryID: "inflight-id", Parameters: prodParams})
+			synctest.Wait()
+
+			_, err := manager.Save(context.Background(), SaveRequest{
+				InspectionID:   localInspID,
+				ConflictPolicy: ConflictPolicyOverwrite,
+				Parameters:     prodParams,
+			}, nil)
+			if err != nil {
+				t.Fatalf("Save(overwrite) failed: %v", err)
+			}
+
+			close(releaseFirst)
+			entryLeaderOut := <-entryLeaderCh
+			uriProdLeaderOut := <-uriProdLeaderCh
+			uriStagingLeaderOut := <-uriStagingLeaderCh
+			otherEntryProdLeaderOut := <-otherEntryProdLeaderCh
+			entryWaiterOut := <-entryWaiterCh
+
+			uriProdAfter, uriProdAfterErr := manager.Import(context.Background(), ImportRequest{
+				URI:        "https://storage.example/inflight",
+				Parameters: prodParams,
+			}, nil)
+			uriStagingAfter, uriStagingAfterErr := manager.Import(context.Background(), ImportRequest{
+				URI:        "https://storage.example/inflight",
+				Parameters: stagingParams,
+			}, nil)
+			otherEntryProdAfter, otherEntryProdAfterErr := manager.Import(context.Background(), ImportRequest{
+				EntryID:    "other-inflight-id",
+				Parameters: prodParams,
+			}, nil)
+
+			if err := errors.Join(
+				entryLeaderOut.err,
+				uriProdLeaderOut.err,
+				uriStagingLeaderOut.err,
+				otherEntryProdLeaderOut.err,
+				entryWaiterOut.err,
+				uriProdAfterErr,
+				uriStagingAfterErr,
+				otherEntryProdAfterErr,
+			); err != nil {
+				t.Fatalf("unexpected Import() error: %v", err)
+			}
+			if entryWaiterOut.res.InspectionID == entryLeaderOut.res.InspectionID {
+				t.Errorf("expected waiter after skipCache to re-download fresh inspection, got same ID %q", entryWaiterOut.res.InspectionID)
+			}
+			if uriProdAfter.InspectionID == uriProdLeaderOut.res.InspectionID {
+				t.Errorf("expected matching-params URI import after skipCache to re-download, got same ID %q", uriProdAfter.InspectionID)
+			}
+			if diff := cmp.Diff(uriStagingLeaderOut.res, uriStagingAfter); diff != "" {
+				t.Errorf("different-params URI flight should remain cached (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(otherEntryProdLeaderOut.res, otherEntryProdAfter); diff != "" {
+				t.Errorf("different-entry same-params flight should remain cached (-want +got):\n%s", diff)
+			}
+			wantCounts := map[string]int32{
+				"inflight-id|prod":                         2,
+				"https://storage.example/inflight|prod":    2,
+				"https://storage.example/inflight|staging": 1,
+				"other-inflight-id|prod":                   1,
+			}
+			for tag, wantCount := range wantCounts {
+				rawCount, ok := downloadsByTag.Load(tag)
+				if !ok {
+					t.Fatalf("missing download count for %q", tag)
+				}
+				if gotCount := rawCount.(*atomic.Int32).Load(); gotCount != wantCount {
+					t.Errorf("download count for %q = %d, want %d", tag, gotCount, wantCount)
+				}
+			}
+		})
+	})
+}
+
+// TestManager_Import_ConcurrentRace exercises concurrent imports, cancellations, and overwrite invalidations under -race.
+func TestManager_Import_ConcurrentRace(t *testing.T) {
+	rounds, workers := 8, 16
+	if testing.Short() {
+		rounds, workers = 2, 6
+	}
+
+	validArchive := createTestKHIBytes(t, "Race-Cluster", "race-cluster.khi")
+	var downloadsByTarget sync.Map
+	provider := &stubProvider{
+		info: ProviderInfo{Capabilities: Capabilities{
+			CanImport:         true,
+			CanSave:           true,
+			SupportsOverwrite: true,
+			SupportsURILookup: true,
+		}},
+		downloadFn: func(ctx context.Context, req DownloadRequest, dest io.Writer, onProgress ProgressFunc) (*Entry, error) {
+			if err := onProgress(TransferProgress{ProgressPercentage: 50, Message: "Downloading"}); err != nil {
+				return nil, err
+			}
+			// EntryID and URI are mutually exclusive so their concatenation uniquely identifies the target.
+			target := req.EntryID + req.URI
+			val, _ := downloadsByTarget.LoadOrStore(target, &atomic.Int32{})
+			val.(*atomic.Int32).Add(1)
+			_, err := dest.Write(validArchive)
+			return &Entry{ID: target, Name: target + ".khi", Kind: EntryKindInspectionFile}, err
+		},
+		uploadFn: func(ctx context.Context, req UploadRequest, src io.Reader, onProgress ProgressFunc) (*UploadResult, error) {
+			return &UploadResult{
+				Entry:       Entry{ID: req.FolderID, Name: req.FileName, Kind: EntryKindInspectionFile},
+				Overwritten: true,
+			}, nil
+		},
+	}
+	manager, server, _ := newTestManager(t, provider, false)
+	localInspID := registerTestFileInspection(t, server, manager.dataDir, "local-race", "LocalRace", validArchive)
+
+	for round := range rounds {
+		runImportConcurrentRaceRound(t, manager, server, localInspID, round, workers, &downloadsByTarget)
+	}
+	assertNoTempFilesRemain(t, manager.dataDir)
+}
+
+func runImportConcurrentRaceRound(
+	t *testing.T,
+	manager *Manager,
+	server *coreinspection.InspectionTaskServer,
+	localInspID string,
+	round int,
+	workers int,
+	downloadsByTarget *sync.Map,
+) {
+	t.Helper()
+	sharedID := fmt.Sprintf("shared-%d", round)
+	cancelID := fmt.Sprintf("cancel-%d", round)
+	overwriteID := fmt.Sprintf("overwrite-%d", round)
+	uriTarget := fmt.Sprintf("https://storage.example/race-%d", round)
+
+	startGate := make(chan struct{})
+	sharedResults := make([]*ImportResult, workers)
+	sharedErrs := make([]error, workers)
+	cancelSteadyResults := make([]*ImportResult, workers)
+	cancelSteadyErrs := make([]error, workers)
+	cancelAbortedErrs := make([]error, workers)
+	overwriteResults := make([]*ImportResult, workers)
+	overwriteErrs := make([]error, workers)
+	overwriteReqs := [2]ImportRequest{
+		{EntryID: overwriteID},
+		{URI: uriTarget},
+	}
+	noopProgress := func(TransferProgress) error { return nil }
+	var wg sync.WaitGroup
+
+	for w := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startGate
+			sharedResults[idx], sharedErrs[idx] = manager.Import(context.Background(), ImportRequest{
+				EntryID:    sharedID,
+				Parameters: map[string]string{"round": fmt.Sprintf("%d", round)},
+			}, noopProgress)
+		}(w)
+
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startGate
+			cancelSteadyResults[idx], cancelSteadyErrs[idx] = manager.Import(context.Background(), ImportRequest{
+				EntryID: cancelID,
+			}, noopProgress)
+		}(w)
+
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			cancelCtx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			<-startGate
+			go cancel()
+			_, cancelAbortedErrs[idx] = manager.Import(cancelCtx, ImportRequest{
+				EntryID: cancelID,
+			}, noopProgress)
+		}(w)
+
+		wg.Add(1)
+		go func(idx int, req ImportRequest) {
+			defer wg.Done()
+			<-startGate
+			overwriteResults[idx], overwriteErrs[idx] = manager.Import(context.Background(), req, noopProgress)
+		}(w, overwriteReqs[w%2])
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-startGate
+		_, _ = manager.Save(context.Background(), SaveRequest{
+			InspectionID:   localInspID,
+			FolderID:       overwriteID,
+			ConflictPolicy: ConflictPolicyOverwrite,
+		}, nil)
+	}()
+
+	close(startGate)
+	wg.Wait()
+
+	for w := range workers {
+		if sharedErrs[w] != nil {
+			t.Fatalf("round %d worker %d shared Import() error: %v", round, w, sharedErrs[w])
+		}
+		if sharedResults[w].InspectionID != sharedResults[0].InspectionID {
+			t.Errorf("round %d worker %d InspectionID = %q, want %q", round, w, sharedResults[w].InspectionID, sharedResults[0].InspectionID)
+		}
+		if cancelSteadyErrs[w] != nil {
+			t.Fatalf("round %d worker %d cancel-race steady Import() error: %v", round, w, cancelSteadyErrs[w])
+		}
+		if server.GetInspection(cancelSteadyResults[w].InspectionID) == nil {
+			t.Errorf("round %d worker %d missing registered cancel-race inspection %q", round, w, cancelSteadyResults[w].InspectionID)
+		}
+		if cancelAbortedErrs[w] != nil && !errors.Is(cancelAbortedErrs[w], context.Canceled) {
+			t.Errorf("round %d worker %d canceling Import() error = %v, want nil or context.Canceled", round, w, cancelAbortedErrs[w])
+		}
+		if overwriteErrs[w] != nil {
+			t.Fatalf("round %d worker %d overwrite Import() error: %v", round, w, overwriteErrs[w])
+		}
+		if server.GetInspection(overwriteResults[w].InspectionID) == nil {
+			t.Errorf("round %d worker %d missing registered inspection %q", round, w, overwriteResults[w].InspectionID)
+		}
+	}
+	rawCount, ok := downloadsByTarget.Load(sharedID)
+	if !ok {
+		t.Fatalf("round %d missing download counter for %q", round, sharedID)
+	}
+	if got := rawCount.(*atomic.Int32).Load(); got != 1 {
+		t.Errorf("round %d shared download count = %d, want 1", round, got)
 	}
 }
 
