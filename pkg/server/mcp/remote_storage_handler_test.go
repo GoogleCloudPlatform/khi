@@ -1394,7 +1394,7 @@ func TestRemoteStorageHandler_CallerContextCanceled(t *testing.T) {
 					<-downloadStarted
 				})
 				_, _, gotErr = env.handler.handleImportRemoteInspection(canceledCtx, nil, ImportRemoteInspectionInput{
-					EntryID:     "slow-entry",
+					EntryID:     "slow-entry-canceled",
 					WaitSeconds: &waitTen,
 				})
 			case "save_inspection_to_remote":
