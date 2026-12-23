@@ -39,7 +39,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
 )
 
-var defaultMergeConfigSources []defaultMergeConfigSourceItem = []defaultMergeConfigSourceItem{
+var defaultMergeConfigSources = []defaultMergeConfigSourceItem{
 	{
 		group: admissionv1.SchemeGroupVersion,
 		Resources: []interface{}{
@@ -227,12 +227,12 @@ func GenerateDefaultMergeConfig() (*K8sManifestMergeConfigRegistry, error) {
 	type defaultResource struct {
 		metav1.ObjectMeta `json:"metadata,omitempty"`
 	}
-	defaultResovler, err := FromResourceTypeReflection(defaultResource{})
+	defaultResolver, err := FromResourceTypeReflection(defaultResource{})
 	if err != nil {
 		return nil, err
 	}
 	registry := &K8sManifestMergeConfigRegistry{
-		defaultResolver:      defaultResovler,
+		defaultResolver:      defaultResolver,
 		mergeConfigResolvers: make(map[string]*structured.MergeConfigResolver),
 	}
 
