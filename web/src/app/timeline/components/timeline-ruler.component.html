@@ -27,21 +27,27 @@
       <div
         class="time-range-ruler-overlay active-range"
         [class.is-resizing]="isResizingActiveRange()"
+        [class.clips-start]="activeStyle.clipsStart"
+        [class.clips-end]="activeStyle.clipsEnd"
         [style.--range-left.px]="activeStyle.left"
         [style.--range-width.px]="activeStyle.width"
       >
-        <div
-          class="range-resize-handle start"
-          (mousedown)="
-            onResizeHandleMouseDown($event, TimeRangeDragMode.ResizeStart)
-          "
-        ></div>
-        <div
-          class="range-resize-handle end"
-          (mousedown)="
-            onResizeHandleMouseDown($event, TimeRangeDragMode.ResizeEnd)
-          "
-        ></div>
+        @if (!activeStyle.clipsStart) {
+          <div
+            class="range-resize-handle start"
+            (mousedown)="
+              onResizeHandleMouseDown($event, TimeRangeDragMode.ResizeStart)
+            "
+          ></div>
+        }
+        @if (!activeStyle.clipsEnd) {
+          <div
+            class="range-resize-handle end"
+            (mousedown)="
+              onResizeHandleMouseDown($event, TimeRangeDragMode.ResizeEnd)
+            "
+          ></div>
+        }
         <button
           type="button"
           class="range-clear-button"
@@ -55,6 +61,8 @@
     @if (previewRangeStyle(); as previewStyle) {
       <div
         class="time-range-ruler-overlay preview-range"
+        [class.clips-start]="previewStyle.clipsStart"
+        [class.clips-end]="previewStyle.clipsEnd"
         [style.--range-left.px]="previewStyle.left"
         [style.--range-width.px]="previewStyle.width"
       ></div>

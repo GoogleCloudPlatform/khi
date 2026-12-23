@@ -14,143 +14,307 @@
  * limitations under the License.
  */
 
-import { HorizontalScrollCalculator } from './horizontal-scroll-calculator';
+import {
+  clipTimeRangeToSpan,
+  HorizontalScrollCalculator,
+} from 'src/app/timeline/components/calculator/horizontal-scroll-calculator';
+
+const SECOND_NS = 1_000_000_000n;
+const DAY_NS = 86_400n * SECOND_NS;
 
 describe('HorizontalScrollCalculator', () => {
-  describe('totalWidth', () => {
-    it('returns total needed width for rendering without offset & margin', () => {
-      const calculator = new HorizontalScrollCalculator(0n, 1000n, 0);
-      // 1000ns & 1px/ns => 1000 px
-      expect(calculator.totalWidth(1)).toBeCloseTo(1000);
-      expect(calculator.totalWidth(3)).toBeCloseTo(3000);
-    });
-
-    it('returns total needed width for rendering with offset', () => {
-      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 0);
-      expect(calculator.totalWidth(1)).toBeCloseTo(1000);
-      expect(calculator.totalWidth(3)).toBeCloseTo(3000);
-    });
-
-    it('returns total needed width for rendering with offset & margin', () => {
-      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 300);
-      // 1000ns & 1px/ns => 1000 px
-      // 300px margin on both sides
-      expect(calculator.totalWidth(1)).toBeCloseTo(1000 + 300 * 2);
-      expect(calculator.totalWidth(3)).toBeCloseTo(3000 + 300 * 2);
-    });
-  });
-
   describe('totalRenderWidth', () => {
+    // Adds both horizontal overdraw margins to the visible viewport width.
     it('returns viewport width + extra offset width', () => {
       const calculator = new HorizontalScrollCalculator(0n, 1000n, 300);
-      expect(calculator.totalRenderWidth(1000)).toBeCloseTo(1000 + 300 * 2);
+
+      expect(calculator.totalRenderWidth(1000)).toBe(1600);
     });
   });
 
   describe('leftDrawAreaTimeNs', () => {
+    // Floors viewportLeftTimeNs minus the overdraw buffer to the nearest tick boundary.
     it('returns aligned time based on tickTimeNs', () => {
       const calculator = new HorizontalScrollCalculator(0n, 1000n, 300);
-      // tickTimeNs = 100n
-      // extraOffsetTimeNs (at 1px/ns) = 300n
-      // viewportLeftTimeNs = 550n
-      // (550 - 300) / 100 = 2.5 -> floor -> 2 -> 200n
+
       expect(calculator.leftDrawAreaTimeNs(550n, 100n, 1)).toBe(200n);
     });
 
+    // Scales the overdraw buffer duration inversely with pixelsPerNs before tick alignment.
     it('returns aligned time based on tickTimeNs with different pixelsPerNs', () => {
       const calculator = new HorizontalScrollCalculator(0n, 1000n, 300);
-      // tickTimeNs = 100n
-      // extraOffsetTimeNs (at 10px/ns) = 300/10 = 30n
-      // viewportLeftTimeNs = 155n
-      // (155 - 30) / 100 = 1.25 -> floor -> 1 -> 100n
+
       expect(calculator.leftDrawAreaTimeNs(155n, 100n, 10)).toBe(100n);
     });
   });
 
-  describe('calculateZoomScrollLeft', () => {
-    it('calculates correct new scroll position when zooming in without extra offset', () => {
-      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 0);
-      const currentPpn = 1;
-      const newPpn = 2;
-      const mousePos = 100;
-      const currentScrollLeft = 0;
-
-      // Initial state:
-      // minScrollableTime = 1000
-      // viewportLeftTime = 1000
-      // mouseTime = 1000 + 100/1 = 1100
-
-      // Expected state:
-      // minScrollableTime = 1000
-      // mouseTime = 1100
-      // newViewportLeftTime = 1100 - 100/2 = 1050
-      // newScrollLeft = (1050 - 1000) * 2 = 100
-
-      const newScrollLeft = calculator.calculateZoomScrollLeft(
-        currentPpn,
-        newPpn,
-        mousePos,
-        currentScrollLeft,
-      );
-      expect(newScrollLeft).toBeCloseTo(100);
-    });
-
-    it('calculates correct new scroll position when zooming in with extra offset', () => {
+  describe('maxViewportLeftTimeNs and clampViewportLeftTimeNs', () => {
+    // Caps viewportLeftTimeNs so the right edge stays within maxScrollableTimeNs.
+    it('computes symmetric scrollable bounds around archive min and max times', () => {
       const calculator = new HorizontalScrollCalculator(1000n, 2000n, 300);
-      const currentPpn = 1;
-      const newPpn = 2;
-      const mousePos = 100;
-      // Let's assume scrolled a bit
-      // minScrollableTime(1) = 700
-      // scrollLeft=100 => viewportLeftTime = 700 + 100 = 800
-      const currentScrollLeft = 100;
 
-      // mouseTime = 800 + 100/1 = 900
-
-      // New state:
-      // minScrollableTime(2) = 1000 - 300/2 = 850
-      // mouseTime should be 900
-      // newViewportLeftTime = 900 - 100/2 = 850
-      // newScrollLeft = (850 - 850) * 2 = 0
-
-      const newScrollLeft = calculator.calculateZoomScrollLeft(
-        currentPpn,
-        newPpn,
-        mousePos,
-        currentScrollLeft,
-      );
-      expect(newScrollLeft).toBeCloseTo(0);
+      expect(calculator.minScrollableTimeNs(1)).toBe(700n);
+      expect(calculator.maxScrollableTimeNs(1)).toBe(2300n);
+      expect(calculator.maxViewportLeftTimeNs(1, 500)).toBe(1800n);
+      expect(calculator.clampViewportLeftTimeNs(500n, 1, 500)).toBe(700n);
+      expect(calculator.clampViewportLeftTimeNs(1200n, 1, 500)).toBe(1200n);
+      expect(calculator.clampViewportLeftTimeNs(2500n, 1, 500)).toBe(1800n);
     });
 
-    it('keeps the time at mouse position constant', () => {
+    // Clamps maxViewportLeftTimeNs to minScrollableTimeNs when the viewport is wider than the full scrollable span.
+    it('returns minScrollableTimeNs when viewport width exceeds total scrollable duration', () => {
+      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 300);
+
+      expect(calculator.maxViewportLeftTimeNs(1, 2000)).toBe(700n);
+      expect(calculator.clampViewportLeftTimeNs(1500n, 1, 2000)).toBe(700n);
+    });
+  });
+
+  describe('leftDrawAreaOffsetPx and timeNsToViewportOffsetPx', () => {
+    // Keeps leftDrawAreaOffsetPx within [-extraOffset - tickWidth, 0] even on Day 29 of a 30-day archive zoomed to 27s.
+    it('keeps leftDrawAreaOffsetPx small and timeNsToViewportOffsetPx exact on Day 29 of a 30-day archive zoomed to 27s', () => {
+      const baseTimeNs = 1_790_000_000n * SECOND_NS;
       const calculator = new HorizontalScrollCalculator(
-        1_000_000_000n,
-        5_000_000_000n,
+        baseTimeNs,
+        baseTimeNs + 30n * DAY_NS,
         300,
       );
-      const currentPpn = 2e-6;
-      const newPpn = 5.5e-6; // Arbitrary zoom
-      const mousePos = 453; // Arbitrary mouse position
-      const currentScrollLeft = 1500; // Arbitrary scroll
+      const viewportWidth = 1944;
+      const pixelsPerNs = viewportWidth / Number(27n * SECOND_NS);
+      const tickTimeNs = 1n * SECOND_NS;
+      const tickWidthPx = Number(tickTimeNs) * pixelsPerNs;
+      const day29ViewportLeftNs = baseTimeNs + 29n * DAY_NS + 600n * SECOND_NS;
 
-      const prevTimeAtMouse =
-        Number(
-          calculator.scrollToViewportLeftTimeNs(currentScrollLeft, currentPpn),
-        ) +
-        mousePos / currentPpn;
-
-      const newScrollLeft = calculator.calculateZoomScrollLeft(
-        currentPpn,
-        newPpn,
-        mousePos,
-        currentScrollLeft,
+      const drawOffsetPx = calculator.leftDrawAreaOffsetPx(
+        day29ViewportLeftNs,
+        tickTimeNs,
+        pixelsPerNs,
+      );
+      const eventOffsetPx = calculator.timeNsToViewportOffsetPx(
+        day29ViewportLeftNs + 10n * SECOND_NS,
+        day29ViewportLeftNs,
+        pixelsPerNs,
       );
 
-      const newTimeAtMouse =
-        Number(calculator.scrollToViewportLeftTimeNs(newScrollLeft, newPpn)) +
-        mousePos / newPpn;
+      expect(drawOffsetPx).toBeLessThanOrEqual(0);
+      expect(drawOffsetPx).toBeGreaterThanOrEqual(-300 - tickWidthPx);
+      expect(eventOffsetPx).toBeCloseTo(720, 6);
+    });
+  });
 
-      expect(newTimeAtMouse).toBeCloseTo(prevTimeAtMouse, -1);
+  describe('clipTimeRangeToSpan', () => {
+    // Clips a 30-day active time range down to visible span bounds when zoomed to 27s on Day 29.
+    it('clips a multi-day range to span bounds and marks both edges clipped', () => {
+      const baseTimeNs = 1_790_000_000n * SECOND_NS;
+      const viewportWidth = 1944;
+      const pixelsPerNs = viewportWidth / Number(27n * SECOND_NS);
+      const day29ViewportLeftNs = baseTimeNs + 29n * DAY_NS + 600n * SECOND_NS;
+
+      const clipped = clipTimeRangeToSpan(
+        baseTimeNs,
+        baseTimeNs + 30n * DAY_NS,
+        day29ViewportLeftNs,
+        viewportWidth,
+        pixelsPerNs,
+      );
+
+      expect(clipped).toEqual({
+        left: 0,
+        width: 1944,
+        clipsStart: true,
+        clipsEnd: true,
+      });
+    });
+
+    // Preserves unclipped coordinates when the time range fits inside the span, and returns null when out of bounds.
+    it('handles unclipped, partially clipped, and out-of-span ranges', () => {
+      const inside = clipTimeRangeToSpan(1200n, 1500n, 1000n, 1000, 1);
+      const partialStart = clipTimeRangeToSpan(500n, 1400n, 1000n, 1000, 1);
+      const partialEnd = clipTimeRangeToSpan(1800n, 3000n, 1000n, 1000, 1);
+      const offscreenLeft = clipTimeRangeToSpan(100n, 500n, 1000n, 1000, 1);
+      const offscreenRight = clipTimeRangeToSpan(2500n, 3000n, 1000n, 1000, 1);
+
+      expect(inside).toEqual({
+        left: 200,
+        width: 300,
+        clipsStart: false,
+        clipsEnd: false,
+      });
+      expect(partialStart).toEqual({
+        left: 0,
+        width: 400,
+        clipsStart: true,
+        clipsEnd: false,
+      });
+      expect(partialEnd).toEqual({
+        left: 800,
+        width: 200,
+        clipsStart: false,
+        clipsEnd: true,
+      });
+      expect(offscreenLeft).toBeNull();
+      expect(offscreenRight).toBeNull();
+    });
+
+    // Extends clipping bounds by marginPx on both sides while omitting ranges completely outside the margin.
+    it('clips and filters ranges against [-marginPx, spanWidthPx + marginPx] when marginPx is non-zero', () => {
+      const clippedBoth = clipTimeRangeToSpan(950n, 2050n, 1000n, 1000, 1, 20);
+      const insideMargin = clipTimeRangeToSpan(990n, 1010n, 1000n, 1000, 1, 20);
+      const outsideLeft = clipTimeRangeToSpan(900n, 970n, 1000n, 1000, 1, 20);
+      const outsideRight = clipTimeRangeToSpan(
+        2030n,
+        2100n,
+        1000n,
+        1000,
+        1,
+        20,
+      );
+
+      expect(clippedBoth).toEqual({
+        left: -20,
+        width: 1040,
+        clipsStart: true,
+        clipsEnd: true,
+      });
+      expect(insideMargin).toEqual({
+        left: -10,
+        width: 20,
+        clipsStart: false,
+        clipsEnd: false,
+      });
+      expect(outsideLeft).toBeNull();
+      expect(outsideRight).toBeNull();
+    });
+  });
+
+  describe('panViewportLeftTimeNs', () => {
+    // Shifts viewportLeftTimeNs by deltaPx in pixels and clamps at archive scrollable boundaries.
+    it('pans by pixel delta and clamps to scrollable bounds', () => {
+      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 300);
+
+      expect(calculator.panViewportLeftTimeNs(1000n, 150, 1, 500)).toBe(1150n);
+      expect(calculator.panViewportLeftTimeNs(1000n, -500, 1, 500)).toBe(700n);
+      expect(calculator.panViewportLeftTimeNs(1000n, 2000, 1, 500)).toBe(1800n);
+    });
+  });
+
+  describe('zoomViewportLeftTimeNs', () => {
+    // Keeps the timestamp under the cursor fixed when zooming in without overdraw margin.
+    it('keeps mouse timestamp fixed when zooming in without extra offset', () => {
+      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 0);
+
+      const nextLeft = calculator.zoomViewportLeftTimeNs(1000n, 1, 2, 100, 500);
+
+      expect(nextLeft).toBe(1050n);
+    });
+
+    // Clamps the zoomed left timestamp to minScrollableTimeNs when overdraw shrinks at higher zoom.
+    it('clamps to minScrollableTimeNs when zooming in with extra offset', () => {
+      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 300);
+
+      const nextLeft = calculator.zoomViewportLeftTimeNs(800n, 1, 2, 100, 500);
+
+      expect(nextLeft).toBe(850n);
+    });
+
+    // Preserves the cursor timestamp across arbitrary zoom changes on a 30-day Unix epoch archive.
+    it('keeps cursor timestamp constant on Day 29 of a 30-day Unix epoch archive', () => {
+      const baseTimeNs = 1_790_000_000n * SECOND_NS;
+      const calculator = new HorizontalScrollCalculator(
+        baseTimeNs,
+        baseTimeNs + 30n * DAY_NS,
+        300,
+      );
+      const viewportWidth = 1944;
+      const currentPpn = viewportWidth / Number(27n * SECOND_NS);
+      const newPpn = currentPpn * 1.5;
+      const mouseX = 640;
+      const currentLeftNs = baseTimeNs + 29n * DAY_NS + 600n * SECOND_NS;
+      const prevTimeAtMouseNs =
+        currentLeftNs + BigInt(Math.round(mouseX / currentPpn));
+
+      const nextLeftNs = calculator.zoomViewportLeftTimeNs(
+        currentLeftNs,
+        currentPpn,
+        newPpn,
+        mouseX,
+        viewportWidth,
+      );
+      const newTimeAtMouseNs = nextLeftNs + BigInt(Math.round(mouseX / newPpn));
+
+      expect(
+        Math.abs(Number(newTimeAtMouseNs - prevTimeAtMouseNs)),
+      ).toBeLessThanOrEqual(1);
+    });
+  });
+
+  describe('scrollbarMetrics and scrollbarThumbLeftToViewportLeftTimeNs', () => {
+    // Reports non-scrollable metrics when the viewport covers the entire scrollable archive.
+    it('reports non-scrollable when viewport covers the entire scrollable span', () => {
+      const calculator = new HorizontalScrollCalculator(1000n, 2000n, 300);
+
+      const metrics = calculator.scrollbarMetrics(700n, 1, 2000, 1200);
+
+      expect(metrics).toEqual({
+        scrollable: false,
+        thumbWidthPx: 1200,
+        thumbLeftPx: 0,
+        maxThumbTravelPx: 0,
+        valueRatio: 0,
+      });
+    });
+
+    // Enforces minimum thumb width and round-trips thumb position accurately on Day 29 of a 30-day archive zoomed to 27s.
+    it('enforces minThumbWidthPx and round-trips accurately on a 30-day archive zoomed to 27s', () => {
+      const baseTimeNs = 1_790_000_000n * SECOND_NS;
+      const calculator = new HorizontalScrollCalculator(
+        baseTimeNs,
+        baseTimeNs + 30n * DAY_NS,
+        300,
+      );
+      const viewportWidth = 1944;
+      const trackWidthPx = 1944;
+      const pixelsPerNs = viewportWidth / Number(27n * SECOND_NS);
+      const day29LeftNs = baseTimeNs + 29n * DAY_NS + 600n * SECOND_NS;
+
+      const metrics = calculator.scrollbarMetrics(
+        day29LeftNs,
+        pixelsPerNs,
+        viewportWidth,
+        trackWidthPx,
+        28,
+      );
+      const roundTrippedLeftNs =
+        calculator.scrollbarThumbLeftToViewportLeftTimeNs(
+          metrics.thumbLeftPx,
+          metrics.maxThumbTravelPx,
+          pixelsPerNs,
+          viewportWidth,
+        );
+      const startLeftNs = calculator.scrollbarThumbLeftToViewportLeftTimeNs(
+        0,
+        metrics.maxThumbTravelPx,
+        pixelsPerNs,
+        viewportWidth,
+      );
+      const endLeftNs = calculator.scrollbarThumbLeftToViewportLeftTimeNs(
+        metrics.maxThumbTravelPx,
+        metrics.maxThumbTravelPx,
+        pixelsPerNs,
+        viewportWidth,
+      );
+
+      expect(metrics.scrollable).toBeTrue();
+      expect(metrics.thumbWidthPx).toBe(28);
+      expect(metrics.maxThumbTravelPx).toBe(1916);
+      expect(metrics.valueRatio).toBeCloseTo(29 / 30, 2);
+      expect(Math.abs(Number(roundTrippedLeftNs - day29LeftNs))).toBeLessThan(
+        10_000_000,
+      );
+      expect(startLeftNs).toBe(calculator.minScrollableTimeNs(pixelsPerNs));
+      expect(endLeftNs).toBe(
+        calculator.maxViewportLeftTimeNs(pixelsPerNs, viewportWidth),
+      );
     });
   });
 });

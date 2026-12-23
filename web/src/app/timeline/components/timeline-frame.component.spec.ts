@@ -298,6 +298,13 @@ describe('TimelineFrameComponent - time range selection', () => {
   });
 
   it('should render .time-range-body-overlay.active-range when timeRangeFilter input is provided', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput(
+      'viewportLeftTimeNs',
+      1_000_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-9);
     frameFixture.componentRef.setInput('timeRangeFilter', {
       startTime: 1000000000000n,
       endTime: 2000000000000n,
@@ -311,6 +318,10 @@ describe('TimelineFrameComponent - time range selection', () => {
   });
 
   it('should render .time-range-body-overlay.preview-range when previewTimeRangeNs is updated from ruler', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 1_000_000_000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
     const rulerDebugEl = frameFixture.debugElement.query(
       (el) => el.componentInstance instanceof TimelineRulerComponent,
     );
@@ -509,17 +520,26 @@ describe('TimelineFrameComponent - time range selection', () => {
   it('should clamp cursorOffsetLeft to minQueryLogTimeNs when cursorTimeNs precedes the query start time', () => {
     frameFixture.componentRef.setInput('minQueryLogTimeNs', 2000000000n);
     frameFixture.componentRef.setInput('maxQueryLogTimeNs', 5000000000n);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 2_000_000_000n);
     frameFixture.componentRef.setInput('pixelsPerNs', 1e-6);
     frameFixture.componentRef.setInput('cursorTimeNs', 1000000000n);
     frameFixture.detectChanges();
 
     const offsetAtMinQueryTime = frameComponent[
       'horizontalScrollCalculator'
-    ]().timeNsToOffsetLeft(2_000_000_000n, 1e-6);
+    ]().timeNsToViewportOffsetPx(
+      2_000_000_000n,
+      frameComponent.viewportLeftTimeNs(),
+      1e-6,
+    );
     expect(frameComponent['cursorOffsetLeft']()).toBe(offsetAtMinQueryTime);
   });
 
   it('should render secondary cursor line and delta label only when secondaryCursorTimeNs differs from cursorTimeNs', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 10_000_000_000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
     frameFixture.componentRef.setInput('cursorTimeNs', 10000000000n);
     frameFixture.componentRef.setInput('secondaryCursorTimeNs', 0n);
     frameFixture.detectChanges();
@@ -601,7 +621,8 @@ describe('TimelineFrameComponent - time range selection', () => {
     expect(scrollToSpy).not.toHaveBeenCalled();
   });
 
-  it('should coalesce horizontal cursor and vertical timeline auto-scroll into a single scrollTo call', async () => {
+  // Animates viewportLeftTimeNs horizontally in bigint and scrolls vertically via DOM scrollTo without writing scrollLeft.
+  it('should animate horizontal cursor scroll via viewportLeftTimeNs and scroll vertically via scrollTo', async () => {
     const containerEl = frameFixture.nativeElement.querySelector(
       '.virtual-scroll-container',
     ) as HTMLElement;
@@ -626,6 +647,8 @@ describe('TimelineFrameComponent - time range selection', () => {
     await new Promise(requestAnimationFrame);
 
     const scrollToSpy = spyOn(containerEl, 'scrollTo');
+    let fakeNowMs = 1000;
+    spyOn(performance, 'now').and.callFake(() => fakeNowMs);
 
     // Select timeline 4 (topOffset = 1800) and move cursor outside current horizontal viewport (5s -> 4000px).
     frameFixture.componentRef.setInput('timelineHighlights', {
@@ -633,14 +656,21 @@ describe('TimelineFrameComponent - time range selection', () => {
     });
     frameFixture.componentRef.setInput('cursorTimeNs', 5_000_000_000n);
     frameFixture.detectChanges();
+
+    fakeNowMs = 1110;
     await new Promise(requestAnimationFrame);
 
     expect(scrollToSpy).toHaveBeenCalledTimes(1);
     const args = scrollToSpy.calls.mostRecent()
       .args[0] as unknown as ScrollToOptions;
-    expect(args.behavior).toBe('smooth');
-    expect(args.top).toBe(1700);
-    expect(args.left).toBeGreaterThan(0);
+    expect(args).toEqual({ top: 1700, behavior: 'smooth' });
+    expect(frameComponent.viewportLeftTimeNs() > 1_000_000_000n).toBeTrue();
+    expect(frameComponent.viewportLeftTimeNs() < 4_900_000_000n).toBeTrue();
+
+    fakeNowMs = 1300;
+    await new Promise(requestAnimationFrame);
+
+    expect(frameComponent.viewportLeftTimeNs()).toBe(4_900_000_000n);
   });
 
   it('should hide interactive chrome and apply static-export styling when staticExport is true', () => {
@@ -682,5 +712,262 @@ describe('TimelineFrameComponent - time range selection', () => {
     expect(
       frameFixture.nativeElement.querySelectorAll('.menu-trigger-btn').length,
     ).toBe(0);
+  });
+
+  // Keeps viewport-relative horizontal offset small and clips multi-day overlays on Day 29 of a 30-day archive zoomed to 27s.
+  it('should keep contentHorizontalOffset bounded and clip time-range overlays under extreme zoom on a 30-day archive', () => {
+    const secondNs = 1_000_000_000n;
+    const dayNs = 86_400n * secondNs;
+    const baseTimeNs = 1_790_000_000n * secondNs;
+    const day29LeftNs = baseTimeNs + 29n * dayNs + 600n * secondNs;
+    const viewportWidth = 1280;
+    const pixelsPerNs = viewportWidth / Number(27n * secondNs);
+
+    frameComponent['containerWidth'].set(viewportWidth + 308);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameComponent['viewportHeight'].set(400);
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 30n * dayNs,
+    );
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', day29LeftNs);
+    frameFixture.componentRef.setInput('pixelsPerNs', pixelsPerNs);
+    frameFixture.componentRef.setInput('timeRangeFilter', {
+      startTime: baseTimeNs,
+      endTime: baseTimeNs + 30n * dayNs,
+    });
+    frameFixture.detectChanges();
+
+    const offsetPx = frameComponent['contentHorizontalOffset']();
+    const tickWidthPx = Number(frameComponent['tickTimeNs']()) * pixelsPerNs;
+    const containerEl = frameFixture.nativeElement.querySelector(
+      '.virtual-scroll-container',
+    ) as HTMLElement;
+    const rangeOverlay = frameFixture.nativeElement.querySelector(
+      '.time-range-body-overlay.active-range',
+    ) as HTMLElement;
+
+    expect(offsetPx).toBeLessThanOrEqual(0);
+    expect(offsetPx).toBeGreaterThanOrEqual(-300 - tickWidthPx);
+    expect(frameComponent['visibleViewportLeftPx']()).toBe(-offsetPx);
+    expect(containerEl.scrollLeft).toBe(0);
+    expect(rangeOverlay).not.toBeNull();
+    expect(rangeOverlay.style.getPropertyValue('--range-left')).toBe('0px');
+    expect(rangeOverlay.style.getPropertyValue('--range-width')).toBe('1280px');
+    expect(rangeOverlay.classList.contains('clips-start')).toBeTrue();
+    expect(rangeOverlay.classList.contains('clips-end')).toBeTrue();
+  });
+
+  // Pans viewportLeftTimeNs horizontally on wheel deltaX events over the chart area and prevents default on pure horizontal gestures.
+  it('should pan horizontally on wheel deltaX events in pixel and line modes', async () => {
+    const containerEl = frameFixture.nativeElement.querySelector(
+      '.virtual-scroll-container',
+    ) as HTMLElement;
+    const indexEl = frameFixture.nativeElement.querySelector(
+      '.split-dummy-area',
+    ) as HTMLElement;
+    spyOn(containerEl, 'getBoundingClientRect').and.returnValue({
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 500,
+      right: 1000,
+      bottom: 500,
+    } as DOMRect);
+    spyOn(indexEl, 'getBoundingClientRect').and.returnValue({
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 500,
+      right: 300,
+      bottom: 500,
+    } as DOMRect);
+
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', 0n);
+    frameFixture.componentRef.setInput('maxQueryLogTimeNs', 10_000n);
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 1000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1);
+    frameFixture.detectChanges();
+
+    const pureHorizontalEvent = new WheelEvent('wheel', {
+      clientX: 500,
+      deltaX: 120,
+      deltaY: 0,
+      deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+      cancelable: true,
+    });
+    containerEl.dispatchEvent(pureHorizontalEvent);
+    await new Promise(requestAnimationFrame);
+
+    expect(pureHorizontalEvent.defaultPrevented).toBeTrue();
+    expect(frameComponent.viewportLeftTimeNs()).toBe(1120n);
+
+    const diagonalLineEvent = new WheelEvent('wheel', {
+      clientX: 500,
+      deltaX: 5,
+      deltaY: 10,
+      deltaMode: WheelEvent.DOM_DELTA_LINE,
+      cancelable: true,
+    });
+    containerEl.dispatchEvent(diagonalLineEvent);
+    await new Promise(requestAnimationFrame);
+
+    // Line mode multiplies deltaX by 16px (5 * 16 = 80px -> +80ns); diagonal scroll leaves vertical default unprevented.
+    expect(diagonalLineEvent.defaultPrevented).toBeFalse();
+    expect(frameComponent.viewportLeftTimeNs()).toBe(1200n);
+  });
+
+  // Pans viewportLeftTimeNs horizontally and calls scrollBy vertically on chart mouse drag without writing scrollLeft.
+  it('should pan horizontally via viewportLeftTimeNs and vertically via scrollBy on chart drag', async () => {
+    const containerEl = frameFixture.nativeElement.querySelector(
+      '.virtual-scroll-container',
+    ) as HTMLElement;
+    const indexEl = frameFixture.nativeElement.querySelector(
+      '.split-dummy-area',
+    ) as HTMLElement;
+    spyOn(indexEl, 'getBoundingClientRect').and.returnValue({
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 500,
+      right: 300,
+      bottom: 500,
+    } as DOMRect);
+    const scrollBySpy = spyOn(containerEl, 'scrollBy');
+
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', 0n);
+    frameFixture.componentRef.setInput('maxQueryLogTimeNs', 10_000n);
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 2000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1);
+    frameFixture.detectChanges();
+
+    frameComponent.handleMouseDown(
+      new MouseEvent('mousedown', { clientX: 500, clientY: 200 }),
+    );
+    window.dispatchEvent(
+      new MouseEvent('mousemove', { clientX: 440, clientY: 170 }),
+    );
+    await new Promise(requestAnimationFrame);
+    frameComponent.handleMouseUp();
+
+    // Dragging mouse left by -60px pans viewport rightward by +60ns; dragging up by -30px scrolls vertically by +30px.
+    expect(frameComponent.viewportLeftTimeNs()).toBe(2060n);
+    expect(scrollBySpy).toHaveBeenCalledTimes(1);
+    const scrollByArgs = scrollBySpy.calls.mostRecent()
+      .args[0] as unknown as ScrollToOptions;
+    expect(scrollByArgs).toEqual({ top: 30 });
+  });
+
+  // Anchors zoom around the cursor timestamp in bigint without relying on DOM scrollLeft.
+  it('should zoom around the cursor position in onWheelForScaling', async () => {
+    const containerEl = frameFixture.nativeElement.querySelector(
+      '.virtual-scroll-container',
+    ) as HTMLElement;
+    const indexEl = frameFixture.nativeElement.querySelector(
+      '.split-dummy-area',
+    ) as HTMLElement;
+    spyOn(containerEl, 'getBoundingClientRect').and.returnValue({
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 500,
+      right: 1000,
+      bottom: 500,
+    } as DOMRect);
+    spyOn(indexEl, 'getBoundingClientRect').and.returnValue({
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 500,
+      right: 300,
+      bottom: 500,
+    } as DOMRect);
+
+    const baseTimeNs = 1_790_000_000_000_000_000n;
+    const initialPpn = 1e-6;
+    const mouseClientX = 608; // 608 - 0 - 300 - 8 = 300px from chart left.
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 10_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput(
+      'viewportLeftTimeNs',
+      baseTimeNs + 2_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('pixelsPerNs', initialPpn);
+    frameFixture.detectChanges();
+
+    const timeAtCursorBeforeNs =
+      frameComponent.viewportLeftTimeNs() +
+      BigInt(Math.round(300 / initialPpn));
+
+    frameComponent.onWheelForScaling(
+      new WheelEvent('wheel', {
+        clientX: mouseClientX,
+        deltaY: -100,
+      }),
+    );
+    await new Promise(requestAnimationFrame);
+
+    const newPpn = frameComponent.pixelsPerNs();
+    const timeAtCursorAfterNs =
+      frameComponent.viewportLeftTimeNs() + BigInt(Math.round(300 / newPpn));
+
+    expect(newPpn).toBeGreaterThan(initialPpn);
+    expect(
+      Math.abs(Number(timeAtCursorAfterNs - timeAtCursorBeforeNs)),
+    ).toBeLessThanOrEqual(1);
+  });
+
+  // Shows the custom horizontal scrollbar only in interactive mode when the archive exceeds the viewport width.
+  it('should toggle custom horizontal scrollbar based on scrollability and staticExport', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', 0n);
+    frameFixture.componentRef.setInput('maxQueryLogTimeNs', 10_000n);
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 0n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1);
+    frameFixture.componentRef.setInput('staticExport', false);
+    frameFixture.detectChanges();
+
+    expect(
+      frameFixture.nativeElement.querySelector(
+        'khi-timeline-horizontal-scrollbar',
+      ),
+    ).not.toBeNull();
+
+    frameFixture.componentRef.setInput('staticExport', true);
+    frameFixture.detectChanges();
+
+    expect(
+      frameFixture.nativeElement.querySelector(
+        'khi-timeline-horizontal-scrollbar',
+      ),
+    ).toBeNull();
+    expect(frameComponent['scrollbarClearancePx']()).toBe(0);
+
+    // Zoomed out so the entire scrollable span (content + 600px overdraw) fits inside the 692px viewport hides the scrollbar even in interactive mode.
+    frameFixture.componentRef.setInput('staticExport', false);
+    frameFixture.componentRef.setInput('pixelsPerNs', 0.005);
+    frameFixture.detectChanges();
+
+    expect(
+      frameFixture.nativeElement.querySelector(
+        'khi-timeline-horizontal-scrollbar',
+      ),
+    ).toBeNull();
   });
 });

@@ -784,4 +784,58 @@ describe('TimelineRulerComponent', () => {
       ['2026/01/03', '2026/01/04'],
     ]);
   });
+
+  // Clips a 30-day active time range to the rendered ruler span at high zoom and hides clipped resize handles.
+  it('should clip multi-day active range overlay at high zoom and hide off-canvas resize handles', () => {
+    const secondNs = 1_000_000_000n;
+    const baseTimeNs = 1_790_000_000n * secondNs;
+    const viewportWidthPx = 1280;
+    const pixelsPerNs = viewportWidthPx / Number(30n * secondNs);
+    const viewportLeftNs = baseTimeNs + 29n * DAY_NS + 600n * secondNs;
+    const leftEdgeTimeNs = viewportLeftNs - 5n * secondNs;
+    fixture.componentRef.setInput('leftEdgeTime', leftEdgeTimeNs);
+    fixture.componentRef.setInput('pixelsPerNs', pixelsPerNs);
+    fixture.componentRef.setInput('viewportLeftTimeNs', viewportLeftNs);
+    fixture.componentRef.setInput('viewportWidthPx', viewportWidthPx);
+    fixture.componentRef.setInput('activeTimeRangeNs', {
+      startNs: baseTimeNs,
+      endNs: baseTimeNs + 30n * DAY_NS,
+    });
+    fixture.detectChanges();
+
+    const activeOverlay = fixture.nativeElement.querySelector(
+      '.time-range-ruler-overlay.active-range',
+    ) as HTMLElement;
+    const leftPx = parseFloat(
+      activeOverlay.style.getPropertyValue('--range-left'),
+    );
+    const widthPx = parseFloat(
+      activeOverlay.style.getPropertyValue('--range-width'),
+    );
+
+    expect(activeOverlay).not.toBeNull();
+    expect(leftPx).toBe(-20);
+    expect(widthPx).toBeGreaterThan(viewportWidthPx);
+    expect(widthPx).toBeLessThan(viewportWidthPx + 400);
+    expect(activeOverlay.classList.contains('clips-start')).toBeTrue();
+    expect(activeOverlay.classList.contains('clips-end')).toBeTrue();
+    expect(
+      activeOverlay.querySelector('.range-resize-handle.start'),
+    ).toBeNull();
+    expect(activeOverlay.querySelector('.range-resize-handle.end')).toBeNull();
+    expect(activeOverlay.querySelector('.range-clear-button')).not.toBeNull();
+
+    // Omits the overlay entirely when the active range lies completely outside the rendered span.
+    fixture.componentRef.setInput('activeTimeRangeNs', {
+      startNs: baseTimeNs,
+      endNs: baseTimeNs + 1n * DAY_NS,
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '.time-range-ruler-overlay.active-range',
+      ),
+    ).toBeNull();
+  });
 });
