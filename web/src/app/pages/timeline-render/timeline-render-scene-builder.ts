@@ -486,22 +486,17 @@ export function createPaletteColorResolver(
 }
 
 /**
- * Builds positioned marker ViewModels including pill coordinates, split top-band and chart drop stems, and hollow target reticles.
+ * Builds positioned marker ViewModels including pill coordinates, continuous drop stems across the ruler and histogram, and hollow target reticles.
  */
 export function buildMarkerViewModels(
   placements: readonly PreliminaryMarkerPlacement[],
-  topBandHeightPx: number,
   stageHeightPx: number,
   rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   resolveColors: PaletteColorResolver,
 ): MarkerItemViewModel[] {
-  const chartTopPx = topBandHeightPx + TIMELINE_HEADER_HEIGHT_PX;
   return placements.map((item): MarkerItemViewModel => {
     const pillTopPx = 6 + item.laneIndex * MARKER_LANE_STEP_PX;
-    const topBandStemTopPx = pillTopPx + MARKER_PILL_HEIGHT_PX;
-    const topBandStemHeightPx = Math.max(0, topBandHeightPx - topBandStemTopPx);
-    // Start the chart vertical guide line below the 60px ruler bar so drop-lines never slice through ruler timestamp digits.
-    const stemTopPx = chartTopPx;
+    const stemTopPx = pillTopPx + MARKER_PILL_HEIGHT_PX;
     const targetRow =
       item.marker.timelineId !== undefined
         ? rowBoundsById.get(item.marker.timelineId)
@@ -537,8 +532,6 @@ export function buildMarkerViewModels(
       pillWidthPx: item.pillWidthPx,
       pillHeightPx: MARKER_PILL_HEIGHT_PX,
       stemX: item.stemX,
-      topBandStemTopPx,
-      topBandStemHeightPx,
       stemTopPx,
       stemHeightPx: Math.max(0, roundTenth(stemEndPx - stemTopPx)),
       hasTargetDot,
@@ -1167,7 +1160,6 @@ export function buildTimelineSceneViewModel(
 
   const markers = buildMarkerViewModels(
     markerPlacements.items,
-    topBandHeightPx,
     timelineStageHeightPx,
     rowBoundsById,
     resolveColors,

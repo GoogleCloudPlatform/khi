@@ -197,19 +197,6 @@
   }
 
   @for (marker of sceneVm.markers; track marker.id) {
-    @if (marker.topBandStemHeightPx > 0) {
-      <div
-        class="marker-top-stem"
-        [class.reference]="marker.style === TimelineMarkerStyle.REFERENCE"
-        [class.pin]="marker.style !== TimelineMarkerStyle.REFERENCE"
-        [class.is-hovered]="hoveredBadge() === marker.badge"
-        [style.--palette-main]="marker.colors.main"
-        [style.height.px]="marker.topBandStemHeightPx"
-        [style.left.px]="marker.stemX"
-        [style.top.px]="marker.topBandStemTopPx"
-      ></div>
-    }
-
     <div
       class="marker-stem"
       [class.reference]="marker.style === TimelineMarkerStyle.REFERENCE"

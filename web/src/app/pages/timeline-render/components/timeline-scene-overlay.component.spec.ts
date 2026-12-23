@@ -286,7 +286,8 @@ describe('TimelineSceneOverlayComponent', () => {
     expect(insideChip.textContent?.trim()).toBe('Pod Disruption (35s)');
   });
 
-  it('renders split marker stems skipping the ruler and renders anchor stems for staggered co-located excerpt pins', () => {
+  // Verifies a marker renders one continuous stem from the pill bottom across the ruler/histogram and staggered excerpt pins keep anchor stems.
+  it('renders a continuous marker stem across the ruler and renders anchor stems for staggered co-located excerpt pins', () => {
     const vm = buildTimelineSceneViewModel({
       indexPaneWidthPx: 320,
       viewportLeftTimeMs: 1_000_000,
@@ -340,12 +341,17 @@ describe('TimelineSceneOverlayComponent', () => {
     fixture.detectChanges();
 
     const topStems = fixture.debugElement.queryAll(By.css('.marker-top-stem'));
-    const chartStems = fixture.debugElement.queryAll(By.css('.marker-stem'));
-    expect(topStems.length).toBe(1);
-    expect(chartStems.length).toBe(1);
-    expect(
-      parseFloat((chartStems[0].nativeElement as HTMLElement).style.top),
-    ).toBeGreaterThanOrEqual(vm.topBandHeightPx + 60);
+    const stems = fixture.debugElement.queryAll(By.css('.marker-stem'));
+    expect(topStems.length).toBe(0);
+    expect(stems.length).toBe(1);
+    const stemTopPx = parseFloat(
+      (stems[0].nativeElement as HTMLElement).style.top,
+    );
+    const stemHeightPx = parseFloat(
+      (stems[0].nativeElement as HTMLElement).style.height,
+    );
+    expect(stemTopPx).toBe(30);
+    expect(stemTopPx + stemHeightPx).toBeGreaterThan(102);
 
     const reticles = fixture.debugElement.queryAll(
       By.css('circle.excerpt-anchor-reticle'),

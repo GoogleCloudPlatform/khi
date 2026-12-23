@@ -109,13 +109,9 @@ export interface MarkerItemViewModel {
   readonly pillHeightPx: number;
   /** Horizontal X coordinate of the vertical marker stem in stage CSS pixels. */
   readonly stemX: number;
-  /** Top Y coordinate where the upper marker pill stem begins inside the top annotation band in stage CSS pixels. */
-  readonly topBandStemTopPx: number;
-  /** Vertical length of the upper marker pill stem down to the ruler top edge in CSS pixels. */
-  readonly topBandStemHeightPx: number;
-  /** Top Y coordinate where the chart-area vertical marker drop-line begins below the ruler header in stage CSS pixels. */
+  /** Top Y coordinate where the continuous vertical marker drop-line begins below the marker pill in stage CSS pixels. */
   readonly stemTopPx: number;
-  /** Vertical length of the chart-area marker drop-line extending down into the chart in CSS pixels. */
+  /** Vertical length of the continuous marker drop-line extending across the ruler and into the chart in CSS pixels. */
   readonly stemHeightPx: number;
   /** True when a hollow target reticle should be rendered around the row intersection point. */
   readonly hasTargetDot: boolean;
