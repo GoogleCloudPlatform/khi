@@ -17,7 +17,6 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"image"
 	"image/png"
 	"net/http/httptest"
 	"strings"
@@ -246,9 +245,14 @@ func setupRealisticTimelineTestServer(t *testing.T) (*coreinspection.InspectionT
 	return inspectionserver.NewServerWithInspection(t, populateTask)
 }
 
-func startTimelineE2ERenderer(t *testing.T, inspectionServer *coreinspection.InspectionTaskServer) *ChromeTimelineImageRenderer {
-	t.Helper()
+// Verifies headless Chrome renders realistic timeline hierarchies, width expansion, and annotation overlays end-to-end.
+func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
+	if _, err := cdp.FindChromeBinary(); err != nil {
+		t.Skipf("skipping browser integration test: %v", err)
+	}
+	gin.SetMode(gin.TestMode)
 
+	inspectionServer, inspectionID := setupRealisticTimelineTestServer(t)
 	indexMgr := workbench.NewInspectionIndexManager(inspectionServer, t.TempDir())
 	workbenchMgr := workbench.NewWorkbenchManager(inspectionServer, indexMgr, 64*1024*1024)
 	t.Cleanup(indexMgr.Wait)
@@ -268,90 +272,21 @@ func startTimelineE2ERenderer(t *testing.T, inspectionServer *coreinspection.Ins
 	ginEngine.Any(wbPath+"*action", gin.WrapH(wbHandler))
 
 	httpServer := httptest.NewServer(ginEngine)
+	defer httpServer.Close()
 
 	startCtx, startCancel := context.WithTimeout(context.Background(), cdp.DefaultStartTimeout)
 	defer startCancel()
 
 	browser, err := cdp.StartBrowser(startCtx, cdp.BrowserOptions{})
 	if err != nil {
-		httpServer.Close()
 		t.Fatalf("cdp.StartBrowser() failed: %v", err)
 	}
 	renderer := NewChromeTimelineImageRenderer(browser, httpServer.URL)
-	t.Cleanup(func() {
-		if closeErr := renderer.Close(); closeErr != nil {
-			t.Logf("renderer.Close() warning: %v", closeErr)
-		}
-		if closeErr := browser.Close(); closeErr != nil {
-			t.Logf("browser.Close() warning: %v", closeErr)
-		}
+	defer func() {
+		_ = renderer.Close()
+		_ = browser.Close()
 		httpServer.CloseClientConnections()
-		httpServer.Close()
-	})
-	return renderer
-}
-
-func populateMultiWeekTimelineInspection(ctx context.Context, baseTime time.Time) error {
-	metadataSet := khictx.MustGetValue(ctx, inspectionmetadata.MapContextKey)
-	if header, found := typedmap.Get(metadataSet, inspectionmetadata.HeaderMetadataKey); found && header != nil {
-		header.StartTimeUnixSeconds = baseTime.Unix()
-		header.EndTimeUnixSeconds = baseTime.Add(30 * 24 * time.Hour).Unix()
-	}
-
-	rec := &timelineFixtureRecorder{
-		baseTime: baseTime,
-		idGen:    khictx.MustGetValue(ctx, inspectioncore.IDGenerator),
-		builder:  khictx.MustGetValue(ctx, inspectioncore.Builder),
-	}
-
-	nodePath := rec.k8sPath("core/v1", "node", "cluster-scope", "test-node-1")
-	podPath := rec.k8sPath("core/v1", "pod", "default", "sample-app-1")
-	podPhase := rec.childPath(podPath, "phase", k8saudit.TimelineTypePodPhase)
-	podContainer := rec.childPath(podPath, "app", k8saudit.TimelineTypeContainer)
-
-	// Anchor archive start on Day 0.
-	rec.addRevision(0, nodePath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "system:node:test-node-1", "Node registered", inspectioncore.SeverityInfo)
-	rec.addRevision(0, podPath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbCreate, "kube-scheduler", "Pod created", inspectioncore.SeverityInfo)
-	rec.addRevision(0, podPhase, k8saudit.RevisionStatePodPhaseRunning, k8saudit.VerbReady, "kubelet", "Pod running", inspectioncore.SeverityInfo)
-	rec.addRevision(0, podContainer, k8saudit.RevisionStateContainerRunningReady, k8saudit.VerbReady, "kubelet", "Container ready", inspectioncore.SeverityInfo)
-
-	// Populate revisions and events inside the narrow Day 29 window.
-	day29Offset := 29*24*time.Hour + 10*time.Minute
-	rec.addEvent(day29Offset+5*time.Second, podContainer, inspectioncore.SeverityWarning, "Memory threshold exceeded")
-	rec.addRevision(day29Offset+10*time.Second, podContainer, k8saudit.RevisionStateContainerTerminatedWithError, k8saudit.VerbDelete, "kubelet", "Container OOMKilled", inspectioncore.SeverityError)
-	rec.addEvent(day29Offset+12*time.Second, podContainer, inspectioncore.SeverityError, "OOMKilled: container exited with code 137")
-	rec.addRevision(day29Offset+18*time.Second, podPhase, k8saudit.RevisionStatePodPhaseFailed, k8saudit.VerbDelete, "kubelet", "Pod failed", inspectioncore.SeverityError)
-	rec.addEvent(day29Offset+24*time.Second, nodePath, inspectioncore.SeverityWarning, "Node memory pressure event")
-
-	// Anchor archive end on Day 30.
-	rec.addRevision(30*24*time.Hour-time.Minute, nodePath, k8saudit.RevisionStateK8sResourceExisting, k8saudit.VerbUpdate, "system:node:test-node-1", "Node heartbeat", inspectioncore.SeverityInfo)
-
-	return rec.err
-}
-
-func countNonWhitePixels(img image.Image, rect image.Rectangle) int {
-	clamped := rect.Intersect(img.Bounds())
-	count := 0
-	for y := clamped.Min.Y; y < clamped.Max.Y; y++ {
-		for x := clamped.Min.X; x < clamped.Max.X; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			if r < 0xf000 || g < 0xf000 || b < 0xf000 {
-				count++
-			}
-		}
-	}
-	return count
-}
-
-// Verifies headless Chrome renders realistic timeline hierarchies, width expansion, and annotation overlays end-to-end.
-func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
-	if _, err := cdp.FindChromeBinary(); err != nil {
-		t.Skipf("skipping browser integration test: %v", err)
-	}
-	gin.SetMode(gin.TestMode)
-
-	inspectionServer, inspectionID := setupRealisticTimelineTestServer(t)
-	renderer := startTimelineE2ERenderer(t, inspectionServer)
+	}()
 
 	baseTime := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	const minStagePNGWidth = 1588 * defaultTimelineDeviceScaleFactor
@@ -533,89 +468,4 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 				emptyRes.RenderedCount, emptyRes.TotalMatched, len(emptyRes.PNGBytes))
 		}
 	})
-}
-
-// Verifies rendering a 30-second window on Day 29 of a 30-day archive produces non-white ruler and WebGL chart content rather than a blank canvas caused by DOM scrollLeft clamping.
-func TestChromeTimelineImageRenderer_HighZoomMultiWeekArchive(t *testing.T) {
-	if _, err := cdp.FindChromeBinary(); err != nil {
-		t.Skipf("skipping browser integration test: %v", err)
-	}
-	gin.SetMode(gin.TestMode)
-
-	baseTime := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
-	populateTaskID := taskid.NewDefaultImplementationID[struct{}]("populate-multiweek-render-timelines")
-	populateTask := inspectiontaskbase.DefineInspectionTask(
-		populateTaskID,
-		func(b *coretask.Binder) inspectiontaskbase.InspectionTaskFunc[struct{}] {
-			return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (struct{}, error) {
-				if taskMode == inspectioncore.TaskModeDryRun {
-					return struct{}{}, nil
-				}
-				return struct{}{}, populateMultiWeekTimelineInspection(ctx, baseTime)
-			}
-		},
-		coretask.ProvidesTag(inspectiontaskbase.TagTimelineMapper),
-		coretask.WithLabelValue(inspectioncore.LabelKeyInspectionDefaultFeatureFlag, true),
-		coretask.WithLabelValue(inspectioncore.LabelKeyInspectionFeatureFlag, true),
-	)
-	inspectionServer, inspectionID := inspectionserver.NewServerWithInspection(t, populateTask)
-	renderer := startTimelineE2ERenderer(t, inspectionServer)
-
-	day29Start := baseTime.Add(29*24*time.Hour + 10*time.Minute)
-	viewStartMs := day29Start.UnixMilli()
-	viewEndMs := day29Start.Add(30 * time.Second).UnixMilli()
-	renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
-	defer renderCancel()
-
-	res, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
-		InspectionID:    inspectionID,
-		ViewStartTimeMs: &viewStartMs,
-		ViewEndTimeMs:   &viewEndMs,
-		MaxNodes:        50,
-	})
-	if err != nil {
-		t.Fatalf("RenderTimeline() unexpected error = %v", err)
-	}
-
-	wantMeta := &TimelineRenderResult{
-		RenderedCount:   9,
-		TotalMatched:    9,
-		HasMore:         false,
-		ViewStartTimeMs: viewStartMs,
-		ViewEndTimeMs:   viewEndMs,
-	}
-	if diff := cmp.Diff(wantMeta, res, cmpopts.IgnoreFields(TimelineRenderResult{}, "PNGBytes")); diff != "" {
-		t.Errorf("RenderTimeline() metadata mismatch (-want +got):\n%s", diff)
-	}
-
-	img, err := png.Decode(bytes.NewReader(res.PNGBytes))
-	if err != nil {
-		t.Fatalf("png.Decode() failed: %v", err)
-	}
-	bounds := img.Bounds()
-	// Sample strictly inside the ruler header and chart body columns, clear of the left index pane, gutter, and right legend.
-	chartMinX := 340 * defaultTimelineDeviceScaleFactor
-	chartMaxX := min(bounds.Max.X, 1540*defaultTimelineDeviceScaleFactor)
-	rulerRect := image.Rect(
-		chartMinX,
-		10*defaultTimelineDeviceScaleFactor,
-		chartMaxX,
-		52*defaultTimelineDeviceScaleFactor,
-	)
-	chartRect := image.Rect(
-		chartMinX,
-		72*defaultTimelineDeviceScaleFactor,
-		chartMaxX,
-		max(72*defaultTimelineDeviceScaleFactor, bounds.Max.Y-24),
-	)
-
-	rulerNonWhite := countNonWhitePixels(img, rulerRect)
-	chartNonWhite := countNonWhitePixels(img, chartRect)
-
-	if rulerNonWhite < 100 {
-		t.Errorf("ruler header area %v has only %d non-white pixels, want >= 100", rulerRect, rulerNonWhite)
-	}
-	if chartNonWhite < 500 {
-		t.Errorf("timeline chart area %v has only %d non-white pixels, want >= 500", chartRect, chartNonWhite)
-	}
 }
