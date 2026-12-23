@@ -34,7 +34,7 @@ import { parsePrincipal } from 'src/app/utils/principal-util';
 export const TIMELINE_HEADER_HEIGHT_PX = 60;
 
 /**
- * Extra vertical clearance appended beneath the last timeline row in CSS pixels so bottom borders and role badges never clip.
+ * Extra vertical clearance appended beneath the last timeline row in CSS pixels so bottom borders never clip.
  */
 export const TIMELINE_FRAME_BOTTOM_CLEARANCE_PX = 12;
 
@@ -82,11 +82,6 @@ export const MAX_STAGE_WIDTH_PX = 4096;
  * Horizontal overdraw margin per side in CSS pixels for static timeline renders so chart and ruler canvases stay under 8192px at 2x DPR.
  */
 export const TIMELINE_RENDER_HORIZONTAL_OVERDRAW_PX = 120;
-
-/**
- * Horizontal inset from the right edge of the index pane to a row highlight role badge in CSS pixels.
- */
-export const ROLE_BADGE_RIGHT_INSET_PX = 6;
 
 /**
  * Minimum width of a single evidence deck card in CSS pixels so badges, paths, and actions remain legible.
@@ -137,16 +132,141 @@ export enum ExcerptDeckGridPreset {
 }
 
 /**
- * Clamped horizontal stage, index pane, gutter boundary, chart viewport, and legend widths in CSS pixels.
+ * Minimal height metric for a single rendered timeline row.
+ */
+export interface TimelineRowMetric {
+  /** Unique numeric timeline domain ID for the rendered row. */
+  readonly id: number;
+  /** Rendered vertical row height in CSS pixels. */
+  readonly heightPx: number;
+}
+
+/**
+ * Planned contiguous row-highlight run positioned inside the left-outside vertical bracket gutter.
+ */
+export interface LeftGutterHighlightRun {
+  /** Unique scene identifier for this highlight run. */
+  readonly id: string;
+  /** Zero-based index of the source row highlight in the input array. */
+  readonly highlightOrder: number;
+  /** Zero-based contiguous run index within the source row highlight. */
+  readonly runIndex: number;
+  /** Palette identifier referenced by the source row highlight. */
+  readonly paletteId: string;
+  /** Inclusive zero-based index of the first matched rendered row. */
+  readonly startIndex: number;
+  /** Inclusive zero-based index of the last matched rendered row. */
+  readonly endIndex: number;
+  /** Number of contiguous rendered rows covered by this run. */
+  readonly rowSpan: number;
+  /** Trimmed role label rendered on this contiguous run, or empty string for unlabeled rail-only runs. */
+  readonly roleLabel: string;
+  /** Primary card title line, or empty string for rail-only runs. */
+  readonly labelTitle: string;
+  /** Secondary card subtitle line split after the last middle-dot separator on tall cards, or empty string. */
+  readonly labelSubtitle: string;
+  /** True when total run height is below the tall-card threshold and renders in compact single-line mode. */
+  readonly isCompact: boolean;
+  /** Zero-based nesting depth of the vertical bracket measured outward from the resource index pane. */
+  readonly bracketDepth: number;
+  /** Stage-relative left X coordinate of the left-spine vertical bracket in CSS pixels. */
+  readonly bracketLeftPx: number;
+  /** Horizontal span of the bracket arms reaching to the resource index pane border in CSS pixels. */
+  readonly bracketWidthPx: number;
+  /** Zero-based shared card column index measured outward from the bracket zone, or -1 for rail-only runs. */
+  readonly cardColumnIndex: number;
+  /** Stage-relative left X coordinate of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardLeftPx: number;
+  /** Horizontal width of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardWidthPx: number;
+  /** Top Y coordinate of the role card relative to row 0 in CSS pixels, or 0 for rail-only runs. */
+  readonly cardRelTopPx: number;
+  /** Estimated vertical height of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardHeightPx: number;
+  /** Stage-relative left X coordinate of the horizontal stem joining the card to its bracket spine, or 0 for rail-only runs. */
+  readonly stemLeftPx: number;
+  /** Horizontal width of the stem joining the card to its bracket spine in CSS pixels, or 0 for rail-only runs. */
+  readonly stemWidthPx: number;
+  /** Top Y coordinate of the horizontal stem relative to row 0 in CSS pixels, or 0 for rail-only runs. */
+  readonly stemRelTopPx: number;
+}
+
+/**
+ * Planned geometry and stacked highlight runs for the left-outside vertical bracket gutter.
+ */
+export interface LeftGutterLayoutPlan {
+  /** Total width of the left-outside gutter in CSS pixels, or 0 when no highlights match rendered rows. */
+  readonly leftGutterWidthPx: number;
+  /** True when the gutter is wide enough to render the uppercase ROLE column header label. */
+  readonly showLeftGutterHeaderLabel: boolean;
+  /** Planned highlight runs ordered from widest/outer to narrowest/inner so inner bands render on top in the DOM. */
+  readonly runs: readonly LeftGutterHighlightRun[];
+  /** Zero-based indices of all rendered rows covered by at least one row highlight. */
+  readonly highlightedRowIndices: ReadonlySet<number>;
+}
+
+interface LeftGutterLabelLines {
+  readonly labelTitle: string;
+  readonly labelSubtitle: string;
+}
+
+interface LeftGutterCardMetrics {
+  readonly cardWidthPx: number;
+  readonly cardHeightPx: number;
+}
+
+interface PendingLeftGutterRun {
+  readonly id: string;
+  readonly highlightOrder: number;
+  readonly runIndex: number;
+  readonly paletteId: string;
+  readonly startIndex: number;
+  readonly endIndex: number;
+  readonly rowSpan: number;
+  readonly relTopPx: number;
+  readonly relBottomPx: number;
+  readonly runHeightPx: number;
+  readonly roleLabel: string;
+  readonly labelTitle: string;
+  readonly labelSubtitle: string;
+  readonly isCompact: boolean;
+  readonly cardWidthPx: number;
+  readonly cardHeightPx: number;
+}
+
+interface RowIndexInterval {
+  readonly startIndex: number;
+  readonly endIndex: number;
+}
+
+interface VerticalSpanInterval {
+  readonly topPx: number;
+  readonly bottomPx: number;
+}
+
+interface LeftGutterCardColumnAllocation {
+  readonly occupied: VerticalSpanInterval[];
+  widthPx: number;
+}
+
+interface PlacedLeftGutterCard {
+  readonly cardColumnIndex: number;
+  readonly cardRelTopPx: number;
+}
+
+/**
+ * Clamped horizontal left gutter, index pane, gutter boundary, chart viewport, and legend widths in CSS pixels.
  */
 interface HorizontalStageGeometry {
+  /** Width of the left-outside row-highlight bracket gutter in CSS pixels, or 0 when no highlights match. */
+  readonly leftGutterWidthPx: number;
   /** Clamped width of the left resource index pane in CSS pixels. */
   readonly indexPaneWidthPx: number;
   /** Left X coordinate where the timeline chart viewport starts in CSS pixels. */
   readonly chartLeftPx: number;
   /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  /** Combined width of the left gutter, index pane, divider gutter, and chart viewport in CSS pixels. */
   readonly timelineStageWidthPx: number;
   /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
   readonly legendPaneWidthPx: number;
@@ -188,15 +308,33 @@ const INDEX_CHIP_HORIZONTAL_CHROME_PX = 12;
 const INDEX_CHIP_LETTER_SPACING_PX = 0.5;
 const INDEX_NAME_TO_CHIP_GAP_PX = 8;
 const INDEX_SUBPIXEL_SAFETY_PX = 4;
-const ROLE_BADGE_FONT = '700 10px Roboto, sans-serif';
-const ROLE_BADGE_LETTER_SPACING_PX = 0.25;
-const ROLE_BADGE_HORIZONTAL_CHROME_PX = 18;
-const ROLE_BADGE_GAP_FROM_LABEL_PX = 10;
-
-/**
- * Maximum rendered width of a left-pane row highlight role badge in CSS pixels.
- */
-const MAX_ROLE_BADGE_WIDTH_PX = 260;
+const LEFT_GUTTER_OUTER_PADDING_PX = 6;
+const LEFT_GUTTER_INNER_GAP_PX = 2;
+const LEFT_GUTTER_CARD_COLUMN_GAP_PX = 6;
+const LEFT_GUTTER_CARD_TO_BRACKET_GAP_PX = 6;
+const LEFT_GUTTER_HEADER_LABEL_MIN_WIDTH_PX = 56;
+const LEFT_GUTTER_COMPACT_HEIGHT_THRESHOLD_PX = 38;
+const LEFT_GUTTER_COMPACT_BRACKET_WIDTH_PX = 8;
+const LEFT_GUTTER_TALL_BRACKET_WIDTH_PX = 10;
+const LEFT_GUTTER_BRACKET_NEST_STEP_PX = 10;
+const LEFT_GUTTER_COMPACT_MAX_CARD_WIDTH_PX = 156;
+const LEFT_GUTTER_TALL_MAX_CARD_WIDTH_PX = 140;
+const LEFT_GUTTER_COMPACT_CARD_HEIGHT_PX = 19;
+const LEFT_GUTTER_TALL_SINGLE_LINE_CARD_HEIGHT_PX = 20;
+const LEFT_GUTTER_TALL_MULTI_LINE_CARD_HEIGHT_PX = 32;
+const LEFT_GUTTER_CARD_VERTICAL_GAP_PX = 3;
+const LEFT_GUTTER_CARD_SPAN_OVERHANG_PX = 10;
+const LEFT_GUTTER_BRACKET_STEM_INSET_PX = 4;
+const LEFT_GUTTER_STEM_HALF_HEIGHT_PX = 1;
+const LEFT_GUTTER_TITLE_FONT = '700 10px Roboto, sans-serif';
+const LEFT_GUTTER_SUBTITLE_FONT = '600 9px Roboto, sans-serif';
+const LEFT_GUTTER_TITLE_LETTER_SPACING_PX = 0.2;
+const LEFT_GUTTER_SUBTITLE_LETTER_SPACING_PX = 0.1;
+// Horizontal chrome matches CSS box-sizing: border-box (3.5px left accent + 1px right border + horizontal padding, rounded up).
+const LEFT_GUTTER_COMPACT_CARD_CHROME_PX = 17;
+const LEFT_GUTTER_TALL_CARD_CHROME_PX = 19;
+const LEFT_GUTTER_TEXT_SUBPIXEL_SAFETY_PX = 4;
+const LEFT_GUTTER_LABEL_SEPARATOR = ' · ';
 const DECK_HEADER_BADGE_FONT = '500 10px Roboto, sans-serif';
 const DECK_HEADER_KIND_FONT = '500 9px Roboto, sans-serif';
 const DECK_HEADER_PATH_FONT = '400 11px "Google Sans Code", monospace';
@@ -239,15 +377,17 @@ export const TIMELINE_TEXT_WIDTH_MEASURER =
  * Fitted CSS pixel dimensions for the rendered timeline stage and its internal panes.
  */
 export interface TimelineStageDimensions {
+  /** Width of the left-outside row-highlight bracket gutter in CSS pixels, or 0 when no highlights match. */
+  readonly leftGutterWidthPx: number;
   /** Fitted width of the left resource hierarchy index pane in CSS pixels. */
   readonly indexPaneWidthPx: number;
   /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  /** Combined width of the left gutter, index pane, divider gutter, and chart viewport in CSS pixels. */
   readonly timelineStageWidthPx: number;
   /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
   readonly legendPaneWidthPx: number;
-  /** Total horizontal stage width in CSS pixels across index pane, gutter, chart viewport, and legend. */
+  /** Total horizontal stage width in CSS pixels across left gutter, index pane, divider gutter, chart viewport, and legend. */
   readonly stageWidthPx: number;
   /** Total vertical height of the timeline frame including ruler header, rows, and bottom clearance in CSS pixels. */
   readonly timelineFrameHeightPx: number;
@@ -285,23 +425,16 @@ export function createCanvasTextWidthMeasurer(): TextWidthMeasurer {
 }
 
 /**
- * Calculates the fitted left index pane width in CSS pixels to hold rendered timeline rows and primary role badges without truncation.
+ * Calculates the fitted left index pane width in CSS pixels to hold rendered timeline names and type chips without truncation.
  */
 function calculateIndexPaneWidthPx(
   timelines: readonly ReadonlyDomainElement<Timeline>[],
   styleStore: StyleStoreLike,
   measureText: TextWidthMeasurer,
-  rowHighlights?: readonly TimelineResolvedRowHighlight[],
 ): number {
   let requiredWidthPx = MIN_INDEX_PANE_WIDTH_PX;
-  const roleBadgeWidthByRowIndex = collectPrimaryRoleBadgeWidthsByRowIndex(
-    timelines,
-    rowHighlights,
-    measureText,
-  );
 
-  for (let i = 0; i < timelines.length; i++) {
-    const timeline = timelines[i];
+  for (const timeline of timelines) {
     const rowHeightPx = resolveTimelineRowHeightPx(timeline, styleStore);
     const leftPaddingPx = Math.max(
       0,
@@ -343,14 +476,6 @@ function calculateIndexPaneWidthPx(
         INDEX_CHIP_HORIZONTAL_CHROME_PX;
     }
 
-    const roleBadgeWidthPx = roleBadgeWidthByRowIndex.get(i) ?? 0;
-    const rightEdgeAllowancePx =
-      roleBadgeWidthPx > 0
-        ? ROLE_BADGE_GAP_FROM_LABEL_PX +
-          roleBadgeWidthPx +
-          ROLE_BADGE_RIGHT_INSET_PX
-        : INDEX_ROW_RIGHT_PADDING_PX;
-
     const rowRequiredWidthPx = Math.ceil(
       INDEX_ROW_LEFT_BORDER_PX +
         leftPaddingPx +
@@ -358,7 +483,7 @@ function calculateIndexPaneWidthPx(
         INDEX_ROW_GRID_GAP_PX * INDEX_ROW_GRID_COLUMN_GAPS +
         nameWidthPx +
         chipBlockWidthPx +
-        rightEdgeAllowancePx +
+        INDEX_ROW_RIGHT_PADDING_PX +
         INDEX_SUBPIXEL_SAFETY_PX,
     );
     requiredWidthPx = Math.max(requiredWidthPx, rowRequiredWidthPx);
@@ -638,13 +763,17 @@ export function estimateExcerptCardHeightPx(
 }
 
 /**
- * Resolves clamped horizontal stage, index pane, gutter, chart viewport, and legend widths in CSS pixels.
+ * Resolves clamped horizontal left gutter, index pane, divider gutter, chart viewport, and legend widths in CSS pixels.
  */
 export function resolveHorizontalStageGeometry(
   rawIndexPaneWidthPx: number,
   requiredDeckWidthPx: number,
   rawLegendPaneWidthPx = 0,
+  rawLeftGutterWidthPx = 0,
 ): HorizontalStageGeometry {
+  const leftGutterWidthPx = Number.isFinite(rawLeftGutterWidthPx)
+    ? Math.max(0, Math.ceil(rawLeftGutterWidthPx))
+    : 0;
   const indexPaneWidthPx = clampNumber(
     Number.isFinite(rawIndexPaneWidthPx)
       ? Math.ceil(rawIndexPaneWidthPx)
@@ -655,7 +784,8 @@ export function resolveHorizontalStageGeometry(
   const requestedLegendWidthPx = Number.isFinite(rawLegendPaneWidthPx)
     ? Math.max(0, Math.ceil(rawLegendPaneWidthPx))
     : 0;
-  const chartLeftPx = indexPaneWidthPx + TIMELINE_GUTTER_WIDTH_PX;
+  const chartLeftPx =
+    leftGutterWidthPx + indexPaneWidthPx + TIMELINE_GUTTER_WIDTH_PX;
   const unclampedBaselineWidthPx =
     chartLeftPx + MIN_CHART_VIEWPORT_WIDTH_PX + requestedLegendWidthPx;
 
@@ -674,6 +804,7 @@ export function resolveHorizontalStageGeometry(
     );
     const stageWidthPx = timelineStageWidthPx + legendPaneWidthPx;
     return {
+      leftGutterWidthPx,
       indexPaneWidthPx,
       chartLeftPx,
       chartViewportWidthPx,
@@ -695,6 +826,7 @@ export function resolveHorizontalStageGeometry(
   const timelineStageWidthPx = chartLeftPx + chartViewportWidthPx;
 
   return {
+    leftGutterWidthPx,
     indexPaneWidthPx,
     chartLeftPx,
     chartViewportWidthPx,
@@ -735,7 +867,7 @@ export function calculateTimelineFrameHeightPx(
 }
 
 /**
- * Calculates fitted CSS pixel dimensions for the timeline stage so index labels, role badges, legend columns, and deck cards expand stage width horizontally.
+ * Calculates fitted CSS pixel dimensions for the timeline stage so the left gutter, index labels, legend columns, and deck cards expand stage width horizontally.
  */
 export function calculateTimelineStageDimensions(
   timelines: readonly ReadonlyDomainElement<Timeline>[],
@@ -744,17 +876,26 @@ export function calculateTimelineStageDimensions(
   overlay?: TimelineSceneOverlay | null,
   legendPaneWidthPx = 0,
 ): TimelineStageDimensions {
+  const rowMetrics: TimelineRowMetric[] = timelines.map((timeline) => ({
+    id: timeline.id,
+    heightPx: resolveTimelineRowHeightPx(timeline, styleStore),
+  }));
+  const leftGutterPlan = planLeftGutterLayout(
+    rowMetrics,
+    overlay?.rowHighlights ?? [],
+    measureText,
+  );
   const rawIndexPaneWidthPx = calculateIndexPaneWidthPx(
     timelines,
     styleStore,
     measureText,
-    overlay?.rowHighlights,
   );
   const deckPlan = planExcerptDeckLayout(overlay?.excerpts ?? [], measureText);
   const horizontal = resolveHorizontalStageGeometry(
     rawIndexPaneWidthPx,
     deckPlan.requiredDeckWidthPx,
     legendPaneWidthPx,
+    leftGutterPlan.leftGutterWidthPx,
   );
   const timelineFrameHeightPx = calculateTimelineFrameHeightPx(
     timelines,
@@ -762,6 +903,7 @@ export function calculateTimelineStageDimensions(
   );
 
   return {
+    leftGutterWidthPx: horizontal.leftGutterWidthPx,
     indexPaneWidthPx: horizontal.indexPaneWidthPx,
     chartViewportWidthPx: horizontal.chartViewportWidthPx,
     timelineStageWidthPx: horizontal.timelineStageWidthPx,
@@ -772,79 +914,522 @@ export function calculateTimelineStageDimensions(
   };
 }
 
-/**
- * Measures the rendered width of a left-pane row highlight role badge pill in CSS pixels.
- */
-function measureRoleBadgeWidthPx(
+function splitLeftGutterLabelLines(
   roleLabel: string,
-  measureText: TextWidthMeasurer,
-): number {
-  const trimmed = roleLabel.trim();
-  if (!trimmed) {
-    return 0;
+  isCompact: boolean,
+): LeftGutterLabelLines {
+  if (!roleLabel) {
+    return { labelTitle: '', labelSubtitle: '' };
   }
-  const rawWidthPx = Math.ceil(
-    measureText(trimmed, ROLE_BADGE_FONT) +
-      trimmed.length * ROLE_BADGE_LETTER_SPACING_PX +
-      ROLE_BADGE_HORIZONTAL_CHROME_PX,
-  );
-  return Math.min(MAX_ROLE_BADGE_WIDTH_PX, rawWidthPx);
+  if (isCompact) {
+    return { labelTitle: roleLabel, labelSubtitle: '' };
+  }
+  const separatorIndex = roleLabel.lastIndexOf(LEFT_GUTTER_LABEL_SEPARATOR);
+  if (separatorIndex !== -1) {
+    // Callers pass a pre-trimmed label, so both sides of a matched ' · ' separator always contain non-whitespace text.
+    return {
+      labelTitle: roleLabel.slice(0, separatorIndex).trim(),
+      labelSubtitle: roleLabel
+        .slice(separatorIndex + LEFT_GUTTER_LABEL_SEPARATOR.length)
+        .trim(),
+    };
+  }
+  return { labelTitle: roleLabel, labelSubtitle: '' };
 }
 
-/**
- * Calculates the extra right-side clearance in CSS pixels reserved inside an index row for a role badge pill so resource-type chips never collide with it.
- */
-export function calculateRoleBadgeRowRightInsetPx(
-  roleLabel: string,
+function measureLeftGutterCardMetrics(
+  lines: LeftGutterLabelLines,
+  isCompact: boolean,
   measureText: TextWidthMeasurer,
-): number {
-  const pillWidthPx = measureRoleBadgeWidthPx(roleLabel, measureText);
-  if (pillWidthPx <= 0) {
-    return 0;
+): LeftGutterCardMetrics {
+  if (!lines.labelTitle) {
+    return { cardWidthPx: 0, cardHeightPx: 0 };
   }
-  return ROLE_BADGE_GAP_FROM_LABEL_PX + pillWidthPx + ROLE_BADGE_RIGHT_INSET_PX;
-}
-
-function collectPrimaryRoleBadgeWidthsByRowIndex(
-  timelines: readonly ReadonlyDomainElement<Timeline>[],
-  rowHighlights: readonly TimelineResolvedRowHighlight[] | undefined,
-  measureText: TextWidthMeasurer,
-): ReadonlyMap<number, number> {
-  const result = new Map<number, number>();
-  if (!rowHighlights || rowHighlights.length === 0 || timelines.length === 0) {
-    return result;
-  }
-
-  const rowIndexByTimelineId = new Map<number, number>();
-  for (let i = 0; i < timelines.length; i++) {
-    rowIndexByTimelineId.set(timelines[i].id, i);
-  }
-
-  for (const rh of rowHighlights) {
-    const pillWidthPx = measureRoleBadgeWidthPx(
-      rh.roleLabel ?? '',
-      measureText,
+  const titleWidthPx =
+    measureText(lines.labelTitle, LEFT_GUTTER_TITLE_FONT) +
+    lines.labelTitle.length * LEFT_GUTTER_TITLE_LETTER_SPACING_PX;
+  if (isCompact) {
+    const cardWidthPx = Math.min(
+      LEFT_GUTTER_COMPACT_MAX_CARD_WIDTH_PX,
+      Math.ceil(
+        titleWidthPx +
+          LEFT_GUTTER_COMPACT_CARD_CHROME_PX +
+          LEFT_GUTTER_TEXT_SUBPIXEL_SAFETY_PX,
+      ),
     );
-    if (pillWidthPx <= 0) {
-      continue;
-    }
-    let minRowIndex = Number.POSITIVE_INFINITY;
-    for (const timelineId of rh.timelineIds) {
-      const idx = rowIndexByTimelineId.get(timelineId);
-      if (idx !== undefined && idx < minRowIndex) {
-        minRowIndex = idx;
+    return {
+      cardWidthPx,
+      cardHeightPx: LEFT_GUTTER_COMPACT_CARD_HEIGHT_PX,
+    };
+  }
+  const subtitleWidthPx = lines.labelSubtitle
+    ? measureText(lines.labelSubtitle, LEFT_GUTTER_SUBTITLE_FONT) +
+      lines.labelSubtitle.length * LEFT_GUTTER_SUBTITLE_LETTER_SPACING_PX
+    : 0;
+  const rawTallWidthPx = Math.ceil(
+    Math.max(titleWidthPx, subtitleWidthPx) +
+      LEFT_GUTTER_TALL_CARD_CHROME_PX +
+      LEFT_GUTTER_TEXT_SUBPIXEL_SAFETY_PX,
+  );
+  const cardWidthPx = Math.min(
+    LEFT_GUTTER_TALL_MAX_CARD_WIDTH_PX,
+    rawTallWidthPx,
+  );
+  const wrapsPlainTitle =
+    !lines.labelSubtitle && rawTallWidthPx > LEFT_GUTTER_TALL_MAX_CARD_WIDTH_PX;
+  const cardHeightPx =
+    lines.labelSubtitle || wrapsPlainTitle
+      ? LEFT_GUTTER_TALL_MULTI_LINE_CARD_HEIGHT_PX
+      : LEFT_GUTTER_TALL_SINGLE_LINE_CARD_HEIGHT_PX;
+  return { cardWidthPx, cardHeightPx };
+}
+
+function intervalsOverlap(
+  interval: RowIndexInterval,
+  startIndex: number,
+  endIndex: number,
+): boolean {
+  return interval.startIndex <= endIndex && startIndex <= interval.endIndex;
+}
+
+function subtractForbiddenIntervals(
+  rangeStart: number,
+  rangeEnd: number,
+  cardHeightPx: number,
+  occupied: readonly VerticalSpanInterval[],
+): { start: number; end: number }[] {
+  if (rangeEnd < rangeStart) {
+    return [];
+  }
+  const gap = LEFT_GUTTER_CARD_VERTICAL_GAP_PX;
+  let freeIntervals: { start: number; end: number }[] = [
+    { start: rangeStart, end: rangeEnd },
+  ];
+  for (const occ of occupied) {
+    const blockStart = occ.topPx - gap - cardHeightPx;
+    const blockEnd = occ.bottomPx + gap;
+    const nextIntervals: { start: number; end: number }[] = [];
+    for (const seg of freeIntervals) {
+      if (blockEnd <= seg.start || blockStart >= seg.end) {
+        nextIntervals.push(seg);
+        continue;
+      }
+      if (blockStart > seg.start) {
+        nextIntervals.push({ start: seg.start, end: blockStart });
+      }
+      if (blockEnd < seg.end) {
+        nextIntervals.push({ start: blockEnd, end: seg.end });
       }
     }
-    if (!Number.isFinite(minRowIndex)) {
-      continue;
+    freeIntervals = nextIntervals;
+    if (freeIntervals.length === 0) {
+      return [];
     }
-    result.set(
-      minRowIndex,
-      Math.max(result.get(minRowIndex) ?? 0, pillWidthPx),
+  }
+  return freeIntervals;
+}
+
+function findCollisionFreeCardTopPx(
+  spanTopPx: number,
+  spanBottomPx: number,
+  cardHeightPx: number,
+  occupied: readonly VerticalSpanInterval[],
+): number | null {
+  const idealTopPx = spanTopPx + (spanBottomPx - spanTopPx - cardHeightPx) / 2;
+  const allowedMinTopPx = Math.min(spanTopPx, idealTopPx);
+  const allowedMaxTopPx = Math.max(spanBottomPx - cardHeightPx, idealTopPx);
+  const gap = LEFT_GUTTER_CARD_VERTICAL_GAP_PX;
+
+  const collidesAt = (candidateTopPx: number): boolean =>
+    occupied.some(
+      (occ) =>
+        candidateTopPx < occ.bottomPx + gap &&
+        candidateTopPx + cardHeightPx > occ.topPx - gap,
     );
+
+  if (!collidesAt(idealTopPx)) {
+    return Math.round(idealTopPx * 10) / 10;
   }
 
-  return result;
+  // Pass 1: stay strictly inside the bracket's vertical bounds and center in the widest free sub-interval.
+  const strictFree = subtractForbiddenIntervals(
+    allowedMinTopPx,
+    allowedMaxTopPx,
+    cardHeightPx,
+    occupied,
+  );
+  if (strictFree.length > 0) {
+    let bestSeg = strictFree[0];
+    let bestLen = bestSeg.end - bestSeg.start;
+    let bestDist = Math.abs((bestSeg.start + bestSeg.end) / 2 - idealTopPx);
+    for (let i = 1; i < strictFree.length; i++) {
+      const seg = strictFree[i];
+      const len = seg.end - seg.start;
+      const dist = Math.abs((seg.start + seg.end) / 2 - idealTopPx);
+      if (len > bestLen || (len === bestLen && dist < bestDist)) {
+        bestSeg = seg;
+        bestLen = len;
+        bestDist = dist;
+      }
+    }
+    return Math.round(((bestSeg.start + bestSeg.end) / 2) * 10) / 10;
+  }
+
+  // Pass 2: allow small vertical overhang while keeping the card stem strictly inside the bracket spine so real 25+15px nested subtrees stay in column 0.
+  const minStemBoundTopPx =
+    spanTopPx + LEFT_GUTTER_BRACKET_STEM_INSET_PX - cardHeightPx / 2;
+  const maxStemBoundTopPx =
+    spanBottomPx - LEFT_GUTTER_BRACKET_STEM_INSET_PX - cardHeightPx / 2;
+  const relaxedMinTopPx = Math.max(
+    minStemBoundTopPx,
+    allowedMinTopPx - LEFT_GUTTER_CARD_SPAN_OVERHANG_PX,
+  );
+  const relaxedMaxTopPx = Math.min(
+    maxStemBoundTopPx,
+    allowedMaxTopPx + LEFT_GUTTER_CARD_SPAN_OVERHANG_PX,
+  );
+  const relaxedFree = subtractForbiddenIntervals(
+    relaxedMinTopPx,
+    relaxedMaxTopPx,
+    cardHeightPx,
+    occupied,
+  );
+  if (relaxedFree.length === 0) {
+    return null;
+  }
+
+  // Pick the nearest collision-free coordinate to idealTopPx to minimize overhang outside the bracket span.
+  let bestTopPx = clampNumber(
+    idealTopPx,
+    relaxedFree[0].start,
+    relaxedFree[0].end,
+  );
+  let bestDist = Math.abs(bestTopPx - idealTopPx);
+  for (let i = 1; i < relaxedFree.length; i++) {
+    const candidate = clampNumber(
+      idealTopPx,
+      relaxedFree[i].start,
+      relaxedFree[i].end,
+    );
+    const dist = Math.abs(candidate - idealTopPx);
+    if (dist < bestDist) {
+      bestTopPx = candidate;
+      bestDist = dist;
+    }
+  }
+  return Math.round(bestTopPx * 10) / 10;
+}
+
+/**
+ * Plans left-outside bracket gutter geometry with tight nested bracket rails, shared vertical-sliding card columns, and repeated labels on disjoint runs.
+ */
+export function planLeftGutterLayout(
+  rows: readonly TimelineRowMetric[],
+  rowHighlights: readonly TimelineResolvedRowHighlight[],
+  measureText: TextWidthMeasurer,
+): LeftGutterLayoutPlan {
+  const highlightedRowIndices = new Set<number>();
+  if (rows.length === 0 || rowHighlights.length === 0) {
+    return {
+      leftGutterWidthPx: 0,
+      showLeftGutterHeaderLabel: false,
+      runs: [],
+      highlightedRowIndices,
+    };
+  }
+
+  const rowIndexById = new Map<number, number>();
+  const rowTopPxByIndex: number[] = [];
+  const rowBottomPxByIndex: number[] = [];
+  let cursorRelY = 0;
+  for (let i = 0; i < rows.length; i++) {
+    rowIndexById.set(rows[i].id, i);
+    rowTopPxByIndex.push(cursorRelY);
+    cursorRelY += rows[i].heightPx;
+    rowBottomPxByIndex.push(cursorRelY);
+  }
+
+  const pendingRuns: PendingLeftGutterRun[] = [];
+  for (
+    let highlightOrder = 0;
+    highlightOrder < rowHighlights.length;
+    highlightOrder++
+  ) {
+    const rh = rowHighlights[highlightOrder];
+    const matchedIndices: number[] = [];
+    const seenIndices = new Set<number>();
+    for (const timelineId of rh.timelineIds) {
+      const rowIndex = rowIndexById.get(timelineId);
+      if (rowIndex !== undefined && !seenIndices.has(rowIndex)) {
+        seenIndices.add(rowIndex);
+        matchedIndices.push(rowIndex);
+        highlightedRowIndices.add(rowIndex);
+      }
+    }
+    if (matchedIndices.length === 0) {
+      continue;
+    }
+    matchedIndices.sort((a, b) => a - b);
+
+    const trimmedLabel = rh.roleLabel?.trim() ?? '';
+    let runStart = matchedIndices[0];
+    let runEnd = matchedIndices[0];
+    let runIndex = 0;
+
+    const flushRun = (): void => {
+      const relTopPx = rowTopPxByIndex[runStart];
+      const relBottomPx = rowBottomPxByIndex[runEnd];
+      const runHeightPx = relBottomPx - relTopPx;
+      const isCompact = runHeightPx < LEFT_GUTTER_COMPACT_HEIGHT_THRESHOLD_PX;
+      const lines = splitLeftGutterLabelLines(trimmedLabel, isCompact);
+      const cardMetrics = measureLeftGutterCardMetrics(
+        lines,
+        isCompact,
+        measureText,
+      );
+      pendingRuns.push({
+        id: `${rh.id}-run-${runIndex}`,
+        highlightOrder,
+        runIndex,
+        paletteId: rh.paletteId,
+        startIndex: runStart,
+        endIndex: runEnd,
+        rowSpan: runEnd - runStart + 1,
+        relTopPx,
+        relBottomPx,
+        runHeightPx,
+        roleLabel: trimmedLabel,
+        labelTitle: lines.labelTitle,
+        labelSubtitle: lines.labelSubtitle,
+        isCompact,
+        cardWidthPx: cardMetrics.cardWidthPx,
+        cardHeightPx: cardMetrics.cardHeightPx,
+      });
+      runIndex++;
+    };
+
+    for (let i = 1; i < matchedIndices.length; i++) {
+      const currentIndex = matchedIndices[i];
+      if (currentIndex === runEnd + 1) {
+        runEnd = currentIndex;
+      } else {
+        flushRun();
+        runStart = currentIndex;
+        runEnd = currentIndex;
+      }
+    }
+    flushRun();
+  }
+
+  if (pendingRuns.length === 0) {
+    return {
+      leftGutterWidthPx: 0,
+      showLeftGutterHeaderLabel: false,
+      runs: [],
+      highlightedRowIndices,
+    };
+  }
+
+  // Assign narrower/inner runs to innermost bracket depths first so enclosing brackets embrace outward cleanly.
+  const bracketOrderedRuns = [...pendingRuns].sort(
+    (a, b) =>
+      a.rowSpan - b.rowSpan ||
+      a.startIndex - b.startIndex ||
+      a.highlightOrder - b.highlightOrder,
+  );
+  const bracketDepthIntervals: RowIndexInterval[][] = [];
+  const bracketDepthById = new Map<string, number>();
+  const bracketWidthById = new Map<string, number>();
+  let bracketZoneWidthPx = 0;
+
+  for (const pending of bracketOrderedRuns) {
+    let depth = -1;
+    for (let d = 0; d < bracketDepthIntervals.length; d++) {
+      const hasOverlap = bracketDepthIntervals[d].some((interval) =>
+        intervalsOverlap(interval, pending.startIndex, pending.endIndex),
+      );
+      if (!hasOverlap) {
+        depth = d;
+        break;
+      }
+    }
+    if (depth < 0) {
+      depth = bracketDepthIntervals.length;
+      bracketDepthIntervals.push([]);
+    }
+    bracketDepthIntervals[depth].push({
+      startIndex: pending.startIndex,
+      endIndex: pending.endIndex,
+    });
+    const baseBracketW =
+      depth === 0 && pending.isCompact
+        ? LEFT_GUTTER_COMPACT_BRACKET_WIDTH_PX
+        : LEFT_GUTTER_TALL_BRACKET_WIDTH_PX;
+    const bracketWidthPx =
+      baseBracketW + depth * LEFT_GUTTER_BRACKET_NEST_STEP_PX;
+    bracketDepthById.set(pending.id, depth);
+    bracketWidthById.set(pending.id, bracketWidthPx);
+    bracketZoneWidthPx = Math.max(bracketZoneWidthPx, bracketWidthPx);
+  }
+
+  // Place cards with least vertical slack first so tight single-row cards anchor in column 0 while enclosing cards slide into open height.
+  const cardOrderedRuns = pendingRuns
+    .filter((run) => Boolean(run.labelTitle))
+    .sort(
+      (a, b) =>
+        a.runHeightPx - a.cardHeightPx - (b.runHeightPx - b.cardHeightPx) ||
+        a.rowSpan - b.rowSpan ||
+        a.startIndex - b.startIndex ||
+        a.highlightOrder - b.highlightOrder,
+    );
+  const cardColumns: LeftGutterCardColumnAllocation[] = [];
+  const placedCardById = new Map<string, PlacedLeftGutterCard>();
+
+  for (const pending of cardOrderedRuns) {
+    let placedColumnIndex = -1;
+    let placedTopPx = 0;
+    for (let colIdx = 0; colIdx < cardColumns.length; colIdx++) {
+      const candidateTop = findCollisionFreeCardTopPx(
+        pending.relTopPx,
+        pending.relBottomPx,
+        pending.cardHeightPx,
+        cardColumns[colIdx].occupied,
+      );
+      if (candidateTop !== null) {
+        placedColumnIndex = colIdx;
+        placedTopPx = candidateTop;
+        break;
+      }
+    }
+    if (placedColumnIndex < 0) {
+      placedColumnIndex = cardColumns.length;
+      const idealTopPx =
+        pending.relTopPx + (pending.runHeightPx - pending.cardHeightPx) / 2;
+      placedTopPx = Math.round(idealTopPx * 10) / 10;
+      cardColumns.push({ occupied: [], widthPx: 0 });
+    }
+    const targetCol = cardColumns[placedColumnIndex];
+    targetCol.occupied.push({
+      topPx: placedTopPx,
+      bottomPx: placedTopPx + pending.cardHeightPx,
+    });
+    targetCol.widthPx = Math.max(targetCol.widthPx, pending.cardWidthPx);
+    placedCardById.set(pending.id, {
+      cardColumnIndex: placedColumnIndex,
+      cardRelTopPx: placedTopPx,
+    });
+  }
+
+  let totalCardColumnsWidthPx = 0;
+  for (const col of cardColumns) {
+    totalCardColumnsWidthPx += col.widthPx;
+  }
+  const hasCards = cardColumns.length > 0;
+  const leftGutterWidthPx = hasCards
+    ? LEFT_GUTTER_OUTER_PADDING_PX +
+      totalCardColumnsWidthPx +
+      (cardColumns.length - 1) * LEFT_GUTTER_CARD_COLUMN_GAP_PX +
+      LEFT_GUTTER_CARD_TO_BRACKET_GAP_PX +
+      bracketZoneWidthPx +
+      LEFT_GUTTER_INNER_GAP_PX
+    : LEFT_GUTTER_OUTER_PADDING_PX +
+      bracketZoneWidthPx +
+      LEFT_GUTTER_INNER_GAP_PX;
+
+  const bracketRightEdgePx = leftGutterWidthPx - LEFT_GUTTER_INNER_GAP_PX;
+  const cardColRightByIndex: number[] = [];
+  let cursorCardRightPx =
+    bracketRightEdgePx -
+    bracketZoneWidthPx -
+    LEFT_GUTTER_CARD_TO_BRACKET_GAP_PX;
+  for (const col of cardColumns) {
+    cardColRightByIndex.push(cursorCardRightPx);
+    cursorCardRightPx -= col.widthPx + LEFT_GUTTER_CARD_COLUMN_GAP_PX;
+  }
+
+  const runs: LeftGutterHighlightRun[] = pendingRuns.map(
+    (pending): LeftGutterHighlightRun => {
+      const bracketDepth = bracketDepthById.get(pending.id) ?? 0;
+      const bracketWidthPx =
+        bracketWidthById.get(pending.id) ?? LEFT_GUTTER_TALL_BRACKET_WIDTH_PX;
+      const bracketLeftPx = bracketRightEdgePx - bracketWidthPx;
+      const placedCard = placedCardById.get(pending.id);
+      if (!placedCard) {
+        return {
+          id: pending.id,
+          highlightOrder: pending.highlightOrder,
+          runIndex: pending.runIndex,
+          paletteId: pending.paletteId,
+          startIndex: pending.startIndex,
+          endIndex: pending.endIndex,
+          rowSpan: pending.rowSpan,
+          roleLabel: pending.roleLabel,
+          labelTitle: pending.labelTitle,
+          labelSubtitle: pending.labelSubtitle,
+          isCompact: pending.isCompact,
+          bracketDepth,
+          bracketLeftPx,
+          bracketWidthPx,
+          cardColumnIndex: -1,
+          cardLeftPx: 0,
+          cardWidthPx: 0,
+          cardRelTopPx: 0,
+          cardHeightPx: 0,
+          stemLeftPx: 0,
+          stemWidthPx: 0,
+          stemRelTopPx: 0,
+        };
+      }
+      const cardRightPx = cardColRightByIndex[placedCard.cardColumnIndex];
+      const cardLeftPx = cardRightPx - pending.cardWidthPx;
+      const stemLeftPx = cardRightPx;
+      const stemWidthPx = Math.max(0, bracketLeftPx - cardRightPx);
+      const stemRelTopPx =
+        Math.round((placedCard.cardRelTopPx + pending.cardHeightPx / 2) * 10) /
+          10 -
+        LEFT_GUTTER_STEM_HALF_HEIGHT_PX;
+      return {
+        id: pending.id,
+        highlightOrder: pending.highlightOrder,
+        runIndex: pending.runIndex,
+        paletteId: pending.paletteId,
+        startIndex: pending.startIndex,
+        endIndex: pending.endIndex,
+        rowSpan: pending.rowSpan,
+        roleLabel: pending.roleLabel,
+        labelTitle: pending.labelTitle,
+        labelSubtitle: pending.labelSubtitle,
+        isCompact: pending.isCompact,
+        bracketDepth,
+        bracketLeftPx,
+        bracketWidthPx,
+        cardColumnIndex: placedCard.cardColumnIndex,
+        cardLeftPx,
+        cardWidthPx: pending.cardWidthPx,
+        cardRelTopPx: placedCard.cardRelTopPx,
+        cardHeightPx: pending.cardHeightPx,
+        stemLeftPx,
+        stemWidthPx,
+        stemRelTopPx,
+      };
+    },
+  );
+
+  // Order wider/outer highlights first so narrower/inner index-pane washes, brackets, and stems paint cleanly on top.
+  runs.sort(
+    (a, b) =>
+      b.rowSpan - a.rowSpan ||
+      a.startIndex - b.startIndex ||
+      a.highlightOrder - b.highlightOrder,
+  );
+
+  return {
+    leftGutterWidthPx,
+    showLeftGutterHeaderLabel:
+      leftGutterWidthPx >= LEFT_GUTTER_HEADER_LABEL_MIN_WIDTH_PX,
+    runs,
+    highlightedRowIndices,
+  };
 }
 
 /**

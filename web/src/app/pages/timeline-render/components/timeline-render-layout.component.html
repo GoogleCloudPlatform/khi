@@ -66,9 +66,16 @@
 
       <div
         class="timeline-frame-box"
+        [class.with-left-gutter]="sceneVm.leftGutterWidthPx > 0"
+        [style.--left-gutter-width.px]="sceneVm.leftGutterWidthPx"
         [style.height.px]="sceneVm.timelineFrameHeightPx"
       >
+        @if (sceneVm.leftGutterWidthPx > 0) {
+          <div class="left-gutter-spacer"></div>
+        }
+
         <khi-timeline-frame
+          class="timeline-frame-host"
           [allLogs]="allLogs()"
           [chartStyle]="chartStyle()"
           [collapsedTimelineIds]="collapsedTimelineIds()"
@@ -81,7 +88,6 @@
           [minQueryLogTimeNs]="minQueryLogTimeNs()"
           [(pixelsPerNs)]="pixelsPerNs"
           [rulerStyle]="rulerStyle()"
-          [rowRightInsets]="sceneVm.rowRightInsetsByTimelineId"
           [showLegend]="false"
           [showResizerHandle]="false"
           [staticExport]="!interactiveMode()"

@@ -30,6 +30,7 @@ import {
   ExcerptDeckGridPreset,
   ExcerptDeckLayoutPlan,
   TextWidthMeasurer,
+  TimelineRowMetric,
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { ResourceOperatorPrincipal } from 'src/app/utils/principal-util';
 
@@ -43,16 +44,6 @@ export interface TimelineSessionJumpTarget {
   readonly revisionIndex?: number;
   /** Target log entry ID when focusing a specific log line in KHI. */
   readonly logId?: number;
-}
-
-/**
- * Minimal height metric for a single rendered timeline row.
- */
-export interface TimelineRowMetric {
-  /** Unique numeric timeline domain ID for the rendered row. */
-  readonly id: number;
-  /** Rendered vertical row height in CSS pixels. */
-  readonly heightPx: number;
 }
 
 /**
@@ -166,25 +157,53 @@ export interface SpanItemViewModel {
 }
 
 /**
- * Positioned focal subtree highlight band and left-gutter role badge for row highlights.
+ * Positioned left-outside vertical bracket, role card, and index-pane highlight wash for a contiguous row-highlight run.
  */
 export interface RowHighlightBandViewModel {
   /** Unique scene identifier for this highlight run. */
   readonly id: string;
-  /** Formatted role label displayed in the left gutter, or empty string. */
+  /** Trimmed role label for this run, or empty string for unlabeled rail-only runs. */
   readonly roleLabel: string;
+  /** Primary label line rendered inside the left-gutter card, or empty string for rail-only runs. */
+  readonly labelTitle: string;
+  /** Optional secondary label line split after the last middle-dot separator on tall cards, or empty string. */
+  readonly labelSubtitle: string;
   /** Palette identifier referenced by this row highlight. */
   readonly paletteId: string;
-  /** Resolved semantic background, border, and badge colors. */
+  /** Resolved semantic background, border, and card colors. */
   readonly colors: TimelineResolvedPaletteColors;
-  /** Stage-relative top Y coordinate of the highlight band in CSS pixels. */
+  /** Stage-relative top Y coordinate of the highlight run in CSS pixels. */
   readonly topPx: number;
-  /** Vertical height of the highlight band covering contiguous rows in CSS pixels. */
+  /** Vertical height of the highlight run covering contiguous rows in CSS pixels. */
   readonly heightPx: number;
-  /** Band-relative top Y offset for the role badge pill so it centers inside the first highlighted row in CSS pixels. */
-  readonly badgeTopPx: number;
-  /** Stage-relative right X coordinate where the role badge chip ends in CSS pixels. */
-  readonly badgeRightX: number;
+  /** True when the run renders a compact single-line card and narrower depth-0 bracket arm. */
+  readonly isCompact: boolean;
+  /** Zero-based nesting depth of the vertical bracket measured outward from the resource index pane. */
+  readonly bracketDepth: number;
+  /** Stage-relative left X coordinate of the left-spine vertical bracket in CSS pixels. */
+  readonly bracketLeftPx: number;
+  /** Horizontal span of the bracket arms reaching to the resource index pane border in CSS pixels. */
+  readonly bracketWidthPx: number;
+  /** Zero-based shared card column index measured outward from the bracket zone, or -1 for rail-only runs. */
+  readonly cardColumnIndex: number;
+  /** Stage-relative left X coordinate of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardLeftPx: number;
+  /** Stage-relative top Y coordinate of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardTopPx: number;
+  /** Horizontal width of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardWidthPx: number;
+  /** Vertical height of the role card in CSS pixels, or 0 for rail-only runs. */
+  readonly cardHeightPx: number;
+  /** Stage-relative left X coordinate of the horizontal stem joining the card to its bracket spine, or 0 for rail-only runs. */
+  readonly stemLeftPx: number;
+  /** Stage-relative top Y coordinate of the horizontal stem in CSS pixels, or 0 for rail-only runs. */
+  readonly stemTopPx: number;
+  /** Horizontal width of the stem joining the card to its bracket spine in CSS pixels, or 0 for rail-only runs. */
+  readonly stemWidthPx: number;
+  /** Stage-relative left X coordinate of the resource index-pane highlight wash in CSS pixels. */
+  readonly indexBandLeftPx: number;
+  /** Horizontal width of the resource index-pane highlight wash in CSS pixels. */
+  readonly indexBandWidthPx: number;
 }
 
 /**
@@ -477,13 +496,17 @@ export interface ExcerptDeckViewModel {
  * Complete layout ViewModel for the timeline stage overlay, right-side legend, and bottom evidence deck.
  */
 export interface TimelineSceneViewModel {
+  /** Width of the left-outside row-highlight bracket gutter in CSS pixels, or 0 when no highlights match. */
+  readonly leftGutterWidthPx: number;
+  /** True when the left-outside gutter is wide enough to display the uppercase ROLE header label. */
+  readonly showLeftGutterHeaderLabel: boolean;
   /** Fitted width of the left resource hierarchy index pane in CSS pixels. */
   readonly indexPaneWidthPx: number;
   /** Left X coordinate where the chart viewport begins in CSS pixels. */
   readonly chartLeftPx: number;
   /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  /** Combined width of the left gutter, index pane, divider gutter, and chart viewport in CSS pixels. */
   readonly timelineStageWidthPx: number;
   /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
   readonly legendPaneWidthPx: number;
@@ -505,10 +528,8 @@ export interface TimelineSceneViewModel {
   readonly markers: readonly MarkerItemViewModel[];
   /** Positioned time-range span bands and header chips. */
   readonly spans: readonly SpanItemViewModel[];
-  /** Positioned focal subtree highlight bands and left-gutter role badges. */
+  /** Positioned left-outside vertical brackets, role cards, and index-pane highlight washes ordered outer-to-inner. */
   readonly rowHighlights: readonly RowHighlightBandViewModel[];
-  /** Extra right-side clearance in CSS pixels reserved per timeline ID in the left index pane so role badges never overlap resource-type chips. */
-  readonly rowRightInsetsByTimelineId: ReadonlyMap<number, number>;
   /** Positioned translucent masks over contiguous unlisted background rows. */
   readonly dimmedRowMasks: readonly DimmedRowMaskViewModel[];
   /** Positioned causal connectors and horizontal duration calipers. */
@@ -527,13 +548,15 @@ export interface TimelineSceneViewModel {
  * Clamped horizontal bounds of the timeline stage, chart viewport, and legend column in CSS pixels.
  */
 export interface SceneHorizontalBounds {
+  /** Width of the left-outside row-highlight bracket gutter in CSS pixels, or 0 when no highlights match. */
+  readonly leftGutterWidthPx: number;
   /** Clamped width of the left resource index pane in CSS pixels. */
   readonly indexPaneWidthPx: number;
   /** Left X coordinate where the timeline chart viewport starts in CSS pixels. */
   readonly chartLeftPx: number;
   /** Width of the timeline chart viewport in CSS pixels. */
   readonly chartViewportWidthPx: number;
-  /** Combined width of the left index pane, gutter, and chart viewport in CSS pixels. */
+  /** Combined width of the left gutter, index pane, divider gutter, and chart viewport in CSS pixels. */
   readonly timelineStageWidthPx: number;
   /** Width of the right-side legend column in CSS pixels, or 0 when hidden. */
   readonly legendPaneWidthPx: number;
@@ -615,12 +638,10 @@ export interface PackedMarkerLanes {
  * Assembled row highlight bands and contiguous dimmed background row masks.
  */
 export interface RowHighlightBuildResult {
-  /** Positioned row highlight bands. */
+  /** Positioned row highlight bands ordered outer-to-inner. */
   readonly highlights: readonly RowHighlightBandViewModel[];
   /** Positioned dimmed row masks over unlisted rows. */
   readonly dimmedMasks: readonly DimmedRowMaskViewModel[];
-  /** Reserved right-side clearance in CSS pixels per timeline ID for rows displaying a role badge. */
-  readonly rowRightInsetsByTimelineId: ReadonlyMap<number, number>;
 }
 
 /**

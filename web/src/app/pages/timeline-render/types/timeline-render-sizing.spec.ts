@@ -25,6 +25,7 @@ import {
   ExcerptDeckLayoutPlan,
   LEGEND_SINGLE_COL_WIDTH_PX,
   LEGEND_TWO_COL_WIDTH_PX,
+  LeftGutterHighlightRun,
   MAX_DECK_CARD_WIDTH_PX,
   MAX_FOUR_COL_CARD_WIDTH_PX,
   MAX_INDEX_PANE_WIDTH_PX,
@@ -37,13 +38,13 @@ import {
   TIMELINE_HEADER_HEIGHT_PX,
   TextWidthMeasurer,
   TimelineStageDimensions,
-  calculateRoleBadgeRowRightInsetPx,
   calculateTimelineStageDimensions,
   createCanvasTextWidthMeasurer,
   estimateExcerptCardHeightPx,
   getExcerptActionLabel,
   getExcerptKindLabel,
   planExcerptDeckLayout,
+  planLeftGutterLayout,
   resolveHorizontalStageGeometry,
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 import { TimelineType } from 'src/app/store/domain/style';
@@ -133,6 +134,7 @@ describe('timeline-render-sizing', () => {
       timelines: [],
       styleStore: defaultStyleStore,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
         chartViewportWidthPx: MIN_CHART_VIEWPORT_WIDTH_PX,
         timelineStageWidthPx:
@@ -155,6 +157,7 @@ describe('timeline-render-sizing', () => {
       timelines: [makeTimeline(1, 'core/v1', 0), makeTimeline(2, 'pod', 1)],
       styleStore: defaultStyleStore,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
         timelineStageWidthPx: 1588,
@@ -171,6 +174,7 @@ describe('timeline-render-sizing', () => {
       timelines: [makeTimeline(1, 'a'.repeat(40), 4)],
       styleStore: defaultStyleStore,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 459,
         chartViewportWidthPx: 1280,
         timelineStageWidthPx: 459 + 8 + 1280,
@@ -184,6 +188,7 @@ describe('timeline-render-sizing', () => {
       timelines: [makeTimeline(1, 'x'.repeat(400), 5)],
       styleStore: defaultStyleStore,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: MAX_INDEX_PANE_WIDTH_PX,
         chartViewportWidthPx: MIN_CHART_VIEWPORT_WIDTH_PX,
         timelineStageWidthPx:
@@ -209,6 +214,7 @@ describe('timeline-render-sizing', () => {
         },
       } as unknown as StyleStoreLike,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
         timelineStageWidthPx: 1588,
@@ -218,10 +224,9 @@ describe('timeline-render-sizing', () => {
       },
     },
     {
-      desc: 'widens index pane so a primary row highlight role badge does not overlap the resource label',
-      // Row 1 ('test-pod-alpha-01', layer 2): leftContent = 5 + 8 + 54 + 12 + 119 + 80 = 278 (fits 300px without badge).
-      // Role badge 'VICTIM · Pod' (12 chars): pillWidth = ceil(84 + 3 + 18) = 105 -> rightAllowance = 10 + 105 + 6 = 121.
-      // Required index width = 278 + 121 + 4 = 403.
+      desc: 'expands left gutter and stage width for a row highlight without widening the 300px index pane',
+      // Row heights total 100px (tall); 'VICTIM · Pod' splits into 'VICTIM' (6 chars) and 'Pod' (3 chars).
+      // Card width = 67px, left gutter width = 91px; index pane stays 300px.
       timelines: [
         makeTimeline(1, 'test-pod-alpha-01', 2),
         makeTimeline(2, 'container', 3),
@@ -238,18 +243,18 @@ describe('timeline-render-sizing', () => {
         ],
       },
       want: {
-        indexPaneWidthPx: 403,
+        leftGutterWidthPx: 91,
+        indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
-        timelineStageWidthPx: 403 + 8 + 1280,
+        timelineStageWidthPx: 1679,
         legendPaneWidthPx: 0,
-        stageWidthPx: 403 + 8 + 1280,
-        timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+        stageWidthPx: 1679,
+        timelineFrameHeightPx: 172,
       },
     },
     {
-      desc: 'charge role badge width only to the topmost matched row of a highlight group',
-      // Row 1 ('test-pod', layer 1) receives the badge: leftContent (5+4+54+12+56+80 = 211) + 121 + 4 = 336.
-      // Row 2 ('test-pod-alpha-01', layer 2) has no badge: 278 + 8 + 4 = 290 <= 336 (would be 403 if charged).
+      desc: 'keeps index pane at 300px regardless of which row in a highlight group carries the widest name',
+      // Unordered timelineIds [2, 1] still form one contiguous tall run in the 91px left gutter.
       timelines: [
         makeTimeline(1, 'test-pod', 1),
         makeTimeline(2, 'test-pod-alpha-01', 2),
@@ -266,12 +271,13 @@ describe('timeline-render-sizing', () => {
         ],
       },
       want: {
-        indexPaneWidthPx: 336,
+        leftGutterWidthPx: 91,
+        indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
-        timelineStageWidthPx: 336 + 8 + 1280,
+        timelineStageWidthPx: 1679,
         legendPaneWidthPx: 0,
-        stageWidthPx: 336 + 8 + 1280,
-        timelineFrameHeightPx: 160 + TIMELINE_FRAME_BOTTOM_CLEARANCE_PX,
+        stageWidthPx: 1679,
+        timelineFrameHeightPx: 172,
       },
     },
     {
@@ -287,6 +293,7 @@ describe('timeline-render-sizing', () => {
         ],
       },
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 2058 - 308,
         timelineStageWidthPx: 2058,
@@ -307,6 +314,7 @@ describe('timeline-render-sizing', () => {
         ],
       },
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24 - 308,
         timelineStageWidthPx: 24 + 3 * MAX_DECK_CARD_WIDTH_PX + 24,
@@ -321,6 +329,7 @@ describe('timeline-render-sizing', () => {
       styleStore: defaultStyleStore,
       legendPaneWidthPx: LEGEND_SINGLE_COL_WIDTH_PX,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 1280,
         timelineStageWidthPx: 1588,
@@ -343,6 +352,7 @@ describe('timeline-render-sizing', () => {
       },
       legendPaneWidthPx: LEGEND_TWO_COL_WIDTH_PX,
       want: {
+        leftGutterWidthPx: 0,
         indexPaneWidthPx: 300,
         chartViewportWidthPx: 2226 - 464 - 308,
         timelineStageWidthPx: 2226 - 464,
@@ -363,6 +373,7 @@ describe('timeline-render-sizing', () => {
         tc.legendPaneWidthPx,
       );
       expect({
+        leftGutterWidthPx: got.leftGutterWidthPx,
         indexPaneWidthPx: got.indexPaneWidthPx,
         chartViewportWidthPx: got.chartViewportWidthPx,
         timelineStageWidthPx: got.timelineStageWidthPx,
@@ -396,6 +407,7 @@ describe('timeline-render-sizing', () => {
   // Defaults omitted, negative, and non-finite legend widths to 0px and clamps oversized legend widths after reserving minimum chart viewport width.
   it('should sanitize invalid legend widths to zero and clamp legendPaneWidthPx when chart hits MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX', () => {
     expect(resolveHorizontalStageGeometry(300, 0)).toEqual({
+      leftGutterWidthPx: 0,
       indexPaneWidthPx: 300,
       chartLeftPx: 308,
       chartViewportWidthPx: 1280,
@@ -424,6 +436,7 @@ describe('timeline-render-sizing', () => {
       TIMELINE_GUTTER_WIDTH_PX +
       MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX;
     expect(oversizedLegend).toEqual({
+      leftGutterWidthPx: 0,
       indexPaneWidthPx: MAX_INDEX_PANE_WIDTH_PX,
       chartLeftPx: MAX_INDEX_PANE_WIDTH_PX + TIMELINE_GUTTER_WIDTH_PX,
       chartViewportWidthPx: MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX,
@@ -431,6 +444,27 @@ describe('timeline-render-sizing', () => {
       legendPaneWidthPx: MAX_STAGE_WIDTH_PX - expectedTimelineStageWidthPx,
       stageWidthPx: MAX_STAGE_WIDTH_PX,
     });
+  });
+
+  // Shifts chartLeftPx and timelineStageWidthPx by positive leftGutterWidthPx and sanitizes negative or non-finite values to zero.
+  it('should include leftGutterWidthPx in chartLeftPx and sanitize invalid left gutter widths', () => {
+    const shifted = resolveHorizontalStageGeometry(300, 0, 280, 120.2);
+
+    expect(shifted).toEqual({
+      leftGutterWidthPx: 121,
+      indexPaneWidthPx: 300,
+      chartLeftPx: 429,
+      chartViewportWidthPx: 1280,
+      timelineStageWidthPx: 1709,
+      legendPaneWidthPx: 280,
+      stageWidthPx: 1989,
+    });
+    expect(
+      resolveHorizontalStageGeometry(300, 0, 0, -12).leftGutterWidthPx,
+    ).toBe(0);
+    expect(
+      resolveHorizontalStageGeometry(300, 0, 0, Number.NaN).leftGutterWidthPx,
+    ).toBe(0);
   });
 
   interface DeckPlanCase {
@@ -541,13 +575,473 @@ describe('timeline-render-sizing', () => {
     },
   ];
 
-  it('should compute non-overlapping right inset clearance for role badges and zero for empty labels', () => {
+  // Returns zero gutter width and empty runs when highlights are empty or match no rendered rows.
+  it('should return an empty left-gutter plan when no highlights match rendered rows', () => {
+    const rows = [{ id: 1, heightPx: 50 }];
+
+    const emptyPlan = planLeftGutterLayout(rows, [], fixedCharWidthMeasurer);
+    const unmatchedPlan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'rh-miss',
+          roleLabel: 'TRIGGER',
+          timelineIds: [999],
+          paletteId: 'default',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(emptyPlan).toEqual({
+      leftGutterWidthPx: 0,
+      showLeftGutterHeaderLabel: false,
+      runs: [],
+      highlightedRowIndices: new Set<number>(),
+    });
+    expect(unmatchedPlan).toEqual({
+      leftGutterWidthPx: 0,
+      showLeftGutterHeaderLabel: false,
+      runs: [],
+      highlightedRowIndices: new Set<number>(),
+    });
+  });
+
+  // Keeps compact single-row runs under 38px on one line with a 156px card cap and 8px depth-0 bracket arm.
+  it('should plan compact single-row runs without splitting on the middle-dot separator and cap width at 156px', () => {
+    const rows = [{ id: 1, heightPx: 25 }];
+
+    const shortPlan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'rh-short',
+          roleLabel: 'TRIGGER · Pod',
+          timelineIds: [1],
+          paletteId: 'p1',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+    const longPlan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'rh-long',
+          roleLabel: 'A'.repeat(60),
+          timelineIds: [1],
+          paletteId: 'p1',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(shortPlan.leftGutterWidthPx).toBe(137);
+    expect(shortPlan.showLeftGutterHeaderLabel).toBe(true);
+    expect(shortPlan.runs).toEqual([
+      {
+        id: 'rh-short-run-0',
+        highlightOrder: 0,
+        runIndex: 0,
+        paletteId: 'p1',
+        startIndex: 0,
+        endIndex: 0,
+        rowSpan: 1,
+        roleLabel: 'TRIGGER · Pod',
+        labelTitle: 'TRIGGER · Pod',
+        labelSubtitle: '',
+        isCompact: true,
+        bracketDepth: 0,
+        bracketLeftPx: 127,
+        bracketWidthPx: 8,
+        cardColumnIndex: 0,
+        cardLeftPx: 6,
+        cardWidthPx: 115,
+        cardRelTopPx: 3,
+        cardHeightPx: 19,
+        stemLeftPx: 121,
+        stemWidthPx: 6,
+        stemRelTopPx: 11.5,
+      },
+    ]);
+    expect(longPlan.leftGutterWidthPx).toBe(178);
+    expect(longPlan.runs[0].cardWidthPx).toBe(156);
+  });
+
+  // Splits tall labels on the last middle-dot separator and keeps plain long tall labels unsplit and capped at 140px.
+  it('should split tall labels on the last middle-dot separator and cap plain tall wrapped cards at 140px', () => {
+    const rows = [{ id: 1, heightPx: 50 }];
+    const plainLongLabel =
+      'A very long plain label that wraps across two lines inside the card';
+
+    const splitPlan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'rh-split',
+          roleLabel: 'A · AFFECTED · a1b2',
+          timelineIds: [1],
+          paletteId: 'p1',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+    const plainPlan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'rh-plain',
+          roleLabel: plainLongLabel,
+          timelineIds: [1],
+          paletteId: 'p1',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(splitPlan.leftGutterWidthPx).toBe(134);
+    expect(splitPlan.runs[0].isCompact).toBe(false);
+    expect(splitPlan.runs[0].labelTitle).toBe('A · AFFECTED');
+    expect(splitPlan.runs[0].labelSubtitle).toBe('a1b2');
+    expect(plainPlan.leftGutterWidthPx).toBe(164);
+    expect(plainPlan.runs[0].labelTitle).toBe(plainLongLabel);
+    expect(plainPlan.runs[0].labelSubtitle).toBe('');
+    expect(plainPlan.runs[0].cardWidthPx).toBe(140);
+    expect(plainPlan.runs[0].cardHeightPx).toBe(32);
+  });
+
+  // Sizes empty or whitespace-only role labels as narrow rail-only brackets and hides the ROLE header label below 56px.
+  it('should emit narrow rail-only gutters without the ROLE header label for empty or whitespace labels', () => {
+    const tallPlan = planLeftGutterLayout(
+      [{ id: 1, heightPx: 50 }],
+      [{ id: 'rh-tall', roleLabel: '   ', timelineIds: [1], paletteId: 'p1' }],
+      fixedCharWidthMeasurer,
+    );
+    const compactPlan = planLeftGutterLayout(
+      [{ id: 1, heightPx: 25 }],
+      [{ id: 'rh-compact', timelineIds: [1], paletteId: 'p1' }],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(tallPlan.leftGutterWidthPx).toBe(18);
+    expect(tallPlan.showLeftGutterHeaderLabel).toBe(false);
+    expect(tallPlan.runs[0].labelTitle).toBe('');
+    expect(tallPlan.runs[0].cardColumnIndex).toBe(-1);
+    expect(compactPlan.leftGutterWidthPx).toBe(16);
+    expect(compactPlan.showLeftGutterHeaderLabel).toBe(false);
+    expect(compactPlan.runs[0].labelTitle).toBe('');
+    expect(compactPlan.runs[0].cardColumnIndex).toBe(-1);
+  });
+
+  // Repeats the role label on every disjoint contiguous run so non-contiguous highlights remain self-explanatory.
+  it('should repeat the role label on every contiguous run when a highlight spans non-contiguous rows', () => {
+    const rows = [
+      { id: 10, heightPx: 50 },
+      { id: 20, heightPx: 50 },
+      { id: 30, heightPx: 50 },
+    ];
+
+    const plan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'rh-gap',
+          roleLabel: 'ROOT · Node',
+          timelineIds: [30, 10, 10],
+          paletteId: 'p1',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(plan.leftGutterWidthPx).toBe(76);
+    expect(plan.highlightedRowIndices).toEqual(new Set<number>([0, 2]));
     expect(
-      calculateRoleBadgeRowRightInsetPx('   ', fixedCharWidthMeasurer),
-    ).toBe(0);
+      plan.runs.map((run: LeftGutterHighlightRun) => ({
+        id: run.id,
+        roleLabel: run.roleLabel,
+        labelTitle: run.labelTitle,
+        labelSubtitle: run.labelSubtitle,
+        bracketDepth: run.bracketDepth,
+        cardColumnIndex: run.cardColumnIndex,
+        cardLeftPx: run.cardLeftPx,
+        cardWidthPx: run.cardWidthPx,
+      })),
+    ).toEqual([
+      {
+        id: 'rh-gap-run-0',
+        roleLabel: 'ROOT · Node',
+        labelTitle: 'ROOT',
+        labelSubtitle: 'Node',
+        bracketDepth: 0,
+        cardColumnIndex: 0,
+        cardLeftPx: 6,
+        cardWidthPx: 52,
+      },
+      {
+        id: 'rh-gap-run-1',
+        roleLabel: 'ROOT · Node',
+        labelTitle: 'ROOT',
+        labelSubtitle: 'Node',
+        bracketDepth: 0,
+        cardColumnIndex: 0,
+        cardLeftPx: 6,
+        cardWidthPx: 52,
+      },
+    ]);
+  });
+
+  // Nests bracket rails tightly (+10px per depth) while sliding enclosing cards vertically inside one shared card column.
+  it('should nest overlapping bracket rails tightly while sharing card column 0 via vertical collision sliding', () => {
+    const rows = [
+      { id: 10, heightPx: 50 },
+      { id: 20, heightPx: 50 },
+      { id: 30, heightPx: 50 },
+      { id: 40, heightPx: 50 },
+    ];
+
+    const plan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'outer',
+          roleLabel: 'GROUP · Outer',
+          timelineIds: [10, 20, 30, 40],
+          paletteId: 'p-outer',
+        },
+        {
+          id: 'inner',
+          roleLabel: 'IN · Pod',
+          timelineIds: [20, 30],
+          paletteId: 'p-inner',
+        },
+        { id: 'leaf', timelineIds: [20], paletteId: 'p-leaf' },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(plan.leftGutterWidthPx).toBe(103);
     expect(
-      calculateRoleBadgeRowRightInsetPx('VICTIM · Pod', fixedCharWidthMeasurer),
-    ).toBe(121);
+      plan.runs.map((run) => ({
+        id: run.id,
+        bracketDepth: run.bracketDepth,
+        bracketLeftPx: run.bracketLeftPx,
+        bracketWidthPx: run.bracketWidthPx,
+        cardColumnIndex: run.cardColumnIndex,
+        cardRelTopPx: run.cardRelTopPx,
+        stemWidthPx: run.stemWidthPx,
+      })),
+    ).toEqual([
+      {
+        id: 'outer-run-0',
+        bracketDepth: 2,
+        bracketLeftPx: 71,
+        bracketWidthPx: 30,
+        cardColumnIndex: 0,
+        cardRelTopPx: 24.5,
+        stemWidthPx: 6,
+      },
+      {
+        id: 'inner-run-0',
+        bracketDepth: 1,
+        bracketLeftPx: 81,
+        bracketWidthPx: 20,
+        cardColumnIndex: 0,
+        cardRelTopPx: 84,
+        stemWidthPx: 16,
+      },
+      {
+        id: 'leaf-run-0',
+        bracketDepth: 0,
+        bracketLeftPx: 91,
+        bracketWidthPx: 10,
+        cardColumnIndex: -1,
+        cardRelTopPx: 0,
+        stemWidthPx: 0,
+      },
+    ]);
+  });
+
+  // Switches from compact to tall at exactly 38px (including summed multi-row runs), resets secondary run height, and shows ROLE at exactly 56px.
+  it('should enforce exact compact-height and header-label visibility thresholds across contiguous and split runs', () => {
+    const compactMeasurer: TextWidthMeasurer = (text: string) =>
+      text.length * 6;
+    const at37 = planLeftGutterLayout(
+      [{ id: 1, heightPx: 37 }],
+      [{ id: 'rh-37', roleLabel: 'A', timelineIds: [1], paletteId: 'p1' }],
+      compactMeasurer,
+    );
+    const at38 = planLeftGutterLayout(
+      [{ id: 1, heightPx: 38 }],
+      [{ id: 'rh-38', roleLabel: 'A', timelineIds: [1], paletteId: 'p1' }],
+      compactMeasurer,
+    );
+    const summedTall = planLeftGutterLayout(
+      [
+        { id: 1, heightPx: 20 },
+        { id: 2, heightPx: 18 },
+      ],
+      [
+        {
+          id: 'rh-sum',
+          roleLabel: 'A · B',
+          timelineIds: [1, 2],
+          paletteId: 'p1',
+        },
+      ],
+      compactMeasurer,
+    );
+    const mixedRuns = planLeftGutterLayout(
+      [
+        { id: 1, heightPx: 50 },
+        { id: 2, heightPx: 50 },
+        { id: 3, heightPx: 25 },
+        { id: 4, heightPx: 10 },
+      ],
+      [
+        {
+          id: 'rh-mix',
+          roleLabel: 'TOP',
+          timelineIds: [1, 3, 4],
+          paletteId: 'p1',
+        },
+      ],
+      compactMeasurer,
+    );
+    const headerAt56 = planLeftGutterLayout(
+      [{ id: 1, heightPx: 50 }],
+      [{ id: 'rh-56', roleLabel: 'A', timelineIds: [1], paletteId: 'p1' }],
+      () => 8,
+    );
+    const headerBelow56 = planLeftGutterLayout(
+      [{ id: 1, heightPx: 50 }],
+      [{ id: 'rh-54', roleLabel: 'A', timelineIds: [1], paletteId: 'p1' }],
+      compactMeasurer,
+    );
+
+    expect(at37.runs[0].isCompact).toBe(true);
+    expect(at38.runs[0].isCompact).toBe(false);
+    expect(summedTall.runs[0].isCompact).toBe(false);
+    expect(
+      mixedRuns.runs.map((run) => ({
+        id: run.id,
+        startIndex: run.startIndex,
+        endIndex: run.endIndex,
+        isCompact: run.isCompact,
+        labelTitle: run.labelTitle,
+      })),
+    ).toEqual([
+      {
+        id: 'rh-mix-run-1',
+        startIndex: 2,
+        endIndex: 3,
+        isCompact: true,
+        labelTitle: 'TOP',
+      },
+      {
+        id: 'rh-mix-run-0',
+        startIndex: 0,
+        endIndex: 0,
+        isCompact: false,
+        labelTitle: 'TOP',
+      },
+    ]);
+    expect(headerAt56.leftGutterWidthPx).toBe(56);
+    expect(headerAt56.showLeftGutterHeaderLabel).toBe(true);
+    expect(headerBelow56.leftGutterWidthPx).toBe(54);
+    expect(headerBelow56.showLeftGutterHeaderLabel).toBe(false);
+  });
+
+  // Treats single shared boundary rows as overlapping, orders equal-span ties deterministically, and spills to card column 1 only when identical single rows collide.
+  it('should separate boundary-touching brackets, order equal-span runs deterministically, and fall back to column 1 on identical single-row card collisions', () => {
+    const rows = [
+      { id: 1, heightPx: 50 },
+      { id: 2, heightPx: 50 },
+      { id: 3, heightPx: 50 },
+    ];
+
+    const plan = planLeftGutterLayout(
+      rows,
+      [
+        {
+          id: 'touch-early',
+          roleLabel: 'E',
+          timelineIds: [1, 2],
+          paletteId: 'p1',
+        },
+        { id: 'same-a', roleLabel: 'A', timelineIds: [2, 3], paletteId: 'p2' },
+        { id: 'same-b', roleLabel: 'B', timelineIds: [2, 3], paletteId: 'p3' },
+        { id: 'late-leaf', roleLabel: 'L', timelineIds: [3], paletteId: 'p4' },
+        { id: 'mid-leaf', roleLabel: 'M', timelineIds: [2], paletteId: 'p5' },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(
+      plan.runs.map((run) => ({
+        id: run.id,
+        bracketDepth: run.bracketDepth,
+      })),
+    ).toEqual([
+      { id: 'touch-early-run-0', bracketDepth: 1 },
+      { id: 'same-a-run-0', bracketDepth: 2 },
+      { id: 'same-b-run-0', bracketDepth: 3 },
+      { id: 'mid-leaf-run-0', bracketDepth: 0 },
+      { id: 'late-leaf-run-0', bracketDepth: 0 },
+    ]);
+
+    const sameRowCollision = planLeftGutterLayout(
+      [{ id: 1, heightPx: 25 }],
+      [
+        { id: 'c1', roleLabel: 'FIRST', timelineIds: [1], paletteId: 'p1' },
+        { id: 'c2', roleLabel: 'SECOND', timelineIds: [1], paletteId: 'p2' },
+      ],
+      fixedCharWidthMeasurer,
+    );
+    expect(
+      sameRowCollision.runs.map((run) => ({
+        id: run.id,
+        bracketDepth: run.bracketDepth,
+        cardColumnIndex: run.cardColumnIndex,
+      })),
+    ).toEqual([
+      { id: 'c1-run-0', bracketDepth: 0, cardColumnIndex: 0 },
+      { id: 'c2-run-0', bracketDepth: 1, cardColumnIndex: 1 },
+    ]);
+
+    // Real KHI pod subtrees (25+15+15+15=70px) with an inner 15px container card keep both cards in column 0 via small overhang while keeping the stem on the bracket.
+    const compactNestedSubtree = planLeftGutterLayout(
+      [
+        { id: 1, heightPx: 25 },
+        { id: 2, heightPx: 15 },
+        { id: 3, heightPx: 15 },
+        { id: 4, heightPx: 15 },
+      ],
+      [
+        {
+          id: 'pod',
+          roleLabel: 'Victim Pod Subtree Wrapping Two Lines',
+          timelineIds: [1, 2, 3, 4],
+          paletteId: 'p1',
+        },
+        {
+          id: 'app',
+          roleLabel: 'OOM · app',
+          timelineIds: [2],
+          paletteId: 'p2',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+    const podRun = compactNestedSubtree.runs.find((r) => r.id === 'pod-run-0')!;
+    const appRun = compactNestedSubtree.runs.find((r) => r.id === 'app-run-0')!;
+    expect(podRun.cardColumnIndex).toBe(0);
+    expect(appRun.cardColumnIndex).toBe(0);
+    expect(podRun.cardRelTopPx).toBeGreaterThanOrEqual(
+      appRun.cardRelTopPx + appRun.cardHeightPx + 3,
+    );
+    expect(podRun.stemRelTopPx).toBeLessThan(70 - 4);
+    expect(compactNestedSubtree.leftGutterWidthPx).toBe(174);
   });
 
   for (const tc of deckPlanCases) {

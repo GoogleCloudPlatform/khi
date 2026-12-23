@@ -379,12 +379,15 @@ describe('buildTimelineSceneViewModel', () => {
     expect(vm.spans[1].widthPx).toBe(4);
   });
 
+  // Merges contiguous highlights, deduplicates IDs, splits labels into the left gutter, and emits dimmed background row masks.
   it('merges contiguous row highlights, deduplicates repeated IDs, and emits dimmed background row masks', () => {
+    const fixedMeasurer: TextWidthMeasurer = (text: string) => text.length * 7;
     const vm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
       viewportLeftTimeMs: 1_000_000,
       pixelsPerMs: 0.01,
       rows: sampleRows,
+      measureText: fixedMeasurer,
       overlay: {
         palette: [victimPalette],
         rowHighlights: [
@@ -399,16 +402,34 @@ describe('buildTimelineSceneViewModel', () => {
       },
     });
 
+    expect(vm.leftGutterWidthPx).toBe(91);
+    expect(vm.showLeftGutterHeaderLabel).toBe(true);
+    expect(vm.indexPaneWidthPx).toBe(300);
+    expect(vm.chartLeftPx).toBe(399);
     expect(vm.rowHighlights).toEqual([
       {
         id: 'rh-1-run-0',
         roleLabel: 'VICTIM · Pod',
+        labelTitle: 'VICTIM',
+        labelSubtitle: 'Pod',
         paletteId: 'victim',
         colors: victimPalette,
-        topPx: TIMELINE_HEADER_HEIGHT_PX + 50,
+        topPx: 110,
         heightPx: 100,
-        badgeTopPx: 16,
-        badgeRightX: 294,
+        isCompact: false,
+        bracketDepth: 0,
+        bracketLeftPx: 79,
+        bracketWidthPx: 10,
+        cardColumnIndex: 0,
+        cardLeftPx: 6,
+        cardTopPx: 144,
+        cardWidthPx: 67,
+        cardHeightPx: 32,
+        stemLeftPx: 73,
+        stemTopPx: 159,
+        stemWidthPx: 6,
+        indexBandLeftPx: 91,
+        indexBandWidthPx: 300,
       },
     ]);
     expect(vm.dimmedRowMasks).toEqual([
@@ -421,6 +442,7 @@ describe('buildTimelineSceneViewModel', () => {
       viewportLeftTimeMs: 1_000_000,
       pixelsPerMs: 0.01,
       rows: sampleRows,
+      measureText: fixedMeasurer,
       overlay: {
         rowHighlights: [
           {
@@ -432,7 +454,159 @@ describe('buildTimelineSceneViewModel', () => {
         ],
       },
     });
+    expect(whitespaceVm.leftGutterWidthPx).toBe(18);
+    expect(whitespaceVm.showLeftGutterHeaderLabel).toBe(false);
     expect(whitespaceVm.rowHighlights[0].roleLabel).toBe('');
+    expect(whitespaceVm.rowHighlights[0].labelTitle).toBe('');
+  });
+
+  // Handles multi-lane nesting, non-contiguous unlabeled secondary runs, dimUnlistedRows: false, and shifts all chart coordinates by leftGutterWidthPx.
+  it('supports multi-lane stacking, non-contiguous runs, opt-out dimming, and shifted chartLeftPx alignment across overlays', () => {
+    const fixedMeasurer: TextWidthMeasurer = (text: string) => text.length * 7;
+    const baseOverlay = {
+      palette: [triggerPalette, victimPalette],
+      markers: [
+        {
+          id: 'm1',
+          badge: '1',
+          label: 'Trigger',
+          style: TimelineMarkerStyle.PIN,
+          paletteId: 'trigger',
+          timeMs: 1_020_000,
+          timeLabel: '00:17:00',
+          timelineId: 20,
+        },
+      ],
+      spans: [
+        {
+          id: 'sp1',
+          label: 'Window',
+          startTimeMs: 1_010_000,
+          endTimeMs: 1_040_000,
+          durationLabel: '30s',
+          timelineIds: [20],
+          pattern: TimelineSpanPattern.SOLID,
+          paletteId: 'trigger',
+        },
+      ],
+      connectors: [
+        {
+          id: 'c1',
+          style: TimelineConnectorStyle.STEP,
+          paletteId: 'victim',
+          fromTimeMs: 1_020_000,
+          fromTimelineId: 20,
+          toTimeMs: 1_040_000,
+          toTimelineId: 40,
+        },
+      ],
+      callouts: [
+        {
+          id: 'cal1',
+          label: 'Impact',
+          placement: TimelineCalloutPlacement.RIGHT,
+          paletteId: 'victim',
+          timeMs: 1_040_000,
+          timelineId: 40,
+        },
+      ],
+      excerpts: [
+        {
+          id: 'ex1',
+          kind: TimelineExcerptKind.LOG,
+          badge: 'E1',
+          paletteId: 'trigger',
+          timeMs: 1_020_000,
+          timeLabel: '00:17:00',
+          timelineId: 20,
+          resourcePath: 'pod/default/a',
+          title: 'Log',
+          subtitle: '',
+          lines: [{ kind: TimelineExcerptLineKind.SUMMARY, text: 'fail' }],
+        },
+      ],
+    };
+
+    const baseVm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      measureText: fixedMeasurer,
+      overlay: baseOverlay,
+    });
+    const shiftedVm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: sampleRows,
+      measureText: fixedMeasurer,
+      overlay: {
+        ...baseOverlay,
+        dimUnlistedRows: false,
+        rowHighlights: [
+          {
+            id: 'outer',
+            roleLabel: 'GROUP · All',
+            timelineIds: [10, 20, 30],
+            paletteId: 'trigger',
+          },
+          {
+            id: 'split',
+            roleLabel: 'SPLIT · Pod',
+            timelineIds: [20, 40],
+            paletteId: 'victim',
+          },
+        ],
+      },
+    });
+
+    const shiftPx = shiftedVm.leftGutterWidthPx;
+    expect(shiftPx).toBe(93);
+    expect(shiftedVm.dimmedRowMasks).toEqual([]);
+    expect(
+      shiftedVm.rowHighlights.map((rh) => ({
+        id: rh.id,
+        bracketDepth: rh.bracketDepth,
+        cardColumnIndex: rh.cardColumnIndex,
+        labelTitle: rh.labelTitle,
+        labelSubtitle: rh.labelSubtitle,
+      })),
+    ).toEqual([
+      {
+        id: 'outer-run-0',
+        bracketDepth: 1,
+        cardColumnIndex: 0,
+        labelTitle: 'GROUP',
+        labelSubtitle: 'All',
+      },
+      {
+        id: 'split-run-0',
+        bracketDepth: 0,
+        cardColumnIndex: 0,
+        labelTitle: 'SPLIT',
+        labelSubtitle: 'Pod',
+      },
+      {
+        id: 'split-run-1',
+        bracketDepth: 0,
+        cardColumnIndex: 0,
+        labelTitle: 'SPLIT',
+        labelSubtitle: 'Pod',
+      },
+    ]);
+    expect(shiftedVm.chartLeftPx - baseVm.chartLeftPx).toBe(shiftPx);
+    expect(shiftedVm.markers[0].stemX - baseVm.markers[0].stemX).toBe(shiftPx);
+    expect(shiftedVm.spans[0].leftPx - baseVm.spans[0].leftPx).toBe(shiftPx);
+    expect(
+      shiftedVm.connectors[0].labelCenterX - baseVm.connectors[0].labelCenterX,
+    ).toBe(shiftPx);
+    expect(shiftedVm.callouts[0].anchorX - baseVm.callouts[0].anchorX).toBe(
+      shiftPx,
+    );
+    expect(
+      shiftedVm.excerptPins[0].anchorX - baseVm.excerptPins[0].anchorX,
+    ).toBe(shiftPx);
   });
 
   it('flips auto callouts, skips unrendered targets, orients vertical step arrows, and synchronizes deck cards', () => {
@@ -1486,6 +1660,15 @@ describe('resolveSceneHorizontalBounds', () => {
   it('caps total stageWidthPx at MAX_STAGE_WIDTH_PX', () => {
     const bounds = resolveSceneHorizontalBounds(1200);
     expect(bounds.stageWidthPx).toBeLessThanOrEqual(MAX_STAGE_WIDTH_PX);
+  });
+
+  // Adds leftGutterWidthPx to chartLeftPx and preserves indexPaneWidthPx.
+  it('shifts chartLeftPx when leftGutterWidthPx is positive', () => {
+    const bounds = resolveSceneHorizontalBounds(300, 0, 0, 96);
+
+    expect(bounds.leftGutterWidthPx).toBe(96);
+    expect(bounds.indexPaneWidthPx).toBe(300);
+    expect(bounds.chartLeftPx).toBe(404);
   });
 });
 

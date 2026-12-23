@@ -115,9 +115,6 @@ export class TimelineIndexComponent {
   /** Suppresses per-row interactive action menus during headless static PNG capture. */
   staticExport = input<boolean>(false);
 
-  /** Extra right-side padding in CSS pixels per timeline ID reserved for overlaid role badges. */
-  rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
-
   private readonly treeMetaById = computed<
     ReadonlyMap<number, TimelineTreeMeta>
   >(() => {
@@ -184,7 +181,6 @@ export class TimelineIndexComponent {
     const highlights = this.highlights();
     const styleStore = this.styleStore();
     const collapsedSet = this.collapsedTimelineIds();
-    const rightInsets = this.rowRightInsets();
     return timelines.map((timeline) => {
       const timelineType =
         styleStore?.getTimelineType(timeline.type.id) ?? timeline.type;
@@ -238,10 +234,6 @@ export class TimelineIndexComponent {
         '--timeline-height': `${height}px`,
         '--timeline-layer': `${timeline.layer}`,
       };
-      const reservedRightPx = rightInsets.get(timeline.id) ?? 0;
-      if (reservedRightPx > 0) {
-        style['--timeline-right-padding'] = `${reservedRightPx}px`;
-      }
       const isLastChild = treeMeta?.isLastChild ?? true;
       const futureSiblingMask = treeMeta?.futureSiblingMask ?? 0n;
 

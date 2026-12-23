@@ -175,10 +175,6 @@ export class TimelineFrameComponent implements AfterViewInit {
    */
   readonly staticExport = input<boolean>(false);
   /**
-   * Extra right-side clearance in CSS pixels per timeline ID reserved inside the index pane for overlaid role badges.
-   */
-  readonly rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
-  /**
    * Width of the left resource index pane in CSS pixels.
    */
   readonly indexPaneSize = input<number>(300);

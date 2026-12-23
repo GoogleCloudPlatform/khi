@@ -94,7 +94,6 @@ class StubTimelineFrameComponent {
   readonly showLegend = input<unknown>();
   readonly showResizerHandle = input<unknown>();
   readonly staticExport = input<boolean>(false);
-  readonly rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
   readonly readyToRender = signal(true);
   readonly pixelsPerNs = model<number>(1e-6);
   readonly viewportLeftTimeNs = model<bigint>(0n);
@@ -681,7 +680,8 @@ describe('McpTimelineRenderSmartComponent', () => {
     expect(result.renderedCount).toBe(5);
   });
 
-  it('should expand index pane and chart viewport width for overlay role badges and evidence deck cards', async () => {
+  // Allocates overlay role highlight labels to the left gutter while keeping indexPaneSize at 300px and expanding the chart viewport for wide deck cards.
+  it('should expand left gutter and chart viewport width for overlay role highlights and evidence deck cards', async () => {
     const res = await component.applyAndMeasure({
       inspectionId: 'insp-1',
       viewStartTimeMs: 1_200_000,
@@ -743,8 +743,14 @@ describe('McpTimelineRenderSmartComponent', () => {
     fixture.detectChanges();
 
     const indexPaneSize = stubFrame.indexPaneSize();
-    const chartViewportWidthPx = res.width - indexPaneSize - 8;
-    expect(indexPaneSize).toBeGreaterThan(300);
+    const layoutComp = fixture.debugElement.query(
+      By.directive(TimelineRenderLayoutComponent),
+    ).componentInstance as TimelineRenderLayoutComponent;
+    const leftGutterWidthPx = layoutComp.scene().leftGutterWidthPx;
+    const chartViewportWidthPx =
+      res.width - leftGutterWidthPx - indexPaneSize - 8;
+    expect(indexPaneSize).toBe(300);
+    expect(leftGutterWidthPx).toBe(164);
     expect(chartViewportWidthPx).toBeGreaterThan(1280);
     expect(stubFrame.pixelsPerNs()).toBeCloseTo(
       chartViewportWidthPx / 200_000_000_000,

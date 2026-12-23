@@ -24,35 +24,87 @@
     ></div>
   }
 
+  @if (sceneVm.leftGutterWidthPx > 0) {
+    <div
+      class="left-gutter-panel"
+      [style.height.px]="sceneVm.timelineFrameHeightPx"
+      [style.top.px]="sceneVm.topBandHeightPx"
+      [style.width.px]="sceneVm.leftGutterWidthPx"
+    >
+      <div
+        class="left-gutter-header"
+        [style.height.px]="TIMELINE_HEADER_HEIGHT_PX"
+      >
+        @if (sceneVm.showLeftGutterHeaderLabel) {
+          <span class="left-gutter-header-label">Role</span>
+        }
+      </div>
+    </div>
+  }
+
   @for (mask of sceneVm.dimmedRowMasks; track mask.id) {
     <div
-      class="dimmed-row-mask"
+      class="dimmed-row-mask dimmed-row-mask-index"
       [style.height.px]="mask.heightPx"
+      [style.left.px]="sceneVm.leftGutterWidthPx"
+      [style.top.px]="mask.topPx"
+      [style.width.px]="sceneVm.indexPaneWidthPx"
+    ></div>
+    <div
+      class="dimmed-row-mask dimmed-row-mask-chart"
+      [style.height.px]="mask.heightPx"
+      [style.left.px]="sceneVm.leftGutterWidthPx + sceneVm.indexPaneWidthPx"
       [style.top.px]="mask.topPx"
     ></div>
   }
 
   @for (rh of sceneVm.rowHighlights; track rh.id) {
     <div
-      class="row-highlight-band"
+      class="row-highlight-index-band"
       [style.--palette-main]="rh.colors.main"
-      [style.--palette-on-main]="rh.colors.onMain"
-      [style.--palette-soft]="rh.colors.soft"
-      [style.--palette-surface]="rh.colors.surface"
       [style.height.px]="rh.heightPx"
+      [style.left.px]="rh.indexBandLeftPx"
       [style.top.px]="rh.topPx"
-    >
-      <div class="row-highlight-accent"></div>
-      @if (rh.roleLabel) {
-        <span
-          class="row-role-badge"
-          [style.left.px]="rh.badgeRightX"
-          [style.top.px]="rh.badgeTopPx"
-        >
-          {{ rh.roleLabel }}
-        </span>
+      [style.width.px]="rh.indexBandWidthPx"
+    ></div>
+  }
+
+  @for (rh of sceneVm.rowHighlights; track rh.id) {
+    <div
+      class="row-gutter-bracket"
+      [class.compact]="rh.isCompact"
+      [style.--palette-main]="rh.colors.main"
+      [style.height.px]="rh.heightPx - (rh.isCompact ? 2 : 4)"
+      [style.left.px]="rh.bracketLeftPx"
+      [style.top.px]="rh.topPx + (rh.isCompact ? 1 : 2)"
+      [style.width.px]="rh.bracketWidthPx"
+    ></div>
+    @if (rh.labelTitle) {
+      @if (rh.stemWidthPx > 0) {
+        <div
+          class="row-gutter-stem"
+          [style.--palette-main]="rh.colors.main"
+          [style.left.px]="rh.stemLeftPx"
+          [style.top.px]="rh.stemTopPx"
+          [style.width.px]="rh.stemWidthPx"
+        ></div>
       }
-    </div>
+      <div
+        class="row-gutter-card"
+        [class.compact]="rh.isCompact"
+        [class.has-subtitle]="!!rh.labelSubtitle"
+        [style.--palette-main]="rh.colors.main"
+        [style.--palette-surface]="rh.colors.surface"
+        [style.left.px]="rh.cardLeftPx"
+        [style.top.px]="rh.cardTopPx"
+        [style.width.px]="rh.cardWidthPx"
+      >
+        <span class="row-gutter-card-title">{{ rh.labelTitle }}</span>
+        @if (rh.labelSubtitle) {
+          <span class="row-gutter-card-subtitle">{{ rh.labelSubtitle }}</span>
+        }
+      </div>
+    }
   }
 
   @for (span of sceneVm.spans; track span.id) {

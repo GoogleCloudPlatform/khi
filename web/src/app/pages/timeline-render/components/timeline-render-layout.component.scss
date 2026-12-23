@@ -166,9 +166,33 @@ $error-fg: mat.m2-get-color-from-palette(mat.$m2-red-palette, 800);
 
 .timeline-frame-box {
   align-self: start;
+  display: grid;
   grid-area: timeline;
+  grid-template:
+    'frame' 1fr
+    / 1fr;
   overflow: hidden;
   position: relative;
+  width: 100%;
+
+  &.with-left-gutter {
+    grid-template:
+      'gutter frame' 1fr
+      / var(--left-gutter-width) 1fr;
+  }
+}
+
+.left-gutter-spacer {
+  grid-area: gutter;
+  min-width: 0;
+}
+
+.timeline-frame-host {
+  display: block;
+  grid-area: frame;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
   width: 100%;
 }
 
