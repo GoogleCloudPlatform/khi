@@ -133,5 +133,25 @@ describe('RenderingLoopManager', () => {
       await waitNextFrame();
       expect(handler).toHaveBeenCalledTimes(1); // Still 1
     });
+
+    // Defers a onceBeforeRenderHandler scheduled inside another handler to the next frame rather than running synchronously.
+    it('should defer a onceBeforeRenderHandler scheduled inside another handler to the next frame', async () => {
+      const invokedOnFrames: number[] = [];
+      manager.registerOnceBeforeRenderHandler(() => {
+        invokedOnFrames.push(manager.loopIndex);
+        manager.registerOnceBeforeRenderHandler(() => {
+          invokedOnFrames.push(manager.loopIndex);
+        });
+      });
+      manager.start(ngZone, destroyRef);
+
+      await waitNextFrame();
+
+      expect(invokedOnFrames).toEqual([1]);
+
+      await waitNextFrame();
+
+      expect(invokedOnFrames).toEqual([1, 2]);
+    });
   });
 });

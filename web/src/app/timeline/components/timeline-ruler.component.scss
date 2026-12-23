@@ -167,6 +167,14 @@ $cursor-color: #0f0;
     border-left: 2px dashed $preview-range-border-color;
     border-right: 2px dashed $preview-range-border-color;
   }
+
+  &.clips-start {
+    border-left: 0;
+  }
+
+  &.clips-end {
+    border-right: 0;
+  }
 }
 
 .time-container {

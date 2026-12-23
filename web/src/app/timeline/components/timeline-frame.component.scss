@@ -121,7 +121,7 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
   pointer-events: none;
   display: grid;
   grid-template-areas: 'spacer header' 'index chart';
-  grid-template-columns: var(--index-pane-width) 1fr;
+  grid-template-columns: var(--index-pane-width) minmax(0, 1fr);
   grid-template-rows: var(--header-height) 1fr;
   overflow: hidden;
 }
@@ -179,9 +179,10 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
 
   display: grid;
   grid-template-areas: 'corner header' 'index chart';
-  grid-template-columns: var(--index-pane-width) 1fr;
+  grid-template-columns: var(--index-pane-width) minmax(0, 1fr);
   grid-template-rows: var(--header-height) 1fr;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: none;
   position: relative;
 }
@@ -257,6 +258,7 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
   @include stick-to-header(0);
   z-index: $z-index-header;
   box-shadow: 0 1px 1px 1px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
 
   khi-timeline-ruler {
     width: var(--content-render-width);
@@ -341,6 +343,14 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
     border-left: 2px dashed $preview-range-border-color;
     border-right: 2px dashed $preview-range-border-color;
   }
+
+  &.clips-start {
+    border-left: 0;
+  }
+
+  &.clips-end {
+    border-right: 0;
+  }
 }
 
 .cursor-vertical-line-body-container {
@@ -415,6 +425,7 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
 
 .chart {
   @include chart-item-container();
+  overflow-x: clip;
   z-index: $z-index-chart;
 
   .chart-inner {
@@ -443,8 +454,8 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
 }
 
 .expander {
-  width: var(--total-width);
-  height: var(--total-height);
+  width: 100%;
+  height: calc(var(--total-height) + var(--scrollbar-clearance, 0px));
 }
 
 .overlay {
@@ -492,9 +503,17 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
 
     .legend {
       position: absolute;
-      bottom: 20px;
+      bottom: calc(20px + var(--scrollbar-clearance, 0px));
       left: 20px;
       box-shadow: 0 0 4px 0 rgba(0, 0, 0, 0.3);
+    }
+
+    .horizontal-scrollbar {
+      bottom: 0;
+      left: var(--gutter-width);
+      pointer-events: auto;
+      position: absolute;
+      right: var(--vertical-scrollbar-width, 0);
     }
   }
 }

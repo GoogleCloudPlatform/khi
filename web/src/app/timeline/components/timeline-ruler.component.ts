@@ -42,6 +42,7 @@ import {
   DateLabelKind,
   SINGLE_DATE_LABEL_WIDTH_PX,
 } from 'src/app/timeline/components/calculator/date-label-calculator';
+import { clipTimeRangeToSpan } from './calculator/horizontal-scroll-calculator';
 import {
   TimeRangeDragMode,
   TimeRangeNs,
@@ -149,22 +150,56 @@ export class TimelineRulerComponent implements AfterViewInit {
   scrollOnRuler = output<WheelEvent>();
 
   private readonly activeDragMode = signal<TimeRangeDragMode | null>(null);
+  private readonly containerWidthPx = signal(0);
   private dragAnchorNs: bigint | null = null;
   private dragStartClientX = 0;
   private dragContainerLeft = 0;
   private removeDragListeners: (() => void) | null = null;
 
+  private readonly renderWidthPx = computed<number>(() => {
+    const viewModel = this.viewModel();
+    const pixelsPerNs = this.pixelsPerNs();
+    const ticksSpanPx =
+      pixelsPerNs > 0
+        ? viewModel.ticks.length * Number(viewModel.tickTimeNs) * pixelsPerNs
+        : 0;
+    const viewportWidthPx = this.viewportWidthPx();
+    const visibleSpanPx =
+      viewportWidthPx > 0 && pixelsPerNs > 0
+        ? Math.max(
+            0,
+            Number(this.viewportLeftTimeNs() - this.leftEdgeTime()) *
+              pixelsPerNs,
+          ) + viewportWidthPx
+        : 0;
+    return Math.max(ticksSpanPx, visibleSpanPx, this.containerWidthPx());
+  });
+
   private computeOverlayStyle(
     range: TimeRangeNs | null,
   ): TimeRangeOverlayStyle | null {
-    if (!range) return null;
-    return {
-      left: Number(range.startNs - this.leftEdgeTime()) * this.pixelsPerNs(),
-      width: Math.max(
-        2,
-        Number(range.endNs - range.startNs) * this.pixelsPerNs(),
-      ),
-    };
+    if (!range) {
+      return null;
+    }
+    const pixelsPerNs = this.pixelsPerNs();
+    const leftEdgeTime = this.leftEdgeTime();
+    const renderWidthPx = this.renderWidthPx();
+    if (renderWidthPx <= 0) {
+      return {
+        left: Number(range.startNs - leftEdgeTime) * pixelsPerNs,
+        width: Math.max(2, Number(range.endNs - range.startNs) * pixelsPerNs),
+        clipsStart: false,
+        clipsEnd: false,
+      };
+    }
+    return clipTimeRangeToSpan(
+      range.startNs,
+      range.endNs,
+      leftEdgeTime,
+      renderWidthPx,
+      pixelsPerNs,
+      20,
+    );
   }
 
   /**
@@ -381,6 +416,7 @@ export class TimelineRulerComponent implements AfterViewInit {
     }
     const style = this.rulerStyle();
     const dpr = window.devicePixelRatio || 1;
+    this.containerWidthPx.set(container.clientWidth);
     canvas.style.width = `${container.clientWidth}px`;
     canvas.style.height = `${style.headerHeightInPx}px`;
 

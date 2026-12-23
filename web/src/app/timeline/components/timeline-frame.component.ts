@@ -36,7 +36,10 @@ import { AngularSplitModule } from 'angular-split';
 import { TimelineIndexComponent } from './timeline-index.component';
 import { VerticalScrollCalculator } from './calculator/vertical-scroll-calculator';
 import { RenderingLoopManager } from './canvas/rendering-loop-manager';
-import { HorizontalScrollCalculator } from './calculator/horizontal-scroll-calculator';
+import {
+  clipTimeRangeToSpan,
+  HorizontalScrollCalculator,
+} from './calculator/horizontal-scroll-calculator';
 import { TimelineRulerComponent } from './timeline-ruler.component';
 import {
   TimelineChartComponent,
@@ -50,6 +53,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registration.module';
 import { CommonModule } from '@angular/common';
 import { TimelineLegendComponent } from './timeline-legend.component';
+import { TimelineHorizontalScrollbarComponent } from './timeline-horizontal-scrollbar.component';
 import { Log } from 'src/app/store/domain/log';
 import { HistogramCache } from './misc/histogram-cache';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
@@ -92,6 +96,13 @@ export interface TimelineHoverOverlayRequest {
   isStickyHeaderHover?: boolean;
 }
 
+interface HorizontalSmoothScrollState {
+  readonly startTimeMs: number;
+  readonly durationMs: number;
+  readonly fromTimeNs: bigint;
+  readonly toTimeNs: bigint;
+}
+
 @Component({
   selector: 'khi-timeline-frame',
   templateUrl: './timeline-frame.component.html',
@@ -99,6 +110,7 @@ export interface TimelineHoverOverlayRequest {
   imports: [
     CommonModule,
     TimelineLegendComponent,
+    TimelineHorizontalScrollbarComponent,
     AngularSplitModule,
     TimelineIndexComponent,
     TimelineRulerComponent,
@@ -116,8 +128,8 @@ export interface TimelineHoverOverlayRequest {
  * It manages the layout of the timeline, including the index area, ruler, chart area, and sticky headers.
  * It also handles user interactions such as scrolling, zooming, and selection.
  *
- * The layout is managed by CSS Grid, but the scroll synchronization and virtual scrolling are handled by TypeScript logic
- * to support virtual bi-directional scrolling and efficient rendering of large datasets.
+ * The layout is managed by CSS Grid with native vertical scrolling and viewport-relative virtual horizontal scrolling
+ * driven by bigint viewportLeftTimeNs and pixelsPerNs to avoid browser DOM scrollLeft clamping on long archives.
  */
 export class TimelineFrameComponent implements AfterViewInit {
   protected readonly HEADER_HEIGHT = 60;
@@ -125,6 +137,10 @@ export class TimelineFrameComponent implements AfterViewInit {
   protected readonly MIN_TICK_WIDTH_PX = 10;
   protected readonly MAX_HISTOGRAM_SIZE = 10000;
   protected readonly BASE_SCALE_SENSITIVITY = 0.001;
+  protected readonly HORIZONTAL_SCROLLBAR_HEIGHT_PX = 14;
+  protected readonly HORIZONTAL_SMOOTH_SCROLL_DURATION_MS = 220;
+  protected readonly CURSOR_VISIBILITY_MARGIN_PX = 200;
+  private readonly WHEEL_DELTA_LINE_PX = 16;
   /**
    * The detection area margin in pixels to scroll the viewport when the cursor is outside the viewport.
    * If the cursor is very close to the edge of the viewport, the viewport will scroll to keep the cursor in the viewport.
@@ -176,23 +192,31 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * Synchronizes the scroll container position with the target viewportLeftTimeNs and pixelsPerNs,
-   * and marks all child timeline charts as invalidated so they redraw on the next animation frame.
+   * Synchronizes the viewport state with the target viewportLeftTimeNs and pixelsPerNs,
+   * resets vertical scroll to the top, syncs measured container dimensions, and invalidates child canvases.
    */
   public syncViewportAndInvalidate(
     viewportLeftTimeNs = this.viewportLeftTimeNs(),
     pixelsPerNs = this.pixelsPerNs(),
   ): void {
-    this.pendingSmoothScroll = null;
-    this.horizontalScrollSourceOfTruth = 'property';
+    this.cancelHorizontalSmoothScroll();
+    this.pendingVerticalSmoothScrollTop = null;
+    this.pendingHorizontalPanDeltaPx = 0;
+    this.pendingVerticalDragDeltaY = 0;
     this.viewportLeftTimeNs.set(viewportLeftTimeNs);
     this.pixelsPerNs.set(pixelsPerNs);
     const container = this.container();
     if (container) {
-      const rect = container.nativeElement.getBoundingClientRect();
+      const el = container.nativeElement;
+      const rect = el.getBoundingClientRect();
       if (rect.height > 0 && rect.width > 0) {
         this.viewportHeight.set(rect.height - this.HEADER_HEIGHT);
-        this.containerWidth.set(rect.width);
+        this.containerWidth.set(
+          el.clientWidth > 0 ? el.clientWidth : rect.width,
+        );
+        this.verticalScrollbarWidthPx.set(
+          Math.max(0, el.offsetWidth - el.clientWidth),
+        );
       }
       const indexSplitArea = this.indexSplitArea();
       if (indexSplitArea) {
@@ -201,19 +225,8 @@ export class TimelineFrameComponent implements AfterViewInit {
           this.indexAreaWidthPixels.set(indexRect.width);
         }
       }
-      const calculator = this.horizontalScrollCalculator();
-      const targetScrollLeft = calculator.timeNsToOffsetLeft(
-        viewportLeftTimeNs,
-        pixelsPerNs,
-      );
-      this.currentAction = 'moving';
-      container.nativeElement.scrollTop = 0;
-      container.nativeElement.scrollLeft = targetScrollLeft;
-      this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
+      el.scrollTop = 0;
       this.viewportScrollTop.set(0);
-      this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
-        this.currentAction = 'none';
-      });
     }
     this.timelineRuler()?.syncCanvasSize();
     for (const chart of this.timelineCharts()) {
@@ -430,10 +443,10 @@ export class TimelineFrameComponent implements AfterViewInit {
       return 0;
     }
     const horizontalScrollCalculator = this.horizontalScrollCalculator();
-    const pixelsPerNs = this.pixelsPerNs();
-    return horizontalScrollCalculator.timeNsToOffsetLeft(
+    return horizontalScrollCalculator.timeNsToViewportOffsetPx(
       request.timeNs,
-      pixelsPerNs,
+      this.viewportLeftTimeNs(),
+      this.pixelsPerNs(),
     );
   });
   protected readonly timelineHoverOverlayOffsetY = computed(() => {
@@ -520,7 +533,7 @@ export class TimelineFrameComponent implements AfterViewInit {
   readonly cursorTimeNs = input<bigint>(0n);
 
   /**
-   * Current cursor position offset from the left of the viewport in pixels.
+   * Current cursor position offset from the left of the visible chart viewport in pixels.
    */
   protected readonly cursorOffsetLeft = computed<number>(() => {
     const horizontalScrollCalculator = this.horizontalScrollCalculator();
@@ -530,9 +543,22 @@ export class TimelineFrameComponent implements AfterViewInit {
       cursorTimeNs > 0n && cursorTimeNs < minQueryLogTimeNs
         ? minQueryLogTimeNs
         : cursorTimeNs;
-    return horizontalScrollCalculator.timeNsToOffsetLeft(
+    return horizontalScrollCalculator.timeNsToViewportOffsetPx(
       clampedTimeNs,
+      this.viewportLeftTimeNs(),
       this.pixelsPerNs(),
+    );
+  });
+
+  /**
+   * Indicates whether the primary cursor lies near or inside the visible chart viewport.
+   */
+  protected readonly isCursorVisible = computed<boolean>(() => {
+    const offsetPx = this.cursorOffsetLeft();
+    const maxOffsetPx =
+      Math.max(0, this.viewportWidth()) + this.CURSOR_VISIBILITY_MARGIN_PX;
+    return (
+      offsetPx >= -this.CURSOR_VISIBILITY_MARGIN_PX && offsetPx <= maxOffsetPx
     );
   });
 
@@ -564,7 +590,7 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * Secondary cursor position offset from the left of the viewport in pixels.
+   * Secondary cursor position offset from the left of the visible chart viewport in pixels.
    */
   protected readonly secondaryCursorOffsetLeft = computed<number>(() => {
     const horizontalScrollCalculator = this.horizontalScrollCalculator();
@@ -574,9 +600,25 @@ export class TimelineFrameComponent implements AfterViewInit {
       secondaryTimeNs > 0n && secondaryTimeNs < minQueryLogTimeNs
         ? minQueryLogTimeNs
         : secondaryTimeNs;
-    return horizontalScrollCalculator.timeNsToOffsetLeft(
+    return horizontalScrollCalculator.timeNsToViewportOffsetPx(
       clampedTimeNs,
+      this.viewportLeftTimeNs(),
       this.pixelsPerNs(),
+    );
+  });
+
+  /**
+   * Indicates whether the secondary cursor is active and lies near or inside the visible chart viewport.
+   */
+  protected readonly isSecondaryCursorVisible = computed<boolean>(() => {
+    if (!this.hasSecondaryCursor()) {
+      return false;
+    }
+    const offsetPx = this.secondaryCursorOffsetLeft();
+    const maxOffsetPx =
+      Math.max(0, this.viewportWidth()) + this.CURSOR_VISIBILITY_MARGIN_PX;
+    return (
+      offsetPx >= -this.CURSOR_VISIBILITY_MARGIN_PX && offsetPx <= maxOffsetPx
     );
   });
 
@@ -691,24 +733,26 @@ export class TimelineFrameComponent implements AfterViewInit {
     computed<TimeRangeOverlayStyle | null>(() => {
       const range = this.activeTimeRangeNs();
       if (!range) return null;
-      const calc = this.horizontalScrollCalculator();
-      const pixelsPerNs = this.pixelsPerNs();
-      return {
-        left: calc.timeNsToOffsetLeft(range.startNs, pixelsPerNs),
-        width: Math.max(2, Number(range.endNs - range.startNs) * pixelsPerNs),
-      };
+      return clipTimeRangeToSpan(
+        range.startNs,
+        range.endNs,
+        this.viewportLeftTimeNs(),
+        this.viewportWidth(),
+        this.pixelsPerNs(),
+      );
     });
 
   protected readonly previewRangeBodyStyle =
     computed<TimeRangeOverlayStyle | null>(() => {
       const range = this.previewTimeRangeNs();
       if (!range) return null;
-      const calc = this.horizontalScrollCalculator();
-      const pixelsPerNs = this.pixelsPerNs();
-      return {
-        left: calc.timeNsToOffsetLeft(range.startNs, pixelsPerNs),
-        width: Math.max(2, Number(range.endNs - range.startNs) * pixelsPerNs),
-      };
+      return clipTimeRangeToSpan(
+        range.startNs,
+        range.endNs,
+        this.viewportLeftTimeNs(),
+        this.viewportWidth(),
+        this.pixelsPerNs(),
+      );
     });
 
   protected onRulerTimeRangeSelected(range: TimeRangeNs): void {
@@ -849,9 +893,9 @@ export class TimelineFrameComponent implements AfterViewInit {
    */
   protected readonly viewportHeight = signal(0);
   /**
-   * The actual horizontal scroll position of the scroll container (after browser clamping) in logical pixels.
+   * Width of the native vertical scrollbar on the scroll container in CSS pixels, used to inset the custom horizontal scrollbar.
    */
-  protected readonly viewportScrollLeft = signal(0);
+  protected readonly verticalScrollbarWidthPx = signal(0);
   /**
    * The current vertical scroll position of the viewport. Updated by scroll event listener.
    */
@@ -969,14 +1013,7 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * The total width of the content in pixels if purely based on time range and scale.
-   */
-  protected readonly totalContentWidth = computed(() => {
-    return this.horizontalScrollCalculator().totalWidth(this.pixelsPerNs());
-  });
-  /**
    * The width of the rendered content (horizontal subset) in pixels.
-   * Currently, this is often set to match viewport width + overdraw, or handled dynamically.
    */
   protected readonly totalRenderContentWidth = computed(() => {
     return this.horizontalScrollCalculator().totalRenderWidth(
@@ -985,11 +1022,39 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * Left edge of the actually visible chart viewport in rendered canvas logical pixels.
-   * Derived from the clamped DOM scrollLeft rather than viewportLeftTimeNs so sticky labels stay pinned at scroll boundaries.
+   * Metrics describing thumb geometry and scrollability for the custom horizontal scrollbar.
+   */
+  protected readonly horizontalScrollbarMetrics = computed(() => {
+    const vpWidth = this.viewportWidth();
+    return this.horizontalScrollCalculator().scrollbarMetrics(
+      this.viewportLeftTimeNs(),
+      this.pixelsPerNs(),
+      vpWidth,
+      vpWidth,
+    );
+  });
+
+  /**
+   * Indicates whether the custom horizontal scrollbar should be rendered in interactive mode.
+   */
+  protected readonly showHorizontalScrollbar = computed(() => {
+    return !this.staticExport() && this.horizontalScrollbarMetrics().scrollable;
+  });
+
+  /**
+   * Extra bottom scroll clearance reserved when the horizontal scrollbar is visible so the bottom row is not obscured.
+   */
+  protected readonly scrollbarClearancePx = computed(() => {
+    return this.showHorizontalScrollbar()
+      ? this.HORIZONTAL_SCROLLBAR_HEIGHT_PX
+      : 0;
+  });
+
+  /**
+   * Left edge of the visible chart viewport in rendered canvas logical pixels.
    */
   protected readonly visibleViewportLeftPx = computed(() => {
-    return this.viewportScrollLeft() - this.contentHorizontalOffset();
+    return -this.contentHorizontalOffset();
   });
 
   /**
@@ -1000,11 +1065,11 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * The horizontal offset of the visible content from the left of the container.
-   * Used for virtual scrolling translation.
+   * The viewport-relative horizontal translateX offset of the rendered canvas area in pixels.
+   * Always stays within [-extraOffsetWidthInPx - tickWidthPx, 0].
    */
   protected readonly contentHorizontalOffset = computed(() => {
-    return this.horizontalScrollCalculator().leftDrawAreaOffset(
+    return this.horizontalScrollCalculator().leftDrawAreaOffsetPx(
       this.viewportLeftTimeNs(),
       this.tickTimeNs(),
       this.pixelsPerNs(),
@@ -1042,26 +1107,15 @@ export class TimelineFrameComponent implements AfterViewInit {
   };
 
   /**
-   * The current action that is being performed.
-   * This is defined not to move and scale at the same frame.
+   * Guards wheel zoom calculations so at most one zoom update runs per render frame.
    */
-  private currentAction: 'moving' | 'scaling' | 'none' = 'none';
-
-  /**
-   * The source of truth for the horizontal scroll position.
-   * "scroll" means the viewportLeftTimeNs property is updated by the scroll event.
-   * "property" means the scroll position is updated by the viewportLeftTimeNs property.
-   *
-   * This property is usually kept as "property" but changed to "scroll" only when users triggers scrolling animation.
-   */
-  private horizontalScrollSourceOfTruth: 'scroll' | 'property' = 'property';
-
-  /**
-   * A scroll may register an event handler and it must be ignored on the next frame.
-   * This is the current event ID to let the even handler to know if the handler is obsolete.
-   */
-  private currentScrollEventID = 0;
-  private pendingSmoothScroll: ScrollToOptions | null = null;
+  private isScaling = false;
+  private pendingHorizontalPanDeltaPx = 0;
+  private horizontalPanScheduled = false;
+  private pendingVerticalDragDeltaY = 0;
+  private verticalDragScheduled = false;
+  private horizontalSmoothScroll: HorizontalSmoothScrollState | null = null;
+  private pendingVerticalSmoothScrollTop: number | null = null;
   private readonly isViewportReady = computed(
     () =>
       this.initialScaleApplied() &&
@@ -1070,51 +1124,6 @@ export class TimelineFrameComponent implements AfterViewInit {
   );
 
   constructor() {
-    // Updates the scrollLeft property of the container element when the viewportLeftTimeNs changes.
-    effect(() => {
-      const calculator = this.horizontalScrollCalculator();
-      const vpLT = this.viewportLeftTimeNs();
-      const pixelsPerNs = this.pixelsPerNs();
-
-      const container = this.container();
-      if (!container) {
-        console.warn(
-          'container is not ready. Ignoring updating the secrollLeft property from viewportLeftTime change.',
-        );
-        return;
-      }
-      if (this.horizontalScrollSourceOfTruth === 'scroll') {
-        return;
-      }
-      const targetScrollLeft = calculator.timeNsToOffsetLeft(vpLT, pixelsPerNs);
-      // The scroll target may take few frames to complete its resize.
-      // If the element is smaller than the expected size, wait a frame to apply. If it failed on the next frame, it'll retry the next frame and so on.
-      this.currentScrollEventID++;
-      const scrollEventID = this.currentScrollEventID;
-      const moveToTargetScroll = () => {
-        if (scrollEventID !== this.currentScrollEventID) {
-          return;
-        }
-        if (this.horizontalScrollSourceOfTruth === 'scroll') {
-          this.currentAction = 'none';
-          return;
-        }
-        container.nativeElement.scrollLeft = targetScrollLeft;
-        this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
-        if (
-          Math.abs(container.nativeElement.scrollLeft - targetScrollLeft) < 1
-        ) {
-          // scroll position is matching with the target. Finish the scaling behavior.
-          this.currentAction = 'none';
-        } else {
-          // scroll position is not matching with the target. Retry on the next frame.
-          this.renderingLoopManager.registerOnceBeforeRenderHandler(
-            moveToTargetScroll,
-          );
-        }
-      };
-      moveToTargetScroll();
-    });
     // Updates the viewportLeftTimeNs property and pixelsPerNs when the loaded inspection data is updated and viewport size is ready.
     effect(() => {
       const dataID = this.inspectionDataUniqueID();
@@ -1146,7 +1155,7 @@ export class TimelineFrameComponent implements AfterViewInit {
       this.viewportLeftTimeNs.set(viewportLeftTimeNs);
     });
 
-    // Updates the viewportLeftTimeNs property when the cursorTime is updated if that is outside of the viewport.
+    // Smoothly pans viewportLeftTimeNs when the selected cursor moves outside the visible horizontal viewport.
     effect(() => {
       const rawCursorTimeNs = this.cursorTimeNs();
       if (rawCursorTimeNs === 0n || !this.isViewportReady()) {
@@ -1161,28 +1170,21 @@ export class TimelineFrameComponent implements AfterViewInit {
       const viewportLeftTimeNs = untracked(this.viewportLeftTimeNs);
       const viewportWidth = untracked(this.viewportWidth);
       const pixelsPerNs = untracked(this.pixelsPerNs);
-      const marginNs = BigInt(
-        Math.round(this.CURSOR_SCROLL_MARGIN_IN_PX / pixelsPerNs),
+      const effectiveMarginPx = Math.min(
+        this.CURSOR_SCROLL_MARGIN_IN_PX,
+        Math.max(0, viewportWidth / 2),
       );
+      const marginNs = BigInt(Math.round(effectiveMarginPx / pixelsPerNs));
       const minCursorTimeNs = viewportLeftTimeNs + marginNs;
       const maxCursorTimeNs =
         viewportLeftTimeNs +
-        BigInt(
-          Math.round(
-            (viewportWidth - this.CURSOR_SCROLL_MARGIN_IN_PX) / pixelsPerNs,
-          ),
-        );
-      const horizontalOverdrawInPx = untracked(this.horizontalOverdrawInPx);
+        BigInt(Math.round((viewportWidth - effectiveMarginPx) / pixelsPerNs));
 
       if (
         rawCursorTimeNs < minCursorTimeNs ||
         rawCursorTimeNs > maxCursorTimeNs
       ) {
-        const newVPLTN = rawCursorTimeNs - marginNs;
-        const newScrollLeft =
-          Number(newVPLTN - logMinTimeNs) * pixelsPerNs +
-          horizontalOverdrawInPx;
-        this.scrollSmoothly({ left: newScrollLeft });
+        this.startHorizontalSmoothScroll(rawCursorTimeNs - marginNs);
       }
     });
     effect(() => {
@@ -1195,6 +1197,7 @@ export class TimelineFrameComponent implements AfterViewInit {
 
       const verticalCalculator = untracked(this.verticalScrollCalculator);
       const viewportHeight = untracked(this.viewportHeight);
+      const scrollbarClearance = untracked(this.scrollbarClearancePx);
       const container = this.container();
       if (!container) {
         return;
@@ -1218,7 +1221,7 @@ export class TimelineFrameComponent implements AfterViewInit {
       );
       const maxAllowedScrollTop = Math.max(
         0,
-        verticalCalculator.totalHeight - viewportHeight,
+        verticalCalculator.totalHeight + scrollbarClearance - viewportHeight,
       );
       const maxScrollTop = Math.min(
         maxAllowedScrollTop,
@@ -1230,25 +1233,39 @@ export class TimelineFrameComponent implements AfterViewInit {
       );
       const currentScrollTop = container.nativeElement.scrollTop;
       if (currentScrollTop < minScrollTop || currentScrollTop > maxScrollTop) {
-        this.scrollSmoothly({ top: maxScrollTop });
+        this.scrollVerticallySmoothly(maxScrollTop);
       }
     });
     effect(() => {
       const verticalCalculator = this.verticalScrollCalculator();
+      const scrollbarClearance = this.scrollbarClearancePx();
       const container = this.container();
       if (!container) {
         return;
       }
       const maxScrollTop = Math.max(
         0,
-        verticalCalculator.totalHeight - this.viewportHeight(),
+        verticalCalculator.totalHeight +
+          scrollbarClearance -
+          this.viewportHeight(),
       );
       const currentOrPendingTop =
-        this.pendingSmoothScroll?.top ?? container.nativeElement.scrollTop;
+        this.pendingVerticalSmoothScrollTop ??
+        container.nativeElement.scrollTop;
       if (currentOrPendingTop > maxScrollTop) {
-        this.scrollSmoothly({ top: maxScrollTop });
+        this.scrollVerticallySmoothly(maxScrollTop);
       }
     });
+  }
+
+  /**
+   * Applies horizontal viewport updates emitted by the custom horizontal scrollbar component.
+   */
+  protected onHorizontalScrollbarViewportChange(
+    nextViewportLeftTimeNs: bigint,
+  ): void {
+    this.cancelHorizontalSmoothScroll();
+    this.viewportLeftTimeNs.set(nextViewportLeftTimeNs);
   }
 
   handleTimelineEventForIndex(
@@ -1273,8 +1290,8 @@ export class TimelineFrameComponent implements AfterViewInit {
     const indexAreaRect = indexArea.getBoundingClientRect();
     const isChartArea = e.clientX > indexAreaRect.right + this.GUTTER_WIDTH;
     if (isChartArea) {
-      this.pendingSmoothScroll = null;
-      this.horizontalScrollSourceOfTruth = 'property';
+      this.cancelHorizontalSmoothScroll();
+      this.pendingVerticalSmoothScrollTop = null;
       this.isGrabbing.set(true);
       this.lastMouseDownPosition.x = e.clientX;
       this.lastMouseDownPosition.y = e.clientY;
@@ -1292,10 +1309,8 @@ export class TimelineFrameComponent implements AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    // Run outside of Angular zone to avoid unnecessary change detection by size changing or scrolls..
-    // Frequent scroll events or resize events can trigger Angular's change detection if processed within the zone, leading to performance issues.
+    // Run outside of Angular zone to avoid unnecessary change detection on high-frequency pointer, wheel, scroll, and resize events.
     this.ngZone.runOutsideAngular(() => {
-      // Monitor resizing event of the index area.
       const container = this.container();
       if (!container) {
         throw new Error('failed to lookup container');
@@ -1306,44 +1321,50 @@ export class TimelineFrameComponent implements AfterViewInit {
       }
       const resizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
-          // Update signals inside rendering loop to ensure it runs before the next frame
           this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
             this.indexAreaWidthPixels.set(entry.contentRect.width);
-            this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
           });
         }
       });
       resizeObserver.observe(indexSplitArea.nativeElement);
 
-      // Monitor resizing event of the container and calculate the viewport height.
       const containerResizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
           this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
+            const el = container.nativeElement;
             this.viewportHeight.set(
               entry.contentRect.height - this.HEADER_HEIGHT,
             );
             this.containerWidth.set(entry.contentRect.width);
-            this.viewportScrollLeft.set(container.nativeElement.scrollLeft);
+            this.verticalScrollbarWidthPx.set(
+              Math.max(0, el.offsetWidth - el.clientWidth),
+            );
           });
         }
       });
       containerResizeObserver.observe(container.nativeElement);
 
-      // Handle wheel and scroll events from container.
-      // Wheel events assigned to sticky element may not emit wheel event(?), so we handle it here.
       const onContainerWheel = (event: WheelEvent) => {
         const containerBox = container.nativeElement.getBoundingClientRect();
         const indexAreaBox =
           indexSplitArea.nativeElement.getBoundingClientRect();
         const x = event.clientX - containerBox.left;
-        // Ignore events on the index area (left side)
+        // Ignore events over the left index pane and gutter.
         if (x < indexAreaBox.width + this.GUTTER_WIDTH) {
           return;
         }
-        // Handle zooming if Shift key is pressed or Ctrl key is pressed (pinch gesture)
         if (this.shiftStatus() || event.ctrlKey) {
           event.preventDefault();
           this.onWheelForScaling(event);
+          return;
+        }
+        if (event.deltaX !== 0) {
+          if (event.deltaY === 0) {
+            event.preventDefault();
+          }
+          const normalizedDeltaX = this.normalizeWheelDeltaX(event);
+          this.cancelHorizontalSmoothScroll();
+          this.scheduleHorizontalPan(normalizedDeltaX);
         }
       };
       container.nativeElement.addEventListener('wheel', onContainerWheel, {
@@ -1352,24 +1373,12 @@ export class TimelineFrameComponent implements AfterViewInit {
 
       const onContainerScroll = () => {
         this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
-          const actualScrollLeft = container.nativeElement.scrollLeft;
-          if (this.viewportScrollLeft() !== actualScrollLeft) {
-            this.viewportScrollLeft.set(actualScrollLeft);
-          }
+          this.viewportScrollTop.set(container.nativeElement.scrollTop);
         });
-        if (this.shiftStatus() || this.currentAction !== 'none') {
-          return;
-        }
-        this.onScrollForMove();
       };
       container.nativeElement.addEventListener('scroll', onContainerScroll, {
         passive: true,
       });
-
-      const onScrollEnd = () => {
-        this.horizontalScrollSourceOfTruth = 'property';
-      };
-      container.nativeElement.addEventListener('scrollend', onScrollEnd);
 
       const onMouseMove = (e: MouseEvent) => {
         if (!this.isGrabbing()) {
@@ -1380,16 +1389,31 @@ export class TimelineFrameComponent implements AfterViewInit {
         this.lastMouseDownPosition.x = e.clientX;
         this.lastMouseDownPosition.y = e.clientY;
         this.isGrabbingAndMoving.set(true);
-        this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
-          container.nativeElement.scrollBy({
-            left: -dx,
-            top: -dy,
-          });
-        });
+        this.cancelHorizontalSmoothScroll();
+        if (dx !== 0) {
+          this.scheduleHorizontalPan(-dx);
+        }
+        if (dy !== 0) {
+          this.pendingVerticalDragDeltaY += dy;
+          if (!this.verticalDragScheduled) {
+            this.verticalDragScheduled = true;
+            this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
+              this.verticalDragScheduled = false;
+              const totalDy = this.pendingVerticalDragDeltaY;
+              this.pendingVerticalDragDeltaY = 0;
+              if (totalDy !== 0) {
+                container.nativeElement.scrollBy({
+                  top: -totalDy,
+                });
+              }
+            });
+          }
+        }
       };
       window.addEventListener('mousemove', onMouseMove, { passive: true });
 
       this.destroyRef.onDestroy(() => {
+        this.cancelHorizontalSmoothScroll();
         resizeObserver.disconnect();
         containerResizeObserver.disconnect();
         container.nativeElement.removeEventListener('wheel', onContainerWheel);
@@ -1397,7 +1421,6 @@ export class TimelineFrameComponent implements AfterViewInit {
           'scroll',
           onContainerScroll,
         );
-        container.nativeElement.removeEventListener('scrollend', onScrollEnd);
         window.removeEventListener('mousemove', onMouseMove);
       });
     });
@@ -1405,50 +1428,18 @@ export class TimelineFrameComponent implements AfterViewInit {
     this.renderingLoopManager.start(this.ngZone, this.destroyRef);
   }
 
-  onScrollForMove() {
-    const container = this.container();
-    if (!container) {
-      throw new Error('failed to lookup container');
-    }
-    const horizontalScrollCalculator = this.horizontalScrollCalculator();
-    this.currentAction = 'moving';
-    this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
-      this.currentAction = 'none';
-      const pixelsPerNs = this.pixelsPerNs();
-      const maxScrollLeft = horizontalScrollCalculator.maxScrollLeft(
-        pixelsPerNs,
-        this.viewportWidth(),
-      );
-      const scrollLeft = Math.min(
-        container.nativeElement.scrollLeft,
-        maxScrollLeft,
-      );
-      this.viewportScrollTop.set(container.nativeElement.scrollTop);
-      const expectedScrollLeft = horizontalScrollCalculator.timeNsToOffsetLeft(
-        this.viewportLeftTimeNs(),
-        pixelsPerNs,
-      );
-      if (Math.abs(scrollLeft - expectedScrollLeft) >= 1) {
-        this.viewportLeftTimeNs.set(
-          horizontalScrollCalculator.scrollToViewportLeftTimeNs(
-            scrollLeft,
-            pixelsPerNs,
-          ),
-        );
-      }
-    });
-  }
-
   onWheelForScaling(event: WheelEvent) {
-    if (this.currentAction !== 'none') return;
-    this.pendingSmoothScroll = null;
-    this.horizontalScrollSourceOfTruth = 'property';
-    this.currentAction = 'scaling';
+    if (this.isScaling) {
+      return;
+    }
+    this.cancelHorizontalSmoothScroll();
+    this.pendingVerticalSmoothScrollTop = null;
+    this.isScaling = true;
     this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
       const container = this.container();
       const indexArea = this.indexSplitArea();
       if (!container || !indexArea) {
-        this.currentAction = 'none';
+        this.isScaling = false;
         return;
       }
       const containerBox = container.nativeElement.getBoundingClientRect();
@@ -1458,12 +1449,10 @@ export class TimelineFrameComponent implements AfterViewInit {
         containerBox.left -
         indexAreaBox.width -
         this.GUTTER_WIDTH;
-      this.currentAction = 'none';
+      this.isScaling = false;
       const calculator = this.horizontalScrollCalculator();
 
       const currentPixelsPerNs = this.pixelsPerNs();
-      // Zoom factor: 1.001 per delta unit.
-      // -deltaY because negative deltaY (scroll up) usually means zoom in.
       const vpWidth = this.viewportWidth();
       let scaleSensitivity =
         this.BASE_SCALE_SENSITIVITY * this.scrollSensitivity();
@@ -1475,74 +1464,132 @@ export class TimelineFrameComponent implements AfterViewInit {
         Math.max(
           calculator.minPixelPerNs(vpWidth),
           currentPixelsPerNs *
-            Math.pow(1 + scaleSensitivity, -Math.sign(event.deltaY)), // Only checks the sign of deltaY because the amount is completely different depending on the platform. https://developer.mozilla.org/en-US/docs/Web/API/Element/mousewheel_event#chrome
+            Math.pow(1 + scaleSensitivity, -Math.sign(event.deltaY)), // Only checks the sign of deltaY because the magnitude varies widely across platforms.
         ),
       );
-
-      // Calculate new scroll position to keep the mouse pointer time consistent
-      const newScrollLeft = calculator.calculateZoomScrollLeft(
+      const newViewportLeftTimeNs = calculator.zoomViewportLeftTimeNs(
+        this.viewportLeftTimeNs(),
         currentPixelsPerNs,
         newPixelsPerNs,
         viewportRelativeMousePosition,
-        container.nativeElement.scrollLeft,
+        vpWidth,
       );
       this.viewportScrollTop.set(container.nativeElement.scrollTop);
-      this.viewportLeftTimeNs.set(
-        calculator.scrollToViewportLeftTimeNs(newScrollLeft, newPixelsPerNs),
-      );
+      this.viewportLeftTimeNs.set(newViewportLeftTimeNs);
       this.pixelsPerNs.set(newPixelsPerNs);
     });
   }
 
-  // Coalesces horizontal and vertical smooth scrolls from effects in the same tick onto the next render frame.
-  private scrollSmoothly(options: ScrollToOptions): void {
-    const isScheduled = this.pendingSmoothScroll !== null;
-    if (options.left !== undefined) {
-      this.horizontalScrollSourceOfTruth = 'scroll';
+  private normalizeWheelDeltaX(event: WheelEvent): number {
+    if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+      return event.deltaX * this.WHEEL_DELTA_LINE_PX;
     }
-    this.pendingSmoothScroll = {
-      ...this.pendingSmoothScroll,
-      ...options,
-      behavior: 'smooth',
+    if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+      return event.deltaX * Math.max(1, this.viewportWidth());
+    }
+    return event.deltaX;
+  }
+
+  // Coalesces high-frequency wheel and drag horizontal pan deltas onto a single viewport update per render frame.
+  private scheduleHorizontalPan(deltaPx: number): void {
+    if (deltaPx === 0) {
+      return;
+    }
+    this.pendingHorizontalPanDeltaPx += deltaPx;
+    if (this.horizontalPanScheduled) {
+      return;
+    }
+    this.horizontalPanScheduled = true;
+    this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
+      this.horizontalPanScheduled = false;
+      const totalDeltaPx = this.pendingHorizontalPanDeltaPx;
+      this.pendingHorizontalPanDeltaPx = 0;
+      if (totalDeltaPx === 0) {
+        return;
+      }
+      const calculator = this.horizontalScrollCalculator();
+      const nextLeftNs = calculator.panViewportLeftTimeNs(
+        this.viewportLeftTimeNs(),
+        totalDeltaPx,
+        this.pixelsPerNs(),
+        this.viewportWidth(),
+      );
+      this.viewportLeftTimeNs.set(nextLeftNs);
+    });
+  }
+
+  private startHorizontalSmoothScroll(targetViewportLeftTimeNs: bigint): void {
+    const calculator = this.horizontalScrollCalculator();
+    const clampedTargetNs = calculator.clampViewportLeftTimeNs(
+      targetViewportLeftTimeNs,
+      this.pixelsPerNs(),
+      this.viewportWidth(),
+    );
+    const fromTimeNs = this.viewportLeftTimeNs();
+    if (clampedTargetNs === fromTimeNs) {
+      this.horizontalSmoothScroll = null;
+      return;
+    }
+    const alreadyScheduled = this.horizontalSmoothScroll !== null;
+    this.horizontalSmoothScroll = {
+      startTimeMs: performance.now(),
+      durationMs: this.HORIZONTAL_SMOOTH_SCROLL_DURATION_MS,
+      fromTimeNs,
+      toTimeNs: clampedTargetNs,
     };
+    if (!alreadyScheduled) {
+      this.scheduleHorizontalSmoothScrollStep();
+    }
+  }
+
+  private cancelHorizontalSmoothScroll(): void {
+    this.horizontalSmoothScroll = null;
+  }
+
+  private scheduleHorizontalSmoothScrollStep(): void {
+    this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
+      const anim = this.horizontalSmoothScroll;
+      if (!anim) {
+        return;
+      }
+      const elapsedMs = performance.now() - anim.startTimeMs;
+      const progress =
+        anim.durationMs > 0
+          ? Math.min(1, Math.max(0, elapsedMs / anim.durationMs))
+          : 1;
+      if (progress >= 1) {
+        this.horizontalSmoothScroll = null;
+        this.viewportLeftTimeNs.set(anim.toTimeNs);
+        return;
+      }
+      // Cubic ease-out: 1 - (1 - t)^3.
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const deltaNs = anim.toTimeNs - anim.fromTimeNs;
+      const scaledEased = BigInt(Math.round(eased * 1_000_000));
+      const nextLeftNs = anim.fromTimeNs + (deltaNs * scaledEased) / 1_000_000n;
+      this.viewportLeftTimeNs.set(nextLeftNs);
+      this.scheduleHorizontalSmoothScrollStep();
+    });
+  }
+
+  // Coalesces vertical smooth scroll requests from effects in the same tick onto the next render frame.
+  private scrollVerticallySmoothly(top: number): void {
+    const isScheduled = this.pendingVerticalSmoothScrollTop !== null;
+    this.pendingVerticalSmoothScrollTop = top;
     if (isScheduled) {
       return;
     }
     this.renderingLoopManager.registerOnceBeforeRenderHandler(() => {
-      const pending = this.pendingSmoothScroll;
-      this.pendingSmoothScroll = null;
+      const targetTop = this.pendingVerticalSmoothScrollTop;
+      this.pendingVerticalSmoothScrollTop = null;
       const el = this.container()?.nativeElement;
-      if (!pending || !el) {
+      if (targetTop === null || !el) {
         return;
       }
-      if (
-        pending.left === undefined &&
-        this.horizontalScrollSourceOfTruth === 'property'
-      ) {
-        const targetScrollLeft =
-          this.horizontalScrollCalculator().timeNsToOffsetLeft(
-            this.viewportLeftTimeNs(),
-            this.pixelsPerNs(),
-          );
-        el.scrollLeft = targetScrollLeft;
-        this.viewportScrollLeft.set(el.scrollLeft);
-        if (Math.abs(el.scrollLeft - targetScrollLeft) < 1) {
-          this.currentScrollEventID++;
-          this.currentAction = 'none';
-        }
-      } else if (
-        pending.left !== undefined &&
-        el.scrollWidth > el.clientWidth
-      ) {
-        const clampedLeft = Math.max(
-          0,
-          Math.min(el.scrollWidth - el.clientWidth, pending.left),
-        );
-        if (Math.abs(el.scrollLeft - clampedLeft) < 1) {
-          this.horizontalScrollSourceOfTruth = 'property';
-        }
-      }
-      el.scrollTo(pending);
+      el.scrollTo({
+        top: targetTop,
+        behavior: 'smooth',
+      });
     });
   }
 }

@@ -77,11 +77,13 @@ export interface TimeRangeNs {
 }
 
 /**
- * Represents computed CSS offset and width in pixels for a time range overlay.
+ * Represents computed CSS offset, width, and edge-clipping flags in pixels for a time range overlay.
  */
 export interface TimeRangeOverlayStyle {
   readonly left: number;
   readonly width: number;
+  readonly clipsStart: boolean;
+  readonly clipsEnd: boolean;
 }
 
 /**

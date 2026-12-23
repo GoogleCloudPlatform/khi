@@ -26,10 +26,14 @@
   [style.--content-horizontal-offset.px]="contentHorizontalOffset()"
   [style.--content-render-width.px]="totalRenderContentWidth()"
   [style.--content-render-height.px]="totalContentRenderHeight()"
-  [style.--cursor-offset-left.px]="cursorOffsetLeft()"
-  [style.--secondary-cursor-offset-left.px]="secondaryCursorOffsetLeft()"
+  [style.--cursor-offset-left.px]="isCursorVisible() ? cursorOffsetLeft() : 0"
+  [style.--secondary-cursor-offset-left.px]="
+    isSecondaryCursorVisible() ? secondaryCursorOffsetLeft() : 0
+  "
   [style.--viewport-height.px]="viewportHeight()"
   [style.--viewport-width.px]="viewportWidth()"
+  [style.--scrollbar-clearance.px]="scrollbarClearancePx()"
+  [style.--vertical-scrollbar-width.px]="verticalScrollbarWidthPx()"
   (shiftStatusChange)="shiftStatus.set($event)"
   (altStatusChange)="onAltStatusChange($event)"
   (mousedown)="handleMouseDown($event)"
@@ -125,6 +129,8 @@
     @if (activeRangeBodyStyle(); as activeBody) {
       <div
         class="time-range-body-overlay active-range"
+        [class.clips-start]="activeBody.clipsStart"
+        [class.clips-end]="activeBody.clipsEnd"
         [style.--range-left.px]="activeBody.left"
         [style.--range-width.px]="activeBody.width"
       ></div>
@@ -132,19 +138,23 @@
     @if (previewRangeBodyStyle(); as previewBody) {
       <div
         class="time-range-body-overlay preview-range"
+        [class.clips-start]="previewBody.clipsStart"
+        [class.clips-end]="previewBody.clipsEnd"
         [style.--range-left.px]="previewBody.left"
         [style.--range-width.px]="previewBody.width"
       ></div>
     }
     @if (!staticExport()) {
-      <div class="cursor-time-label-container">
-        <div class="cursor-vertical-line-header vertical-line"></div>
-        <p class="cursor-time-label">{{ cursorTimeString() }}</p>
-      </div>
-      <div class="cursor-vertical-line-body-container">
-        <div class="cursor-vertical-line-body vertical-line"></div>
-      </div>
-      @if (hasSecondaryCursor()) {
+      @if (isCursorVisible()) {
+        <div class="cursor-time-label-container">
+          <div class="cursor-vertical-line-header vertical-line"></div>
+          <p class="cursor-time-label">{{ cursorTimeString() }}</p>
+        </div>
+        <div class="cursor-vertical-line-body-container">
+          <div class="cursor-vertical-line-body vertical-line"></div>
+        </div>
+      }
+      @if (isSecondaryCursorVisible()) {
         <div class="secondary-cursor-time-label-container">
           <div
             class="secondary-cursor-vertical-line-header secondary-vertical-line"
@@ -212,7 +222,6 @@
         <div
           class="expander"
           [style.--total-height.px]="totalContentHeight()"
-          [style.--total-width.px]="totalContentWidth()"
         ></div>
       </div>
     </div>
@@ -251,16 +260,28 @@
           <p>{{ timezoneShiftLabel() }}</p>
         </div>
       </div>
-      @if (showLegend()) {
-        <div class="sticky-chart">
+      <div class="sticky-chart">
+        @if (showLegend()) {
           <div class="legend">
             <khi-timeline-legend
               [timeline]="selectedTimeline()"
               [expanded]="true"
             ></khi-timeline-legend>
           </div>
-        </div>
-      }
+        }
+        @if (showHorizontalScrollbar()) {
+          <khi-timeline-horizontal-scrollbar
+            class="horizontal-scrollbar"
+            [calculator]="horizontalScrollCalculator()"
+            [metrics]="horizontalScrollbarMetrics()"
+            [pixelsPerNs]="pixelsPerNs()"
+            [viewportWidth]="viewportWidth()"
+            (viewportLeftTimeNsChange)="
+              onHorizontalScrollbarViewportChange($event)
+            "
+          ></khi-timeline-horizontal-scrollbar>
+        }
+      </div>
     </div>
     <div class="resizer-pane">
       <as-split direction="horizontal" [gutterSize]="8" unit="pixel">

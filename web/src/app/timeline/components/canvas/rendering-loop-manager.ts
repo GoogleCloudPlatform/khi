@@ -90,8 +90,12 @@ export class RenderingLoopManager {
   private render(): void {
     this._loopIndex++;
     this.animationFrameId = null;
-    this.onceBeforeRenderHandlers.forEach((handler) => handler());
+    // Snapshot and clear before invoking so handlers scheduled during a callback run on the next frame instead of re-entering this frame's iteration.
+    const handlers = Array.from(this.onceBeforeRenderHandlers);
     this.onceBeforeRenderHandlers.clear();
+    for (const handler of handlers) {
+      handler();
+    }
     this.renderHandlers.forEach((handler) => handler());
   }
 
