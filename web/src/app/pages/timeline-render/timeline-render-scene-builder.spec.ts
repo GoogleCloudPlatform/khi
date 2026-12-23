@@ -1715,7 +1715,7 @@ describe('buildMarkerViewModels', () => {
     expect(markers.length).toBe(1);
     expect(markers[0].hasTargetDot).toBe(true);
     expect(markers[0].dotY).toBe(125);
-    expect(markers[0].reticleRadiusPx).toBe(resolveTargetReticleRadiusPx(50));
+    expect(markers[0].reticleRadiusPx).toBe(17.5);
     expect(markers[0].stemTopPx).toBe(30);
     expect(markers[0].stemHeightPx).toBe(77.5);
     expect(markers[0].jumpTarget).toEqual({
