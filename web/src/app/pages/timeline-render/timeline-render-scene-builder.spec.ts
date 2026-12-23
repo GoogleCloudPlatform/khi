@@ -1684,6 +1684,7 @@ describe('buildMarkerViewModels', () => {
   const defaultColors = DEFAULT_TIMELINE_PALETTE_COLORS;
   const resolver = () => defaultColors;
 
+  // Constructs a PIN marker with a continuous drop stem from the pill bottom to the target reticle rim.
   it('constructs PIN marker with target dot at target row center', () => {
     const placements = [
       {
@@ -1703,23 +1704,20 @@ describe('buildMarkerViewModels', () => {
         stemX: 110,
       },
     ];
+
     const markers = buildMarkerViewModels(
       placements,
-      42,
       500,
       rowBoundsMap,
       resolver,
     );
+
     expect(markers.length).toBe(1);
     expect(markers[0].hasTargetDot).toBe(true);
     expect(markers[0].dotY).toBe(125);
-    expect(markers[0].reticleRadiusPx).toBe(resolveTargetReticleRadiusPx(50));
-    expect(markers[0].topBandStemTopPx).toBe(30);
-    expect(markers[0].topBandStemHeightPx).toBe(12);
-    expect(markers[0].stemTopPx).toBe(42 + TIMELINE_HEADER_HEIGHT_PX);
-    expect(markers[0].stemHeightPx).toBe(
-      125 - markers[0].reticleRadiusPx - markers[0].stemTopPx,
-    );
+    expect(markers[0].reticleRadiusPx).toBe(17.5);
+    expect(markers[0].stemTopPx).toBe(30);
+    expect(markers[0].stemHeightPx).toBe(77.5);
     expect(markers[0].jumpTarget).toEqual({
       timelineId: 10,
       revisionIndex: undefined,
@@ -1727,6 +1725,7 @@ describe('buildMarkerViewModels', () => {
     });
   });
 
+  // Constructs a REFERENCE marker with a continuous drop stem from the lane-1 pill bottom to the stage bottom.
   it('constructs REFERENCE marker with stem extending to full stage height', () => {
     const placements = [
       {
@@ -1745,18 +1744,19 @@ describe('buildMarkerViewModels', () => {
         stemX: 110,
       },
     ];
+
     const markers = buildMarkerViewModels(
       placements,
-      72,
       500,
       rowBoundsMap,
       resolver,
     );
+
     expect(markers.length).toBe(1);
     expect(markers[0].hasTargetDot).toBe(false);
     expect(markers[0].dotY).toBe(500);
-    expect(markers[0].stemTopPx).toBe(72 + TIMELINE_HEADER_HEIGHT_PX);
-    expect(markers[0].stemTopPx + markers[0].stemHeightPx).toBe(500);
+    expect(markers[0].stemTopPx).toBe(60);
+    expect(markers[0].stemHeightPx).toBe(440);
     expect(markers[0].jumpTarget).toBeNull();
   });
 });
@@ -1777,8 +1777,6 @@ describe('collectMarkerVerticalStems', () => {
         pillWidthPx: 100,
         pillHeightPx: 24,
         stemX: 60,
-        topBandStemTopPx: 30,
-        topBandStemHeightPx: 12,
         stemTopPx: 30,
         stemHeightPx: 150,
         hasTargetDot: true,
@@ -1799,8 +1797,6 @@ describe('collectMarkerVerticalStems', () => {
         pillWidthPx: 100,
         pillHeightPx: 24,
         stemX: 170,
-        topBandStemTopPx: 30,
-        topBandStemHeightPx: 12,
         stemTopPx: 30,
         stemHeightPx: 0,
         hasTargetDot: false,
