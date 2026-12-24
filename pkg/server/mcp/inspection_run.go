@@ -136,7 +136,6 @@ func (h *InspectionHandler) dryRun(ctx context.Context, id string, runner *corei
 		return nil, errRes, err
 	}
 
-	ctx = popup.WithNonInteractive(ctx)
 	ctx, collector := popup.WithPendingCollector(ctx)
 
 	coreResult, err := runner.DryRun(ctx, &inspectioncore.InspectionRequest{

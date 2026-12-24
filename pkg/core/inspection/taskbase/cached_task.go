@@ -127,9 +127,6 @@ func writeLengthPrefixed(sb *strings.Builder, value string) {
 }
 
 func recordPendingApprovals(ctx context.Context, approvals []popup.ConfirmRequest) {
-	if len(approvals) == 0 {
-		return
-	}
 	collector, ok := popup.PendingCollectorFromContext(ctx)
 	if !ok {
 		return

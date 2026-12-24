@@ -58,22 +58,31 @@ func TestConfirmationGate_NonInteractive(t *testing.T) {
 		subscribe      bool
 		nonInteractive bool
 		forceOption    bool
+		withCollector  bool
 	}{
-		// Defers when no frontend subscriber is attached.
+		// Defers when no frontend subscriber is attached and no PendingCollector is present in ctx.
 		{
-			name: "no subscribers",
+			name:          "no subscribers without collector",
+			withCollector: false,
+		},
+		// Defers when no frontend subscriber is attached and records into the attached PendingCollector.
+		{
+			name:          "no subscribers with collector",
+			withCollector: true,
 		},
 		// Defers when context carries WithNonInteractive even with an active subscriber.
 		{
 			name:           "non-interactive context",
 			subscribe:      true,
 			nonInteractive: true,
+			withCollector:  true,
 		},
 		// Defers when WithForceNonInteractive is supplied even with an interactive context and subscriber.
 		{
-			name:        "force non-interactive option",
-			subscribe:   true,
-			forceOption: true,
+			name:          "force non-interactive option",
+			subscribe:     true,
+			forceOption:   true,
+			withCollector: true,
 		},
 	}
 
@@ -87,7 +96,11 @@ func TestConfirmationGate_NonInteractive(t *testing.T) {
 			}
 			store := NewApprovalStore()
 			gate := NewConfirmationGate(pm, store)
-			ctx, collector := WithPendingCollector(context.Background())
+			ctx := context.Background()
+			var collector *PendingCollector
+			if tc.withCollector {
+				ctx, collector = WithPendingCollector(ctx)
+			}
 			if tc.nonInteractive {
 				ctx = WithNonInteractive(ctx)
 			}
@@ -121,8 +134,10 @@ func TestConfirmationGate_NonInteractive(t *testing.T) {
 			if diff := cmp.Diff(req, gotStored); diff != "" {
 				t.Errorf("store.Pending() mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff([]ConfirmRequest{req}, collector.List()); diff != "" {
-				t.Errorf("collector.List() mismatch (-want +got):\n%s", diff)
+			if tc.withCollector {
+				if diff := cmp.Diff([]ConfirmRequest{req}, collector.List()); diff != "" {
+					t.Errorf("collector.List() mismatch (-want +got):\n%s", diff)
+				}
 			}
 		})
 	}
@@ -160,8 +175,11 @@ func TestConfirmationGate_DeduplicatesConcurrentConfirm(t *testing.T) {
 		approvedAfter := store.IsApproved("shared-key")
 		dismissed := <-events
 
-		if res1.err != nil || !res1.approved || res2.err != nil || !res2.approved {
-			t.Errorf("outcomes = (%+v, %+v), want both approved with nil error", res1, res2)
+		if res1.err != nil || !res1.approved {
+			t.Errorf("caller 1 outcome = %+v, want (true, nil)", res1)
+		}
+		if res2.err != nil || !res2.approved {
+			t.Errorf("caller 2 outcome = %+v, want (true, nil)", res2)
 		}
 		if !approvedAfter {
 			t.Error("store.IsApproved(shared-key) = false after confirm, want true")
@@ -211,8 +229,11 @@ func TestConfirmationGate_CancelMarksAllDenyTrackers(t *testing.T) {
 		<-events
 		retryApproved, retryErr := gate.Confirm(context.Background(), req, WithDenyTracker(tracker1))
 
-		if res1.err != nil || res1.approved || res2.err != nil || res2.approved {
-			t.Errorf("outcomes = (%+v, %+v), want both (false, nil)", res1, res2)
+		if res1.err != nil || res1.approved {
+			t.Errorf("caller 1 outcome = %+v, want (false, nil)", res1)
+		}
+		if res2.err != nil || res2.approved {
+			t.Errorf("caller 2 outcome = %+v, want (false, nil)", res2)
 		}
 		if !tracker1.IsDenied("deny-key") || !tracker2.IsDenied("deny-key") {
 			t.Errorf("IsDenied = (%v, %v), want (true, true)", tracker1.IsDenied("deny-key"), tracker2.IsDenied("deny-key"))
@@ -281,7 +302,7 @@ func TestConfirmationGate_ContextCancellationRefCount(t *testing.T) {
 	})
 }
 
-// TestConfirmationGate_DismissChannel verifies closing dismissCh dismisses the active popup, returns (false, nil), and does not mark DenyTracker.
+// TestConfirmationGate_DismissChannel verifies closing dismissCh dismisses the active popup, returns (false, nil) to all waiters, and does not mark DenyTracker.
 func TestConfirmationGate_DismissChannel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -292,26 +313,100 @@ func TestConfirmationGate_DismissChannel(t *testing.T) {
 		gate := NewConfirmationGate(pm, NewApprovalStore())
 		tracker := NewDenyTracker()
 		dismissCh := make(chan struct{})
-		resCh := make(chan confirmOutcome, 1)
+		res1Ch := make(chan confirmOutcome, 1)
+		res2Ch := make(chan confirmOutcome, 1)
 
 		go func() {
 			ok, err := gate.Confirm(context.Background(), ConfirmRequest{Key: "dismiss-key", Title: "Dismiss"}, WithDismissCh(dismissCh), WithDenyTracker(tracker))
-			resCh <- confirmOutcome{approved: ok, err: err}
+			res1Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		go func() {
+			ok, err := gate.Confirm(context.Background(), ConfirmRequest{Key: "dismiss-key", Title: "Dismiss"}, WithDenyTracker(tracker))
+			res2Ch <- confirmOutcome{approved: ok, err: err}
 		}()
 		<-events
 		synctest.Wait()
 		close(dismissCh)
-		res := <-resCh
+		res1 := <-res1Ch
+		res2 := <-res2Ch
 		dismissed := <-events
 
-		if res.approved || res.err != nil {
-			t.Errorf("Confirm() after dismissCh = %+v, want (false, nil)", res)
+		if res1.approved || res1.err != nil {
+			t.Errorf("waiter 1 after dismissCh = %+v, want (false, nil)", res1)
+		}
+		if res2.approved || res2.err != nil {
+			t.Errorf("waiter 2 after dismissCh = %+v, want (false, nil)", res2)
 		}
 		if dismissed.Type != PopupEventTypeDismissed {
 			t.Errorf("event Type = %v, want %v", dismissed.Type, PopupEventTypeDismissed)
 		}
 		if tracker.IsDenied("dismiss-key") {
 			t.Error("tracker.IsDenied(dismiss-key) = true after dismissCh, want false")
+		}
+	})
+}
+
+// TestConfirmationGate_NewCallerAfterCancelStartsFreshFlight verifies a caller arriving immediately after cancellation starts a new flight instead of joining the canceled one, and old flight cleanup does not evict the new flight.
+func TestConfirmationGate_NewCallerAfterCancelStartsFreshFlight(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		store := NewApprovalStore()
+		gate := NewConfirmationGate(pm, store)
+		req := ConfirmRequest{Key: "reopen-key", Title: "Reopen Prompt"}
+
+		ctx1, cancel1 := context.WithCancel(context.Background())
+		res1Ch := make(chan confirmOutcome, 1)
+		go func() {
+			ok, err := gate.Confirm(ctx1, req)
+			res1Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		<-events
+		synctest.Wait()
+
+		cancel1()
+		res1 := <-res1Ch
+		// Start a fresh caller immediately before waiting for background cleanup of the canceled flight.
+		res2Ch := make(chan confirmOutcome, 1)
+		res3Ch := make(chan confirmOutcome, 1)
+		go func() {
+			ok, err := gate.Confirm(context.Background(), req)
+			res2Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		synctest.Wait()
+		// A third caller must join flight 2 (proving flight 1 cleanup did not evict flight 2 from inflight).
+		go func() {
+			ok, err := gate.Confirm(context.Background(), req)
+			res3Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		synctest.Wait()
+		var reopened *apiv1.PopupForm
+		for reopened == nil {
+			ev := <-events
+			if ev.Type == PopupEventTypeOpened {
+				reopened = ev.Form
+			}
+		}
+		if err := pm.Answer(context.Background(), newConfirmSubmitRequest(reopened.Id, true)); err != nil {
+			t.Fatalf("Answer() failed: %v", err)
+		}
+		res2 := <-res2Ch
+		res3 := <-res3Ch
+
+		if res1.approved || !errors.Is(res1.err, context.Canceled) {
+			t.Errorf("canceled caller = %+v, want (false, context.Canceled)", res1)
+		}
+		if res2.err != nil || !res2.approved {
+			t.Errorf("fresh caller 2 outcome = %+v, want (true, nil)", res2)
+		}
+		if res3.err != nil || !res3.approved {
+			t.Errorf("fresh caller 3 outcome = %+v, want (true, nil)", res3)
+		}
+		if !store.IsApproved("reopen-key") {
+			t.Error("store.IsApproved(reopen-key) = false, want true")
 		}
 	})
 }

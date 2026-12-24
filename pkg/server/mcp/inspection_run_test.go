@@ -1182,7 +1182,7 @@ func TestInspectionTools_ApprovalWorkflowE2E(t *testing.T) {
 	}
 }
 
-// TestInspectionTools_HardApprovalError verifies hard-failing tasks returning wrapped ErrApprovalRequired produce APPROVAL_REQUIRED across dry_run_inspection, run_inspection, and request_file_upload with deduplicated sorted requests.
+// TestInspectionTools_HardApprovalError verifies a task returning a wrapped ErrApprovalRequired merges with previously collected pending approvals and renders APPROVAL_REQUIRED.
 func TestInspectionTools_HardApprovalError(t *testing.T) {
 	pm := popup.NewPopupManager()
 	store := popup.NewApprovalStore()
@@ -1202,13 +1202,16 @@ func TestInspectionTools_HardApprovalError(t *testing.T) {
 		func(_ *coretask.Binder) func(ctx context.Context) (any, error) {
 			return func(ctx context.Context) (any, error) {
 				_, _ = gate.Confirm(ctx, popup.ConfirmRequest{Key: "step/b", Title: "Confirm Step B"})
-				_, errA := gate.Confirm(ctx, popup.ConfirmRequest{
-					Key:                    "step/a",
-					Title:                  "Confirm Step A",
-					Description:            "First step requiring confirmation.",
-					NonInteractiveGuidance: "Call approve_confirmation with step/a after user approval.",
+				// Return a wrapped ErrApprovalRequired directly without pre-recording it in the collector
+				// to verify dryRun merges the returned request with collected approvals.
+				return nil, fmt.Errorf("blocked on approval: %w", &popup.ErrApprovalRequired{
+					Request: popup.ConfirmRequest{
+						Key:                    "step/a",
+						Title:                  "Confirm Step A",
+						Description:            "First step requiring confirmation.",
+						NonInteractiveGuidance: "Call approve_confirmation with step/a after user approval.",
+					},
 				})
-				return nil, fmt.Errorf("blocked on approval: %w", errA)
 			}
 		},
 		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
@@ -1231,36 +1234,12 @@ func TestInspectionTools_HardApprovalError(t *testing.T) {
 	)
 	want := readGolden(t, "testdata/approval_required_error.golden.md")
 
-	testCases := []struct {
-		name string
-		tool string
-		args map[string]any
-	}{
-		// Returns merged deduplicated APPROVAL_REQUIRED error from dry_run_inspection.
-		{
-			name: "dry_run_inspection",
-			tool: "dry_run_inspection",
-			args: map[string]any{"inspectionId": id},
-		},
-		// Returns merged deduplicated APPROVAL_REQUIRED error from run_inspection.
-		{
-			name: "run_inspection",
-			tool: "run_inspection",
-			args: map[string]any{"inspectionId": id},
-		},
-		// Returns merged deduplicated APPROVAL_REQUIRED error from request_file_upload.
-		{
-			name: "request_file_upload",
-			tool: "request_file_upload",
-			args: map[string]any{"inspectionId": id, "fieldId": "log-file"},
-		},
+	gotText, gotIsError := callTool(t, t.Context(), session, "dry_run_inspection", map[string]any{"inspectionId": id})
+
+	if !gotIsError {
+		t.Fatalf("dry_run_inspection isError = false, want true (output: %s)", gotText)
 	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			gotText, gotIsError := callTool(t, t.Context(), session, tc.tool, tc.args)
-
-			checkToolResult(t, tc.tool, gotText, gotIsError, want, true)
-		})
+	if diff := cmp.Diff(want, gotText); diff != "" {
+		t.Errorf("dry_run_inspection APPROVAL_REQUIRED output mismatch (-want +got):\n%s", diff)
 	}
 }

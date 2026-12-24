@@ -271,16 +271,16 @@ describe('RequestUserActionPopup dynamic rendering', () => {
     const fixture = TestBed.createComponent(RequestUserActionPopupComponent);
     fixture.detectChanges();
     await fixture.whenStable();
-
     const confirmDebugEl = fixture.debugElement.query(
       By.directive(ConfirmPopupContentComponent),
     );
-    expect(confirmDebugEl).not.toBeNull();
-    const confirmButton: HTMLButtonElement =
-      confirmDebugEl.nativeElement.querySelector('.confirm-button');
-    confirmButton.click();
+    const confirmButton: HTMLButtonElement | null =
+      confirmDebugEl?.nativeElement.querySelector('.confirm-button') ?? null;
+
+    confirmButton?.click();
     await fixture.whenStable();
 
+    expect(confirmDebugEl).not.toBeNull();
     expect(mockClient.submitPopupAnswer).toHaveBeenCalledOnceWith({
       id: 'confirm-1',
       payload: {

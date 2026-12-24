@@ -164,10 +164,8 @@ func (p *PopupManager) ShowPopupWithContext(ctx context.Context, form PopupForm)
 		if p.currentProto == protoForm {
 			p.currentForm = nil
 			p.currentProto = nil
-			if p.popupWaiter != nil {
-				close(p.popupWaiter)
-				p.popupWaiter = nil
-			}
+			close(p.popupWaiter)
+			p.popupWaiter = nil
 			p.broadcastLocked(PopupEvent{
 				Type: PopupEventTypeDismissed,
 			})

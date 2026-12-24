@@ -82,7 +82,7 @@ func WithPendingCollector(ctx context.Context) (context.Context, *PendingCollect
 // PendingCollectorFromContext retrieves the PendingCollector attached to ctx, if any.
 func PendingCollectorFromContext(ctx context.Context) (*PendingCollector, bool) {
 	collector, ok := ctx.Value(pendingCollectorContextKey{}).(*PendingCollector)
-	return collector, ok && collector != nil
+	return collector, ok
 }
 
 // Error returns a descriptive message identifying the unapproved confirmation key and title.

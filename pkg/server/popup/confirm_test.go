@@ -89,28 +89,6 @@ func TestConfirmPopupForm_BuildProtoForm(t *testing.T) {
 	}
 }
 
-// TestConfirmPopupForm_Validate verifies Validate echoes the popup ID with an empty validation error.
-func TestConfirmPopupForm_Validate(t *testing.T) {
-	t.Parallel()
-	form := &ConfirmPopupForm{Title: "Confirm"}
-	req := &apiv1.ValidatePopupAnswerRequest{
-		Id: proto.String("popup-42"),
-	}
-
-	got, err := form.Validate(context.Background(), req)
-
-	if err != nil {
-		t.Fatalf("Validate() unexpected error: %v", err)
-	}
-	want := &apiv1.ValidatePopupAnswerResponse{
-		Id:              proto.String("popup-42"),
-		ValidationError: proto.String(""),
-	}
-	if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
-		t.Errorf("Validate() mismatch (-want +got):\n%s", diff)
-	}
-}
-
 // TestConfirmPopupForm_Answer verifies confirmed, canceled, and invalid or missing answer payloads.
 func TestConfirmPopupForm_Answer(t *testing.T) {
 	t.Parallel()

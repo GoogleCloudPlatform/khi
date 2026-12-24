@@ -46,10 +46,8 @@ type activeConfirmation struct {
 	done         chan struct{}
 	cancel       context.CancelFunc
 	waiters      int
-	dismissed    bool
 	denyTrackers []*DenyTracker
 	approved     bool
-	err          error
 }
 
 type flightJoinResult struct {
@@ -130,9 +128,6 @@ func (g *ConfirmationGate) Confirm(ctx context.Context, req ConfirmRequest, opts
 		}
 		return false, &ErrApprovalRequired{Request: req}
 	}
-	if cfg.denyTracker != nil && cfg.denyTracker.IsDenied(req.Key) {
-		return false, nil
-	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -145,7 +140,7 @@ func (g *ConfirmationGate) Confirm(ctx context.Context, req ConfirmRequest, opts
 		go g.runConfirmation(joined.flightCtx, req, joined.flight)
 	}
 
-	return g.waitForFlight(ctx, joined.flight, cfg.dismissCh)
+	return g.waitForFlight(ctx, req.Key, joined.flight, cfg.dismissCh)
 }
 
 func (g *ConfirmationGate) joinOrStartFlight(ctx context.Context, key string, denyTracker *DenyTracker) flightJoinResult {
@@ -181,28 +176,32 @@ func (g *ConfirmationGate) joinOrStartFlight(ctx context.Context, key string, de
 	}
 }
 
-func (g *ConfirmationGate) waitForFlight(ctx context.Context, flight *activeConfirmation, dismissCh <-chan struct{}) (bool, error) {
+func (g *ConfirmationGate) waitForFlight(ctx context.Context, key string, flight *activeConfirmation, dismissCh <-chan struct{}) (bool, error) {
 	select {
 	case <-flight.done:
-		if flight.approved {
-			return true, nil
-		}
-		return false, flight.err
+		return flight.approved, nil
 	case <-ctx.Done():
 		g.mu.Lock()
 		flight.waiters--
 		if flight.waiters == 0 {
+			g.removeInflightLocked(key, flight)
 			flight.cancel()
 		}
 		g.mu.Unlock()
 		return false, ctx.Err()
 	case <-dismissCh:
 		g.mu.Lock()
-		flight.dismissed = true
+		g.removeInflightLocked(key, flight)
 		flight.cancel()
 		g.mu.Unlock()
 		<-flight.done
 		return flight.approved, nil
+	}
+}
+
+func (g *ConfirmationGate) removeInflightLocked(key string, flight *activeConfirmation) {
+	if g.inflight[key] == flight {
+		delete(g.inflight, key)
 	}
 }
 
@@ -219,23 +218,18 @@ func (g *ConfirmationGate) runConfirmation(flightCtx context.Context, req Confir
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	switch {
-	case err != nil:
-		if !flight.dismissed {
-			flight.err = err
-		}
-	case result == ConfirmPopupResultConfirmed:
-		// Record approval before clearing inflight or closing done so returning callers observe the approved state immediately.
-		g.store.Approve(req.Key)
-		flight.approved = true
-	default:
-		// Mark every attached tracker before unblocking waiters so immediate retries do not reopen the popup.
-		for _, tracker := range flight.denyTrackers {
-			tracker.MarkDenied(req.Key)
+	if err == nil {
+		if result == ConfirmPopupResultConfirmed {
+			// Record approval before clearing inflight or closing done so returning callers observe the approved state immediately.
+			g.store.Approve(req.Key)
+			flight.approved = true
+		} else {
+			// Mark every attached tracker before unblocking waiters so immediate retries do not reopen the popup.
+			for _, tracker := range flight.denyTrackers {
+				tracker.MarkDenied(req.Key)
+			}
 		}
 	}
-	if g.inflight[req.Key] == flight {
-		delete(g.inflight, req.Key)
-	}
+	g.removeInflightLocked(req.Key, flight)
 	close(flight.done)
 }

@@ -92,8 +92,11 @@ func TestJobRunnerInitializer_NonInteractiveContext(t *testing.T) {
 		t.Fatalf("JobRunnerInitializer.Init() failed: %v", err)
 	}
 
-	_ = engine.Run()
+	runErr := engine.Run()
 
+	if runErr == nil {
+		t.Fatal("engine.Run() error = nil, want non-nil error from probe task")
+	}
 	if !ran.Load() {
 		t.Fatal("probe task did not execute in job mode")
 	}

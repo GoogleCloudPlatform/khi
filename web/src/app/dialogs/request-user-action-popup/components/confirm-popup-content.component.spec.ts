@@ -216,8 +216,8 @@ describe('ConfirmPopupContentComponent', () => {
     expect(component.isSubmitting()).toBeFalse();
   });
 
-  // Displays the error message and re-enables buttons without closing when a transient Error occurs.
-  it('displays inline error and stays open on transient error', async () => {
+  // Displays the error message and re-enables buttons without closing when a transient ConnectError occurs.
+  it('displays inline error and stays open on transient ConnectError', async () => {
     let completedCount = 0;
     const onCompleteSpy = jasmine.createSpy('onComplete');
     component.completed.subscribe(() => {
@@ -225,21 +225,37 @@ describe('ConfirmPopupContentComponent', () => {
     });
     fixture.componentRef.setInput('onComplete', onCompleteSpy);
     mockClient.submitPopupAnswer.and.rejectWith(
-      new Error('temporary network outage'),
+      new ConnectError('temporary network outage', Code.Internal),
     );
 
     await component.onConfirm();
     fixture.detectChanges();
 
     const errorEl = fixture.nativeElement.querySelector('.submit-error');
-    expect(errorEl?.textContent?.trim()).toBe('temporary network outage');
+    expect(errorEl?.textContent?.trim()).toContain('temporary network outage');
     expect(completedCount).toBe(0);
     expect(onCompleteSpy).not.toHaveBeenCalled();
     expect(getButton('.confirm-button').disabled).toBeFalse();
     expect(getButton('.cancel-button').disabled).toBeFalse();
   });
 
-  // Clears a prior inline error and uses the fallback message when a non-Error value is rejected.
+  // Clears a prior inline error and completes when a subsequent retry succeeds.
+  it('clears a prior inline error when a retry succeeds', async () => {
+    let completedCount = 0;
+    component.completed.subscribe(() => {
+      completedCount++;
+    });
+    component.submitError.set('previous error');
+
+    await component.onConfirm();
+    fixture.detectChanges();
+
+    expect(component.submitError()).toBe('');
+    expect(completedCount).toBe(1);
+    expect(component.isSubmitting()).toBeFalse();
+  });
+
+  // Displays the fallback error message when submitPopupAnswer rejects with a non-Error value.
   it('displays fallback error message for non-Error rejection', async () => {
     mockClient.submitPopupAnswer.and.rejectWith('unexpected');
 

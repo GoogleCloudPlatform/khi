@@ -22,6 +22,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 )
 
+// TestDefaultInitializers_Resolution verifies default initializers resolve and populate core server and confirmation keys in InitContext.
 func TestDefaultInitializers_Resolution(t *testing.T) {
 	parameters.ResetStore()
 	defer parameters.ResetStore()
