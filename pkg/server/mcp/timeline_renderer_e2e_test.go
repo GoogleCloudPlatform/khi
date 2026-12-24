@@ -17,6 +17,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"image"
 	"image/png"
 	"net/http/httptest"
 	"strings"
@@ -35,6 +36,7 @@ import (
 	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 	"github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1/apiv1connect"
 	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
@@ -423,6 +425,157 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 		})
 	}
 
+	// Expands width for the left-outside highlight gutter, preserves highlighted chart colors, and desaturates unlisted colored rows.
+	t.Run("renders left-outside row highlight gutter and desaturates unlisted rows", func(t *testing.T) {
+		renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
+		defer renderCancel()
+
+		wb, err := workbenchMgr.Open(renderCtx, inspectionID, workbench.AccessorMCP, func(apiv1.OpenWorkbenchResponse_Stage, float64, string) error {
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("workbenchMgr.Open() failed: %v", err)
+		}
+		highlightFilter, err := wb.ExecuteFilter(renderCtx, workbench.Filter{
+			TimelineQuery: `name == "Ready"`,
+		})
+		if err != nil {
+			t.Fatalf("wb.ExecuteFilter() failed: %v", err)
+		}
+		var highlightIDs []uint32
+		for _, tid := range highlightFilter.TimelineIDs.ToArray() {
+			segments, segErr := wb.TimelineSegments(tid)
+			if segErr != nil {
+				t.Fatalf("wb.TimelineSegments(%d) failed: %v", tid, segErr)
+			}
+			leaf := segments[len(segments)-1].Name
+			if leaf == "gke-prod-default-pool-a1b2c3" || leaf == "Ready" {
+				highlightIDs = append(highlightIDs, tid)
+			}
+		}
+		if len(highlightIDs) != 2 {
+			t.Fatalf("matched highlight timeline IDs = %v, want 2 IDs (node and Ready)", highlightIDs)
+		}
+
+		const scopedQuery = `name == "Ready" || name == "kubedns"`
+		baseRes, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
+			InspectionID:  inspectionID,
+			TimelineQuery: scopedQuery,
+			MaxNodes:      50,
+		})
+		if err != nil {
+			t.Fatalf("baseline RenderTimeline() failed: %v", err)
+		}
+		highlightedRes, err := renderer.RenderTimeline(renderCtx, TimelineRenderRequest{
+			InspectionID:  inspectionID,
+			TimelineQuery: scopedQuery,
+			MaxNodes:      50,
+			Overlay: &scene.Overlay{
+				Palette: []scene.ResolvedPaletteColors{
+					{
+						ID:      "trigger",
+						Main:    "#b45309",
+						OnMain:  "#fafafa",
+						Soft:    "rgba(180, 83, 9, 0.13)",
+						Surface: "#f8eee6",
+					},
+				},
+				RowHighlights: []scene.ResolvedRowHighlight{
+					{
+						ID:          "rh-node-trigger",
+						RoleLabel:   "TRIGGER · Node",
+						TimelineIDs: highlightIDs,
+						PaletteID:   "trigger",
+					},
+				},
+				DimUnlistedRows: true,
+			},
+		})
+		if err != nil {
+			t.Fatalf("highlighted RenderTimeline() failed: %v", err)
+		}
+
+		baseImg, err := png.Decode(bytes.NewReader(baseRes.PNGBytes))
+		if err != nil {
+			t.Fatalf("png.Decode(base) failed: %v", err)
+		}
+		highlightedImg, err := png.Decode(bytes.NewReader(highlightedRes.PNGBytes))
+		if err != nil {
+			t.Fatalf("png.Decode(highlighted) failed: %v", err)
+		}
+
+		gutterDeltaX := highlightedImg.Bounds().Dx() - baseImg.Bounds().Dx()
+		if gutterDeltaX <= 0 {
+			t.Fatalf("highlighted PNG width = %d, want > baseline width %d for left gutter",
+				highlightedImg.Bounds().Dx(), baseImg.Bounds().Dx())
+		}
+		if highlightedImg.Bounds().Dy() != baseImg.Bounds().Dy() {
+			t.Errorf("highlighted PNG height = %d, want equal to baseline height %d",
+				highlightedImg.Bounds().Dy(), baseImg.Bounds().Dy())
+		}
+
+		// Row Y bands under 60px header (2x DPR): core/v1(15)+node(15)+cluster-scope(15)+node-res(25)=70 -> Ready is 130..145;
+		// pod(15)+kube-system(15)+dns-pod(25)=55 -> kubedns is 200..215.
+		const scale = defaultTimelineDeviceScaleFactor
+		readyMidY := 137 * scale
+		kubednsMidY := 207 * scale
+		// Sample strictly inside the right WebGL chart track (well right of index pane, well left of the 280px/464px legend).
+		chartSampleStartX := baseImg.Bounds().Dx() / 2
+		chartSampleEndX := chartSampleStartX + 400*scale
+
+		readyStats := compareChartScanlineChroma(baseImg, highlightedImg, readyMidY, chartSampleStartX, chartSampleEndX, gutterDeltaX)
+		if readyStats.chromaticSamples == 0 {
+			t.Fatalf("found 0 chromatic baseline pixels on highlighted Ready chart scanline y=%d", readyMidY)
+		}
+		if readyStats.maxChannelDelta > 4 {
+			t.Errorf("highlighted Ready chart pixels max channel delta = %d, want <= 4 (no horizontal tint on right WebGL track)",
+				readyStats.maxChannelDelta)
+		}
+
+		kubednsStats := compareChartScanlineChroma(baseImg, highlightedImg, kubednsMidY, chartSampleStartX, chartSampleEndX, gutterDeltaX)
+		if kubednsStats.chromaticSamples == 0 {
+			t.Fatalf("found 0 chromatic baseline pixels on unlisted kubedns chart scanline y=%d", kubednsMidY)
+		}
+		// Split dimming uses a lighter 34% #fafafa veil + saturate(0.95) over the right WebGL chart (~63% chroma) so background bars stay pastel yet matchable against the legend.
+		if kubednsStats.highlightedChromaSum*100 < kubednsStats.baseChromaSum*45 {
+			t.Errorf("unlisted kubedns chart chroma sum = %d (base=%d), want >= 45%% of baseline to confirm legend-preserving pastel hue",
+				kubednsStats.highlightedChromaSum, kubednsStats.baseChromaSum)
+		}
+		if kubednsStats.highlightedChromaSum*100 >= kubednsStats.baseChromaSum*80 {
+			t.Errorf("unlisted kubedns chart chroma sum = %d (base=%d), want < 80%% of baseline to confirm right-chart dimming",
+				kubednsStats.highlightedChromaSum, kubednsStats.baseChromaSum)
+		}
+		if kubednsStats.highlightedLumaSum <= kubednsStats.baseLumaSum {
+			t.Errorf("unlisted kubedns luma sum = %d, want > baseline luma sum %d",
+				kubednsStats.highlightedLumaSum, kubednsStats.baseLumaSum)
+		}
+
+		// Confirm the left RESOURCES index pane dims unlisted chips more aggressively (58% veil + saturate 0.45 -> ~19% chroma) than the right WebGL chart.
+		indexChipStats := compareChartScanlineChroma(baseImg, highlightedImg, kubednsMidY, 0, 300*scale, gutterDeltaX)
+		if indexChipStats.chromaticSamples == 0 {
+			t.Fatalf("found 0 chromatic baseline pixels on unlisted kubedns index chip scanline y=%d", kubednsMidY)
+		}
+		if indexChipStats.highlightedChromaSum*100 >= indexChipStats.baseChromaSum*35 {
+			t.Errorf("unlisted kubedns index chip chroma sum = %d (base=%d), want < 35%% of baseline to confirm stronger left-index dimming",
+				indexChipStats.highlightedChromaSum, indexChipStats.baseChromaSum)
+		}
+
+		// Confirm the amber G3 bracket/card paints inside the left gutter without being dimmed away.
+		amberGutterPixels := 0
+		for y := 105 * scale; y < 145*scale; y++ {
+			for x := 0; x < gutterDeltaX; x++ {
+				r, g, b := rgb8At(highlightedImg, x, y)
+				if r > 120 && r > g+40 && g > b+20 {
+					amberGutterPixels++
+				}
+			}
+		}
+		if amberGutterPixels == 0 {
+			t.Errorf("found 0 vivid amber bracket/card pixels inside left gutter x=[0,%d) y=[%d,%d)",
+				gutterDeltaX, 105*scale, 145*scale)
+		}
+	})
+
 	// Renders a short single-type deployment timeline with a 280px single-column right-side legend.
 	t.Run("renders short deployment timeline with single-column right-side legend", func(t *testing.T) {
 		renderCtx, renderCancel := context.WithTimeout(t.Context(), defaultTimelineRenderTimeout)
@@ -468,4 +621,46 @@ func TestChromeTimelineImageRenderer_EndToEndWithLocalServer(t *testing.T) {
 				emptyRes.RenderedCount, emptyRes.TotalMatched, len(emptyRes.PNGBytes))
 		}
 	})
+}
+
+type chartScanlineChromaStats struct {
+	chromaticSamples     int
+	maxChannelDelta      int
+	baseChromaSum        int64
+	highlightedChromaSum int64
+	baseLumaSum          int64
+	highlightedLumaSum   int64
+}
+
+func rgb8At(img image.Image, x, y int) (int, int, int) {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return int(r >> 8), int(g >> 8), int(b >> 8)
+}
+
+func absIntDiff(a, b int) int {
+	if a >= b {
+		return a - b
+	}
+	return b - a
+}
+
+func compareChartScanlineChroma(baseImg, highlightedImg image.Image, y, startX, endX, shiftX int) chartScanlineChromaStats {
+	var stats chartScanlineChromaStats
+	for x := startX; x < endX; x++ {
+		br, bg, bb := rgb8At(baseImg, x, y)
+		baseChroma := max(br, bg, bb) - min(br, bg, bb)
+		if baseChroma < 40 {
+			continue
+		}
+		hr, hg, hb := rgb8At(highlightedImg, x+shiftX, y)
+		highlightedChroma := max(hr, hg, hb) - min(hr, hg, hb)
+		delta := max(absIntDiff(br, hr), absIntDiff(bg, hg), absIntDiff(bb, hb))
+		stats.chromaticSamples++
+		stats.maxChannelDelta = max(stats.maxChannelDelta, delta)
+		stats.baseChromaSum += int64(baseChroma)
+		stats.highlightedChromaSum += int64(highlightedChroma)
+		stats.baseLumaSum += int64(br + bg + bb)
+		stats.highlightedLumaSum += int64(hr + hg + hb)
+	}
+	return stats
 }

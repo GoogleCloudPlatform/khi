@@ -27,7 +27,6 @@ import {
   TimelineResolvedExcerptCard,
   TimelineResolvedMarker,
   TimelineResolvedPaletteColors,
-  TimelineResolvedRowHighlight,
   TimelineResolvedSpan,
   TimelineSceneOverlay,
   TimelineSpanLabelPlacement,
@@ -63,7 +62,6 @@ import {
   SpanItemViewModel,
   SpanVerticalBounds,
   StageTimeProjector,
-  TimelineRowMetric,
   TimelineRowStageBounds,
   TimelineSceneLayoutInput,
   TimelineSceneViewModel,
@@ -78,16 +76,17 @@ import {
   DECK_GRID_ROW_GAP_PX,
   ExcerptDeckGridPreset,
   ExcerptDeckLayoutPlan,
-  ROLE_BADGE_RIGHT_INSET_PX,
+  LeftGutterLayoutPlan,
   TIMELINE_HEADER_HEIGHT_PX,
   TextWidthMeasurer,
-  calculateRoleBadgeRowRightInsetPx,
+  TimelineRowMetric,
   clampTimelineFrameHeightPx,
   createCanvasTextWidthMeasurer,
   estimateExcerptCardHeightPx,
   getExcerptActionLabel,
   getExcerptKindLabel,
   planExcerptDeckLayout,
+  planLeftGutterLayout,
   resolveHorizontalStageGeometry,
   resolveTimelineRowHeightPx,
 } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
@@ -130,7 +129,6 @@ const FLAG_WEIGHT_STEM_CROSSING = 25;
 const FLAG_WEIGHT_TARGET_ROW = 15;
 const FLAG_WEIGHT_DISTANCE = 0.35;
 const FLAG_WEIGHT_PREFERENCE = 0.05;
-const ROLE_BADGE_HEIGHT_PX = 18;
 const CONNECTOR_CHIP_HEIGHT_PX = 20;
 const OVERLAY_OBSTACLE_PAD_PX = 4;
 const SPAN_COMPACT_ROW_MAX_HEIGHT_PX = 44;
@@ -287,17 +285,19 @@ export function extractVisibleRowEventTimesMs(
 }
 
 /**
- * Resolves clamped horizontal stage, index pane, gutter boundary, chart viewport, and legend widths in CSS pixels.
+ * Resolves clamped horizontal left gutter, index pane, divider gutter boundary, chart viewport, and legend widths in CSS pixels.
  */
 export function resolveSceneHorizontalBounds(
   rawIndexPaneWidthPx: number,
   requiredDeckWidthPx = 0,
   legendPaneWidthPx = 0,
+  leftGutterWidthPx = 0,
 ): SceneHorizontalBounds {
   return resolveHorizontalStageGeometry(
     rawIndexPaneWidthPx,
     requiredDeckWidthPx,
     legendPaneWidthPx,
+    leftGutterWidthPx,
   );
 }
 
@@ -1110,7 +1110,13 @@ export function buildTimelineSceneViewModel(
   const deckPlan =
     input.deckPlan ??
     planExcerptDeckLayout(input.overlay?.excerpts ?? [], measureText);
+  const leftGutterPlan = planLeftGutterLayout(
+    input.rows,
+    input.overlay?.rowHighlights ?? [],
+    measureText,
+  );
   const {
+    leftGutterWidthPx,
     indexPaneWidthPx,
     chartLeftPx,
     chartViewportWidthPx,
@@ -1121,6 +1127,7 @@ export function buildTimelineSceneViewModel(
     input.indexPaneWidthPx,
     deckPlan.requiredDeckWidthPx,
     legend.paneWidthPx,
+    leftGutterPlan.leftGutterWidthPx,
   );
   const toStageX = createStageTimeProjector(
     input.viewportLeftTimeMs,
@@ -1223,13 +1230,12 @@ export function buildTimelineSceneViewModel(
   );
 
   const rowHighlightResult = buildRowHighlightViewModels(
-    input.overlay?.rowHighlights ?? [],
+    leftGutterPlan,
     Boolean(input.overlay?.dimUnlistedRows),
+    leftGutterWidthPx,
     indexPaneWidthPx,
     rowBoundsList,
-    rowBoundsById,
     resolveColors,
-    measureText,
   );
 
   const overlayObstacles: OverlayRect[] = [
@@ -1274,6 +1280,8 @@ export function buildTimelineSceneViewModel(
     excerptResult.pins.length > 0;
 
   return {
+    leftGutterWidthPx,
+    showLeftGutterHeaderLabel: leftGutterPlan.showLeftGutterHeaderLabel,
     indexPaneWidthPx,
     chartLeftPx,
     chartViewportWidthPx,
@@ -1290,7 +1298,6 @@ export function buildTimelineSceneViewModel(
     markers,
     spans,
     rowHighlights: rowHighlightResult.highlights,
-    rowRightInsetsByTimelineId: rowHighlightResult.rowRightInsetsByTimelineId,
     dimmedRowMasks: rowHighlightResult.dimmedMasks,
     connectors,
     callouts,
@@ -1405,85 +1412,51 @@ function collectSpanChipObstacleRects(
 }
 
 /**
- * Builds positioned focal subtree highlight bands and dimmed background row masks.
+ * Builds positioned left-gutter highlight runs and dimmed background row masks from the shared left-gutter layout plan.
  */
 function buildRowHighlightViewModels(
-  rowHighlights: readonly TimelineResolvedRowHighlight[],
+  leftGutterPlan: LeftGutterLayoutPlan,
   dimUnlistedRows: boolean,
+  leftGutterWidthPx: number,
   indexPaneWidthPx: number,
   rowBoundsList: readonly TimelineRowStageBounds[],
-  rowBoundsById: ReadonlyMap<number, TimelineRowStageBounds>,
   resolveColors: (paletteId: string) => TimelineResolvedPaletteColors,
-  measureText: TextWidthMeasurer,
 ): RowHighlightBuildResult {
-  const highlights: RowHighlightBandViewModel[] = [];
-  const highlightedRowIndices = new Set<number>();
-  const rowRightInsetsByTimelineId = new Map<number, number>();
-
-  for (const rh of rowHighlights) {
-    const matchedRows: TimelineRowStageBounds[] = [];
-    const seenIndices = new Set<number>();
-    for (const tid of rh.timelineIds) {
-      const bounds = rowBoundsById.get(tid);
-      if (bounds && !seenIndices.has(bounds.index)) {
-        seenIndices.add(bounds.index);
-        matchedRows.push(bounds);
-        highlightedRowIndices.add(bounds.index);
-      }
-    }
-    if (matchedRows.length === 0) {
-      continue;
-    }
-    matchedRows.sort((a, b) => a.index - b.index);
-
-    let runStart = matchedRows[0];
-    let runEnd = matchedRows[0];
-    let runCount = 0;
-    const colors = resolveColors(rh.paletteId);
-
-    const flushRun = (): void => {
-      const roleLabel = runCount === 0 ? (rh.roleLabel?.trim() ?? '') : '';
-      const badgeTopPx = Math.max(
-        1,
-        Math.round((runStart.heightPx - ROLE_BADGE_HEIGHT_PX) / 2),
-      );
-      if (roleLabel) {
-        const insetPx = calculateRoleBadgeRowRightInsetPx(
-          roleLabel,
-          measureText,
-        );
-        rowRightInsetsByTimelineId.set(
-          runStart.id,
-          Math.max(rowRightInsetsByTimelineId.get(runStart.id) ?? 0, insetPx),
-        );
-      }
-      highlights.push({
-        id: `${rh.id}-run-${runCount}`,
-        roleLabel,
-        paletteId: rh.paletteId,
-        colors,
+  const rowsOriginTopPx = rowBoundsList[0]?.topPx ?? 0;
+  const highlights: RowHighlightBandViewModel[] = leftGutterPlan.runs.map(
+    (run): RowHighlightBandViewModel => {
+      const runStart = rowBoundsList[run.startIndex];
+      const runEnd = rowBoundsList[run.endIndex];
+      const hasCard = run.cardColumnIndex >= 0;
+      return {
+        id: run.id,
+        roleLabel: run.roleLabel,
+        labelTitle: run.labelTitle,
+        labelSubtitle: run.labelSubtitle,
+        paletteId: run.paletteId,
+        colors: resolveColors(run.paletteId),
         topPx: runStart.topPx,
         heightPx: runEnd.bottomPx - runStart.topPx,
-        badgeTopPx,
-        badgeRightX: indexPaneWidthPx - ROLE_BADGE_RIGHT_INSET_PX,
-      });
-      runCount++;
-    };
-
-    for (let i = 1; i < matchedRows.length; i++) {
-      const curr = matchedRows[i];
-      if (curr.index === runEnd.index + 1) {
-        runEnd = curr;
-      } else if (curr.index > runEnd.index + 1) {
-        flushRun();
-        runStart = curr;
-        runEnd = curr;
-      }
-    }
-    flushRun();
-  }
+        isCompact: run.isCompact,
+        bracketDepth: run.bracketDepth,
+        bracketLeftPx: run.bracketLeftPx,
+        bracketWidthPx: run.bracketWidthPx,
+        cardColumnIndex: run.cardColumnIndex,
+        cardLeftPx: run.cardLeftPx,
+        cardTopPx: hasCard ? rowsOriginTopPx + run.cardRelTopPx : 0,
+        cardWidthPx: run.cardWidthPx,
+        cardHeightPx: run.cardHeightPx,
+        stemLeftPx: run.stemLeftPx,
+        stemTopPx: hasCard ? rowsOriginTopPx + run.stemRelTopPx : 0,
+        stemWidthPx: run.stemWidthPx,
+        indexBandLeftPx: leftGutterWidthPx,
+        indexBandWidthPx: indexPaneWidthPx,
+      };
+    },
+  );
 
   const dimmedMasks: DimmedRowMaskViewModel[] = [];
+  const highlightedRowIndices = leftGutterPlan.highlightedRowIndices;
   if (dimUnlistedRows && highlightedRowIndices.size > 0) {
     let maskStart: TimelineRowStageBounds | null = null;
     let maskEnd: TimelineRowStageBounds | null = null;
@@ -1514,7 +1487,7 @@ function buildRowHighlightViewModels(
     }
   }
 
-  return { highlights, dimmedMasks, rowRightInsetsByTimelineId };
+  return { highlights, dimmedMasks };
 }
 
 function formatConnectorArrowHead(

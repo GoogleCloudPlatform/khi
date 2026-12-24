@@ -690,10 +690,6 @@ describe('TimelineFrameComponent - time range selection', () => {
     ).not.toBeNull();
 
     frameFixture.componentRef.setInput('staticExport', true);
-    frameFixture.componentRef.setInput(
-      'rowRightInsets',
-      new Map<number, number>([[1, 140]]),
-    );
     frameFixture.detectChanges();
 
     const rootContainer = frameFixture.nativeElement.querySelector(

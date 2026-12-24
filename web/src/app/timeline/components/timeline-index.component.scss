@@ -52,7 +52,7 @@ $tint-border-color: mat.m2-get-color-from-palette(mat.$m2-green-palette, 600);
   padding-left: calc(
     #{$base-padding} + var(--timeline-layer) * #{$indent-unit}
   );
-  padding-right: var(--timeline-right-padding, 8px);
+  padding-right: 8px;
   font-weight: 400;
   border-left: 5px dashed transparent;
 

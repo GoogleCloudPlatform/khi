@@ -28,6 +28,7 @@ import {
   TimelineSceneViewModel,
   TimelineSessionJumpTarget,
 } from 'src/app/pages/timeline-render/types/timeline-render-scene.viewmodel';
+import { TIMELINE_HEADER_HEIGHT_PX } from 'src/app/pages/timeline-render/types/timeline-render-sizing';
 
 /**
  * Dumb overlay component rendering V1-V6 geometric annotations and V7/V8 pin badges over the timeline stage.
@@ -48,6 +49,11 @@ export class TimelineSceneOverlayComponent {
    * Exports TimelineConnectorStyle enum to the template.
    */
   protected readonly TimelineConnectorStyle = TimelineConnectorStyle;
+
+  /**
+   * Exports the ruler header height constant to align the left-gutter header row.
+   */
+  protected readonly TIMELINE_HEADER_HEIGHT_PX = TIMELINE_HEADER_HEIGHT_PX;
 
   /**
    * Precomputed scene geometry and annotation items.

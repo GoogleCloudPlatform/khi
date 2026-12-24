@@ -98,6 +98,7 @@ describe('TimelineSceneOverlayComponent', () => {
             paletteId: 'trigger',
           },
         ],
+        dimUnlistedRows: true,
         excerpts: [
           {
             id: 'ex1',
@@ -141,10 +142,56 @@ describe('TimelineSceneOverlayComponent', () => {
     expect(
       fixture.debugElement.queryAll(By.css('.span-bracket.right')).length,
     ).toBe(1);
+    const gutterPanelEl = fixture.debugElement.query(
+      By.css('.left-gutter-panel'),
+    ).nativeElement as HTMLElement;
+    expect(gutterPanelEl.style.width).toBe(`${vm.leftGutterWidthPx}px`);
     expect(
-      fixture.debugElement.query(By.css('.row-role-badge')).nativeElement
-        .textContent,
-    ).toContain('TRIGGER · Node');
+      fixture.debugElement.query(By.css('.left-gutter-header-label'))
+        .nativeElement.textContent,
+    ).toContain('Role');
+
+    const gutterCardEl = fixture.debugElement.query(By.css('.row-gutter-card'))
+      .nativeElement as HTMLElement;
+    expect(
+      gutterCardEl.querySelector('.row-gutter-card-title')?.textContent?.trim(),
+    ).toBe('TRIGGER');
+    expect(
+      gutterCardEl
+        .querySelector('.row-gutter-card-subtitle')
+        ?.textContent?.trim(),
+    ).toBe('Node');
+    expect(
+      fixture.debugElement.queryAll(By.css('.row-gutter-bracket')).length,
+    ).toBe(1);
+    expect(
+      fixture.debugElement.queryAll(By.css('.row-gutter-stem')).length,
+    ).toBe(1);
+
+    const indexBandEl = fixture.debugElement.query(
+      By.css('.row-highlight-index-band'),
+    ).nativeElement as HTMLElement;
+    expect(indexBandEl.style.left).toBe(`${vm.leftGutterWidthPx}px`);
+    expect(indexBandEl.style.width).toBe(`${vm.indexPaneWidthPx}px`);
+
+    const dimIndexMaskEl = fixture.debugElement.query(
+      By.css('.dimmed-row-mask-index'),
+    ).nativeElement as HTMLElement;
+    expect(dimIndexMaskEl.style.left).toBe(`${vm.leftGutterWidthPx}px`);
+    expect(dimIndexMaskEl.style.width).toBe(`${vm.indexPaneWidthPx}px`);
+    expect(getComputedStyle(dimIndexMaskEl).backdropFilter).toContain(
+      'saturate',
+    );
+
+    const dimChartMaskEl = fixture.debugElement.query(
+      By.css('.dimmed-row-mask-chart'),
+    ).nativeElement as HTMLElement;
+    expect(dimChartMaskEl.style.left).toBe(
+      `${vm.leftGutterWidthPx + vm.indexPaneWidthPx}px`,
+    );
+    expect(getComputedStyle(dimChartMaskEl).backdropFilter).toContain(
+      'saturate',
+    );
 
     const pinEl = fixture.debugElement.query(By.css('.excerpt-pin-badge'));
     const pinNative = pinEl.nativeElement as HTMLElement;

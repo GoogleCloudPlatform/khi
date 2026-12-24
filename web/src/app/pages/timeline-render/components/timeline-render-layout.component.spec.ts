@@ -62,7 +62,6 @@ class StubTimelineFrameComponent {
   readonly showLegend = input<unknown>();
   readonly showResizerHandle = input<unknown>();
   readonly staticExport = input<boolean>(false);
-  readonly rowRightInsets = input<ReadonlyMap<number, number>>(new Map());
   readonly readyToRender = signal(true);
   readonly pixelsPerNs = model<number>(1e-8);
   readonly viewportLeftTimeNs = model<bigint>(0n);
@@ -148,7 +147,17 @@ describe('TimelineRenderLayoutComponent', () => {
     expect(opened).toBeTrue();
   });
 
-  it('forwards staticExport and rowRightInsets to the timeline frame based on interactiveMode', () => {
+  // Forwards staticExport and indexPaneSize to the timeline frame and toggles the left-gutter grid spacer when row highlights are active.
+  it('forwards staticExport and indexPaneSize and enables the left-gutter spacer when rowHighlights are present', () => {
+    fixture.detectChanges();
+    const initialFrameBox = fixture.debugElement.query(
+      By.css('.timeline-frame-box'),
+    ).nativeElement as HTMLElement;
+    expect(initialFrameBox.classList.contains('with-left-gutter')).toBeFalse();
+    expect(
+      fixture.debugElement.query(By.css('.left-gutter-spacer')),
+    ).toBeNull();
+
     const annotatedScene = buildTimelineSceneViewModel({
       indexPaneWidthPx: 340,
       viewportLeftTimeMs: 1_000_000,
@@ -172,7 +181,14 @@ describe('TimelineRenderLayoutComponent', () => {
       By.directive(StubTimelineFrameComponent),
     ).componentInstance as StubTimelineFrameComponent;
     expect(stubFrame.staticExport()).toBeTrue();
-    expect(stubFrame.rowRightInsets().get(10)).toBeGreaterThan(0);
+    expect(stubFrame.indexPaneSize()).toBe(340);
+    expect(initialFrameBox.classList.contains('with-left-gutter')).toBeTrue();
+    expect(initialFrameBox.style.getPropertyValue('--left-gutter-width')).toBe(
+      `${annotatedScene.leftGutterWidthPx}px`,
+    );
+    expect(
+      fixture.debugElement.query(By.css('.left-gutter-spacer')),
+    ).not.toBeNull();
 
     fixture.componentRef.setInput('interactiveMode', true);
     fixture.detectChanges();
