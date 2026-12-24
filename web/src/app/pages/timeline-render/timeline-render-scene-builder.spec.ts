@@ -436,6 +436,11 @@ describe('buildTimelineSceneViewModel', () => {
       { id: 'dim-mask-0', topPx: 60, heightPx: 50 },
       { id: 'dim-mask-1', topPx: 210, heightPx: 50 },
     ]);
+  });
+
+  // Emits a narrow rail-only highlight with zeroed card and stem stage coordinates when roleLabel contains only whitespace.
+  it('emits rail-only row highlights with zeroed card and stem coordinates for whitespace role labels', () => {
+    const fixedMeasurer: TextWidthMeasurer = (text: string) => text.length * 7;
 
     const whitespaceVm = buildTimelineSceneViewModel({
       indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
@@ -454,10 +459,36 @@ describe('buildTimelineSceneViewModel', () => {
         ],
       },
     });
+
     expect(whitespaceVm.leftGutterWidthPx).toBe(18);
     expect(whitespaceVm.showLeftGutterHeaderLabel).toBe(false);
-    expect(whitespaceVm.rowHighlights[0].roleLabel).toBe('');
-    expect(whitespaceVm.rowHighlights[0].labelTitle).toBe('');
+    expect(whitespaceVm.rowHighlights).toEqual([
+      {
+        id: 'rh-blank-run-0',
+        roleLabel: '',
+        labelTitle: '',
+        labelSubtitle: '',
+        paletteId: 'default',
+        colors: DEFAULT_TIMELINE_PALETTE_COLORS,
+        topPx: 60,
+        heightPx: 50,
+        isCompact: false,
+        bracketDepth: 0,
+        bracketLeftPx: 6,
+        bracketWidthPx: 10,
+        cardColumnIndex: -1,
+        cardLeftPx: 0,
+        cardTopPx: 0,
+        cardWidthPx: 0,
+        cardHeightPx: 0,
+        stemLeftPx: 0,
+        stemTopPx: 0,
+        stemWidthPx: 0,
+        indexBandLeftPx: 18,
+        indexBandWidthPx: 300,
+      },
+    ]);
+    expect(whitespaceVm.dimmedRowMasks).toEqual([]);
   });
 
   // Handles multi-lane nesting, non-contiguous unlabeled secondary runs, dimUnlistedRows: false, and shifts all chart coordinates by leftGutterWidthPx.

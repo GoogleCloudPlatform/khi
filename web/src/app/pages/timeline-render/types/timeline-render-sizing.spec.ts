@@ -406,7 +406,21 @@ describe('timeline-render-sizing', () => {
 
   // Defaults omitted, negative, and non-finite legend widths to 0px and clamps oversized legend widths after reserving minimum chart viewport width.
   it('should sanitize invalid legend widths to zero and clamp legendPaneWidthPx when chart hits MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX', () => {
-    expect(resolveHorizontalStageGeometry(300, 0)).toEqual({
+    const omittedLegend = resolveHorizontalStageGeometry(300, 0);
+    const negativeLegend = resolveHorizontalStageGeometry(300, 0, -50);
+    const nanLegend = resolveHorizontalStageGeometry(300, 0, Number.NaN);
+    const infiniteLegend = resolveHorizontalStageGeometry(
+      300,
+      0,
+      Number.POSITIVE_INFINITY,
+    );
+    const oversizedLegend = resolveHorizontalStageGeometry(
+      MAX_INDEX_PANE_WIDTH_PX,
+      0,
+      2500,
+    );
+
+    expect(omittedLegend).toEqual({
       leftGutterWidthPx: 0,
       indexPaneWidthPx: 300,
       chartLeftPx: 308,
@@ -415,39 +429,22 @@ describe('timeline-render-sizing', () => {
       legendPaneWidthPx: 0,
       stageWidthPx: 1588,
     });
-    expect(resolveHorizontalStageGeometry(300, 0, -50).legendPaneWidthPx).toBe(
-      0,
-    );
-    expect(
-      resolveHorizontalStageGeometry(300, 0, Number.NaN).legendPaneWidthPx,
-    ).toBe(0);
-    expect(
-      resolveHorizontalStageGeometry(300, 0, Number.POSITIVE_INFINITY)
-        .legendPaneWidthPx,
-    ).toBe(0);
-
-    const oversizedLegend = resolveHorizontalStageGeometry(
-      MAX_INDEX_PANE_WIDTH_PX,
-      0,
-      2500,
-    );
-    const expectedTimelineStageWidthPx =
-      MAX_INDEX_PANE_WIDTH_PX +
-      TIMELINE_GUTTER_WIDTH_PX +
-      MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX;
+    expect(negativeLegend.legendPaneWidthPx).toBe(0);
+    expect(nanLegend.legendPaneWidthPx).toBe(0);
+    expect(infiniteLegend.legendPaneWidthPx).toBe(0);
     expect(oversizedLegend).toEqual({
       leftGutterWidthPx: 0,
       indexPaneWidthPx: MAX_INDEX_PANE_WIDTH_PX,
       chartLeftPx: MAX_INDEX_PANE_WIDTH_PX + TIMELINE_GUTTER_WIDTH_PX,
       chartViewportWidthPx: MIN_CLAMPED_CHART_VIEWPORT_WIDTH_PX,
-      timelineStageWidthPx: expectedTimelineStageWidthPx,
-      legendPaneWidthPx: MAX_STAGE_WIDTH_PX - expectedTimelineStageWidthPx,
+      timelineStageWidthPx: 2168,
+      legendPaneWidthPx: 1928,
       stageWidthPx: MAX_STAGE_WIDTH_PX,
     });
   });
 
-  // Shifts chartLeftPx and timelineStageWidthPx by positive leftGutterWidthPx and sanitizes negative or non-finite values to zero.
-  it('should include leftGutterWidthPx in chartLeftPx and sanitize invalid left gutter widths', () => {
+  // Shifts chartLeftPx and timelineStageWidthPx upward by the ceiling of a positive leftGutterWidthPx.
+  it('should include positive leftGutterWidthPx in chartLeftPx and timelineStageWidthPx', () => {
     const shifted = resolveHorizontalStageGeometry(300, 0, 280, 120.2);
 
     expect(shifted).toEqual({
@@ -459,12 +456,22 @@ describe('timeline-render-sizing', () => {
       legendPaneWidthPx: 280,
       stageWidthPx: 1989,
     });
-    expect(
-      resolveHorizontalStageGeometry(300, 0, 0, -12).leftGutterWidthPx,
-    ).toBe(0);
-    expect(
-      resolveHorizontalStageGeometry(300, 0, 0, Number.NaN).leftGutterWidthPx,
-    ).toBe(0);
+  });
+
+  // Sanitizes negative and non-finite leftGutterWidthPx inputs to zero.
+  it('should sanitize negative and non-finite leftGutterWidthPx values to zero', () => {
+    const negativeGutter = resolveHorizontalStageGeometry(300, 0, 0, -12);
+    const nanGutter = resolveHorizontalStageGeometry(300, 0, 0, Number.NaN);
+    const infiniteGutter = resolveHorizontalStageGeometry(
+      300,
+      0,
+      0,
+      Number.POSITIVE_INFINITY,
+    );
+
+    expect(negativeGutter.leftGutterWidthPx).toBe(0);
+    expect(nanGutter.leftGutterWidthPx).toBe(0);
+    expect(infiniteGutter.leftGutterWidthPx).toBe(0);
   });
 
   interface DeckPlanCase {
@@ -575,36 +582,39 @@ describe('timeline-render-sizing', () => {
     },
   ];
 
-  // Returns zero gutter width and empty runs when highlights are empty or match no rendered rows.
+  // Returns zero gutter width and empty runs when rows are empty, highlights are empty, or highlights match no rendered rows.
   it('should return an empty left-gutter plan when no highlights match rendered rows', () => {
     const rows = [{ id: 1, heightPx: 50 }];
+    const sampleHighlights = [
+      {
+        id: 'rh-miss',
+        roleLabel: 'TRIGGER',
+        timelineIds: [999],
+        paletteId: 'default',
+      },
+    ];
 
+    const emptyRowsPlan = planLeftGutterLayout(
+      [],
+      sampleHighlights,
+      fixedCharWidthMeasurer,
+    );
     const emptyPlan = planLeftGutterLayout(rows, [], fixedCharWidthMeasurer);
     const unmatchedPlan = planLeftGutterLayout(
       rows,
-      [
-        {
-          id: 'rh-miss',
-          roleLabel: 'TRIGGER',
-          timelineIds: [999],
-          paletteId: 'default',
-        },
-      ],
+      sampleHighlights,
       fixedCharWidthMeasurer,
     );
 
-    expect(emptyPlan).toEqual({
+    const expectedEmpty = {
       leftGutterWidthPx: 0,
       showLeftGutterHeaderLabel: false,
       runs: [],
       highlightedRowIndices: new Set<number>(),
-    });
-    expect(unmatchedPlan).toEqual({
-      leftGutterWidthPx: 0,
-      showLeftGutterHeaderLabel: false,
-      runs: [],
-      highlightedRowIndices: new Set<number>(),
-    });
+    };
+    expect(emptyRowsPlan).toEqual(expectedEmpty);
+    expect(emptyPlan).toEqual(expectedEmpty);
+    expect(unmatchedPlan).toEqual(expectedEmpty);
   });
 
   // Keeps compact single-row runs under 38px on one line with a 156px card cap and 8px depth-0 bracket arm.
@@ -952,8 +962,8 @@ describe('timeline-render-sizing', () => {
     expect(headerBelow56.showLeftGutterHeaderLabel).toBe(false);
   });
 
-  // Treats single shared boundary rows as overlapping, orders equal-span ties deterministically, and spills to card column 1 only when identical single rows collide.
-  it('should separate boundary-touching brackets, order equal-span runs deterministically, and fall back to column 1 on identical single-row card collisions', () => {
+  // Treats single shared boundary rows as overlapping and orders equal-span ties deterministically.
+  it('should separate boundary-touching brackets and order equal-span runs deterministically', () => {
     const rows = [
       { id: 1, heightPx: 50 },
       { id: 2, heightPx: 50 },
@@ -989,7 +999,10 @@ describe('timeline-render-sizing', () => {
       { id: 'mid-leaf-run-0', bracketDepth: 0 },
       { id: 'late-leaf-run-0', bracketDepth: 0 },
     ]);
+  });
 
+  // Spills colliding identical single-row cards into card column 1 and computes exact multi-column gutter and stem coordinates.
+  it('should fall back to card column 1 with exact multi-column horizontal geometry on identical single-row collisions', () => {
     const sameRowCollision = planLeftGutterLayout(
       [{ id: 1, heightPx: 25 }],
       [
@@ -998,18 +1011,62 @@ describe('timeline-render-sizing', () => {
       ],
       fixedCharWidthMeasurer,
     );
-    expect(
-      sameRowCollision.runs.map((run) => ({
-        id: run.id,
-        bracketDepth: run.bracketDepth,
-        cardColumnIndex: run.cardColumnIndex,
-      })),
-    ).toEqual([
-      { id: 'c1-run-0', bracketDepth: 0, cardColumnIndex: 0 },
-      { id: 'c2-run-0', bracketDepth: 1, cardColumnIndex: 1 },
-    ]);
 
-    // Real KHI pod subtrees (25+15+15+15=70px) with an inner 15px container card keep both cards in column 0 via small overhang while keeping the stem on the bracket.
+    expect(sameRowCollision.leftGutterWidthPx).toBe(162);
+    expect(sameRowCollision.runs).toEqual([
+      {
+        id: 'c1-run-0',
+        highlightOrder: 0,
+        runIndex: 0,
+        paletteId: 'p1',
+        startIndex: 0,
+        endIndex: 0,
+        rowSpan: 1,
+        roleLabel: 'FIRST',
+        labelTitle: 'FIRST',
+        labelSubtitle: '',
+        isCompact: true,
+        bracketDepth: 0,
+        bracketLeftPx: 152,
+        bracketWidthPx: 8,
+        cardColumnIndex: 0,
+        cardLeftPx: 77,
+        cardWidthPx: 57,
+        cardRelTopPx: 3,
+        cardHeightPx: 19,
+        stemLeftPx: 134,
+        stemWidthPx: 18,
+        stemRelTopPx: 11.5,
+      },
+      {
+        id: 'c2-run-0',
+        highlightOrder: 1,
+        runIndex: 0,
+        paletteId: 'p2',
+        startIndex: 0,
+        endIndex: 0,
+        rowSpan: 1,
+        roleLabel: 'SECOND',
+        labelTitle: 'SECOND',
+        labelSubtitle: '',
+        isCompact: true,
+        bracketDepth: 1,
+        bracketLeftPx: 140,
+        bracketWidthPx: 20,
+        cardColumnIndex: 1,
+        cardLeftPx: 6,
+        cardWidthPx: 65,
+        cardRelTopPx: 3,
+        cardHeightPx: 19,
+        stemLeftPx: 71,
+        stemWidthPx: 69,
+        stemRelTopPx: 11.5,
+      },
+    ]);
+  });
+
+  // Keeps real 25+15+15+15px nested pod subtree cards in column 0 via bounded overhang while keeping the stem inside the bracket spine.
+  it('should keep compact nested pod subtree cards in column 0 via small overhang while keeping stems inside brackets', () => {
     const compactNestedSubtree = planLeftGutterLayout(
       [
         { id: 1, heightPx: 25 },
@@ -1033,15 +1090,76 @@ describe('timeline-render-sizing', () => {
       ],
       fixedCharWidthMeasurer,
     );
-    const podRun = compactNestedSubtree.runs.find((r) => r.id === 'pod-run-0')!;
-    const appRun = compactNestedSubtree.runs.find((r) => r.id === 'app-run-0')!;
-    expect(podRun.cardColumnIndex).toBe(0);
-    expect(appRun.cardColumnIndex).toBe(0);
-    expect(podRun.cardRelTopPx).toBeGreaterThanOrEqual(
-      appRun.cardRelTopPx + appRun.cardHeightPx + 3,
-    );
-    expect(podRun.stemRelTopPx).toBeLessThan(70 - 4);
+
     expect(compactNestedSubtree.leftGutterWidthPx).toBe(174);
+    expect(
+      compactNestedSubtree.runs.map((run) => ({
+        id: run.id,
+        cardColumnIndex: run.cardColumnIndex,
+        cardRelTopPx: run.cardRelTopPx,
+        stemRelTopPx: run.stemRelTopPx,
+      })),
+    ).toEqual([
+      {
+        id: 'pod-run-0',
+        cardColumnIndex: 0,
+        cardRelTopPx: 45,
+        stemRelTopPx: 60,
+      },
+      {
+        id: 'app-run-0',
+        cardColumnIndex: 0,
+        cardRelTopPx: 23,
+        stemRelTopPx: 31.5,
+      },
+    ]);
+  });
+
+  // Accepts zero-width exact 3px clearance slots at the top or bottom edge of a bracket span without spilling to column 1.
+  it('should place cards into exact 3px boundary slots at both edges of a bracket span', () => {
+    const exactTopSlotPlan = planLeftGutterLayout(
+      [
+        { id: 1, heightPx: 75 },
+        { id: 2, heightPx: 25 },
+        { id: 3, heightPx: 20 },
+        { id: 4, heightPx: 25 },
+      ],
+      [
+        { id: 'above', roleLabel: 'UP', timelineIds: [2], paletteId: 'p1' },
+        { id: 'below', roleLabel: 'DN', timelineIds: [4], paletteId: 'p2' },
+        {
+          id: 'slot',
+          roleLabel: 'FIT',
+          timelineIds: [3, 4],
+          paletteId: 'p3',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+    const exactBottomSlotPlan = planLeftGutterLayout(
+      [
+        { id: 1, heightPx: 100 },
+        { id: 2, heightPx: 21 },
+        { id: 3, heightPx: 22 },
+        { id: 4, heightPx: 25 },
+      ],
+      [
+        { id: 'above', roleLabel: 'UP', timelineIds: [2], paletteId: 'p1' },
+        { id: 'below', roleLabel: 'DN', timelineIds: [4], paletteId: 'p2' },
+        {
+          id: 'slot',
+          roleLabel: 'FIT',
+          timelineIds: [2, 3],
+          paletteId: 'p3',
+        },
+      ],
+      fixedCharWidthMeasurer,
+    );
+
+    expect(exactTopSlotPlan.runs[0].cardColumnIndex).toBe(0);
+    expect(exactTopSlotPlan.runs[0].cardRelTopPx).toBe(100);
+    expect(exactBottomSlotPlan.runs[0].cardColumnIndex).toBe(0);
+    expect(exactBottomSlotPlan.runs[0].cardRelTopPx).toBe(123);
   });
 
   for (const tc of deckPlanCases) {
