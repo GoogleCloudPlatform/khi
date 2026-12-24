@@ -15,16 +15,26 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	coreinspection "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
+	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
+	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
+	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/upload"
+	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
 // createInspection creates a gcp-gke inspection, optionally enables only the given features, and returns its ID.
@@ -176,6 +186,24 @@ func TestInspectionRun_Golden(t *testing.T) {
 			data: runInspectionData{
 				ID:         "2026-09-24-0130-a1b2",
 				Parameters: []formFieldData{defaultedClusterField, defaultedCheckboxField, passedEndTimeField},
+			},
+		},
+		// Renders the Approvals required section when pending confirmations are present.
+		{
+			name:       "DryRunInspectionWithApprovals",
+			template:   "dry_run_inspection.md.tmpl",
+			goldenFile: "testdata/dry_run_inspection_approvals.golden.md",
+			data: dryRunData{
+				ID:         "2026-09-24-0130-a1b2",
+				ErrorCount: 1,
+				PendingApprovals: []popup.ConfirmRequest{
+					{
+						Key:                    "step/fetch-extra",
+						Title:                  "Fetch Extra Logs",
+						Description:            "Queries additional log entries for the selected window.",
+						NonInteractiveGuidance: "Confirm with the user before calling `approve_confirmation`.",
+					},
+				},
 			},
 		},
 	}
@@ -1050,6 +1078,189 @@ func TestInspectionTools_GoogleCloudAuthError(t *testing.T) {
 				"inspectionId": id,
 			})
 			checkToolResult(t, tc.tool, text, isError, tc.want, true)
+		})
+	}
+}
+
+// TestInspectionTools_ApprovalWorkflowE2E verifies soft-failing approval discovery, run blocking, cache-invalidating approve_confirmation, and subsequent execution.
+func TestInspectionTools_ApprovalWorkflowE2E(t *testing.T) {
+	pm := popup.NewPopupManager()
+	store := popup.NewApprovalStore()
+	gate := popup.NewConfirmationGate(pm, store)
+	inspServer, err := coreinspection.NewServer(&inspectioncore.IOConfig{
+		TemporaryFolder: t.TempDir(),
+		DataDestination: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("coreinspection.NewServer() failed: %v", err)
+	}
+	inspServer.AddRunContextOption(coreinspection.RunContextOptionArrayElementFromValue(
+		inspectioncore.CacheVersionProvidersContextKey,
+		inspectioncore.CacheVersionProvider(func() string {
+			return strconv.FormatUint(store.Version(), 10)
+		}),
+	))
+	if err := inspServer.AddInspectionType(coreinspection.InspectionType{Id: "test-type", Name: "Test Type"}); err != nil {
+		t.Fatalf("AddInspectionType() failed: %v", err)
+	}
+	var computeCalls atomic.Int32
+	req := popup.ConfirmRequest{
+		Key:                    "step/fetch-extra",
+		Title:                  "Fetch Extra Logs",
+		Description:            "Queries additional logs.",
+		NonInteractiveGuidance: "Approve via approve_confirmation.",
+	}
+	cachedTask := inspectiontaskbase.DefineCachedTask(
+		taskid.NewDefaultImplementationID[bool]("soft-approval-feature"),
+		func(_ *coretask.Binder) inspectiontaskbase.CachedTaskSpec[bool] {
+			return inspectiontaskbase.CachedTaskSpec[bool]{
+				Scope:       inspectiontaskbase.CacheScopeGlobal,
+				InputDigest: func(_ context.Context) string { return "static" },
+				Compute: func(ctx context.Context) (bool, error) {
+					computeCalls.Add(1)
+					approved, confirmErr := gate.Confirm(ctx, req)
+					var approvalErr *popup.ErrApprovalRequired
+					if errors.As(confirmErr, &approvalErr) {
+						return false, nil
+					}
+					return approved, confirmErr
+				},
+			}
+		},
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Soft Approval Feature",
+			Description:    "Soft-fails when approval is pending",
+			DefaultEnabled: true,
+		}),
+	)
+	if err := inspServer.AddTask(cachedTask); err != nil {
+		t.Fatalf("AddTask() failed: %v", err)
+	}
+	id, err := inspServer.CreateInspection("test-type")
+	if err != nil {
+		t.Fatalf("CreateInspection() failed: %v", err)
+	}
+	session := newObservedInMemorySession(
+		t,
+		[]mcpsdk.Middleware{nonInteractiveMiddleware()},
+		NewInspectionHandler(inspServer, nil, nil, ""),
+		NewConfirmationHandler(store),
+	)
+
+	dryBefore, dryBeforeErr := callTool(t, t.Context(), session, "dry_run_inspection", map[string]any{"inspectionId": id})
+	runBefore, runBeforeErr := callTool(t, t.Context(), session, "run_inspection", map[string]any{"inspectionId": id})
+	callsBeforeApprove := computeCalls.Load()
+	_, approveErr := callTool(t, t.Context(), session, "approve_confirmation", map[string]any{"key": "step/fetch-extra"})
+	dryAfter, dryAfterErr := callTool(t, t.Context(), session, "dry_run_inspection", map[string]any{"inspectionId": id})
+	runAfter, runAfterErr := callTool(t, t.Context(), session, "run_inspection", map[string]any{"inspectionId": id})
+	callsAfterRun := computeCalls.Load()
+	_, waitErr := callTool(t, t.Context(), session, "wait_inspection", map[string]any{"inspectionId": id, "timeoutSeconds": 10})
+
+	if dryBeforeErr || !strings.Contains(dryBefore, "Errors: 1, warnings: 0.") || !strings.Contains(dryBefore, "## Approvals required") {
+		t.Errorf("dry_run before approval = (%v, %q), want non-error containing Errors: 1 and Approvals required", dryBeforeErr, dryBefore)
+	}
+	if !runBeforeErr || !strings.HasPrefix(runBefore, "Error: APPROVAL_REQUIRED") {
+		t.Errorf("run_inspection before approval = (%v, %q), want APPROVAL_REQUIRED error", runBeforeErr, runBefore)
+	}
+	if callsBeforeApprove != 1 {
+		t.Errorf("computeCalls before approval = %d, want 1 (cached soft-fail replayed pending approvals)", callsBeforeApprove)
+	}
+	if approveErr {
+		t.Fatal("approve_confirmation returned tool error")
+	}
+	if dryAfterErr || !strings.Contains(dryAfter, "Errors: 0, warnings: 0.") {
+		t.Errorf("dry_run after approval = (%v, %q), want non-error containing Errors: 0", dryAfterErr, dryAfter)
+	}
+	if runAfterErr || !strings.Contains(runAfter, "Status: RUNNING.") {
+		t.Errorf("run_inspection after approval = (%v, %q), want RUNNING status", runAfterErr, runAfter)
+	}
+	if waitErr {
+		t.Error("wait_inspection returned tool error after run started")
+	}
+	if callsAfterRun != 2 {
+		t.Errorf("computeCalls after approval and run = %d, want 2 (recomputed once after cache invalidation)", callsAfterRun)
+	}
+}
+
+// TestInspectionTools_HardApprovalError verifies hard-failing tasks returning wrapped ErrApprovalRequired produce APPROVAL_REQUIRED across dry_run_inspection, run_inspection, and request_file_upload with deduplicated sorted requests.
+func TestInspectionTools_HardApprovalError(t *testing.T) {
+	pm := popup.NewPopupManager()
+	store := popup.NewApprovalStore()
+	gate := popup.NewConfirmationGate(pm, store)
+	inspServer, err := coreinspection.NewServer(&inspectioncore.IOConfig{
+		TemporaryFolder: t.TempDir(),
+		DataDestination: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("coreinspection.NewServer() failed: %v", err)
+	}
+	if err := inspServer.AddInspectionType(coreinspection.InspectionType{Id: "test-type", Name: "Test Type"}); err != nil {
+		t.Fatalf("AddInspectionType() failed: %v", err)
+	}
+	hardFailTask := coretask.Define(
+		taskid.NewDefaultImplementationID[any]("hard-approval-feature"),
+		func(_ *coretask.Binder) func(ctx context.Context) (any, error) {
+			return func(ctx context.Context) (any, error) {
+				_, _ = gate.Confirm(ctx, popup.ConfirmRequest{Key: "step/b", Title: "Confirm Step B"})
+				_, errA := gate.Confirm(ctx, popup.ConfirmRequest{
+					Key:                    "step/a",
+					Title:                  "Confirm Step A",
+					Description:            "First step requiring confirmation.",
+					NonInteractiveGuidance: "Call approve_confirmation with step/a after user approval.",
+				})
+				return nil, fmt.Errorf("blocked on approval: %w", errA)
+			}
+		},
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:          "Hard Approval Feature",
+			Description:    "Returns wrapped ErrApprovalRequired",
+			DefaultEnabled: true,
+		}),
+	)
+	if err := inspServer.AddTask(hardFailTask); err != nil {
+		t.Fatalf("AddTask() failed: %v", err)
+	}
+	id, err := inspServer.CreateInspection("test-type")
+	if err != nil {
+		t.Fatalf("CreateInspection() failed: %v", err)
+	}
+	session := newObservedInMemorySession(
+		t,
+		[]mcpsdk.Middleware{nonInteractiveMiddleware()},
+		NewInspectionHandler(inspServer, nil, nil, ""),
+	)
+	want := readGolden(t, "testdata/approval_required_error.golden.md")
+
+	testCases := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		// Returns merged deduplicated APPROVAL_REQUIRED error from dry_run_inspection.
+		{
+			name: "dry_run_inspection",
+			tool: "dry_run_inspection",
+			args: map[string]any{"inspectionId": id},
+		},
+		// Returns merged deduplicated APPROVAL_REQUIRED error from run_inspection.
+		{
+			name: "run_inspection",
+			tool: "run_inspection",
+			args: map[string]any{"inspectionId": id},
+		},
+		// Returns merged deduplicated APPROVAL_REQUIRED error from request_file_upload.
+		{
+			name: "request_file_upload",
+			tool: "request_file_upload",
+			args: map[string]any{"inspectionId": id, "fieldId": "log-file"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotText, gotIsError := callTool(t, t.Context(), session, tc.tool, tc.args)
+
+			checkToolResult(t, tc.tool, gotText, gotIsError, want, true)
 		})
 	}
 }

@@ -16,6 +16,7 @@ package defaultinit
 
 import (
 	"fmt"
+	"strconv"
 
 	"go.opentelemetry.io/otel"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/core/inspection/tracing"
 	"github.com/GoogleCloudPlatform/khi/pkg/generated"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6/style"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/googlecloud/gcpcommon"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
@@ -39,6 +41,12 @@ var (
 
 	// InspectionTaskServerKey stores the InspectionTaskServer instance.
 	InspectionTaskServerKey = typedmap.NewTypedKey[*coreinspection.InspectionTaskServer]("khi.google.com/init/inspection-task-server")
+
+	// ApprovalStoreKey stores the process-wide popup ApprovalStore instance.
+	ApprovalStoreKey = typedmap.NewTypedKey[*popup.ApprovalStore]("khi.google.com/init/approval-store")
+
+	// ConfirmationGateKey stores the process-wide popup ConfirmationGate instance.
+	ConfirmationGateKey = typedmap.NewTypedKey[*popup.ConfirmationGate]("khi.google.com/init/confirmation-gate")
 )
 
 // InspectionTaskServerInitializer constructs the inspection task server and registers all tasks.
@@ -81,8 +89,19 @@ var InspectionTaskServerInitializer = &coreinit.Initializer{
 			inspectionServer.AddInspectionInterceptor(tracing.NewInspectionTraceInterceptor(otel.Tracer("khi")))
 		}
 
+		approvalStore := popup.NewApprovalStore()
+		confirmationGate := popup.NewConfirmationGate(popup.Instance, approvalStore)
+		inspectionServer.AddRunContextOption(coreinspection.RunContextOptionArrayElementFromValue(
+			inspectioncore.CacheVersionProvidersContextKey,
+			inspectioncore.CacheVersionProvider(func() string {
+				return strconv.FormatUint(approvalStore.Version(), 10)
+			}),
+		))
+
 		coreinit.Set(ctx, IOConfigKey, ioconfig)
 		coreinit.Set(ctx, InspectionTaskServerKey, inspectionServer)
+		coreinit.Set(ctx, ApprovalStoreKey, approvalStore)
+		coreinit.Set(ctx, ConfirmationGateKey, confirmationGate)
 		return nil
 	},
 }

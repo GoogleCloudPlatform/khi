@@ -24,6 +24,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -51,8 +52,9 @@ type CachedTaskSpec[T any] struct {
 
 // cachedEntry is the value cached by a task defined with DefineCachedTask together with the digest of its inputs.
 type cachedEntry[T any] struct {
-	inputDigest string
-	value       T
+	inputDigest      string
+	value            T
+	pendingApprovals []popup.ConfirmRequest
 }
 
 // DefineCachedTask defines a task with a Binder that reuses the previously computed value while the effective digest of its inputs and registered CacheVersionProviders is unchanged.
@@ -66,13 +68,18 @@ func DefineCachedTask[T any](taskID taskid.TaskImplementationID[T], bind func(b 
 			sharedMap := khictx.MustGetValue(ctx, sharedMapKey)
 			inputDigest := effectiveInputDigest(ctx, spec.InputDigest(ctx))
 			if cached, found := typedmap.Get(sharedMap, cacheKey); found && cached.inputDigest == inputDigest {
+				recordPendingApprovals(ctx, cached.pendingApprovals)
 				return cached.value, nil
 			}
-			value, err := spec.Compute(ctx)
+			value, pendingApprovals, err := computeWithPendingCapture(ctx, spec.Compute)
 			if err != nil {
 				return *new(T), err
 			}
-			typedmap.Set(sharedMap, cacheKey, cachedEntry[T]{inputDigest: inputDigest, value: value})
+			typedmap.Set(sharedMap, cacheKey, cachedEntry[T]{
+				inputDigest:      inputDigest,
+				value:            value,
+				pendingApprovals: pendingApprovals,
+			})
 			return value, nil
 		}
 	}, labelOpts...)
@@ -117,4 +124,32 @@ func writeLengthPrefixed(sb *strings.Builder, value string) {
 	sb.WriteString(strconv.Itoa(len(value)))
 	sb.WriteByte(':')
 	sb.WriteString(value)
+}
+
+func recordPendingApprovals(ctx context.Context, approvals []popup.ConfirmRequest) {
+	if len(approvals) == 0 {
+		return
+	}
+	collector, ok := popup.PendingCollectorFromContext(ctx)
+	if !ok {
+		return
+	}
+	for _, req := range approvals {
+		collector.Record(req)
+	}
+}
+
+func computeWithPendingCapture[T any](ctx context.Context, compute func(context.Context) (T, error)) (T, []popup.ConfirmRequest, error) {
+	parentCollector, hasCollector := popup.PendingCollectorFromContext(ctx)
+	if !hasCollector {
+		val, err := compute(ctx)
+		return val, nil, err
+	}
+	computeCtx, childCollector := popup.WithPendingCollector(ctx)
+	val, err := compute(computeCtx)
+	pending := childCollector.List()
+	for _, req := range pending {
+		parentCollector.Record(req)
+	}
+	return val, pending, err
 }

@@ -36,6 +36,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/server/cdp"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/report"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/remotestorage"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/uploadurl"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
@@ -1051,4 +1052,65 @@ func (e testReportEmbedder) Validate(_ context.Context, _ *report.EmbedContext, 
 
 func (e testReportEmbedder) Render(_ context.Context, _ *report.EmbedContext, _ report.EmbedRequest) (string, error) {
 	return "ok", nil
+}
+
+// TestMCPServerInitializer_ApproveConfirmationTool verifies approve_confirmation is registered on both /mcp and /mcp/sse and updates a shared ApprovalStoreKey when provided.
+func TestMCPServerInitializer_ApproveConfirmationTool(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := coreinit.NewEngine(context.Background())
+	t.Cleanup(func() {
+		if err := engine.Terminate(); err != nil {
+			t.Errorf("engine.Terminate() failed: %v", err)
+		}
+	})
+	ctx := engine.Context()
+	jobMode := false
+	host := "127.0.0.1"
+	port := 8080
+	coreinit.Set(ctx, JobParametersKey, &parameters.JobParameters{JobMode: &jobMode})
+	coreinit.Set(ctx, ServerParametersKey, &parameters.ServerParameters{Host: &host, Port: &port})
+	coreinit.Set(ctx, BasePathKey, "")
+	taskServer, err := coreinspection.NewServer(nil)
+	if err != nil {
+		t.Fatalf("coreinspection.NewServer() failed: %v", err)
+	}
+	coreinit.Set(ctx, InspectionTaskServerKey, taskServer)
+	indexMgr := workbench.NewInspectionIndexManager(taskServer, t.TempDir())
+	coreinit.Set(ctx, WorkbenchManagerKey, workbench.NewWorkbenchManager(taskServer, indexMgr, 64*1024*1024))
+	coreinit.Set(ctx, UploadURLIssuerKey, uploadurl.NewIssuer("http://127.0.0.1:8080/api/v1/file-upload/", 1024, uploadurl.DefaultTTL))
+	sharedStore := popup.NewApprovalStore()
+	sharedStore.RecordPending(popup.ConfirmRequest{Key: "shared-confirm", Title: "Shared Step"})
+	coreinit.Set(ctx, ApprovalStoreKey, sharedStore)
+	ginEngine := gin.New()
+	coreinit.Set(ctx, GinRouterKey, gin.IRouter(ginEngine.Group("")))
+	if err := MCPServerInitializer.Init(ctx); err != nil {
+		t.Fatalf("MCPServerInitializer.Init() failed: %v", err)
+	}
+	ts := httptest.NewServer(ginEngine)
+	t.Cleanup(ts.Close)
+
+	hasStreamable := mcpTransportHasTool(t, &mcpsdk.StreamableClientTransport{Endpoint: ts.URL + "/mcp"}, "approve_confirmation")
+	hasSSE := mcpTransportHasTool(t, &mcpsdk.SSEClientTransport{Endpoint: ts.URL + "/mcp/sse"}, "approve_confirmation")
+	clientCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	session, err := client.Connect(clientCtx, &mcpsdk.StreamableClientTransport{Endpoint: ts.URL + "/mcp"}, nil)
+	if err != nil {
+		t.Fatalf("client.Connect() failed: %v", err)
+	}
+	defer session.Close()
+	callRes, callErr := session.CallTool(clientCtx, &mcpsdk.CallToolParams{
+		Name:      "approve_confirmation",
+		Arguments: map[string]any{"key": "shared-confirm"},
+	})
+
+	if !hasStreamable || !hasSSE {
+		t.Errorf("approve_confirmation exposure = (streamable:%v, sse:%v), want (true, true)", hasStreamable, hasSSE)
+	}
+	if callErr != nil || callRes.IsError {
+		t.Fatalf("CallTool(approve_confirmation) = (%+v, %v), want success", callRes, callErr)
+	}
+	if !sharedStore.IsApproved("shared-confirm") {
+		t.Error("sharedStore.IsApproved(shared-confirm) = false after tool call, want true")
+	}
 }

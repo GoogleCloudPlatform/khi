@@ -26,6 +26,7 @@ import (
 	mcp "github.com/GoogleCloudPlatform/khi/pkg/server/mcp"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/report"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/scene"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 )
 
 // InitializerIDMCPServer identifies the Initializer that sets up the MCP server.
@@ -123,9 +124,14 @@ var MCPServerInitializer = &coreinit.Initializer{
 		coreinit.Set(ctx, MCPReportRegistryKey, reportRegistry)
 
 		remoteStorageManager, _ := coreinit.Get(ctx, RemoteStorageManagerKey)
+		approvalStore, found := coreinit.Get(ctx, ApprovalStoreKey)
+		if !found {
+			approvalStore = popup.NewApprovalStore()
+		}
 
 		srv := mcp.NewServer(
 			mcp.NewInspectionHandler(inspectionServer, uploadURLIssuer, assetStore, basePath),
+			mcp.NewConfirmationHandler(approvalStore),
 			mcp.NewWorkbenchHandler(mcp.WorkbenchHandlerConfig{
 				Manager:           workbenchManager,
 				Renderer:          timelineRenderer,

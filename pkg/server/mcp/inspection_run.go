@@ -27,6 +27,7 @@ import (
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/md"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/mdtemplate"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -59,10 +60,16 @@ type dryRunData struct {
 	ID           string
 	ErrorCount   int
 	WarningCount int
+	// PendingApprovals lists confirmation requests that blocked non-interactive tasks during the dry run.
+	PendingApprovals []popup.ConfirmRequest
 	// DefaultedFields are the fields whose value is the default because the parameter is not passed.
 	DefaultedFields []formFieldData
 	Groups          []formGroupData
 	Queries         []queryData
+}
+
+type approvalRequiredErrorData struct {
+	Approvals []popup.ConfirmRequest
 }
 
 type runInspectionData struct {
@@ -83,6 +90,8 @@ type dryRunResult struct {
 	formFields []inspectionmetadata.ParameterFormField
 	// preparedParams are the parameters that the dry run used, which run_inspection passes to the run.
 	preparedParams map[string]any
+	// pendingApprovals are deduplicated confirmation requests recorded while executing the dry run.
+	pendingApprovals []popup.ConfirmRequest
 }
 
 type inspectionIDData struct {
@@ -127,10 +136,19 @@ func (h *InspectionHandler) dryRun(ctx context.Context, id string, runner *corei
 		return nil, errRes, err
 	}
 
+	ctx = popup.WithNonInteractive(ctx)
+	ctx, collector := popup.WithPendingCollector(ctx)
+
 	coreResult, err := runner.DryRun(ctx, &inspectioncore.InspectionRequest{
 		Values: preparedParams,
 	})
 	if err != nil {
+		var approvalErr *popup.ErrApprovalRequired
+		if errors.As(err, &approvalErr) {
+			collector.Record(approvalErr.Request)
+			approvalRes, _, renderErr := h.approvalRequiredErrorResult(ctx, collector.List())
+			return nil, approvalRes, renderErr
+		}
 		if isGoogleCloudAuthError(err) {
 			authRes, _, _ := h.googleCloudAuthErrorResult(ctx, retryTool)
 			return nil, authRes, nil
@@ -153,22 +171,25 @@ func (h *InspectionHandler) dryRun(ctx context.Context, id string, runner *corei
 		queryItems = q
 	}
 
+	pending := collector.List()
 	groups, errCount, warnCount := groupFormFields(formFields, preparedParams, expandFieldID)
 	queries := toQueryData(queryItems)
 
 	return &dryRunResult{
 		renderData: &dryRunData{
-			ID:           id,
-			ErrorCount:   errCount,
-			WarningCount: warnCount,
+			ID:               id,
+			ErrorCount:       errCount + len(pending),
+			WarningCount:     warnCount,
+			PendingApprovals: pending,
 			DefaultedFields: fieldsWhere(groups, func(field formFieldData) bool {
 				return field.IsDefaulted
 			}),
 			Groups:  groups,
 			Queries: queries,
 		},
-		formFields:     formFields,
-		preparedParams: preparedParams,
+		formFields:       formFields,
+		preparedParams:   preparedParams,
+		pendingApprovals: pending,
 	}, nil, nil
 }
 
@@ -205,6 +226,10 @@ func (h *InspectionHandler) handleRunInspection(ctx context.Context, req *mcpsdk
 		return errRes, nil, err
 	}
 
+	if len(dryRunOutcome.pendingApprovals) > 0 {
+		return h.approvalRequiredErrorResult(ctx, dryRunOutcome.pendingApprovals)
+	}
+
 	var bullets []string
 	for _, group := range dryRunOutcome.renderData.Groups {
 		for _, field := range group.Fields {
@@ -230,6 +255,12 @@ func (h *InspectionHandler) handleRunInspection(ctx context.Context, req *mcpsdk
 		Parameters: fieldsWhere(dryRunOutcome.renderData.Groups, func(field formFieldData) bool {
 			return field.Value != ""
 		}),
+	})
+}
+
+func (h *InspectionHandler) approvalRequiredErrorResult(ctx context.Context, approvals []popup.ConfirmRequest) (*mcpsdk.CallToolResult, any, error) {
+	return h.templates.ErrorToolResult(ctx, "APPROVAL_REQUIRED", "approval_required_error.md.tmpl", approvalRequiredErrorData{
+		Approvals: approvals,
 	})
 }
 

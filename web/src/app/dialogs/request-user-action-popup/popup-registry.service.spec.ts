@@ -17,6 +17,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PopupRegistry } from 'src/app/dialogs/request-user-action-popup/popup-registry.service';
+import { ConfirmPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/confirm-popup-content.component';
 import { TextPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/text-popup-content.component';
 import { OAuthLoginPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/oauth-login-popup-content.component';
 
@@ -45,5 +46,12 @@ describe('PopupRegistry', () => {
   it('should allow registering new components', () => {
     registry.register('custom', DummyComponent);
     expect(registry.getComponent('custom')).toBe(DummyComponent);
+  });
+
+  // Maps the confirm payload case to ConfirmPopupContentComponent by default.
+  it('registers ConfirmPopupContentComponent for confirm case', () => {
+    const resolved = registry.getComponent('confirm');
+
+    expect(resolved).toBe(ConfirmPopupContentComponent);
   });
 });

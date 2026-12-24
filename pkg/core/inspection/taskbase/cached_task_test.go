@@ -27,6 +27,7 @@ import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	tasktest "github.com/GoogleCloudPlatform/khi/pkg/core/task/test"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -406,5 +407,72 @@ func TestDefineCachedTask_CacheVersionProviders(t *testing.T) {
 				t.Errorf("GlobalSharedMap unrelated entry = (%q, %v), want (%q, true)", gotHistory, found, "saved-form-value")
 			}
 		})
+	}
+}
+
+// TestDefineCachedTask_PendingApprovalsReplay verifies cached tasks replay pending approvals on cache hit, clear them on version invalidation, and still forward approvals when Compute fails.
+func TestDefineCachedTask_PendingApprovalsReplay(t *testing.T) {
+	req := popup.ConfirmRequest{Key: "step/confirm", Title: "Confirm Step"}
+	version := "0"
+	providers := []inspectioncore.CacheVersionProvider{func() string { return version }}
+	failCompute := false
+	emitPending := true
+	computeCount := 0
+	task := DefineCachedTask(
+		taskid.NewDefaultImplementationID[string]("pending-replay-task"),
+		func(_ *coretask.Binder) CachedTaskSpec[string] {
+			return CachedTaskSpec[string]{
+				Scope:       CacheScopeGlobal,
+				InputDigest: func(_ context.Context) string { return "input" },
+				Compute: func(ctx context.Context) (string, error) {
+					computeCount++
+					if emitPending {
+						if collector, ok := popup.PendingCollectorFromContext(ctx); ok {
+							collector.Record(req)
+						}
+					}
+					if failCompute {
+						return "", errors.New("boom")
+					}
+					return "ok", nil
+				},
+			}
+		},
+	)
+	baseCtx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+	baseCtx = khictx.WithValue(baseCtx, inspectioncore.CacheVersionProvidersContextKey, &providers)
+
+	ctx1, col1 := popup.WithPendingCollector(baseCtx)
+	_, _, err1 := inspectiontest.Run(t, ctx1, task, inspectioncore.TaskModeDryRun, map[string]any{})
+	ctx2, col2 := popup.WithPendingCollector(baseCtx)
+	_, _, err2 := inspectiontest.Run(t, ctx2, task, inspectioncore.TaskModeDryRun, map[string]any{})
+	version = "1"
+	emitPending = false
+	ctx3, col3 := popup.WithPendingCollector(baseCtx)
+	_, _, err3 := inspectiontest.Run(t, ctx3, task, inspectioncore.TaskModeDryRun, map[string]any{})
+	version = "2"
+	emitPending = true
+	failCompute = true
+	ctx4, col4 := popup.WithPendingCollector(baseCtx)
+	_, _, err4 := inspectiontest.Run(t, ctx4, task, inspectioncore.TaskModeDryRun, map[string]any{})
+
+	if err1 != nil || err2 != nil || err3 != nil || err4 == nil {
+		t.Fatalf("unexpected errors: err1=%v err2=%v err3=%v err4=%v", err1, err2, err3, err4)
+	}
+	if computeCount != 3 {
+		t.Errorf("computeCount = %d, want 3", computeCount)
+	}
+	wantPending := []popup.ConfirmRequest{req}
+	if diff := cmp.Diff(wantPending, col1.List()); diff != "" {
+		t.Errorf("first collector mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantPending, col2.List()); diff != "" {
+		t.Errorf("cached-hit collector mismatch (-want +got):\n%s", diff)
+	}
+	if len(col3.List()) != 0 {
+		t.Errorf("invalidated collector = %+v, want empty", col3.List())
+	}
+	if diff := cmp.Diff(wantPending, col4.List()); diff != "" {
+		t.Errorf("failed-compute collector mismatch (-want +got):\n%s", diff)
 	}
 }

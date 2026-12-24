@@ -47,6 +47,15 @@ type taskFlight struct {
 	cancel   context.CancelFunc
 }
 
+type estimateRequest struct {
+	taskSlotKey string
+	container   googlecloud.ResourceContainer
+	query       *StructuredLogQuery
+	startTime   time.Time
+	endTime     time.Time
+	provider    EstimatorProvider
+}
+
 // NewCachedStructuredLogEstimator creates a new CachedStructuredLogEstimator instance.
 func NewCachedStructuredLogEstimator() *CachedStructuredLogEstimator {
 	return &CachedStructuredLogEstimator{
@@ -67,7 +76,14 @@ func (e *CachedStructuredLogEstimator) EstimateWithTaskSlot(
 	startTime, endTime time.Time,
 	provider EstimatorProvider,
 ) (*EstimateResult, error) {
-	res, flight, pending := e.estimateWithTaskSlotInternal(taskSlotKey, container, query, startTime, endTime, provider)
+	res, flight, pending := e.estimateWithTaskSlotInternal(ctx, estimateRequest{
+		taskSlotKey: taskSlotKey,
+		container:   container,
+		query:       query,
+		startTime:   startTime,
+		endTime:     endTime,
+		provider:    provider,
+	})
 	if !pending {
 		return res, nil
 	}
@@ -92,7 +108,14 @@ func (e *CachedStructuredLogEstimator) EstimateWithTaskSlotNonBlocking(
 	startTime, endTime time.Time,
 	provider EstimatorProvider,
 ) (*EstimateResult, bool, error) {
-	res, _, pending := e.estimateWithTaskSlotInternal(taskSlotKey, container, query, startTime, endTime, provider)
+	res, _, pending := e.estimateWithTaskSlotInternal(ctx, estimateRequest{
+		taskSlotKey: taskSlotKey,
+		container:   container,
+		query:       query,
+		startTime:   startTime,
+		endTime:     endTime,
+		provider:    provider,
+	})
 	return res, pending, nil
 }
 
@@ -113,28 +136,22 @@ func (e *CachedStructuredLogEstimator) Close() {
 }
 
 // estimateWithTaskSlotInternal handles the core estimation logic under lock and returns the active flightCall pointer.
-func (e *CachedStructuredLogEstimator) estimateWithTaskSlotInternal(
-	taskSlotKey string,
-	container googlecloud.ResourceContainer,
-	query *StructuredLogQuery,
-	startTime, endTime time.Time,
-	provider EstimatorProvider,
-) (*EstimateResult, *flightCall, bool) {
-	if query.Preset != EstimatedCountPresetNone {
+func (e *CachedStructuredLogEstimator) estimateWithTaskSlotInternal(ctx context.Context, req estimateRequest) (*EstimateResult, *flightCall, bool) {
+	if req.query.Preset != EstimatedCountPresetNone {
 		return &EstimateResult{
 			MetricCount:       0,
 			EstimatedCount:    0,
 			CustomFilterRatio: 1.0,
 			IsExact:           false,
-			Preset:            query.Preset,
+			Preset:            req.query.Preset,
 		}, nil, false
 	}
 
 	cacheKey := fmt.Sprintf("%s|%s|%d|%d",
-		container.Identifier(),
-		query.GenerateCloudLoggingQuery(),
-		startTime.UnixNano(),
-		endTime.UnixNano(),
+		req.container.Identifier(),
+		req.query.GenerateCloudLoggingQuery(),
+		req.startTime.UnixNano(),
+		req.endTime.UnixNano(),
 	)
 
 	e.mu.Lock()
@@ -146,19 +163,17 @@ func (e *CachedStructuredLogEstimator) estimateWithTaskSlotInternal(
 	}
 
 	// 2. If an in-flight query exists for this task slot with a different query, cancel it.
-	if taskSlotKey != "" {
-		if active, ok := e.activeTasks[taskSlotKey]; ok {
-			if active.cacheKey != cacheKey {
-				active.cancel()
-				delete(e.activeTasks, taskSlotKey)
-			}
+	if req.taskSlotKey != "" {
+		if active, ok := e.activeTasks[req.taskSlotKey]; ok && active.cacheKey != cacheKey {
+			active.cancel()
+			delete(e.activeTasks, req.taskSlotKey)
 		}
 	}
 
 	// 3. Join in-flight execution if one already exists for this cacheKey.
 	if flight, ok := e.flights[cacheKey]; ok {
-		if taskSlotKey != "" {
-			e.activeTasks[taskSlotKey] = &taskFlight{
+		if req.taskSlotKey != "" {
+			e.activeTasks[req.taskSlotKey] = &taskFlight{
 				cacheKey: cacheKey,
 				cancel:   flight.cancel,
 			}
@@ -167,50 +182,52 @@ func (e *CachedStructuredLogEstimator) estimateWithTaskSlotInternal(
 		return nil, flight, true
 	}
 
-	// 4. Start a new in-flight execution.
-	callCtx, callCancel := context.WithCancel(context.Background())
+	// 4. Start a new in-flight execution preserving caller context values with decoupled cancellation.
+	callCtx, callCancel := context.WithCancel(context.WithoutCancel(ctx))
 	flight := &flightCall{
 		done:   make(chan struct{}),
 		cancel: callCancel,
 	}
 	e.flights[cacheKey] = flight
 
-	if taskSlotKey != "" {
-		e.activeTasks[taskSlotKey] = &taskFlight{
+	if req.taskSlotKey != "" {
+		e.activeTasks[req.taskSlotKey] = &taskFlight{
 			cacheKey: cacheKey,
 			cancel:   callCancel,
 		}
 	}
 	e.mu.Unlock()
 
-	go func() {
-		var res *EstimateResult
-		var err error
-
-		defer func() {
-			e.mu.Lock()
-			flight.res = res
-			flight.err = err
-			if err == nil && res != nil {
-				e.cache[cacheKey] = res
-			}
-			delete(e.flights, cacheKey)
-			if taskSlotKey != "" {
-				if active, ok := e.activeTasks[taskSlotKey]; ok && active.cacheKey == cacheKey {
-					delete(e.activeTasks, taskSlotKey)
-				}
-			}
-			close(flight.done)
-			e.mu.Unlock()
-		}()
-
-		estimator, providerErr := provider(callCtx, container)
-		if providerErr != nil {
-			err = providerErr
-			return
-		}
-		res, err = estimator.Estimate(callCtx, container, query, startTime, endTime)
-	}()
+	go e.runFlight(callCtx, cacheKey, req, flight)
 
 	return nil, flight, true
+}
+
+func (e *CachedStructuredLogEstimator) runFlight(callCtx context.Context, cacheKey string, req estimateRequest, flight *flightCall) {
+	var res *EstimateResult
+	var err error
+
+	defer func() {
+		e.mu.Lock()
+		flight.res = res
+		flight.err = err
+		if err == nil && res != nil {
+			e.cache[cacheKey] = res
+		}
+		delete(e.flights, cacheKey)
+		if req.taskSlotKey != "" {
+			if active, ok := e.activeTasks[req.taskSlotKey]; ok && active.cacheKey == cacheKey {
+				delete(e.activeTasks, req.taskSlotKey)
+			}
+		}
+		close(flight.done)
+		e.mu.Unlock()
+	}()
+
+	estimator, providerErr := req.provider(callCtx, req.container)
+	if providerErr != nil {
+		err = providerErr
+		return
+	}
+	res, err = estimator.Estimate(callCtx, req.container, req.query, req.startTime, req.endTime)
 }

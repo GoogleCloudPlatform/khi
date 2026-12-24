@@ -49,4 +49,14 @@ func TestDefaultInitializers_Resolution(t *testing.T) {
 	if !found || inspectionServer == nil {
 		t.Errorf("expected InspectionTaskServer to be created and set in context")
 	}
+
+	approvalStore, found := coreinit.Get(ctx, ApprovalStoreKey)
+	if !found || approvalStore == nil {
+		t.Errorf("expected ApprovalStoreKey to be created and set in context")
+	}
+
+	confirmationGate, found := coreinit.Get(ctx, ConfirmationGateKey)
+	if !found || confirmationGate == nil {
+		t.Errorf("expected ConfirmationGateKey to be created and set in context")
+	}
 }

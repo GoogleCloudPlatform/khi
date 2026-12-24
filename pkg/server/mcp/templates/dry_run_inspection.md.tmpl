@@ -1,10 +1,26 @@
 # Dry run of {{ code .ID }}
 
-Errors: {{ .ErrorCount }}, warnings: {{ .WarningCount }}. {{ if gt .ErrorCount 0 }}Fix the fields with errors and call `dry_run_inspection` again.{{ else }}Ready to run with the values below. Call `run_inspection` with the parameters to start the inspection.{{ end }}
+Errors: {{ .ErrorCount }}, warnings: {{ .WarningCount }}. {{ if gt .ErrorCount 0 }}{{ if .PendingApprovals }}Approve the pending confirmation(s) with `approve_confirmation`, resolve any field errors, and call `dry_run_inspection` again.{{ else }}Fix the fields with errors and call `dry_run_inspection` again.{{ end }}{{ else }}Ready to run with the values below. Call `run_inspection` with the parameters to start the inspection.{{ end }}
 {{- if and (eq .ErrorCount 0) .DefaultedFields }}
 These fields use default values because you did not specify them. Pass them explicitly if they are not what you intend:
 {{- range .DefaultedFields }}
 - {{ code .ID }}: {{ .Value }}
+{{- end }}
+{{- end }}
+{{- if .PendingApprovals }}
+
+## Approvals required
+
+Call `approve_confirmation` with each key below after reviewing the request, then call `dry_run_inspection` again.
+{{- range .PendingApprovals }}
+
+### {{ .Title }} ({{ code .Key }})
+{{- if .Description }}
+- Description: {{ .Description }}
+{{- end }}
+{{- if .NonInteractiveGuidance }}
+- Guidance: {{ .NonInteractiveGuidance }}
+{{- end }}
 {{- end }}
 {{- end }}
 

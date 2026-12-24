@@ -1,0 +1,365 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package popup
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"testing/synctest"
+
+	"github.com/google/go-cmp/cmp"
+	"google.golang.org/protobuf/proto"
+
+	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
+)
+
+type confirmOutcome struct {
+	approved bool
+	err      error
+}
+
+// TestConfirmationGate_AlreadyApproved verifies Confirm succeeds immediately without subscribers or popups once a key is approved.
+func TestConfirmationGate_AlreadyApproved(t *testing.T) {
+	t.Parallel()
+	pm := NewPopupManager()
+	store := NewApprovalStore()
+	store.Approve("k1")
+	gate := NewConfirmationGate(pm, store)
+
+	approved, err := gate.Confirm(WithNonInteractive(context.Background()), ConfirmRequest{Key: "k1", Title: "Step"})
+
+	if err != nil {
+		t.Fatalf("Confirm() unexpected error: %v", err)
+	}
+	if !approved {
+		t.Error("Confirm() approved = false, want true")
+	}
+}
+
+// TestConfirmationGate_NonInteractive verifies Confirm records pending requests and returns ErrApprovalRequired under all non-interactive conditions.
+func TestConfirmationGate_NonInteractive(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name           string
+		subscribe      bool
+		nonInteractive bool
+		forceOption    bool
+	}{
+		// Defers when no frontend subscriber is attached.
+		{
+			name: "no subscribers",
+		},
+		// Defers when context carries WithNonInteractive even with an active subscriber.
+		{
+			name:           "non-interactive context",
+			subscribe:      true,
+			nonInteractive: true,
+		},
+		// Defers when WithForceNonInteractive is supplied even with an interactive context and subscriber.
+		{
+			name:        "force non-interactive option",
+			subscribe:   true,
+			forceOption: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pm := NewPopupManager()
+			if tc.subscribe {
+				_, unsub := pm.Subscribe()
+				defer unsub()
+			}
+			store := NewApprovalStore()
+			gate := NewConfirmationGate(pm, store)
+			ctx, collector := WithPendingCollector(context.Background())
+			if tc.nonInteractive {
+				ctx = WithNonInteractive(ctx)
+			}
+			var opts []ConfirmOption
+			if tc.forceOption {
+				opts = append(opts, WithForceNonInteractive())
+			}
+			req := ConfirmRequest{
+				Key:                    "step/run",
+				Title:                  "Run Step",
+				Description:            "Confirm step execution.",
+				NonInteractiveGuidance: "Approve via CLI or MCP.",
+			}
+
+			approved, err := gate.Confirm(ctx, req, opts...)
+
+			if approved {
+				t.Error("Confirm() approved = true, want false")
+			}
+			var approvalErr *ErrApprovalRequired
+			if !errors.As(err, &approvalErr) {
+				t.Fatalf("Confirm() error = %v, want *ErrApprovalRequired", err)
+			}
+			if diff := cmp.Diff(req, approvalErr.Request); diff != "" {
+				t.Errorf("ErrApprovalRequired.Request mismatch (-want +got):\n%s", diff)
+			}
+			gotStored, found := store.Pending(req.Key)
+			if !found {
+				t.Fatalf("store.Pending(%q) found = false, want true", req.Key)
+			}
+			if diff := cmp.Diff(req, gotStored); diff != "" {
+				t.Errorf("store.Pending() mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff([]ConfirmRequest{req}, collector.List()); diff != "" {
+				t.Errorf("collector.List() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestConfirmationGate_DeduplicatesConcurrentConfirm verifies concurrent callers for the same key share one popup and observe approval immediately upon return.
+func TestConfirmationGate_DeduplicatesConcurrentConfirm(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		store := NewApprovalStore()
+		gate := NewConfirmationGate(pm, store)
+		req := ConfirmRequest{Key: "shared-key", Title: "Shared Prompt"}
+
+		res1Ch := make(chan confirmOutcome, 1)
+		res2Ch := make(chan confirmOutcome, 1)
+		go func() {
+			ok, err := gate.Confirm(context.Background(), req)
+			res1Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		go func() {
+			ok, err := gate.Confirm(context.Background(), req)
+			res2Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		opened := <-events
+		synctest.Wait()
+		if err := pm.Answer(context.Background(), newConfirmSubmitRequest(opened.Form.Id, true)); err != nil {
+			t.Fatalf("Answer() failed: %v", err)
+		}
+		res1 := <-res1Ch
+		res2 := <-res2Ch
+		approvedAfter := store.IsApproved("shared-key")
+		dismissed := <-events
+
+		if res1.err != nil || !res1.approved || res2.err != nil || !res2.approved {
+			t.Errorf("outcomes = (%+v, %+v), want both approved with nil error", res1, res2)
+		}
+		if !approvedAfter {
+			t.Error("store.IsApproved(shared-key) = false after confirm, want true")
+		}
+		if dismissed.Type != PopupEventTypeDismissed {
+			t.Errorf("second event Type = %v, want %v", dismissed.Type, PopupEventTypeDismissed)
+		}
+		select {
+		case extra := <-events:
+			t.Errorf("unexpected extra popup event: %+v", extra)
+		default:
+		}
+	})
+}
+
+// TestConfirmationGate_CancelMarksAllDenyTrackers verifies declining a shared confirmation marks every attached DenyTracker and suppresses subsequent prompts for those trackers.
+func TestConfirmationGate_CancelMarksAllDenyTrackers(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		store := NewApprovalStore()
+		gate := NewConfirmationGate(pm, store)
+		tracker1 := NewDenyTracker()
+		tracker2 := NewDenyTracker()
+		req := ConfirmRequest{Key: "deny-key", Title: "Decline Prompt"}
+
+		res1Ch := make(chan confirmOutcome, 1)
+		res2Ch := make(chan confirmOutcome, 1)
+		go func() {
+			ok, err := gate.Confirm(context.Background(), req, WithDenyTracker(tracker1))
+			res1Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		go func() {
+			ok, err := gate.Confirm(context.Background(), req, WithDenyTracker(tracker2))
+			res2Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		opened := <-events
+		synctest.Wait()
+		if err := pm.Answer(context.Background(), newConfirmSubmitRequest(opened.Form.Id, false)); err != nil {
+			t.Fatalf("Answer() failed: %v", err)
+		}
+		res1 := <-res1Ch
+		res2 := <-res2Ch
+		<-events
+		retryApproved, retryErr := gate.Confirm(context.Background(), req, WithDenyTracker(tracker1))
+
+		if res1.err != nil || res1.approved || res2.err != nil || res2.approved {
+			t.Errorf("outcomes = (%+v, %+v), want both (false, nil)", res1, res2)
+		}
+		if !tracker1.IsDenied("deny-key") || !tracker2.IsDenied("deny-key") {
+			t.Errorf("IsDenied = (%v, %v), want (true, true)", tracker1.IsDenied("deny-key"), tracker2.IsDenied("deny-key"))
+		}
+		if retryApproved || retryErr != nil {
+			t.Errorf("suppressed retry = (%v, %v), want (false, nil)", retryApproved, retryErr)
+		}
+		if store.IsApproved("deny-key") {
+			t.Error("store.IsApproved(deny-key) = true after cancel, want false")
+		}
+	})
+}
+
+// TestConfirmationGate_ContextCancellationRefCount verifies the popup stays open until the final waiter cancels and does not mark DenyTracker.
+func TestConfirmationGate_ContextCancellationRefCount(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		gate := NewConfirmationGate(pm, NewApprovalStore())
+		tracker := NewDenyTracker()
+		ctx1, cancel1 := context.WithCancel(context.Background())
+		ctx2, cancel2 := context.WithCancel(context.Background())
+		req := ConfirmRequest{Key: "cancel-key", Title: "Cancel Prompt"}
+
+		res1Ch := make(chan confirmOutcome, 1)
+		res2Ch := make(chan confirmOutcome, 1)
+		go func() {
+			ok, err := gate.Confirm(ctx1, req, WithDenyTracker(tracker))
+			res1Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		go func() {
+			ok, err := gate.Confirm(ctx2, req, WithDenyTracker(tracker))
+			res2Ch <- confirmOutcome{approved: ok, err: err}
+		}()
+		<-events
+		synctest.Wait()
+
+		cancel1()
+		res1 := <-res1Ch
+		synctest.Wait()
+		stillActive := pm.GetCurrentPopup() != nil
+
+		cancel2()
+		res2 := <-res2Ch
+		synctest.Wait()
+		activeAfterAll := pm.GetCurrentPopup() != nil
+
+		if res1.approved || !errors.Is(res1.err, context.Canceled) {
+			t.Errorf("waiter 1 = %+v, want (false, context.Canceled)", res1)
+		}
+		if !stillActive {
+			t.Error("popup closed while second waiter was still active")
+		}
+		if res2.approved || !errors.Is(res2.err, context.Canceled) {
+			t.Errorf("waiter 2 = %+v, want (false, context.Canceled)", res2)
+		}
+		if activeAfterAll {
+			t.Error("popup remained active after final waiter canceled")
+		}
+		if tracker.IsDenied("cancel-key") {
+			t.Error("tracker.IsDenied(cancel-key) = true after context cancellation, want false")
+		}
+	})
+}
+
+// TestConfirmationGate_DismissChannel verifies closing dismissCh dismisses the active popup, returns (false, nil), and does not mark DenyTracker.
+func TestConfirmationGate_DismissChannel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		gate := NewConfirmationGate(pm, NewApprovalStore())
+		tracker := NewDenyTracker()
+		dismissCh := make(chan struct{})
+		resCh := make(chan confirmOutcome, 1)
+
+		go func() {
+			ok, err := gate.Confirm(context.Background(), ConfirmRequest{Key: "dismiss-key", Title: "Dismiss"}, WithDismissCh(dismissCh), WithDenyTracker(tracker))
+			resCh <- confirmOutcome{approved: ok, err: err}
+		}()
+		<-events
+		synctest.Wait()
+		close(dismissCh)
+		res := <-resCh
+		dismissed := <-events
+
+		if res.approved || res.err != nil {
+			t.Errorf("Confirm() after dismissCh = %+v, want (false, nil)", res)
+		}
+		if dismissed.Type != PopupEventTypeDismissed {
+			t.Errorf("event Type = %v, want %v", dismissed.Type, PopupEventTypeDismissed)
+		}
+		if tracker.IsDenied("dismiss-key") {
+			t.Error("tracker.IsDenied(dismiss-key) = true after dismissCh, want false")
+		}
+	})
+}
+
+// TestConfirmationGate_ConcurrentRaceSafety verifies concurrent confirm callers racing with answering remain free of data races.
+func TestConfirmationGate_ConcurrentRaceSafety(t *testing.T) {
+	t.Parallel()
+	workers := 16
+	if testing.Short() {
+		workers = 4
+	}
+	pm := NewPopupManager()
+	events, unsub := pm.Subscribe()
+	defer unsub()
+	<-events
+	store := NewApprovalStore()
+	gate := NewConfirmationGate(pm, store)
+	req := ConfirmRequest{Key: "race-key", Title: "Race Prompt"}
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			_, _ = gate.Confirm(context.Background(), req)
+		}()
+	}
+	go func() {
+		for ev := range events {
+			if ev.Type == PopupEventTypeOpened && ev.Form != nil {
+				_ = pm.Answer(context.Background(), newConfirmSubmitRequest(ev.Form.Id, true))
+			}
+		}
+	}()
+	wg.Wait()
+
+	if !store.IsApproved("race-key") {
+		t.Error("store.IsApproved(race-key) = false after concurrent confirmations, want true")
+	}
+}
+
+func newConfirmSubmitRequest(id *string, confirmed bool) *apiv1.SubmitPopupAnswerRequest {
+	return &apiv1.SubmitPopupAnswerRequest{
+		Id: id,
+		Payload: &apiv1.SubmitPopupAnswerRequest_Confirm{
+			Confirm: &apiv1.ConfirmPopupAnswer{
+				Confirmed: proto.Bool(confirmed),
+			},
+		},
+	}
+}

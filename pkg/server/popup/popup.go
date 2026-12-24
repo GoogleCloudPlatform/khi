@@ -68,7 +68,7 @@ type PopupEvent struct {
 // PopupManager manages interactive popup forms displayed to the user on the frontend.
 type PopupManager struct {
 	mu           sync.Mutex
-	showPopupMu  sync.Mutex
+	showSem      chan struct{}
 	popupWaiter  chan string
 	currentProto *apiv1.PopupForm
 	currentForm  PopupForm
@@ -78,6 +78,7 @@ type PopupManager struct {
 // NewPopupManager creates an initialized instance of PopupManager.
 func NewPopupManager() *PopupManager {
 	return &PopupManager{
+		showSem:     make(chan struct{}, 1),
 		subscribers: make(map[chan PopupEvent]struct{}),
 	}
 }
@@ -117,11 +118,27 @@ func (p *PopupManager) Subscribe() (<-chan PopupEvent, func()) {
 	return events, unsubscribe
 }
 
+// HasSubscribers reports whether at least one popup lifecycle subscriber is currently registered.
+func (p *PopupManager) HasSubscribers() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.subscribers) > 0
+}
+
 // ShowPopup displays the non-nil form on the frontend and blocks until it is answered or dismissed.
 // Concurrent calls are serialized; it returns the resolved result from Answer or an empty string when dismissed via DismissActivePopup.
 func (p *PopupManager) ShowPopup(form PopupForm) (string, error) {
-	p.showPopupMu.Lock()
-	defer p.showPopupMu.Unlock()
+	return p.ShowPopupWithContext(context.Background(), form)
+}
+
+// ShowPopupWithContext displays the non-nil form on the frontend and blocks until it is answered, dismissed, or ctx is canceled.
+// Concurrent calls are serialized; canceling ctx while waiting dismisses the popup if it is still active and returns ctx.Err().
+func (p *PopupManager) ShowPopupWithContext(ctx context.Context, form PopupForm) (string, error) {
+	release, err := p.acquireShowLock(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 
 	id := popupIDGenerator.Generate()
 	protoForm := form.BuildProtoForm(id)
@@ -139,8 +156,28 @@ func (p *PopupManager) ShowPopup(form PopupForm) (string, error) {
 	})
 	p.mu.Unlock()
 
-	result := <-waiter
-	return result, nil
+	select {
+	case result := <-waiter:
+		return result, nil
+	case <-ctx.Done():
+		p.mu.Lock()
+		if p.currentProto == protoForm {
+			p.currentForm = nil
+			p.currentProto = nil
+			if p.popupWaiter != nil {
+				close(p.popupWaiter)
+				p.popupWaiter = nil
+			}
+			p.broadcastLocked(PopupEvent{
+				Type: PopupEventTypeDismissed,
+			})
+			p.mu.Unlock()
+			return "", ctx.Err()
+		}
+		p.mu.Unlock()
+		result := <-waiter
+		return result, nil
+	}
 }
 
 // GetCurrentPopup returns the currently active popup proto for the frontend, or nil if no popup is active.
@@ -215,6 +252,32 @@ func (p *PopupManager) DismissActivePopup(id string) error {
 		Type: PopupEventTypeDismissed,
 	})
 	return nil
+}
+
+// acquireShowLock acquires the 1-buffered serialization channel until ctx is canceled.
+// It initializes showSem lazily so zero-value PopupManager instances remain usable.
+func (p *PopupManager) acquireShowLock(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	p.mu.Lock()
+	if p.showSem == nil {
+		p.showSem = make(chan struct{}, 1)
+	}
+	sem := p.showSem
+	p.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case sem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-sem
+			return nil, err
+		}
+		return func() { <-sem }, nil
+	}
 }
 
 // broadcastLocked delivers event to all subscribers without blocking on full channels.

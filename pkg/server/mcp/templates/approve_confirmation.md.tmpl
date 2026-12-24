@@ -1,0 +1,9 @@
+# Confirmation {{ code .Key }}
+
+{{ if .AlreadyApproved -}}
+Status: ALREADY_APPROVED. This confirmation was already approved.
+{{- else -}}
+Status: APPROVED.{{ if .Title }} Approved {{ .Title }}.{{ end }}
+{{- end }}
+
+Call `dry_run_inspection` again to continue.

@@ -22,15 +22,16 @@ import (
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/constants"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 )
 
 // serverInstructions is the guidance that the initialize response gives to agents.
 // It stays within 500 characters because some clients truncate longer instructions, and detailed usage belongs to skills.
 const serverInstructions = "KHI builds K8s timelines from logs. " +
-	"Read khi://inspections, khi://inspection-types, or khi://remote-storage. " +
-	"Run create_inspection, update_inspection_features, dry_run_inspection (Errors: 0), run_inspection, wait_inspection. " +
-	"Use search_timelines, search_logs, render_timelines, get_timeline_logs, get_log, get_resource_revisions/manifest/diff; request_report_upload/validate_report/render_report; export_inspection or remote storage. " +
-	"Use Filter vocabulary CEL and show Applied filter."
+	"Read khi://inspections, khi://inspection-types, khi://remote-storage. " +
+	"Run create_inspection, update_inspection_features, dry_run_inspection (Errors: 0), approve_confirmation, run_inspection, wait_inspection. " +
+	"Use search_timelines, search_logs, render_timelines, get_timeline_logs, get_log, get_resource_revisions/manifest/diff; request_report_upload/validate_report/render_report; export_inspection, remote storage. " +
+	"Use Filter vocabulary CEL; show Applied filter."
 
 // DomainHandler registers tools, resources, and resource templates to an MCP server.
 type DomainHandler interface {
@@ -52,6 +53,7 @@ func NewServer(handlers ...DomainHandler) *Server {
 		Version: constants.VERSION,
 	}
 	mcpServer := mcpsdk.NewServer(impl, &mcpsdk.ServerOptions{Instructions: serverInstructions})
+	mcpServer.AddReceivingMiddleware(nonInteractiveMiddleware())
 	// DisableLocalhostProtection delegates Host validation to KHI's global
 	// HostValidationMiddleware so --allowed-hosts works behind loopback proxies
 	// and rejected requests return KHI's static 403 body without reflecting Host.
@@ -105,4 +107,12 @@ func AddResourceTemplate(srv *mcpsdk.Server, tmpl *mcpsdk.ResourceTemplate, hand
 		metadata.SetResourceTemplate(ctx, uriTemplate)
 		return handler(ctx, req)
 	})
+}
+
+func nonInteractiveMiddleware() mcpsdk.Middleware {
+	return func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+			return next(popup.WithNonInteractive(ctx), method, req)
+		}
+	}
 }

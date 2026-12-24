@@ -35,6 +35,7 @@ import {
   PopupService,
 } from 'src/app/generated/api/v1/popup_pb';
 import { Client } from '@connectrpc/connect';
+import { ConfirmPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/confirm-popup-content.component';
 import { TextPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/text-popup-content.component';
 import { OAuthLoginPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/oauth-login-popup-content.component';
 import { By } from '@angular/platform-browser';
@@ -234,5 +235,59 @@ describe('RequestUserActionPopup dynamic rendering', () => {
     const fixture = TestBed.createComponent(RequestUserActionPopupComponent);
     fixture.componentInstance.onCompleted();
     expect(matDialogRefSpy.close).toHaveBeenCalled();
+  });
+
+  // Renders ConfirmPopupContentComponent and closes the dialog when confirmation completes.
+  it('renders ConfirmPopupContentComponent and closes dialog on completion', async () => {
+    mockClient.submitPopupAnswer.and.resolveTo({
+      $typeName: 'api.v1.SubmitPopupAnswerResponse',
+    });
+    await TestBed.configureTestingModule({
+      imports: [RequestUserActionPopupComponent, NoopAnimationsModule],
+      providers: [
+        {
+          provide: MAT_DIALOG_DATA,
+          useValue: {
+            formRequest: {
+              form: create(PopupFormSchema, {
+                id: 'confirm-1',
+                title: 'Confirm Action',
+                description: 'Proceed with this step?',
+                payload: {
+                  case: 'confirm',
+                  value: { confirmLabel: 'Proceed', cancelLabel: 'Stop' },
+                },
+              }),
+              client: mockClient,
+            },
+          },
+        },
+        {
+          provide: MatDialogRef,
+          useValue: matDialogRefSpy,
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RequestUserActionPopupComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const confirmDebugEl = fixture.debugElement.query(
+      By.directive(ConfirmPopupContentComponent),
+    );
+    expect(confirmDebugEl).not.toBeNull();
+    const confirmButton: HTMLButtonElement =
+      confirmDebugEl.nativeElement.querySelector('.confirm-button');
+    confirmButton.click();
+    await fixture.whenStable();
+
+    expect(mockClient.submitPopupAnswer).toHaveBeenCalledOnceWith({
+      id: 'confirm-1',
+      payload: {
+        case: 'confirm',
+        value: { confirmed: true },
+      },
+    });
+    expect(matDialogRefSpy.close).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,13 @@
+Error: APPROVAL_REQUIRED
+
+- One or more actions require confirmation before proceeding.
+- Review the pending confirmation(s) below, call `approve_confirmation` with each key once approved, and then call `dry_run_inspection` again.
+{{ range .Approvals }}
+### {{ .Title }} ({{ code .Key }})
+{{- if .Description }}
+- Description: {{ .Description }}
+{{- end }}
+{{- if .NonInteractiveGuidance }}
+- Guidance: {{ .NonInteractiveGuidance }}
+{{- end }}
+{{ end -}}

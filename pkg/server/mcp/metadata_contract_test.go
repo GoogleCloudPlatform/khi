@@ -37,6 +37,7 @@ import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/mcp/metadata"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/server/workbench"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 	"github.com/GoogleCloudPlatform/khi/pkg/testutil/inspectionserver"
@@ -431,9 +432,34 @@ func TestMetadataMiddleware_ErrorCodes(t *testing.T) {
 	if err := inspServer.AddTask(authFailTask); err != nil {
 		t.Fatalf("failed to add auth fail task: %v", err)
 	}
+	approvalFailTask := coretask.Define(
+		taskid.NewDefaultImplementationID[any]("approval-fail-feature"),
+		func(_ *coretask.Binder) func(ctx context.Context) (any, error) {
+			return func(_ context.Context) (any, error) {
+				return nil, &popup.ErrApprovalRequired{
+					Request: popup.ConfirmRequest{Key: "step/meta", Title: "Meta Approval"},
+				}
+			}
+		},
+		inspectioncore.FeatureTaskLabel(inspectioncore.FeatureTaskSpec{
+			Title:       "Approval Fail Feature",
+			Description: "Fails with approval required error",
+			Order:       2,
+		}),
+	)
+	if err := inspServer.AddTask(approvalFailTask); err != nil {
+		t.Fatalf("failed to add approval fail task: %v", err)
+	}
 	authInspectionID, err := inspServer.CreateInspection("gcp-gke")
 	if err != nil {
 		t.Fatalf("CreateInspection() failed: %v", err)
+	}
+	approvalInspectionID, err := inspServer.CreateInspection("gcp-gke")
+	if err != nil {
+		t.Fatalf("CreateInspection() failed: %v", err)
+	}
+	if err := inspServer.GetInspection(approvalInspectionID).SetFeatureList([]string{"approval-fail-feature#default"}); err != nil {
+		t.Fatalf("SetFeatureList() failed: %v", err)
 	}
 
 	mgr := newDetailWorkbenchManager(t, "")
@@ -449,6 +475,7 @@ func TestMetadataMiddleware_ErrorCodes(t *testing.T) {
 		t,
 		[]mcpsdk.Middleware{obs.middleware()},
 		NewInspectionHandler(inspServer, nil, assetStore, ""),
+		NewConfirmationHandler(popup.NewApprovalStore()),
 		NewWorkbenchHandler(WorkbenchHandlerConfig{
 			Manager:    mgr,
 			Renderer:   renderer,
@@ -566,6 +593,43 @@ func TestMetadataMiddleware_ErrorCodes(t *testing.T) {
 				"inspectionId": "unknown-export-insp",
 			},
 			wantCode: "INSPECTION_NOT_FOUND",
+		},
+		// Records APPROVAL_REQUIRED when dry_run_inspection encounters ErrApprovalRequired.
+		{
+			name: "dry_run_inspection APPROVAL_REQUIRED",
+			tool: "dry_run_inspection",
+			args: map[string]any{
+				"inspectionId": approvalInspectionID,
+			},
+			wantCode: "APPROVAL_REQUIRED",
+		},
+		// Records APPROVAL_REQUIRED when run_inspection encounters ErrApprovalRequired.
+		{
+			name: "run_inspection APPROVAL_REQUIRED",
+			tool: "run_inspection",
+			args: map[string]any{
+				"inspectionId": approvalInspectionID,
+			},
+			wantCode: "APPROVAL_REQUIRED",
+		},
+		// Records APPROVAL_REQUIRED when request_file_upload encounters ErrApprovalRequired.
+		{
+			name: "request_file_upload APPROVAL_REQUIRED",
+			tool: "request_file_upload",
+			args: map[string]any{
+				"inspectionId": approvalInspectionID,
+				"fieldId":      "log-file",
+			},
+			wantCode: "APPROVAL_REQUIRED",
+		},
+		// Records CONFIRMATION_NOT_FOUND when approve_confirmation targets an unknown key.
+		{
+			name: "approve_confirmation CONFIRMATION_NOT_FOUND",
+			tool: "approve_confirmation",
+			args: map[string]any{
+				"key": "unknown-key",
+			},
+			wantCode: "CONFIRMATION_NOT_FOUND",
 		},
 		// Records TIMELINE_NOT_FOUND when render_timelines specifies an unknown timelineId.
 		{

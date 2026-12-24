@@ -57,6 +57,15 @@ message OAuthLoginPopupPayload {
   string auth_url = 1;
 }
 
+// ConfirmPopupPayload contains configuration specific to two-button confirmation popups.
+message ConfirmPopupPayload {
+  // Label displayed on the confirm button. Defaults to "Confirm" on the client when empty.
+  string confirm_label = 1;
+
+  // Label displayed on the cancel button. Defaults to "Cancel" on the client when empty.
+  string cancel_label = 2;
+}
+
 // PopupForm describes an active user interaction form requested by the backend.
 message PopupForm {
   // Unique identifier for the popup instance.
@@ -72,6 +81,7 @@ message PopupForm {
   oneof payload {
     TextPopupPayload text = 4;
     OAuthLoginPopupPayload oauth_login = 5;
+    ConfirmPopupPayload confirm = 6;
   }
 }
 
@@ -119,6 +129,12 @@ message TextPopupAnswer {
   string value = 1;
 }
 
+// Answer payload for confirmation popups.
+message ConfirmPopupAnswer {
+  // True if the user confirmed the prompt; false if the user canceled it.
+  bool confirmed = 1;
+}
+
 // Request to submit the finalized answer for an active popup.
 message SubmitPopupAnswerRequest {
   // Popup instance identifier.
@@ -127,6 +143,7 @@ message SubmitPopupAnswerRequest {
   // Type-specific answer payload matching the active popup form.
   oneof payload {
     TextPopupAnswer text = 2;
+    ConfirmPopupAnswer confirm = 3;
   }
 }
 

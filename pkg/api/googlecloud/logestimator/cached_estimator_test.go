@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -456,4 +457,51 @@ func TestCachedStructuredLogEstimator_Preset(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCachedStructuredLogEstimator_ContextValuePropagation verifies caller context values propagate into background estimation while parent cancellation does not cancel the shared in-flight request.
+func TestCachedStructuredLogEstimator_ContextValuePropagation(t *testing.T) {
+	t.Parallel()
+	type testCtxKey struct{}
+
+	synctest.Test(t, func(t *testing.T) {
+		cachedEstimator := NewCachedStructuredLogEstimator()
+		defer cachedEstimator.Close()
+		started := make(chan context.Context, 1)
+		release := make(chan struct{})
+		provider := func(ctx context.Context, _ googlecloud.ResourceContainer) (*StructuredLogEstimator, error) {
+			started <- ctx
+			<-release
+			return NewStructuredLogEstimator(&mockMetricLogCountFetcher{count: 42}, nil, nil), nil
+		}
+		query := &StructuredLogQuery{ResourceTypes: []string{"k8s_cluster"}}
+		container := googlecloud.Project("test-project")
+		now := time.Now()
+		parentCtx, cancelParent := context.WithCancel(context.WithValue(context.Background(), testCtxKey{}, "propagated"))
+		errCh1 := make(chan error, 1)
+
+		go func() {
+			_, err := cachedEstimator.EstimateWithTaskSlot(parentCtx, "slot-1", container, query, now.Add(-time.Hour), now, provider)
+			errCh1 <- err
+		}()
+		workerCtx := <-started
+		cancelParent()
+		gotErr1 := <-errCh1
+		workerErrBeforeRelease := workerCtx.Err()
+		close(release)
+		gotRes2, gotErr2 := cachedEstimator.EstimateWithTaskSlot(context.Background(), "slot-1", container, query, now.Add(-time.Hour), now, provider)
+
+		if gotVal, _ := workerCtx.Value(testCtxKey{}).(string); gotVal != "propagated" {
+			t.Errorf("workerCtx value = %q, want %q", gotVal, "propagated")
+		}
+		if !errors.Is(gotErr1, context.Canceled) {
+			t.Errorf("first caller error = %v, want %v", gotErr1, context.Canceled)
+		}
+		if workerErrBeforeRelease != nil {
+			t.Errorf("workerCtx.Err() after parent cancel = %v, want nil", workerErrBeforeRelease)
+		}
+		if gotErr2 != nil || gotRes2 == nil || gotRes2.EstimatedCount != 42 {
+			t.Errorf("second caller = (%+v, %v), want EstimatedCount=42 and nil error", gotRes2, gotErr2)
+		}
+	})
 }
