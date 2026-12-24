@@ -15,6 +15,7 @@
  */
 
 import { Injectable, Type } from '@angular/core';
+import { ConfirmPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/confirm-popup-content.component';
 import { TextPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/text-popup-content.component';
 import { OAuthLoginPopupContentComponent } from 'src/app/dialogs/request-user-action-popup/components/oauth-login-popup-content.component';
 
@@ -28,6 +29,7 @@ export class PopupRegistry {
   constructor() {
     this.register('text', TextPopupContentComponent);
     this.register('oauthLogin', OAuthLoginPopupContentComponent);
+    this.register('confirm', ConfirmPopupContentComponent);
   }
 
   /**

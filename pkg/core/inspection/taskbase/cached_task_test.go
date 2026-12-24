@@ -27,6 +27,7 @@ import (
 	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	tasktest "github.com/GoogleCloudPlatform/khi/pkg/core/task/test"
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
@@ -406,5 +407,124 @@ func TestDefineCachedTask_CacheVersionProviders(t *testing.T) {
 				t.Errorf("GlobalSharedMap unrelated entry = (%q, %v), want (%q, true)", gotHistory, found, "saved-form-value")
 			}
 		})
+	}
+}
+
+// TestDefineCachedTask_ReplaysPendingApprovalsOnCacheHit verifies a cache hit replays pending approvals recorded during the initial Compute without re-invoking Compute.
+func TestDefineCachedTask_ReplaysPendingApprovalsOnCacheHit(t *testing.T) {
+	req := popup.ConfirmRequest{Key: "step/confirm", Title: "Confirm Step"}
+	computeCount := 0
+	task := DefineCachedTask(
+		taskid.NewDefaultImplementationID[string]("pending-replay-hit-task"),
+		func(_ *coretask.Binder) CachedTaskSpec[string] {
+			return CachedTaskSpec[string]{
+				Scope:       CacheScopeInspection,
+				InputDigest: func(_ context.Context) string { return "input" },
+				Compute: func(ctx context.Context) (string, error) {
+					computeCount++
+					if collector, ok := popup.PendingCollectorFromContext(ctx); ok {
+						collector.Record(req)
+					}
+					return "ok", nil
+				},
+			}
+		},
+	)
+	baseCtx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+	seedCtx, _ := popup.WithPendingCollector(baseCtx)
+	if _, _, err := inspectiontest.Run(t, seedCtx, task, inspectioncore.TaskModeDryRun, map[string]any{}); err != nil {
+		t.Fatalf("seed Run() failed: %v", err)
+	}
+
+	hitCtx, hitCollector := popup.WithPendingCollector(baseCtx)
+	_, _, err := inspectiontest.Run(t, hitCtx, task, inspectioncore.TaskModeDryRun, map[string]any{})
+
+	if err != nil {
+		t.Fatalf("cache-hit Run() unexpected error: %v", err)
+	}
+	if computeCount != 1 {
+		t.Errorf("computeCount = %d, want 1", computeCount)
+	}
+	if diff := cmp.Diff([]popup.ConfirmRequest{req}, hitCollector.List()); diff != "" {
+		t.Errorf("cached-hit collector mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestDefineCachedTask_ClearsPendingApprovalsOnVersionInvalidation verifies changing CacheVersionProviders recomputes the task and stops replaying previously cached pending approvals.
+func TestDefineCachedTask_ClearsPendingApprovalsOnVersionInvalidation(t *testing.T) {
+	req := popup.ConfirmRequest{Key: "step/confirm", Title: "Confirm Step"}
+	version := "0"
+	providers := []inspectioncore.CacheVersionProvider{func() string { return version }}
+	emitPending := true
+	computeCount := 0
+	task := DefineCachedTask(
+		taskid.NewDefaultImplementationID[string]("pending-replay-invalidate-task"),
+		func(_ *coretask.Binder) CachedTaskSpec[string] {
+			return CachedTaskSpec[string]{
+				Scope:       CacheScopeInspection,
+				InputDigest: func(_ context.Context) string { return "input" },
+				Compute: func(ctx context.Context) (string, error) {
+					computeCount++
+					if emitPending {
+						if collector, ok := popup.PendingCollectorFromContext(ctx); ok {
+							collector.Record(req)
+						}
+					}
+					return "ok", nil
+				},
+			}
+		},
+	)
+	baseCtx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+	baseCtx = khictx.WithValue(baseCtx, inspectioncore.CacheVersionProvidersContextKey, &providers)
+	seedCtx, _ := popup.WithPendingCollector(baseCtx)
+	if _, _, err := inspectiontest.Run(t, seedCtx, task, inspectioncore.TaskModeDryRun, map[string]any{}); err != nil {
+		t.Fatalf("seed Run() failed: %v", err)
+	}
+	version = "1"
+	emitPending = false
+
+	invalidatedCtx, invalidatedCollector := popup.WithPendingCollector(baseCtx)
+	_, _, err := inspectiontest.Run(t, invalidatedCtx, task, inspectioncore.TaskModeDryRun, map[string]any{})
+
+	if err != nil {
+		t.Fatalf("invalidated Run() unexpected error: %v", err)
+	}
+	if computeCount != 2 {
+		t.Errorf("computeCount = %d, want 2", computeCount)
+	}
+	if len(invalidatedCollector.List()) != 0 {
+		t.Errorf("invalidated collector = %+v, want empty", invalidatedCollector.List())
+	}
+}
+
+// TestDefineCachedTask_ForwardsPendingApprovalsOnComputeError verifies pending approvals recorded before Compute returns an error are still forwarded to the parent collector.
+func TestDefineCachedTask_ForwardsPendingApprovalsOnComputeError(t *testing.T) {
+	req := popup.ConfirmRequest{Key: "step/confirm", Title: "Confirm Step"}
+	task := DefineCachedTask(
+		taskid.NewDefaultImplementationID[string]("pending-replay-error-task"),
+		func(_ *coretask.Binder) CachedTaskSpec[string] {
+			return CachedTaskSpec[string]{
+				Scope:       CacheScopeInspection,
+				InputDigest: func(_ context.Context) string { return "input" },
+				Compute: func(ctx context.Context) (string, error) {
+					if collector, ok := popup.PendingCollectorFromContext(ctx); ok {
+						collector.Record(req)
+					}
+					return "", errors.New("boom")
+				},
+			}
+		},
+	)
+	baseCtx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+
+	errCtx, errCollector := popup.WithPendingCollector(baseCtx)
+	_, _, err := inspectiontest.Run(t, errCtx, task, inspectioncore.TaskModeDryRun, map[string]any{})
+
+	if err == nil {
+		t.Fatal("Run() error = nil, want non-nil error")
+	}
+	if diff := cmp.Diff([]popup.ConfirmRequest{req}, errCollector.List()); diff != "" {
+		t.Errorf("failed-compute collector mismatch (-want +got):\n%s", diff)
 	}
 }

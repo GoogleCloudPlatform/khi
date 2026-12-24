@@ -125,7 +125,7 @@ func (s *PopupServer) SubmitPopupAnswer(
 	if errors.Is(err, popup.NoCurrentPopup) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
-	if errors.Is(err, popup.CurrentPopupIsntMatchingWithGivenId) {
+	if errors.Is(err, popup.CurrentPopupIsntMatchingWithGivenId) || errors.Is(err, popup.ErrInvalidPopupAnswerPayload) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if err != nil {

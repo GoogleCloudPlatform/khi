@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
@@ -611,6 +612,161 @@ func TestPopupManager_ConcurrentShowPopupMutualExclusion(t *testing.T) {
 	if active := pm.GetCurrentPopup(); active != nil {
 		t.Errorf("GetCurrentPopup() after completion = %v, want nil", active)
 	}
+}
+
+// TestPopupManager_HasSubscribers verifies subscriber presence tracking on zero-value and initialized managers across overlapping subscriptions and unsubscribes.
+func TestPopupManager_HasSubscribers(t *testing.T) {
+	t.Parallel()
+	var zeroPM PopupManager
+	pm := NewPopupManager()
+	gotZeroInitial := zeroPM.HasSubscribers()
+	gotInitial := pm.HasSubscribers()
+
+	_, unsub1 := pm.Subscribe()
+	gotAfterOne := pm.HasSubscribers()
+	_, unsub2 := pm.Subscribe()
+	gotAfterTwo := pm.HasSubscribers()
+	unsub1()
+	gotAfterUnsubOne := pm.HasSubscribers()
+	unsub2()
+	unsub2()
+	gotAfterUnsubAll := pm.HasSubscribers()
+
+	got := []bool{gotZeroInitial, gotInitial, gotAfterOne, gotAfterTwo, gotAfterUnsubOne, gotAfterUnsubAll}
+	want := []bool{false, false, true, true, true, false}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("HasSubscribers() transitions mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestPopupManager_ShowPopupWithContext_PreCanceled verifies a pre-canceled context returns context.Canceled immediately without building or registering a popup.
+func TestPopupManager_ShowPopupWithContext_PreCanceled(t *testing.T) {
+	t.Parallel()
+	var pm PopupManager
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	built := false
+	form := &testPopupForm{onBuild: func(string) { built = true }}
+
+	gotVal, err := pm.ShowPopupWithContext(ctx, form)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("ShowPopupWithContext() error = %v, want %v", err, context.Canceled)
+	}
+	if gotVal != "" {
+		t.Errorf("ShowPopupWithContext() value = %q, want empty", gotVal)
+	}
+	if built {
+		t.Error("BuildProtoForm was called for a pre-canceled context")
+	}
+	if pm.GetCurrentPopup() != nil {
+		t.Error("GetCurrentPopup() != nil after pre-canceled call")
+	}
+}
+
+// TestPopupManager_ShowPopupWithContext_CancelActivePopup verifies canceling an active popup dismisses it, broadcasts a dismissed event, clears active state, and returns context.Canceled.
+func TestPopupManager_ShowPopupWithContext_CancelActivePopup(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		ctx, cancel := context.WithCancel(context.Background())
+		resultCh := make(chan showPopupResult, 1)
+
+		go func() {
+			val, err := pm.ShowPopupWithContext(ctx, &testPopupForm{title: "active"})
+			resultCh <- showPopupResult{value: val, err: err}
+		}()
+		opened := <-events
+		cancel()
+		got := <-resultCh
+		dismissed := <-events
+
+		if opened.Type != PopupEventTypeOpened {
+			t.Errorf("first event Type = %v, want %v", opened.Type, PopupEventTypeOpened)
+		}
+		if dismissed.Type != PopupEventTypeDismissed {
+			t.Errorf("second event Type = %v, want %v", dismissed.Type, PopupEventTypeDismissed)
+		}
+		if !errors.Is(got.err, context.Canceled) || got.value != "" {
+			t.Errorf("ShowPopupWithContext() = (%q, %v), want (\"\", %v)", got.value, got.err, context.Canceled)
+		}
+		if pm.GetCurrentPopup() != nil {
+			t.Error("GetCurrentPopup() != nil after cancellation")
+		}
+	})
+}
+
+// TestPopupManager_ShowPopupWithContext_CancelQueuedCaller verifies canceling a second caller queued behind an active popup aborts only the queued caller without disturbing the active popup.
+func TestPopupManager_ShowPopupWithContext_CancelQueuedCaller(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pm := NewPopupManager()
+		events, unsub := pm.Subscribe()
+		defer unsub()
+		<-events
+		firstResCh := make(chan showPopupResult, 1)
+		go func() {
+			val, err := pm.ShowPopupWithContext(context.Background(), &testPopupForm{title: "first"})
+			firstResCh <- showPopupResult{value: val, err: err}
+		}()
+		opened := <-events
+		ctx2, cancel2 := context.WithCancel(context.Background())
+		secondBuilt := atomic.Bool{}
+		secondResCh := make(chan showPopupResult, 1)
+
+		go func() {
+			val, err := pm.ShowPopupWithContext(ctx2, &testPopupForm{
+				title:   "second",
+				onBuild: func(string) { secondBuilt.Store(true) },
+			})
+			secondResCh <- showPopupResult{value: val, err: err}
+		}()
+		synctest.Wait()
+		cancel2()
+		gotSecond := <-secondResCh
+
+		if !errors.Is(gotSecond.err, context.Canceled) || gotSecond.value != "" {
+			t.Errorf("second ShowPopupWithContext() = (%q, %v), want (\"\", %v)", gotSecond.value, gotSecond.err, context.Canceled)
+		}
+		if secondBuilt.Load() {
+			t.Error("queued popup was built despite cancellation before acquiring lock")
+		}
+		if active := pm.GetCurrentPopup(); active == nil || active.GetId() != opened.Form.GetId() {
+			t.Errorf("GetCurrentPopup() = %v, want ID %q", active, opened.Form.GetId())
+		}
+		answerAndAwaitPopup(t, pm, opened.Form.Id, "ok", firstResCh)
+	})
+}
+
+// TestPopupManager_ShowPopupWithContext_ZeroValueAndNoSubscriberPollution verifies a zero-value PopupManager lazily initializes its lock and does not register synthetic subscribers while showing a popup.
+func TestPopupManager_ShowPopupWithContext_ZeroValueAndNoSubscriberPollution(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var pm PopupManager
+		builtCh := make(chan string, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		resultCh := make(chan showPopupResult, 1)
+
+		go func() {
+			val, err := pm.ShowPopupWithContext(ctx, &testPopupForm{
+				onBuild: func(id string) { builtCh <- id },
+			})
+			resultCh <- showPopupResult{value: val, err: err}
+		}()
+		<-builtCh
+		synctest.Wait()
+		gotHasSubs := pm.HasSubscribers()
+		cancel()
+		<-resultCh
+
+		if gotHasSubs {
+			t.Error("HasSubscribers() = true while showing popup without external subscribers, want false")
+		}
+	})
 }
 
 // BuildProtoForm implements PopupForm.

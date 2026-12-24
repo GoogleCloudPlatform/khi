@@ -119,6 +119,26 @@ func TestPopupServer_WatchPopup(t *testing.T) {
 				},
 			},
 		},
+		// Streams a confirmation popup with custom button labels and clears it on dismissal.
+		{
+			name: "confirm popup streamed",
+			form: &popup.ConfirmPopupForm{
+				Title:        "confirm popup",
+				Description:  "confirm desc",
+				ConfirmLabel: "Proceed",
+				CancelLabel:  "Stop",
+			},
+			wantPopup: &v1.PopupForm{
+				Title:       proto.String("confirm popup"),
+				Description: proto.String("confirm desc"),
+				Payload: &v1.PopupForm_Confirm{
+					Confirm: &v1.ConfirmPopupPayload{
+						ConfirmLabel: proto.String("Proceed"),
+						CancelLabel:  proto.String("Stop"),
+					},
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -325,6 +345,91 @@ func TestPopupServer_SubmitPopupAnswer(t *testing.T) {
 	}
 }
 
+// TestPopupServer_SubmitPopupAnswer_Confirm verifies confirm, cancel, and mismatched-payload submissions against an active ConfirmPopupForm.
+func TestPopupServer_SubmitPopupAnswer_Confirm(t *testing.T) {
+	testCases := []struct {
+		name       string
+		buildReq   func(id *string) *v1.SubmitPopupAnswerRequest
+		wantResult string
+		wantCode   connect.Code
+	}{
+		// Accepts confirmed=true and resolves ShowPopup with confirmed.
+		{
+			name: "confirm accepted",
+			buildReq: func(id *string) *v1.SubmitPopupAnswerRequest {
+				return &v1.SubmitPopupAnswerRequest{
+					Id: id,
+					Payload: &v1.SubmitPopupAnswerRequest_Confirm{
+						Confirm: &v1.ConfirmPopupAnswer{Confirmed: proto.Bool(true)},
+					},
+				}
+			},
+			wantResult: "confirmed",
+		},
+		// Accepts confirmed=false and resolves ShowPopup with canceled.
+		{
+			name: "confirm canceled",
+			buildReq: func(id *string) *v1.SubmitPopupAnswerRequest {
+				return &v1.SubmitPopupAnswerRequest{
+					Id: id,
+					Payload: &v1.SubmitPopupAnswerRequest_Confirm{
+						Confirm: &v1.ConfirmPopupAnswer{Confirmed: proto.Bool(false)},
+					},
+				}
+			},
+			wantResult: "canceled",
+		},
+		// Maps a mismatched text payload to connect.CodeInvalidArgument while keeping the popup active.
+		{
+			name: "mismatched payload returns InvalidArgument",
+			buildReq: func(id *string) *v1.SubmitPopupAnswerRequest {
+				return &v1.SubmitPopupAnswerRequest{
+					Id: id,
+					Payload: &v1.SubmitPopupAnswerRequest_Text{
+						Text: &v1.TextPopupAnswer{Value: proto.String("wrong")},
+					},
+				}
+			},
+			wantCode: connect.CodeInvalidArgument,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pm := popup.NewPopupManager()
+			events, unsub := pm.Subscribe()
+			defer unsub()
+			<-events
+			server := NewPopupServer(pm)
+			resultCh := make(chan string, 1)
+			go func() {
+				res, _ := pm.ShowPopup(&popup.ConfirmPopupForm{Title: "Confirm", Description: "Proceed?"})
+				resultCh <- res
+			}()
+			opened := <-events
+
+			_, err := server.SubmitPopupAnswer(context.Background(), connect.NewRequest(tc.buildReq(opened.Form.Id)))
+
+			if tc.wantCode != 0 {
+				if connect.CodeOf(err) != tc.wantCode {
+					t.Errorf("connect.CodeOf(err) = %v, want %v (err=%v)", connect.CodeOf(err), tc.wantCode, err)
+				}
+				if dismissErr := pm.DismissActivePopup(opened.Form.GetId()); dismissErr != nil {
+					t.Fatalf("DismissActivePopup() failed: %v", dismissErr)
+				}
+				<-resultCh
+				return
+			}
+			if err != nil {
+				t.Fatalf("SubmitPopupAnswer() unexpected error: %v", err)
+			}
+			if got := <-resultCh; got != tc.wantResult {
+				t.Errorf("ShowPopup() = %q, want %q", got, tc.wantResult)
+			}
+		})
+	}
+}
+
 func TestPopupServer_PullPopup(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -346,6 +451,26 @@ func TestPopupServer_PullPopup(t *testing.T) {
 			name:      "pull when no popup active",
 			form:      nil,
 			wantPopup: nil,
+		},
+		// Returns the active confirmation popup snapshot including custom labels.
+		{
+			name: "pull active confirm popup",
+			form: &popup.ConfirmPopupForm{
+				Title:        "Confirm Pull",
+				Description:  "Confirm desc",
+				ConfirmLabel: "Yes",
+				CancelLabel:  "No",
+			},
+			wantPopup: &v1.PopupForm{
+				Title:       proto.String("Confirm Pull"),
+				Description: proto.String("Confirm desc"),
+				Payload: &v1.PopupForm_Confirm{
+					Confirm: &v1.ConfirmPopupPayload{
+						ConfirmLabel: proto.String("Yes"),
+						CancelLabel:  proto.String("No"),
+					},
+				},
+			},
 		},
 	}
 

@@ -1,0 +1,50 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+$submit-error-color: #d32f2f;
+
+.confirm-popup-container {
+  display: grid;
+  grid-template:
+    'error' auto
+    'footer' auto
+    / 1fr;
+  row-gap: 8px;
+}
+
+.submit-error {
+  color: $submit-error-color;
+  font-size: 12px;
+  grid-area: error;
+  margin: 0;
+}
+
+.popup-footer {
+  column-gap: 8px;
+  display: grid;
+  grid-area: footer;
+  grid-template:
+    'spacer cancel confirm' 1fr
+    / 1fr auto auto;
+}
+
+.cancel-button {
+  grid-area: cancel;
+}
+
+.confirm-button {
+  grid-area: confirm;
+}

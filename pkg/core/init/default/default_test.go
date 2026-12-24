@@ -22,6 +22,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/parameters"
 )
 
+// TestDefaultInitializers_Resolution verifies default initializers resolve and populate core server and confirmation keys in InitContext.
 func TestDefaultInitializers_Resolution(t *testing.T) {
 	parameters.ResetStore()
 	defer parameters.ResetStore()
@@ -48,5 +49,15 @@ func TestDefaultInitializers_Resolution(t *testing.T) {
 	inspectionServer, found := coreinit.Get(ctx, InspectionTaskServerKey)
 	if !found || inspectionServer == nil {
 		t.Errorf("expected InspectionTaskServer to be created and set in context")
+	}
+
+	approvalStore, found := coreinit.Get(ctx, ApprovalStoreKey)
+	if !found || approvalStore == nil {
+		t.Errorf("expected ApprovalStoreKey to be created and set in context")
+	}
+
+	confirmationGate, found := coreinit.Get(ctx, ConfirmationGateKey)
+	if !found || confirmationGate == nil {
+		t.Errorf("expected ConfirmationGateKey to be created and set in context")
 	}
 }

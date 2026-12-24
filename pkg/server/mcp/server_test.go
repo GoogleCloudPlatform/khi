@@ -23,10 +23,30 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/GoogleCloudPlatform/khi/pkg/server/popup"
 )
 
 type testDomainHandler struct {
 	toolName string
+}
+
+type contextProbeHandler struct {
+	onCall func(ctx context.Context)
+}
+
+var _ DomainHandler = (*contextProbeHandler)(nil)
+
+func (h *contextProbeHandler) Register(srv *mcpsdk.Server) {
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{
+		Name:        "probe_ctx",
+		Description: "Captures invocation context",
+	}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, any, error) {
+		h.onCall(ctx)
+		return &mcpsdk.CallToolResult{
+			Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: "ok"}},
+		}, nil, nil
+	})
 }
 
 var _ DomainHandler = (*testDomainHandler)(nil)
@@ -152,6 +172,59 @@ func TestServerDelegatesHostValidationToMiddleware(t *testing.T) {
 
 			if gotStatus == http.StatusForbidden {
 				t.Errorf("GET %s with Host %q returned 403 Forbidden; want SDK localhost protection disabled", tc.path, req.Host)
+			}
+		})
+	}
+}
+
+// TestServer_NonInteractiveMiddleware verifies incoming MCP requests on both /mcp and /mcp/sse receive popup.WithNonInteractive in context.
+func TestServer_NonInteractiveMiddleware(t *testing.T) {
+	var sawNonInteractive bool
+	server := NewServer(&contextProbeHandler{
+		onCall: func(ctx context.Context) {
+			sawNonInteractive = popup.IsNonInteractive(ctx)
+		},
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", server.HTTPHandler())
+	mux.Handle("/mcp/sse", server.SSEHandler())
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+
+	testCases := []struct {
+		name          string
+		makeTransport func(baseURL string) mcpsdk.Transport
+	}{
+		// Marks tool call context non-interactive over Streamable HTTP (/mcp).
+		{
+			name: "streamable HTTP (/mcp)",
+			makeTransport: func(baseURL string) mcpsdk.Transport {
+				return &mcpsdk.StreamableClientTransport{Endpoint: baseURL + "/mcp"}
+			},
+		},
+		// Marks tool call context non-interactive over SSE (/mcp/sse).
+		{
+			name: "SSE (/mcp/sse)",
+			makeTransport: func(baseURL string) mcpsdk.Transport {
+				return &mcpsdk.SSEClientTransport{Endpoint: baseURL + "/mcp/sse"}
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sawNonInteractive = false
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			session := connectClient(t, ctx, tc.makeTransport(ts.URL))
+
+			_, isErr := callTool(t, ctx, session, "probe_ctx", map[string]any{})
+
+			if isErr {
+				t.Fatal("probe_ctx returned tool error")
+			}
+			if !sawNonInteractive {
+				t.Error("popup.IsNonInteractive(ctx) = false inside MCP tool handler, want true")
 			}
 		})
 	}
