@@ -147,17 +147,20 @@ describe('TimelineRenderLayoutComponent', () => {
     expect(opened).toBeTrue();
   });
 
-  // Forwards staticExport and indexPaneSize to the timeline frame and toggles the left-gutter grid spacer when row highlights are active.
-  it('forwards staticExport and indexPaneSize and enables the left-gutter spacer when rowHighlights are present', () => {
+  // Omits the left-gutter grid track and spacer element when the scene has zero leftGutterWidthPx.
+  it('omits the left-gutter spacer when leftGutterWidthPx is 0', () => {
     fixture.detectChanges();
-    const initialFrameBox = fixture.debugElement.query(
-      By.css('.timeline-frame-box'),
-    ).nativeElement as HTMLElement;
-    expect(initialFrameBox.classList.contains('with-left-gutter')).toBeFalse();
+
+    const frameBox = fixture.debugElement.query(By.css('.timeline-frame-box'))
+      .nativeElement as HTMLElement;
+    expect(frameBox.classList.contains('with-left-gutter')).toBeFalse();
     expect(
       fixture.debugElement.query(By.css('.left-gutter-spacer')),
     ).toBeNull();
+  });
 
+  // Forwards staticExport and indexPaneSize to the timeline frame and binds the left-gutter grid track when row highlights are active.
+  it('forwards staticExport and indexPaneSize and enables the left-gutter spacer when rowHighlights are present', () => {
     const annotatedScene = buildTimelineSceneViewModel({
       indexPaneWidthPx: 340,
       viewportLeftTimeMs: 1_000_000,
@@ -175,23 +178,34 @@ describe('TimelineRenderLayoutComponent', () => {
       },
     });
     fixture.componentRef.setInput('scene', annotatedScene);
+
     fixture.detectChanges();
 
+    const frameBox = fixture.debugElement.query(By.css('.timeline-frame-box'))
+      .nativeElement as HTMLElement;
     const stubFrame = fixture.debugElement.query(
       By.directive(StubTimelineFrameComponent),
     ).componentInstance as StubTimelineFrameComponent;
     expect(stubFrame.staticExport()).toBeTrue();
     expect(stubFrame.indexPaneSize()).toBe(340);
-    expect(initialFrameBox.classList.contains('with-left-gutter')).toBeTrue();
-    expect(initialFrameBox.style.getPropertyValue('--left-gutter-width')).toBe(
+    expect(frameBox.classList.contains('with-left-gutter')).toBeTrue();
+    expect(frameBox.style.getPropertyValue('--left-gutter-width')).toBe(
       `${annotatedScene.leftGutterWidthPx}px`,
     );
     expect(
       fixture.debugElement.query(By.css('.left-gutter-spacer')),
     ).not.toBeNull();
+  });
 
+  // Disables staticExport on the timeline frame when interactiveMode is enabled.
+  it('sets staticExport to false on the timeline frame when interactiveMode is true', () => {
     fixture.componentRef.setInput('interactiveMode', true);
+
     fixture.detectChanges();
+
+    const stubFrame = fixture.debugElement.query(
+      By.directive(StubTimelineFrameComponent),
+    ).componentInstance as StubTimelineFrameComponent;
     expect(stubFrame.staticExport()).toBeFalse();
   });
 

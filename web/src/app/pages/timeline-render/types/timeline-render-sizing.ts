@@ -232,6 +232,8 @@ interface PendingLeftGutterRun {
   readonly isCompact: boolean;
   readonly cardWidthPx: number;
   readonly cardHeightPx: number;
+  bracketDepth: number;
+  bracketWidthPx: number;
 }
 
 interface RowIndexInterval {
@@ -310,8 +312,7 @@ const INDEX_NAME_TO_CHIP_GAP_PX = 8;
 const INDEX_SUBPIXEL_SAFETY_PX = 4;
 const LEFT_GUTTER_OUTER_PADDING_PX = 6;
 const LEFT_GUTTER_INNER_GAP_PX = 2;
-const LEFT_GUTTER_CARD_COLUMN_GAP_PX = 6;
-const LEFT_GUTTER_CARD_TO_BRACKET_GAP_PX = 6;
+const LEFT_GUTTER_CARD_GAP_PX = 6;
 const LEFT_GUTTER_HEADER_LABEL_MIN_WIDTH_PX = 56;
 const LEFT_GUTTER_COMPACT_HEIGHT_THRESHOLD_PX = 38;
 const LEFT_GUTTER_COMPACT_BRACKET_WIDTH_PX = 8;
@@ -975,12 +976,12 @@ function measureLeftGutterCardMetrics(
     LEFT_GUTTER_TALL_MAX_CARD_WIDTH_PX,
     rawTallWidthPx,
   );
-  const wrapsPlainTitle =
-    !lines.labelSubtitle && rawTallWidthPx > LEFT_GUTTER_TALL_MAX_CARD_WIDTH_PX;
-  const cardHeightPx =
-    lines.labelSubtitle || wrapsPlainTitle
-      ? LEFT_GUTTER_TALL_MULTI_LINE_CARD_HEIGHT_PX
-      : LEFT_GUTTER_TALL_SINGLE_LINE_CARD_HEIGHT_PX;
+  const isMultiLine =
+    Boolean(lines.labelSubtitle) ||
+    rawTallWidthPx > LEFT_GUTTER_TALL_MAX_CARD_WIDTH_PX;
+  const cardHeightPx = isMultiLine
+    ? LEFT_GUTTER_TALL_MULTI_LINE_CARD_HEIGHT_PX
+    : LEFT_GUTTER_TALL_SINGLE_LINE_CARD_HEIGHT_PX;
   return { cardWidthPx, cardHeightPx };
 }
 
@@ -1014,10 +1015,10 @@ function subtractForbiddenIntervals(
         nextIntervals.push(seg);
         continue;
       }
-      if (blockStart > seg.start) {
+      if (blockStart >= seg.start) {
         nextIntervals.push({ start: seg.start, end: blockStart });
       }
-      if (blockEnd < seg.end) {
+      if (blockEnd <= seg.end) {
         nextIntervals.push({ start: blockEnd, end: seg.end });
       }
     }
@@ -1204,6 +1205,8 @@ export function planLeftGutterLayout(
         isCompact,
         cardWidthPx: cardMetrics.cardWidthPx,
         cardHeightPx: cardMetrics.cardHeightPx,
+        bracketDepth: 0,
+        bracketWidthPx: LEFT_GUTTER_TALL_BRACKET_WIDTH_PX,
       });
       runIndex++;
     };
@@ -1238,8 +1241,6 @@ export function planLeftGutterLayout(
       a.highlightOrder - b.highlightOrder,
   );
   const bracketDepthIntervals: RowIndexInterval[][] = [];
-  const bracketDepthById = new Map<string, number>();
-  const bracketWidthById = new Map<string, number>();
   let bracketZoneWidthPx = 0;
 
   for (const pending of bracketOrderedRuns) {
@@ -1267,8 +1268,8 @@ export function planLeftGutterLayout(
         : LEFT_GUTTER_TALL_BRACKET_WIDTH_PX;
     const bracketWidthPx =
       baseBracketW + depth * LEFT_GUTTER_BRACKET_NEST_STEP_PX;
-    bracketDepthById.set(pending.id, depth);
-    bracketWidthById.set(pending.id, bracketWidthPx);
+    pending.bracketDepth = depth;
+    pending.bracketWidthPx = bracketWidthPx;
     bracketZoneWidthPx = Math.max(bracketZoneWidthPx, bracketWidthPx);
   }
 
@@ -1320,38 +1321,29 @@ export function planLeftGutterLayout(
     });
   }
 
-  let totalCardColumnsWidthPx = 0;
+  let cardZoneWidthPx = 0;
   for (const col of cardColumns) {
-    totalCardColumnsWidthPx += col.widthPx;
+    cardZoneWidthPx += col.widthPx + LEFT_GUTTER_CARD_GAP_PX;
   }
-  const hasCards = cardColumns.length > 0;
-  const leftGutterWidthPx = hasCards
-    ? LEFT_GUTTER_OUTER_PADDING_PX +
-      totalCardColumnsWidthPx +
-      (cardColumns.length - 1) * LEFT_GUTTER_CARD_COLUMN_GAP_PX +
-      LEFT_GUTTER_CARD_TO_BRACKET_GAP_PX +
-      bracketZoneWidthPx +
-      LEFT_GUTTER_INNER_GAP_PX
-    : LEFT_GUTTER_OUTER_PADDING_PX +
-      bracketZoneWidthPx +
-      LEFT_GUTTER_INNER_GAP_PX;
+  const leftGutterWidthPx =
+    LEFT_GUTTER_OUTER_PADDING_PX +
+    cardZoneWidthPx +
+    bracketZoneWidthPx +
+    LEFT_GUTTER_INNER_GAP_PX;
 
   const bracketRightEdgePx = leftGutterWidthPx - LEFT_GUTTER_INNER_GAP_PX;
   const cardColRightByIndex: number[] = [];
   let cursorCardRightPx =
-    bracketRightEdgePx -
-    bracketZoneWidthPx -
-    LEFT_GUTTER_CARD_TO_BRACKET_GAP_PX;
+    bracketRightEdgePx - bracketZoneWidthPx - LEFT_GUTTER_CARD_GAP_PX;
   for (const col of cardColumns) {
     cardColRightByIndex.push(cursorCardRightPx);
-    cursorCardRightPx -= col.widthPx + LEFT_GUTTER_CARD_COLUMN_GAP_PX;
+    cursorCardRightPx -= col.widthPx + LEFT_GUTTER_CARD_GAP_PX;
   }
 
   const runs: LeftGutterHighlightRun[] = pendingRuns.map(
     (pending): LeftGutterHighlightRun => {
-      const bracketDepth = bracketDepthById.get(pending.id) ?? 0;
-      const bracketWidthPx =
-        bracketWidthById.get(pending.id) ?? LEFT_GUTTER_TALL_BRACKET_WIDTH_PX;
+      const bracketDepth = pending.bracketDepth;
+      const bracketWidthPx = pending.bracketWidthPx;
       const bracketLeftPx = bracketRightEdgePx - bracketWidthPx;
       const placedCard = placedCardById.get(pending.id);
       if (!placedCard) {

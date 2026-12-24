@@ -40,6 +40,7 @@ describe('TimelineSceneOverlayComponent', () => {
     component = fixture.componentInstance;
   });
 
+  // Renders markers, spans, left-gutter row highlight brackets and cards, split dimmed row masks, and excerpt pins with bound palette CSS variables, and emits jump targets on click.
   it('renders markers, spans, row role badges, and excerpt pins with bound palette CSS variables and emits jump events', () => {
     const vm = buildTimelineSceneViewModel({
       indexPaneWidthPx: 420,
