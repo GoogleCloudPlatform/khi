@@ -17,6 +17,7 @@ package progress
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,32 +25,38 @@ import (
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
 )
 
-const defaultUpdateInterval = 500 * time.Millisecond
+const (
+	defaultUpdateInterval  = 500 * time.Millisecond
+	maxRemainingETASeconds = float64(math.MaxInt64/time.Second - 1)
+)
 
 // TrackerOption configures a Tracker or RatioTracker.
 type TrackerOption func(*trackerConfig)
 
 // Tracker manages thread-safe progress counting, throughput calculation, and ETA estimation for discrete items.
 type Tracker struct {
-	tp        *inspectionmetadata.TaskProgressMetadata
-	total     int64
-	current   atomic.Int64
-	startTime time.Time
-	cfg       trackerConfig
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	doneOnce  sync.Once
+	taskProgress *inspectionmetadata.TaskProgressMetadata
+	total        int64
+	current      atomic.Int64
+	startTime    time.Time
+	cfg          trackerConfig
+	cancel       context.CancelFunc
+	wg           sync.WaitGroup
+	doneOnce     sync.Once
 }
 
 // RatioUpdateOption provides additional context when updating a RatioTracker.
 type RatioUpdateOption func(*ratioUpdateState)
 
 // RatioTracker tracks continuous ratio progress combined with cumulative item counts, used for streaming log queries.
+// All methods on RatioTracker are safe for concurrent use; Update calls after Done are ignored.
 type RatioTracker struct {
-	tp         *inspectionmetadata.TaskProgressMetadata
-	startTime  time.Time
-	cfg        trackerConfig
-	hasUpdated atomic.Bool
+	taskProgress *inspectionmetadata.TaskProgressMetadata
+	startTime    time.Time
+	cfg          trackerConfig
+	mu           sync.Mutex
+	hasUpdated   bool
+	done         bool
 }
 
 type trackerConfig struct {
@@ -63,8 +70,8 @@ type ratioUpdateState struct {
 
 // WithUnit specifies the unit name for processed items, such as "logs", "chunks", or "manifests".
 func WithUnit(unit string) TrackerOption {
-	return func(c *trackerConfig) {
-		c.unit = unit
+	return func(cfg *trackerConfig) {
+		cfg.unit = unit
 	}
 }
 
@@ -76,25 +83,25 @@ func NewTracker(ctx context.Context, total int, opts ...TrackerOption) *Tracker 
 		opt(&cfg)
 	}
 
-	t := &Tracker{
-		tp:        FromContext(ctx),
-		total:     int64(total),
-		startTime: time.Now(),
-		cfg:       cfg,
+	tracker := &Tracker{
+		taskProgress: FromContext(ctx),
+		total:        int64(total),
+		startTime:    time.Now(),
+		cfg:          cfg,
 	}
 
 	if total <= 0 {
-		t.tp.UpdateIndeterminate("")
-		return t
+		tracker.taskProgress.UpdateIndeterminate("")
+		return tracker
 	}
 
-	t.tick()
+	tracker.tick()
 
 	tickerCtx, cancel := context.WithCancel(ctx)
-	t.cancel = cancel
-	t.wg.Add(1)
+	tracker.cancel = cancel
+	tracker.wg.Add(1)
 	go func() {
-		defer t.wg.Done()
+		defer tracker.wg.Done()
 		ticker := time.NewTicker(defaultUpdateInterval)
 		defer ticker.Stop()
 		for {
@@ -102,12 +109,12 @@ func NewTracker(ctx context.Context, total int, opts ...TrackerOption) *Tracker 
 			case <-tickerCtx.Done():
 				return
 			case <-ticker.C:
-				t.tick()
+				tracker.tick()
 			}
 		}
 	}()
 
-	return t
+	return tracker
 }
 
 // Inc increments the completed item count by 1 in a thread-safe manner.
@@ -130,7 +137,7 @@ func (t *Tracker) Done() {
 		if t.total > 0 {
 			t.tick()
 		} else {
-			t.tp.Update(1.0, "Complete")
+			t.taskProgress.Update(1.0, "Complete")
 		}
 	})
 }
@@ -139,31 +146,33 @@ func (t *Tracker) tick() {
 	if t.total <= 0 {
 		return
 	}
-	cur := t.current.Load()
-	if cur > t.total {
-		cur = t.total
+	completedCount := t.current.Load()
+	if completedCount < 0 {
+		completedCount = 0
+	} else if completedCount > t.total {
+		completedCount = t.total
 	}
-	ratio := float32(cur) / float32(t.total)
+	ratio := float32(completedCount) / float32(t.total)
 	elapsed := time.Since(t.startTime)
 
-	var countStr string
+	var countLabel string
 	if t.cfg.unit != "" {
-		countStr = fmt.Sprintf("%d/%d %s", cur, t.total, t.cfg.unit)
+		countLabel = fmt.Sprintf("%d/%d %s", completedCount, t.total, t.cfg.unit)
 	} else {
-		countStr = fmt.Sprintf("%d/%d", cur, t.total)
+		countLabel = fmt.Sprintf("%d/%d", completedCount, t.total)
 	}
 
-	var msg string
+	var message string
 	if elapsed >= time.Second {
-		rate := float64(cur) / elapsed.Seconds()
+		rate := float64(completedCount) / elapsed.Seconds()
 		eta := calculateETA(elapsed, ratio)
 		rateUnit := rateUnitLabel(t.cfg.unit)
-		msg = fmt.Sprintf("%s (%.1f %s, ETA %s)", countStr, rate, rateUnit, eta)
+		message = fmt.Sprintf("%s (%.1f %s, ETA %s)", countLabel, rate, rateUnit, eta)
 	} else {
-		msg = countStr
+		message = countLabel
 	}
 
-	t.tp.Update(ratio, msg)
+	t.taskProgress.Update(ratio, message)
 }
 
 // ForEach iterates over a slice synchronously while automatically tracking progress, speed, and ETA.
@@ -185,9 +194,9 @@ func ForEach[T any](ctx context.Context, items []T, fn func(index int, item T) e
 
 // WithStep annotates the progress message with multi-step call indices, such as "[2/5]".
 func WithStep(currentStep, totalSteps int) RatioUpdateOption {
-	return func(s *ratioUpdateState) {
-		s.currentStep = currentStep
-		s.totalSteps = totalSteps
+	return func(state *ratioUpdateState) {
+		state.currentStep = currentStep
+		state.totalSteps = totalSteps
 	}
 }
 
@@ -198,49 +207,64 @@ func NewRatioTracker(ctx context.Context, opts ...TrackerOption) *RatioTracker {
 		opt(&cfg)
 	}
 	return &RatioTracker{
-		tp:        FromContext(ctx),
-		startTime: time.Now(),
-		cfg:       cfg,
+		taskProgress: FromContext(ctx),
+		startTime:    time.Now(),
+		cfg:          cfg,
 	}
 }
 
 // Update records the latest completion ratio (0.0 to 1.0) and cumulative item count, computing speed and ETA.
+// Calls made after Done are ignored.
 func (r *RatioTracker) Update(ratio float32, count int, opts ...RatioUpdateOption) {
-	r.hasUpdated.Store(true)
 	state := ratioUpdateState{}
 	for _, opt := range opts {
 		opt(&state)
 	}
-	elapsed := time.Since(r.startTime)
 
-	var countStr string
-	if r.cfg.unit != "" {
-		countStr = fmt.Sprintf("%d %s", count, r.cfg.unit)
-	} else {
-		countStr = fmt.Sprintf("%d", count)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return
 	}
 
-	var msg string
+	elapsed := time.Since(r.startTime)
+
+	var countLabel string
+	if r.cfg.unit != "" {
+		countLabel = fmt.Sprintf("%d %s", count, r.cfg.unit)
+	} else {
+		countLabel = fmt.Sprintf("%d", count)
+	}
+
+	var message string
 	if elapsed >= time.Second {
 		rate := float64(count) / elapsed.Seconds()
 		eta := calculateETA(elapsed, ratio)
 		rateUnit := rateUnitLabel(r.cfg.unit)
-		msg = fmt.Sprintf("%s (%.2f %s, ETA %s)", countStr, rate, rateUnit, eta)
+		message = fmt.Sprintf("%s (%.2f %s, ETA %s)", countLabel, rate, rateUnit, eta)
 	} else {
-		msg = countStr
+		message = countLabel
 	}
 
 	if state.totalSteps > 0 {
-		msg = fmt.Sprintf("[%d/%d] %s", state.currentStep, state.totalSteps, msg)
+		message = fmt.Sprintf("[%d/%d] %s", state.currentStep, state.totalSteps, message)
 	}
 
-	r.tp.Update(ratio, msg)
+	r.hasUpdated = true
+	r.taskProgress.Update(ratio, message)
 }
 
 // Done marks the tracker complete if no streaming updates were reported.
+// Subsequent calls to Done or Update are no-ops.
 func (r *RatioTracker) Done() {
-	if !r.hasUpdated.Load() {
-		r.tp.Update(1.0, "Complete")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return
+	}
+	r.done = true
+	if !r.hasUpdated {
+		r.taskProgress.Update(1.0, "Complete")
 	}
 }
 
@@ -253,28 +277,30 @@ func rateUnitLabel(unit string) string {
 
 // calculateETA estimates remaining duration based on elapsed time and completion ratio.
 func calculateETA(elapsed time.Duration, ratio float32) string {
-	if elapsed < time.Second || ratio <= 0.005 {
+	if elapsed < time.Second || math.IsNaN(float64(ratio)) || math.IsInf(float64(ratio), 0) || ratio <= 0.005 {
 		return "--"
 	}
 	if ratio >= 1.0 {
 		return "0s"
 	}
 	remainingSeconds := elapsed.Seconds() * float64(1.0-ratio) / float64(ratio)
+	if remainingSeconds >= maxRemainingETASeconds {
+		return "--"
+	}
 	return formatETA(time.Duration(remainingSeconds * float64(time.Second)))
 }
 
 // formatETA formats a duration into a human-readable ETA string.
-func formatETA(d time.Duration) string {
-	if d < 0 {
-		d = 0
+func formatETA(remaining time.Duration) string {
+	if remaining < 0 {
+		remaining = 0
 	}
-	d = d.Round(time.Second)
-	s := int(d.Seconds())
-	if s < 60 {
-		return fmt.Sprintf("%ds", s)
+	totalSeconds := int64(remaining.Round(time.Second) / time.Second)
+	if totalSeconds < 60 {
+		return fmt.Sprintf("%ds", totalSeconds)
 	}
-	if s < 3600 {
-		return fmt.Sprintf("%dm%02ds", s/60, s%60)
+	if totalSeconds < 3600 {
+		return fmt.Sprintf("%dm%02ds", totalSeconds/60, totalSeconds%60)
 	}
-	return fmt.Sprintf("%dh%02dm", s/3600, (s%3600)/60)
+	return fmt.Sprintf("%dh%02dm", totalSeconds/3600, (totalSeconds%3600)/60)
 }
