@@ -32,7 +32,10 @@ import {
   generateDefaultChartStyle,
   generateDefaultRulerStyle,
 } from 'src/app/timeline/components/style-model';
-import { TimeRangeFilter } from 'src/app/services/view-state.service';
+import {
+  TimeRangeFilter,
+  ViewportTimeRange,
+} from 'src/app/services/view-state.service';
 import { GLContextManager } from './canvas/glcontextmanager';
 import { TimelineChartComponent } from './timeline-chart.component';
 import { TimelineRulerComponent } from './timeline-ruler.component';
@@ -965,5 +968,188 @@ describe('TimelineFrameComponent - time range selection', () => {
         'khi-timeline-horizontal-scrollbar',
       ),
     ).toBeNull();
+  });
+
+  // Applies a requested horizontal viewport range on initial layout, emits the resolved range, and signals consumption.
+  it('should apply requestedViewportTimeRange on load and emit viewportTimeRangeChange and consumed events', () => {
+    const baseTimeNs = 1_700_000_000_000_000_000n;
+    const emittedRanges: (ViewportTimeRange | null)[] = [];
+    let consumedCount = 0;
+    frameComponent.viewportTimeRangeChange.subscribe((range) => {
+      emittedRanges.push(range);
+    });
+    frameComponent.requestedViewportTimeRangeConsumed.subscribe(() => {
+      consumedCount++;
+    });
+
+    frameComponent['containerWidth'].set(1308);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('inspectionDataUniqueID', 'data-zoom-1');
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 1_000_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('requestedViewportTimeRange', {
+      startTime: baseTimeNs + 200_000_000_000n,
+      endTime: baseTimeNs + 400_000_000_000n,
+    });
+    frameFixture.detectChanges();
+
+    expect(consumedCount).toBe(1);
+    expect(frameComponent.initialScaleApplied()).toBeTrue();
+    expect(frameComponent.viewportLeftTimeNs()).toBe(
+      baseTimeNs + 200_000_000_000n,
+    );
+    expect(frameComponent.pixelsPerNs()).toBeCloseTo(
+      1000 / 200_000_000_000,
+      15,
+    );
+    expect(emittedRanges[emittedRanges.length - 1]).toEqual({
+      startTime: baseTimeNs + 200_000_000_000n,
+      endTime: baseTimeNs + 400_000_000_000n,
+    });
+  });
+
+  // Applies a late requestedViewportTimeRange even after initial auto-fit has already completed and centers clamped ultra-narrow spans.
+  it('should apply late requestedViewportTimeRange after initialScaleApplied and clamp ultra-narrow ranges', () => {
+    const baseTimeNs = 1_700_000_000_000_000_000n;
+    let consumedCount = 0;
+    frameComponent.requestedViewportTimeRangeConsumed.subscribe(() => {
+      consumedCount++;
+    });
+
+    frameComponent['containerWidth'].set(1308);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('inspectionDataUniqueID', 'data-zoom-2');
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 1_000_000_000_000n,
+    );
+    frameFixture.detectChanges();
+    expect(frameComponent.initialScaleApplied()).toBeTrue();
+
+    // Requests a 1ms span centered at +500s, which exceeds maxPixelPerNs (1e-5) and must clamp and center around +500s.
+    const centerNs = baseTimeNs + 500_000_000_000n;
+    frameFixture.componentRef.setInput('requestedViewportTimeRange', {
+      startTime: centerNs - 500_000n,
+      endTime: centerNs + 500_000n,
+    });
+    frameFixture.detectChanges();
+
+    expect(consumedCount).toBe(1);
+    expect(frameComponent.pixelsPerNs()).toBe(1e-5);
+    const expectedVisibleSpanNs = BigInt(Math.round(1000 / 1e-5));
+    expect(frameComponent.viewportLeftTimeNs()).toBe(
+      centerNs - expectedVisibleSpanNs / 2n,
+    );
+  });
+
+  // Emits null for untouched default auto-fit and emits updated viewport ranges after manual zoom and pan interactions.
+  it('should keep default auto-fit null and emit active ranges after manual pan or zoom', async () => {
+    const baseTimeNs = 1_700_000_000_000_000_000n;
+    const emittedRanges: (ViewportTimeRange | null)[] = [];
+    frameComponent.viewportTimeRangeChange.subscribe((range) => {
+      emittedRanges.push(range);
+    });
+
+    frameComponent['containerWidth'].set(1308);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('inspectionDataUniqueID', 'data-fit-1');
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 1_000_000_000_000n,
+    );
+    frameFixture.detectChanges();
+
+    expect(emittedRanges).toEqual([null]);
+
+    // Applies a custom zoomed range, then pans via the horizontal scrollbar callback.
+    frameFixture.componentRef.setInput('requestedViewportTimeRange', {
+      startTime: baseTimeNs + 100_000_000_000n,
+      endTime: baseTimeNs + 300_000_000_000n,
+    });
+    frameFixture.detectChanges();
+    frameFixture.componentRef.setInput('requestedViewportTimeRange', null);
+    frameFixture.detectChanges();
+
+    emittedRanges.length = 0;
+    frameComponent['onHorizontalScrollbarViewportChange'](
+      baseTimeNs + 400_000_000_000n,
+    );
+    frameFixture.detectChanges();
+
+    expect(emittedRanges[emittedRanges.length - 1]).toEqual({
+      startTime: baseTimeNs + 400_000_000_000n,
+      endTime: baseTimeNs + 600_000_000_000n,
+    });
+
+    // Requesting a range wider than the archive clamps back to full-archive visibility and emits null.
+    emittedRanges.length = 0;
+    frameFixture.componentRef.setInput('requestedViewportTimeRange', {
+      startTime: baseTimeNs - 500_000_000_000n,
+      endTime: baseTimeNs + 1_500_000_000_000n,
+    });
+    frameFixture.detectChanges();
+
+    expect(emittedRanges[emittedRanges.length - 1]).toBeNull();
+  });
+
+  // Suppresses cursor auto-pan once when cursorTimeNs matches suppressedCursorAutoPanTimeNs, then resumes auto-pan on subsequent cursor moves.
+  it('should suppress one-shot cursor auto-pan for URL-restored cursor and pan on later cursor changes', async () => {
+    const baseTimeNs = 1_700_000_000_000_000_000n;
+    let suppressedConsumedCount = 0;
+    frameComponent.suppressedCursorAutoPanConsumed.subscribe(() => {
+      suppressedConsumedCount++;
+      frameFixture.componentRef.setInput('suppressedCursorAutoPanTimeNs', null);
+    });
+
+    frameComponent['viewportHeight'].set(400);
+    frameComponent['containerWidth'].set(1308);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('inspectionDataUniqueID', 'data-pan-1');
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 1_000_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput(
+      'viewportLeftTimeNs',
+      baseTimeNs + 100_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('pixelsPerNs', 5e-9);
+    frameFixture.componentRef.setInput(
+      'suppressedCursorAutoPanTimeNs',
+      baseTimeNs + 800_000_000_000n,
+    );
+    frameFixture.componentRef.setInput(
+      'cursorTimeNs',
+      baseTimeNs + 800_000_000_000n,
+    );
+    frameFixture.detectChanges();
+    await new Promise(requestAnimationFrame);
+
+    expect(suppressedConsumedCount).toBe(1);
+    expect(frameComponent.viewportLeftTimeNs()).toBe(
+      baseTimeNs + 100_000_000_000n,
+    );
+
+    // Subsequent cursor movement outside the viewport must auto-pan normally once suppression is consumed.
+    let fakeNowMs = 2000;
+    spyOn(performance, 'now').and.callFake(() => fakeNowMs);
+    frameFixture.componentRef.setInput(
+      'cursorTimeNs',
+      baseTimeNs + 900_000_000_000n,
+    );
+    frameFixture.detectChanges();
+    fakeNowMs = 2400;
+    await new Promise(requestAnimationFrame);
+
+    expect(
+      frameComponent.viewportLeftTimeNs() > baseTimeNs + 100_000_000_000n,
+    ).toBeTrue();
   });
 });

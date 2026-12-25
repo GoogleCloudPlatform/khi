@@ -46,6 +46,29 @@ export interface TimeRangeFilter {
 }
 
 /**
+ * Represents the visible horizontal time span of the timeline viewport.
+ */
+export interface ViewportTimeRange {
+  /** Start timestamp at the left edge of the visible viewport in nanoseconds. */
+  readonly startTime: bigint;
+  /** End timestamp at the right edge of the visible viewport in nanoseconds. */
+  readonly endTime: bigint;
+}
+
+function isSameViewportTimeRange(
+  left: ViewportTimeRange | null,
+  right: ViewportTimeRange | null,
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left === null || right === null) {
+    return false;
+  }
+  return left.startTime === right.startTime && left.endTime === right.endTime;
+}
+
+/**
  * A service to manage statuses used for view in application wide.
  */
 @Injectable({ providedIn: 'root' })
@@ -101,6 +124,26 @@ export class ViewStateService {
    * The active time range filter applied across both standard and advanced modes.
    */
   public readonly timeRangeFilter = signal<TimeRangeFilter | null>(null);
+
+  /**
+   * Requested horizontal viewport time range to apply once the timeline layout is ready.
+   */
+  public readonly requestedViewportTimeRange = signal<ViewportTimeRange | null>(
+    null,
+  );
+
+  /**
+   * Current user-adjusted horizontal viewport time range, or null when showing the default full-archive view.
+   */
+  public readonly activeViewportTimeRange = signal<ViewportTimeRange | null>(
+    null,
+    { equal: isSameViewportTimeRange },
+  );
+
+  /**
+   * One-shot cursor timestamp for which automatic horizontal viewport panning is suppressed during URL restoration.
+   */
+  public readonly suppressedCursorAutoPanTimeNs = signal<bigint | null>(null);
 
   private timezoneShiftSubject: BehaviorSubject<number> = new BehaviorSubject(
     -new Date().getTimezoneOffset() / 60,
@@ -218,10 +261,13 @@ export class ViewStateService {
   }
 
   /**
-   * Reset scale and offset of timeline status.
+   * Resets scale and offset of timeline status.
    */
   public resetTimelineStatus(): void {
     this.isScaleInitialized = false;
+    this.requestedViewportTimeRange.set(null);
+    this.activeViewportTimeRange.set(null);
+    this.suppressedCursorAutoPanTimeNs.set(null);
     this.timelineStateResetCommandSubject.next(null);
   }
 }

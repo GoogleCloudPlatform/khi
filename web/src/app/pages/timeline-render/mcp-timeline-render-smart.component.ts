@@ -65,6 +65,7 @@ import {
   ProgressDialogStatusUpdator,
 } from 'src/app/services/progress/progress-interface';
 import { StyleOverrideService } from 'src/app/services/style-override.service';
+import { ViewportTimeRange as SessionViewportTimeRange } from 'src/app/services/view-state.service';
 import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
 import { InspectionData } from 'src/app/store/domain/inspection-data';
 import { Log } from 'src/app/store/domain/log';
@@ -169,7 +170,6 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   private loadedInspectionId: string | null = null;
   private pendingPixelsPerNs = 1e-8;
   private pendingViewportLeftTimeNs = 0n;
-  private lastAppliedParams: TimelineRenderParams | null = null;
   private isDestroyed = false;
 
   private readonly inspectionDataUniqueIDs = new WeakMap<
@@ -422,7 +422,6 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       throw new Error('TimelineView is not initialized.');
     }
 
-    this.lastAppliedParams = params;
     this.activeInspectionId.set(params.inspectionId);
     this.activeSceneId.set(params.sceneId ?? '');
     this.activeParentSceneId.set(params.parentSceneId ?? '');
@@ -593,24 +592,53 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   }
 
   /**
-   * Opens the current scene's inspection and active queries in a full KHI session.
+   * Opens the current scene's inspection, active filters, and current horizontal viewport range in a full KHI session.
    */
   protected onOpenFullSession(): void {
     const inspectionId = this.activeInspectionId();
     if (!inspectionId) {
       return;
     }
+    const timelineView = this.inspectionDataStore.timelineView();
     this.sessionUrlOpener(
       buildSessionUrl(
         ApiPathUtil.getServerBasePath(),
         resolveSessionIdFromPathname(window.location.pathname),
         {
           inspectionId,
-          timelineQuery: this.lastAppliedParams?.timelineQuery,
-          logQuery: this.lastAppliedParams?.logQuery,
+          timelineQuery: timelineView?.timelineQuery() ?? '',
+          timelineExclusionQuery: timelineView?.timelineExclusionQuery() ?? '',
+          logQuery: timelineView?.logQuery() ?? '',
+          excludeNoLogs: timelineView?.excludeNoLogs() ?? true,
+          filterStartTime: timelineView?.filterStartTime() ?? null,
+          filterEndTime: timelineView?.filterEndTime() ?? null,
+          viewportTimeRange: this.resolveCurrentZoomViewportRange(),
         },
       ),
     );
+  }
+
+  private resolveCurrentZoomViewportRange(): SessionViewportTimeRange | null {
+    const { viewStartTimeNs, viewEndTimeNs } = this.activeViewportRangeNs();
+    const minLogNs = this.minQueryLogTimeNs();
+    const maxLogNs = this.maxQueryLogTimeNs();
+    if (viewEndTimeNs <= viewStartTimeNs || maxLogNs <= minLogNs) {
+      return null;
+    }
+    const currentPixelsPerNs = this.pixelsPerNs();
+    const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
+    // Treats views spanning the entire archive within a 1px rounding margin as the default unzoomed view.
+    const toleranceNs = BigInt(Math.max(1, Math.round(1 / safeScale)));
+    if (
+      viewStartTimeNs <= minLogNs + toleranceNs &&
+      viewEndTimeNs >= maxLogNs - toleranceNs
+    ) {
+      return null;
+    }
+    return {
+      startTime: viewStartTimeNs,
+      endTime: viewEndTimeNs,
+    };
   }
 
   private async loadInteractiveScene(sceneId: string): Promise<void> {

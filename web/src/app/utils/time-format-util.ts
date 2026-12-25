@@ -178,6 +178,120 @@ export function formatIsoTimestampNs(
   return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}.${sss}${offsetStr}`;
 }
 
+const NANOSECONDS_PER_SECOND = 1_000_000_000n;
+const UTC_ISO_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:\s*(Z|([+-])(\d{2})(?::?(\d{2}))?))?)?$/i;
+
+/**
+ * Formats a positive nanosecond Unix timestamp as a compact lossless UTC RFC 3339 string.
+ *
+ * Omits the fractional part for whole seconds and trims trailing fractional zeros while preserving up to nanosecond precision.
+ *
+ * @param timestampNs - Unix timestamp in nanoseconds as bigint.
+ * @returns Compact UTC ISO 8601 string (e.g. "2026-09-17T14:00:00Z" or "2026-09-17T14:00:00.123456789Z"), or empty string when non-positive or out of range.
+ */
+export function formatUtcIsoTimestampNs(timestampNs: bigint): string {
+  if (timestampNs <= 0n) {
+    return '';
+  }
+  const wholeSeconds = timestampNs / NANOSECONDS_PER_SECOND;
+  const subSecondNs = timestampNs % NANOSECONDS_PER_SECOND;
+  const date = new Date(Number(wholeSeconds) * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const pad2 = (n: number): string => n.toString().padStart(2, '0');
+  const yyyy = date.getUTCFullYear().toString().padStart(4, '0');
+  const mm = pad2(date.getUTCMonth() + 1);
+  const dd = pad2(date.getUTCDate());
+  const hh = pad2(date.getUTCHours());
+  const min = pad2(date.getUTCMinutes());
+  const ss = pad2(date.getUTCSeconds());
+  const fractional =
+    subSecondNs > 0n
+      ? `.${subSecondNs.toString().padStart(9, '0').replace(/0+$/, '')}`
+      : '';
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}${fractional}Z`;
+}
+
+/**
+ * Parses an ISO 8601 / RFC 3339 timestamp string into a positive nanosecond Unix timestamp with lossless sub-second precision.
+ *
+ * Defaults to UTC when no timezone suffix is present, and rejects invalid calendar dates, out-of-range clock fields, and non-positive epoch timestamps.
+ *
+ * @param input - Input ISO 8601 timestamp string.
+ * @returns Positive timestamp in nanoseconds as bigint, or null when input is empty or invalid.
+ */
+export function parseUtcIsoTimestampNs(
+  input: string | null | undefined,
+): bigint | null {
+  if (input === null || input === undefined) {
+    return null;
+  }
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const match = UTC_ISO_TIMESTAMP_PATTERN.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+
+  const year = Number.parseInt(match[1], 10);
+  const month = Number.parseInt(match[2], 10);
+  const day = Number.parseInt(match[3], 10);
+  const hour = match[4] ? Number.parseInt(match[4], 10) : 0;
+  const minute = match[5] ? Number.parseInt(match[5], 10) : 0;
+  const second = match[6] ? Number.parseInt(match[6], 10) : 0;
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const utcDate = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, second),
+  );
+  // Verifies the calendar date did not roll over (for example, Feb 30 to Mar 2).
+  if (
+    Number.isNaN(utcDate.getTime()) ||
+    utcDate.getUTCFullYear() !== year ||
+    utcDate.getUTCMonth() !== month - 1 ||
+    utcDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  let offsetSeconds = 0;
+  const offsetSign = match[9];
+  if (offsetSign) {
+    const offsetHours = Number.parseInt(match[10], 10);
+    const offsetMinutes = match[11] ? Number.parseInt(match[11], 10) : 0;
+    if (offsetHours > 23 || offsetMinutes > 59) {
+      return null;
+    }
+    const magnitudeSeconds = (offsetHours * 60 + offsetMinutes) * 60;
+    offsetSeconds = offsetSign === '+' ? magnitudeSeconds : -magnitudeSeconds;
+  }
+
+  const epochSeconds =
+    BigInt(Math.trunc(utcDate.getTime() / 1000)) - BigInt(offsetSeconds);
+  const fractionalNs = match[7]
+    ? BigInt(match[7].slice(0, 9).padEnd(9, '0'))
+    : 0n;
+  const timestampNs = epochSeconds * NANOSECONDS_PER_SECOND + fractionalNs;
+  return timestampNs > 0n ? timestampNs : null;
+}
+
 /**
  * Parses an ISO 8601 string into a timestamp in nanoseconds (bigint), applying timezoneShiftHours if no timezone is specified.
  *
