@@ -263,9 +263,6 @@ export class SessionUrlSyncService {
   }
 
   private flushViewportToUrl(): void {
-    if (this.destroyRef.destroyed || this.isRestoringFromUrl()) {
-      return;
-    }
     const data = this.dataStore.inspectionData();
     const inspectionId = this.dataStore.inspectionId()?.trim() ?? '';
     if (!data || !inspectionId) {

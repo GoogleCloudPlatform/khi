@@ -288,11 +288,20 @@ describe('time-format-util', () => {
       ).toBe(1700000000000000005n);
     });
 
-    // Applies explicit positive and negative timezone offsets and defaults timezone-less inputs to UTC.
+    // Applies explicit positive and negative timezone offsets (including hour-only and non-zero minutes) and defaults timezone-less inputs to UTC.
     it('should handle explicit timezone offsets, space separator, and default UTC', () => {
       expect(
         parseUtcIsoTimestampNs('2023-11-15T07:13:20.123456789+09:00'),
       ).toBe(1700000000123456789n);
+      expect(parseUtcIsoTimestampNs('2023-11-15T07:13:20+09')).toBe(
+        1700000000000000000n,
+      );
+      expect(parseUtcIsoTimestampNs('2023-11-15T03:43:20+05:30')).toBe(
+        1700000000000000000n,
+      );
+      expect(parseUtcIsoTimestampNs('2023-11-15T22:12:20+23:59')).toBe(
+        1700000000000000000n,
+      );
       expect(parseUtcIsoTimestampNs('2023-11-14T17:13:20-05:00')).toBe(
         1700000000000000000n,
       );
@@ -302,16 +311,26 @@ describe('time-format-util', () => {
       expect(parseUtcIsoTimestampNs('2023-11-14T22:13')).toBe(
         1699999980000000000n,
       );
+      expect(parseUtcIsoTimestampNs('2023-01-01T00:00:00Z')).toBe(
+        1672531200000000000n,
+      );
+      expect(parseUtcIsoTimestampNs('2023-12-31T23:59:59Z')).toBe(
+        1704067199000000000n,
+      );
       expect(parseUtcIsoTimestampNs('2024-02-29')).toBe(1709164800000000000n);
     });
 
-    // Rejects empty values, malformed syntax, rollover calendar dates, out-of-range offsets, and non-positive epochs.
+    // Rejects empty values, malformed syntax, rollover calendar dates, out-of-range offsets, 2-digit remapped years, and non-positive epochs.
     it('should return null for empty, malformed, rollover, or non-positive timestamps', () => {
       expect(parseUtcIsoTimestampNs(null)).toBeNull();
       expect(parseUtcIsoTimestampNs(undefined)).toBeNull();
       expect(parseUtcIsoTimestampNs('')).toBeNull();
       expect(parseUtcIsoTimestampNs('   ')).toBeNull();
       expect(parseUtcIsoTimestampNs('not-a-timestamp')).toBeNull();
+      expect(parseUtcIsoTimestampNs('0099-01-01T00:00:00Z')).toBeNull();
+      expect(parseUtcIsoTimestampNs('2023-00-10T00:00:00Z')).toBeNull();
+      expect(parseUtcIsoTimestampNs('2023-01-00T00:00:00Z')).toBeNull();
+      expect(parseUtcIsoTimestampNs('2023-01-32T00:00:00Z')).toBeNull();
       expect(parseUtcIsoTimestampNs('2023-02-29T00:00:00Z')).toBeNull();
       expect(parseUtcIsoTimestampNs('2026-04-31T00:00:00Z')).toBeNull();
       expect(parseUtcIsoTimestampNs('2026-13-01T00:00:00Z')).toBeNull();

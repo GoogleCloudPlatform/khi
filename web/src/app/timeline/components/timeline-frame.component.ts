@@ -1393,7 +1393,6 @@ export class TimelineFrameComponent implements AfterViewInit {
     maxTimeNs: bigint,
   ): ViewportTimeRange | null {
     if (
-      viewportWidth <= 0 ||
       pixelsPerNs <= 0 ||
       !Number.isFinite(pixelsPerNs) ||
       maxTimeNs <= minTimeNs
@@ -1401,9 +1400,6 @@ export class TimelineFrameComponent implements AfterViewInit {
       return null;
     }
     const visibleSpanNs = BigInt(Math.round(viewportWidth / pixelsPerNs));
-    if (visibleSpanNs <= 0n) {
-      return null;
-    }
     const viewportRightTimeNs = viewportLeftTimeNs + visibleSpanNs;
     // Treats views spanning the entire archive within a 1px rounding margin as the default unzoomed view.
     const toleranceNs = BigInt(Math.max(1, Math.round(1 / pixelsPerNs)));

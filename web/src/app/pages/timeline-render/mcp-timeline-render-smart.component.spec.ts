@@ -1652,4 +1652,97 @@ describe('McpTimelineRenderSmartComponent', () => {
     expect(params.get('viewStartTime')).toBe('2023-11-14T22:16:40Z');
     expect(params.get('viewEndTime')).toBe('2023-11-14T22:21:40Z');
   });
+
+  // Emits only inspectionId in onOpenFullSession when excludeNoLogs is true and the viewport spans the full archive.
+  it('should omit optional query parameters in onOpenFullSession when excludeNoLogs is true and unzoomed', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-minimal',
+      excludeNoLogs: true,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-minimal',
+    );
+  });
+
+  // Forwards excludeNoLogs=false in onOpenFullSession when an MCP scene uses its default excludeNoLogs=false behavior.
+  it('should forward excludeNoLogs=false in onOpenFullSession when omitted from scene params', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-default-scene',
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-default-scene&excludeNoLogs=false',
+    );
+  });
+
+  // Forwards the live viewport range in onOpenFullSession after interactive pan and zoom crops the start of the archive.
+  it('should forward live interactive pan and zoom viewport changes in onOpenFullSession', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-interactive-zoom',
+      excludeNoLogs: true,
+    });
+    fixture.detectChanges();
+
+    const chartWidthPx = component['appliedViewport']()!.chartViewportWidthPx;
+    component['viewportLeftTimeNs'].set(1_200_000_000_000n);
+    component['pixelsPerNs'].set(chartWidthPx / 800_000_000_000);
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = sessionUrlOpenerSpy.calls.mostRecent().args[0];
+    const [path, query] = openedUrl.split('?');
+    expect(path).toBe('/session/0');
+    const params = new URLSearchParams(query);
+    expect(params.get('inspectionId')).toBe('insp-interactive-zoom');
+    expect(params.get('viewStartTime')).toBe('1970-01-01T00:20:00Z');
+    expect(params.get('viewEndTime')).toBe('1970-01-01T00:33:20Z');
+  });
+
+  // Forwards viewport query parameters in onOpenFullSession when only the end of the archive is cropped.
+  it('should forward viewport query parameters in onOpenFullSession when only viewEndTime is narrower than archive', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-end-cropped',
+      excludeNoLogs: true,
+      viewStartTimeMs: 1_000_000,
+      viewEndTimeMs: 1_500_000,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = sessionUrlOpenerSpy.calls.mostRecent().args[0];
+    const [path, query] = openedUrl.split('?');
+    expect(path).toBe('/session/0');
+    const params = new URLSearchParams(query);
+    expect(params.get('inspectionId')).toBe('insp-end-cropped');
+    expect(params.get('viewStartTime')).toBe('1970-01-01T00:16:40Z');
+    expect(params.get('viewEndTime')).toBe('1970-01-01T00:25:00Z');
+  });
+
+  // Omits viewStartTime and viewEndTime in onOpenFullSession when the viewport range is zero-width.
+  it('should omit viewport query parameters in onOpenFullSession when viewport duration is zero', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-zero-viewport',
+      excludeNoLogs: true,
+      viewStartTimeMs: 1_500_000,
+      viewEndTimeMs: 1_500_000,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-zero-viewport',
+    );
+  });
 });

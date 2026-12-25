@@ -244,29 +244,48 @@ describe('TimelineSmartComponent', () => {
     expect(component['hoveredTime']()).toBe(1200000000n);
   });
 
-  // Forwards requested viewport range, cursor auto-pan suppression, and active viewport updates between TimelineFrameComponent and ViewStateService.
-  it('should wire viewport range request, cursor auto-pan suppression, and active viewport updates to ViewStateService', () => {
-    const requestedRange: ViewportTimeRange = {
+  // Clears requestedViewportTimeRange in ViewStateService when TimelineFrameComponent reports consumption.
+  it('should clear requestedViewportTimeRange on onRequestedViewportTimeRangeConsumed', () => {
+    requestedViewportTimeRangeSignal.set({
+      startTime: 1_700_000_100_000_000_000n,
+      endTime: 1_700_000_200_000_000_000n,
+    });
+
+    component['onRequestedViewportTimeRangeConsumed']();
+
+    expect(requestedViewportTimeRangeSignal()).toBeNull();
+  });
+
+  // Clears suppressedCursorAutoPanTimeNs in ViewStateService when TimelineFrameComponent reports consumption.
+  it('should clear suppressedCursorAutoPanTimeNs on onSuppressedCursorAutoPanConsumed', () => {
+    suppressedCursorAutoPanTimeNsSignal.set(1_700_000_500_000_000_000n);
+
+    component['onSuppressedCursorAutoPanConsumed']();
+
+    expect(suppressedCursorAutoPanTimeNsSignal()).toBeNull();
+  });
+
+  // Stores active horizontal viewport updates in ViewStateService when emitted by TimelineFrameComponent.
+  it('should update activeViewportTimeRange on onViewportTimeRangeChange', () => {
+    const activeRange: ViewportTimeRange = {
       startTime: 1_700_000_100_000_000_000n,
       endTime: 1_700_000_200_000_000_000n,
     };
-    requestedViewportTimeRangeSignal.set(requestedRange);
-    suppressedCursorAutoPanTimeNsSignal.set(1_700_000_500_000_000_000n);
 
-    expect(component['requestedViewportTimeRange']()).toEqual(requestedRange);
-    expect(component['suppressedCursorAutoPanTimeNs']()).toBe(
-      1_700_000_500_000_000_000n,
-    );
+    component['onViewportTimeRangeChange'](activeRange);
 
-    component['onRequestedViewportTimeRangeConsumed']();
-    component['onSuppressedCursorAutoPanConsumed']();
-    component['onViewportTimeRangeChange'](requestedRange);
+    expect(activeViewportTimeRangeSignal()).toEqual(activeRange);
+  });
 
-    expect(requestedViewportTimeRangeSignal()).toBeNull();
-    expect(suppressedCursorAutoPanTimeNsSignal()).toBeNull();
-    expect(activeViewportTimeRangeSignal()).toEqual(requestedRange);
+  // Clears activeViewportTimeRange in ViewStateService when TimelineFrameComponent emits null.
+  it('should clear activeViewportTimeRange when onViewportTimeRangeChange receives null', () => {
+    activeViewportTimeRangeSignal.set({
+      startTime: 1_700_000_100_000_000_000n,
+      endTime: 1_700_000_200_000_000_000n,
+    });
 
     component['onViewportTimeRangeChange'](null);
+
     expect(activeViewportTimeRangeSignal()).toBeNull();
   });
 });

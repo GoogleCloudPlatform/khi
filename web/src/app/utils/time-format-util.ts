@@ -261,9 +261,8 @@ export function parseUtcIsoTimestampNs(
   const utcDate = new Date(
     Date.UTC(year, month - 1, day, hour, minute, second),
   );
-  // Verifies the calendar date did not roll over (for example, Feb 30 to Mar 2).
+  // Verifies the calendar date did not roll over (for example, Feb 30 to Mar 2) or remap 2-digit years.
   if (
-    Number.isNaN(utcDate.getTime()) ||
     utcDate.getUTCFullYear() !== year ||
     utcDate.getUTCMonth() !== month - 1 ||
     utcDate.getUTCDate() !== day
