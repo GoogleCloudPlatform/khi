@@ -33,6 +33,7 @@ import {
 } from 'src/app/services/api/remote-storage-client.service';
 import {
   SESSION_LOCATION_ADAPTER,
+  SESSION_VIEWPORT_SYNC_DEBOUNCE_MS,
   SessionLocationAdapter,
   SessionUrlSyncService,
 } from 'src/app/services/session-url-sync.service';
@@ -43,6 +44,8 @@ import {
   ProgressDialogStatusUpdator,
 } from 'src/app/services/progress/progress-interface';
 import { SelectionManager } from 'src/app/services/selection-manager.service';
+import { ViewStateService } from 'src/app/services/view-state.service';
+import { BackendFilterParams } from 'src/app/store/domain/filter/backend-filter';
 import { InspectionData } from 'src/app/store/domain/inspection-data';
 import { Log } from 'src/app/store/domain/log';
 import { Revision, Timeline } from 'src/app/store/domain/timeline';
@@ -54,24 +57,33 @@ describe('SessionUrlSyncService', () => {
     id: 100,
     timelineId: 3,
     index: 0,
+    changedTime: 1700000100000000000n,
   } as unknown as ReadonlyDomainElement<Revision>;
   const fakeRevision1 = {
     id: 101,
     timelineId: 3,
     index: 1,
+    changedTime: 1700000500000000000n,
   } as unknown as ReadonlyDomainElement<Revision>;
   const fakeTimeline = {
     id: 3,
     revisions: [fakeRevision0, fakeRevision1],
   } as unknown as ReadonlyDomainElement<Timeline>;
-  const fakeLog = { id: 42 } as unknown as ReadonlyDomainElement<Log>;
+  const fakeLog = {
+    id: 42,
+    timestamp: 1700000600000000000n,
+  } as unknown as ReadonlyDomainElement<Log>;
 
   let inspectionIdSignal: WritableSignal<string | null>;
   let inspectionDataSignal: WritableSignal<InspectionData | null>;
   let timelineViewSignal: WritableSignal<TimelineView | null>;
   let isFilteringSignal: WritableSignal<boolean>;
   let timelineQuerySignal: WritableSignal<string>;
+  let timelineExclusionQuerySignal: WritableSignal<string>;
   let logQuerySignal: WritableSignal<string>;
+  let excludeNoLogsSignal: WritableSignal<boolean>;
+  let filterStartTimeSignal: WritableSignal<bigint | null>;
+  let filterEndTimeSignal: WritableSignal<bigint | null>;
   let selectedTimelineSignal: WritableSignal<ReadonlyDomainElement<Timeline> | null>;
   let selectedRevisionSignal: WritableSignal<ReadonlyDomainElement<Revision> | null>;
   let selectedLogSignal: WritableSignal<ReadonlyDomainElement<Log> | null>;
@@ -104,7 +116,11 @@ describe('SessionUrlSyncService', () => {
     timelineViewSignal = signal<TimelineView | null>(null);
     isFilteringSignal = signal<boolean>(false);
     timelineQuerySignal = signal<string>('');
+    timelineExclusionQuerySignal = signal<string>('');
     logQuerySignal = signal<string>('');
+    excludeNoLogsSignal = signal<boolean>(false);
+    filterStartTimeSignal = signal<bigint | null>(null);
+    filterEndTimeSignal = signal<bigint | null>(null);
     selectedTimelineSignal = signal<ReadonlyDomainElement<Timeline> | null>(
       null,
     );
@@ -151,6 +167,12 @@ describe('SessionUrlSyncService', () => {
     mockSnackBar = jasmine.createSpyObj<MatSnackBar>('MatSnackBar', ['open']);
 
     fakeData = {
+      metadata: {
+        header: {
+          startTimeUnixSeconds: 1700000000,
+          endTimeUnixSeconds: 1700001000,
+        },
+      },
       timelineStore: {
         getTimeline: (id: number) => {
           if (id === 3) {
@@ -160,6 +182,9 @@ describe('SessionUrlSyncService', () => {
         },
       },
       logStore: {
+        count: 1,
+        getLogIdByIndex: () => 42,
+        getTimestamp: () => 1700000600000000000n,
         getLog: (id: number) => {
           if (id === 42) {
             return fakeLog;
@@ -178,20 +203,34 @@ describe('SessionUrlSyncService', () => {
       expandAncestors: expandAncestorsSpy,
       isFiltering: isFilteringSignal,
       timelineQuery: timelineQuerySignal,
+      timelineExclusionQuery: timelineExclusionQuerySignal,
       logQuery: logQuerySignal,
+      excludeNoLogs: excludeNoLogsSignal,
+      filterStartTime: filterStartTimeSignal,
+      filterEndTime: filterEndTimeSignal,
       backendFilter: {
         updateFilterParams: jasmine
           .createSpy('updateFilterParams')
-          .and.callFake(
-            (params: { timelineQuery?: string; logQuery?: string }) => {
-              if (params.timelineQuery !== undefined) {
-                timelineQuerySignal.set(params.timelineQuery);
-              }
-              if (params.logQuery !== undefined) {
-                logQuerySignal.set(params.logQuery);
-              }
-            },
-          ),
+          .and.callFake((params: BackendFilterParams) => {
+            if (params.timelineQuery !== undefined) {
+              timelineQuerySignal.set(params.timelineQuery);
+            }
+            if (params.timelineExclusionQuery !== undefined) {
+              timelineExclusionQuerySignal.set(params.timelineExclusionQuery);
+            }
+            if (params.logQuery !== undefined) {
+              logQuerySignal.set(params.logQuery);
+            }
+            if (params.excludeNoLogs !== undefined) {
+              excludeNoLogsSignal.set(params.excludeNoLogs);
+            }
+            if (params.filterStartTime !== undefined) {
+              filterStartTimeSignal.set(params.filterStartTime);
+            }
+            if (params.filterEndTime !== undefined) {
+              filterEndTimeSignal.set(params.filterEndTime);
+            }
+          }),
       },
     } as unknown as TimelineView;
 
@@ -601,7 +640,11 @@ describe('SessionUrlSyncService', () => {
       fakeTimelineView.backendFilter.updateFilterParams,
     ).toHaveBeenCalledOnceWith({
       timelineQuery: 'match("Pod")',
+      timelineExclusionQuery: '',
       logQuery: 'severity >= ERROR',
+      excludeNoLogs: true,
+      filterStartTime: null,
+      filterEndTime: null,
     });
     expect(mockSelectionManager.onSelectRevision).toHaveBeenCalledOnceWith(
       fakeRevision1,
@@ -1008,5 +1051,593 @@ describe('SessionUrlSyncService', () => {
 
     expect(expandAncestorsSpy).toHaveBeenCalledOnceWith(fakeTimeline);
     expect(mockSelectionManager.onSelectTimeline).not.toHaveBeenCalled();
+  });
+
+  // Restores timelineExclusionQuery alone by enabling advanced mode, setting ViewStateService and BackendFilter, and preserving it in the URL.
+  it('restores timelineExclusionQuery alone and enables advanced mode', async () => {
+    currentSearch =
+      '?inspectionId=insp-1&timelineExclusionQuery=match(%22Node%22)';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.isAdvancedMode()).toBeTrue();
+    expect(viewState.advancedTimelineExcludeCel()).toBe('match("Node")');
+    expect(
+      fakeTimelineView.backendFilter.updateFilterParams,
+    ).toHaveBeenCalledOnceWith({
+      timelineQuery: '',
+      timelineExclusionQuery: 'match("Node")',
+      logQuery: '',
+      excludeNoLogs: true,
+      filterStartTime: null,
+      filterEndTime: null,
+    });
+    expect(
+      new URLSearchParams(currentSearch).get('timelineExclusionQuery'),
+    ).toBe('match("Node")');
+  });
+
+  // Restores excludeNoLogs=false and filterStartTime/filterEndTime with nanosecond precision into ViewStateService, BackendFilter, and URL.
+  it('restores excludeNoLogs and time range filter parameters from URL', async () => {
+    currentSearch =
+      '?inspectionId=insp-1&excludeNoLogs=false&filterStartTime=2023-11-14T22:15:00.123456789Z&filterEndTime=2023-11-14T22:25:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.isAdvancedMode()).toBeFalse();
+    expect(viewState.hideTimelinesWithoutMatchingLogs.value).toBeFalse();
+    expect(viewState.timeRangeFilter()).toEqual({
+      startTime: 1700000100123456789n,
+      endTime: 1700000700000000000n,
+    });
+    expect(
+      fakeTimelineView.backendFilter.updateFilterParams,
+    ).toHaveBeenCalledOnceWith({
+      timelineQuery: '',
+      timelineExclusionQuery: '',
+      logQuery: '',
+      excludeNoLogs: false,
+      filterStartTime: 1700000100123456789n,
+      filterEndTime: 1700000700000000000n,
+    });
+    const restoredParams = new URLSearchParams(currentSearch);
+    expect(restoredParams.get('excludeNoLogs')).toBe('false');
+    expect(restoredParams.get('filterStartTime')).toBe(
+      '2023-11-14T22:15:00.123456789Z',
+    );
+    expect(restoredParams.get('filterEndTime')).toBe('2023-11-14T22:25:00Z');
+  });
+
+  // Synchronizes timelineExclusionQuery, default excludeNoLogs omission, and cleared time range filter back to URL.
+  it('synchronizes exclusion query, default excludeNoLogs omission, and cleared time range to URL', () => {
+    const viewState = TestBed.inject(ViewStateService);
+    TestBed.inject(SessionUrlSyncService);
+    viewState.setHideTimelinesWithoutMatchingLogs(false);
+    filterStartTimeSignal.set(1700000100000000000n);
+    filterEndTimeSignal.set(1700000700000000000n);
+    inspectionIdSignal.set('insp-sync');
+    inspectionDataSignal.set(fakeData);
+    timelineViewSignal.set(fakeTimelineView);
+    TestBed.flushEffects();
+
+    viewState.setHideTimelinesWithoutMatchingLogs(true);
+    filterStartTimeSignal.set(null);
+    filterEndTimeSignal.set(null);
+    timelineExclusionQuerySignal.set('match("Event")');
+    TestBed.flushEffects();
+
+    const updatedParams = new URLSearchParams(currentSearch);
+    expect(updatedParams.get('excludeNoLogs')).toBeNull();
+    expect(updatedParams.get('filterStartTime')).toBeNull();
+    expect(updatedParams.get('filterEndTime')).toBeNull();
+    expect(updatedParams.get('timelineExclusionQuery')).toBe('match("Event")');
+  });
+
+  // Fills a missing filterEndTime from archive header end time when only filterStartTime is specified.
+  it('resolves half-open filterStartTime using archive header end bound', async () => {
+    currentSearch = '?inspectionId=insp-1&filterStartTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toEqual({
+      startTime: 1700000400000000000n,
+      endTime: 1700001000000000000n,
+    });
+    expect(new URLSearchParams(currentSearch).get('filterEndTime')).toBe(
+      '2023-11-14T22:30:00Z',
+    );
+  });
+
+  // Fills a missing filterStartTime from archive header start time when only filterEndTime is specified.
+  it('resolves half-open filterEndTime using archive header start bound', async () => {
+    currentSearch = '?inspectionId=insp-1&filterEndTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toEqual({
+      startTime: 1700000000000000000n,
+      endTime: 1700000400000000000n,
+    });
+    expect(new URLSearchParams(currentSearch).get('filterStartTime')).toBe(
+      '2023-11-14T22:13:20Z',
+    );
+  });
+
+  // Accepts an equal filterStartTime and filterEndTime as a valid point-in-time filter range.
+  it('accepts equal filterStartTime and filterEndTime for time range filtering', async () => {
+    currentSearch =
+      '?inspectionId=insp-1&filterStartTime=2023-11-14T22:20:00Z&filterEndTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toEqual({
+      startTime: 1700000400000000000n,
+      endTime: 1700000400000000000n,
+    });
+  });
+
+  // Falls back to logStore first and last timestamps to resolve half-open filter bounds when archive header metadata is absent.
+  it('resolves half-open filter bounds from logStore timestamps when metadata header is absent', async () => {
+    const headerlessData = {
+      timelineStore: fakeData.timelineStore,
+      logStore: {
+        count: 2,
+        getLogIdByIndex: (idx: number) => (idx === 0 ? 10 : 20),
+        getTimestamp: (id: number) =>
+          id === 10 ? 1700000050000000000n : 1700000950000000000n,
+        getLog: fakeData.logStore.getLog,
+      },
+    } as unknown as InspectionData;
+    mockLoader.loadInspectionDataFromBackend.and.callFake(
+      async (id: string) => {
+        inspectionIdSignal.set(id);
+        inspectionDataSignal.set(headerlessData);
+        timelineViewSignal.set(fakeTimelineView);
+      },
+    );
+    currentSearch = '?inspectionId=insp-1&filterEndTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toEqual({
+      startTime: 1700000050000000000n,
+      endTime: 1700000400000000000n,
+    });
+  });
+
+  // Ignores half-open filter bounds when neither metadata header nor logs provide archive time bounds.
+  it('ignores half-open filter bounds when archive metadata and logs are both absent', async () => {
+    const emptyBoundsData = {
+      timelineStore: fakeData.timelineStore,
+      logStore: {
+        count: 0,
+        getLogIdByIndex: () => 0,
+        getTimestamp: () => 0n,
+        getLog: fakeData.logStore.getLog,
+      },
+    } as unknown as InspectionData;
+    mockLoader.loadInspectionDataFromBackend.and.callFake(
+      async (id: string) => {
+        inspectionIdSignal.set(id);
+        inspectionDataSignal.set(emptyBoundsData);
+        timelineViewSignal.set(fakeTimelineView);
+      },
+    );
+    currentSearch = '?inspectionId=insp-1&filterStartTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toBeNull();
+  });
+
+  // Rejects inverted filterStartTime > filterEndTime ranges and clears both parameters from the URL.
+  it('rejects inverted time range filter parameters', async () => {
+    currentSearch =
+      '?inspectionId=insp-1&filterStartTime=2023-11-14T22:25:00Z&filterEndTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toBeNull();
+    expect(
+      new URLSearchParams(currentSearch).get('filterStartTime'),
+    ).toBeNull();
+    expect(new URLSearchParams(currentSearch).get('filterEndTime')).toBeNull();
+  });
+
+  // Rejects the entire time range filter when either bound is malformed instead of expanding the malformed side.
+  it('rejects malformed filterStartTime even when filterEndTime is valid', async () => {
+    currentSearch =
+      '?inspectionId=insp-1&filterStartTime=not-a-date&filterEndTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.timeRangeFilter()).toBeNull();
+    expect(
+      new URLSearchParams(currentSearch).get('filterStartTime'),
+    ).toBeNull();
+    expect(new URLSearchParams(currentSearch).get('filterEndTime')).toBeNull();
+  });
+
+  // Resets stale root ViewStateService standard and advanced filter state when opening a clean inspection URL.
+  it('clears stale root ViewStateService filters when loading a clean inspection URL', async () => {
+    const viewState = TestBed.inject(ViewStateService);
+    viewState.isAdvancedMode.set(true);
+    viewState.standardTimelineFilters.set([
+      {
+        id: 'stale-filter',
+        timelineType: 'Pod',
+        mode: 'selection',
+        value: 'old-pod',
+        action: 'exclude',
+      },
+    ]);
+    viewState.advancedTimelineIncludeCel.set('match("Old")');
+    viewState.advancedTimelineExcludeCel.set('match("OldEx")');
+    viewState.advancedLogCel.set('severity >= WARN');
+    viewState.standardSelectedSeverity.set('ERROR');
+    viewState.standardLogSearchTerms.set(['oom']);
+    viewState.setHideTimelinesWithoutMatchingLogs(false);
+    viewState.timeRangeFilter.set({
+      startTime: 1700000100000000000n,
+      endTime: 1700000200000000000n,
+    });
+    viewState.activeViewportTimeRange.set({
+      startTime: 1700000100000000000n,
+      endTime: 1700000200000000000n,
+    });
+    currentSearch = '?inspectionId=insp-clean';
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.isAdvancedMode()).toBeFalse();
+    expect(viewState.standardTimelineFilters()).toEqual([]);
+    expect(viewState.advancedTimelineIncludeCel()).toBe('');
+    expect(viewState.advancedTimelineExcludeCel()).toBe('');
+    expect(viewState.advancedLogCel()).toBe('');
+    expect(viewState.standardSelectedSeverity()).toBe('ANY');
+    expect(viewState.standardLogSearchTerms()).toEqual([]);
+    expect(viewState.hideTimelinesWithoutMatchingLogs.value).toBeTrue();
+    expect(viewState.timeRangeFilter()).toBeNull();
+    expect(viewState.activeViewportTimeRange()).toBeNull();
+    expect(currentSearch).toBe('?inspectionId=insp-clean');
+  });
+
+  // Pre-stages explicit both-ended viewStartTime/viewEndTime before backend load and suppresses cursor auto-pan for restored revision selection.
+  it('pre-stages explicit horizontal viewport range and suppresses cursor auto-pan for restored revision', async () => {
+    const viewState = TestBed.inject(ViewStateService);
+    let requestedBeforeLoad: unknown = null;
+    mockLoader.loadInspectionDataFromBackend.and.callFake(
+      async (id: string) => {
+        requestedBeforeLoad = viewState.requestedViewportTimeRange();
+        inspectionIdSignal.set(id);
+        inspectionDataSignal.set(fakeData);
+        timelineViewSignal.set(fakeTimelineView);
+      },
+    );
+    currentSearch =
+      '?inspectionId=insp-zoom&viewStartTime=2023-11-14T22:15:00Z&viewEndTime=2023-11-14T22:20:00Z&timelineId=3&revisionIndex=1';
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(requestedBeforeLoad).toEqual({
+      startTime: 1700000100000000000n,
+      endTime: 1700000400000000000n,
+    });
+    expect(viewState.suppressedCursorAutoPanTimeNs()).toBe(
+      1700000500000000000n,
+    );
+    const restoredParams = new URLSearchParams(currentSearch);
+    expect(restoredParams.get('viewStartTime')).toBe('2023-11-14T22:15:00Z');
+    expect(restoredParams.get('viewEndTime')).toBe('2023-11-14T22:20:00Z');
+  });
+
+  // Falls back to archive start time for cursor auto-pan suppression when a restored revision has changedTime 0n.
+  it('falls back to archive start for cursor auto-pan suppression when restored revision has zero changedTime', async () => {
+    const zeroTimeRevision = {
+      id: 102,
+      timelineId: 3,
+      index: 0,
+      changedTime: 0n,
+    } as unknown as ReadonlyDomainElement<Revision>;
+    const timelineWithZeroRev = {
+      id: 3,
+      revisions: [zeroTimeRevision],
+    } as unknown as ReadonlyDomainElement<Timeline>;
+    fakeData = {
+      ...fakeData,
+      timelineStore: {
+        getTimeline: () => timelineWithZeroRev,
+      },
+    } as unknown as InspectionData;
+    currentSearch =
+      '?inspectionId=insp-zero-rev&viewStartTime=2023-11-14T22:15:00Z&viewEndTime=2023-11-14T22:20:00Z&timelineId=3&revisionIndex=0';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.suppressedCursorAutoPanTimeNs()).toBe(
+      1700000000000000000n,
+    );
+  });
+
+  // Leaves cursor auto-pan suppression null when restoring a revision or log without viewport zoom parameters.
+  it('does not suppress cursor auto-pan when restoring selection without viewport parameters', async () => {
+    currentSearch = '?inspectionId=insp-1&timelineId=3&logId=42';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.suppressedCursorAutoPanTimeNs()).toBeNull();
+  });
+
+  // Resolves half-open viewStartTime from archive header end and suppresses cursor auto-pan at the restored log timestamp.
+  it('resolves half-open viewStartTime and suppresses cursor auto-pan for restored log selection', async () => {
+    currentSearch =
+      '?inspectionId=insp-zoom-2&viewStartTime=2023-11-14T22:20:00Z&timelineId=3&logId=42';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.requestedViewportTimeRange()).toEqual({
+      startTime: 1700000400000000000n,
+      endTime: 1700001000000000000n,
+    });
+    expect(viewState.suppressedCursorAutoPanTimeNs()).toBe(
+      1700000600000000000n,
+    );
+    expect(new URLSearchParams(currentSearch).get('viewEndTime')).toBe(
+      '2023-11-14T22:30:00Z',
+    );
+  });
+
+  // Rejects a zero-width viewport range where viewStartTime equals viewEndTime.
+  it('rejects equal viewStartTime and viewEndTime viewport parameters', async () => {
+    currentSearch =
+      '?inspectionId=insp-1&viewStartTime=2023-11-14T22:20:00Z&viewEndTime=2023-11-14T22:20:00Z';
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.requestedViewportTimeRange()).toBeNull();
+    expect(new URLSearchParams(currentSearch).get('viewStartTime')).toBeNull();
+    expect(new URLSearchParams(currentSearch).get('viewEndTime')).toBeNull();
+  });
+
+  // Preserves active zoom when TimelineFrameComponent consumes requestedViewportTimeRange during a URL-driven inspection switch.
+  it('preserves consumed zoom when switching inspections via URL restoration', async () => {
+    const viewState = TestBed.inject(ViewStateService);
+    const service = TestBed.inject(SessionUrlSyncService);
+    inspectionIdSignal.set('insp-prev');
+    inspectionDataSignal.set(fakeData);
+    timelineViewSignal.set(fakeTimelineView);
+    TestBed.flushEffects();
+    mockLoader.loadInspectionDataFromBackend.and.callFake(
+      async (id: string) => {
+        const requested = viewState.requestedViewportTimeRange();
+        viewState.activeViewportTimeRange.set(requested);
+        viewState.requestedViewportTimeRange.set(null);
+        inspectionIdSignal.set(id);
+        inspectionDataSignal.set(fakeData);
+        timelineViewSignal.set(fakeTimelineView);
+      },
+    );
+    currentSearch =
+      '?inspectionId=insp-next&viewStartTime=2023-11-14T22:15:00Z&viewEndTime=2023-11-14T22:20:00Z';
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.activeViewportTimeRange()).toEqual({
+      startTime: 1700000100000000000n,
+      endTime: 1700000400000000000n,
+    });
+    const params = new URLSearchParams(currentSearch);
+    expect(params.get('viewStartTime')).toBe('2023-11-14T22:15:00Z');
+    expect(params.get('viewEndTime')).toBe('2023-11-14T22:20:00Z');
+  });
+
+  // Preserves active viewport zoom parameters in the URL when a filter signal updates on the same inspection.
+  it('preserves activeViewportTimeRange in URL during immediate filter updates', () => {
+    const viewState = TestBed.inject(ViewStateService);
+    TestBed.inject(SessionUrlSyncService);
+    inspectionIdSignal.set('insp-1');
+    inspectionDataSignal.set(fakeData);
+    timelineViewSignal.set(fakeTimelineView);
+    TestBed.flushEffects();
+    viewState.activeViewportTimeRange.set({
+      startTime: 1700000100000000000n,
+      endTime: 1700000400000000000n,
+    });
+
+    timelineQuerySignal.set('match("Pod")');
+    TestBed.flushEffects();
+
+    const params = new URLSearchParams(currentSearch);
+    expect(params.get('timelineQuery')).toBe('match("Pod")');
+    expect(params.get('viewStartTime')).toBe('2023-11-14T22:15:00Z');
+    expect(params.get('viewEndTime')).toBe('2023-11-14T22:20:00Z');
+  });
+
+  // Clears pre-staged requestedViewportTimeRange and cursor suppression if loading the inspection fails before data is populated.
+  it('clears requestedViewportTimeRange when backend inspection load produces no data', async () => {
+    mockLoader.loadInspectionDataFromBackend.and.resolveTo();
+    const viewState = TestBed.inject(ViewStateService);
+    viewState.suppressedCursorAutoPanTimeNs.set(1700000500000000000n);
+    currentSearch =
+      '?inspectionId=insp-missing&viewStartTime=2023-11-14T22:15:00Z&viewEndTime=2023-11-14T22:20:00Z';
+    const service = TestBed.inject(SessionUrlSyncService);
+
+    service.openFromQueryParams();
+    await flushAsyncWork();
+
+    expect(viewState.requestedViewportTimeRange()).toBeNull();
+    expect(viewState.suppressedCursorAutoPanTimeNs()).toBeNull();
+  });
+
+  // Coalesces rapid activeViewportTimeRange updates within the debounce window into a single URL write with the latest bounds.
+  it('debounces rapid activeViewportTimeRange updates into one URL rewrite', () => {
+    jasmine.clock().install();
+    try {
+      const viewState = TestBed.inject(ViewStateService);
+      const childInjector = createEnvironmentInjector(
+        [
+          SessionUrlSyncService,
+          { provide: SESSION_VIEWPORT_SYNC_DEBOUNCE_MS, useValue: 300 },
+        ],
+        TestBed.inject(EnvironmentInjector),
+      );
+      childInjector.get(SessionUrlSyncService);
+      inspectionIdSignal.set('insp-1');
+      inspectionDataSignal.set(fakeData);
+      timelineViewSignal.set(fakeTimelineView);
+      TestBed.flushEffects();
+      searchHistory.length = 0;
+
+      viewState.activeViewportTimeRange.set({
+        startTime: 1700000100000000000n,
+        endTime: 1700000300000000000n,
+      });
+      TestBed.flushEffects();
+      jasmine.clock().tick(150);
+      viewState.activeViewportTimeRange.set({
+        startTime: 1700000200000000000n,
+        endTime: 1700000400000000000n,
+      });
+      TestBed.flushEffects();
+      jasmine.clock().tick(300);
+
+      expect(searchHistory).toEqual([
+        '?inspectionId=insp-1&viewStartTime=2023-11-14T22%3A16%3A40Z&viewEndTime=2023-11-14T22%3A20%3A00Z',
+      ]);
+      childInjector.destroy();
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
+  // Removes viewStartTime and viewEndTime from the URL after the debounce window when zooming back out to full-archive view.
+  it('removes viewport parameters via debounced sync when activeViewportTimeRange returns to null', () => {
+    jasmine.clock().install();
+    try {
+      const viewState = TestBed.inject(ViewStateService);
+      const childInjector = createEnvironmentInjector(
+        [
+          SessionUrlSyncService,
+          { provide: SESSION_VIEWPORT_SYNC_DEBOUNCE_MS, useValue: 300 },
+        ],
+        TestBed.inject(EnvironmentInjector),
+      );
+      childInjector.get(SessionUrlSyncService);
+      viewState.activeViewportTimeRange.set({
+        startTime: 1700000100000000000n,
+        endTime: 1700000300000000000n,
+      });
+      inspectionIdSignal.set('insp-1');
+      inspectionDataSignal.set(fakeData);
+      timelineViewSignal.set(fakeTimelineView);
+      TestBed.flushEffects();
+      searchHistory.length = 0;
+
+      viewState.activeViewportTimeRange.set(null);
+      TestBed.flushEffects();
+      jasmine.clock().tick(300);
+
+      expect(searchHistory).toEqual(['?inspectionId=insp-1']);
+      childInjector.destroy();
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
+  // Clears stale zoom immediately from both URL and ViewStateService when switching inspections in the UI.
+  it('clears stale zoom immediately when inspectionId changes without a requested viewport', () => {
+    const viewState = TestBed.inject(ViewStateService);
+    TestBed.inject(SessionUrlSyncService);
+    viewState.activeViewportTimeRange.set({
+      startTime: 1700000200000000000n,
+      endTime: 1700000400000000000n,
+    });
+    inspectionIdSignal.set('insp-1');
+    inspectionDataSignal.set(fakeData);
+    timelineViewSignal.set(fakeTimelineView);
+    TestBed.flushEffects();
+
+    inspectionIdSignal.set('insp-2');
+    TestBed.flushEffects();
+
+    expect(currentSearch).toBe('?inspectionId=insp-2');
+    expect(viewState.activeViewportTimeRange()).toBeNull();
+  });
+
+  // Cancels any queued debounced viewport URL write when the service injector is destroyed before the timer fires.
+  it('cancels pending debounced viewport URL writes on destroy', () => {
+    jasmine.clock().install();
+    try {
+      const viewState = TestBed.inject(ViewStateService);
+      const childInjector = createEnvironmentInjector(
+        [
+          SessionUrlSyncService,
+          { provide: SESSION_VIEWPORT_SYNC_DEBOUNCE_MS, useValue: 300 },
+        ],
+        TestBed.inject(EnvironmentInjector),
+      );
+      childInjector.get(SessionUrlSyncService);
+      inspectionIdSignal.set('insp-1');
+      inspectionDataSignal.set(fakeData);
+      timelineViewSignal.set(fakeTimelineView);
+      TestBed.flushEffects();
+      searchHistory.length = 0;
+
+      viewState.activeViewportTimeRange.set({
+        startTime: 1700000300000000000n,
+        endTime: 1700000500000000000n,
+      });
+      TestBed.flushEffects();
+      childInjector.destroy();
+      jasmine.clock().tick(500);
+
+      expect(searchHistory).toEqual([]);
+    } finally {
+      jasmine.clock().uninstall();
+    }
   });
 });

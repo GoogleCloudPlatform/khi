@@ -1578,4 +1578,74 @@ describe('McpTimelineRenderSmartComponent', () => {
       pin.pinY < pin.anchorY;
     expect(stayedInCrowdedUpperOrNE).toBeFalse();
   });
+
+  // Forwards exclusion query, excludeNoLogs=false, filter time range, and explicit viewport bounds when opening the full KHI session.
+  it('should forward all active filter and viewport parameters in onOpenFullSession', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-full',
+      timelineQuery: 'match("Pod")',
+      timelineExclusionQuery: 'match("Node")',
+      logQuery: 'severity >= ERROR',
+      excludeNoLogs: false,
+      filterStartTimeNs: '1700000100123456789',
+      filterEndTimeNs: '1700000700000000000',
+      viewStartTimeMs: 1_700_000_200_000,
+      viewEndTimeMs: 1_700_000_500_000,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = sessionUrlOpenerSpy.calls.mostRecent().args[0];
+    const [path, query] = openedUrl.split('?');
+    expect(path).toBe('/session/0');
+    const params = new URLSearchParams(query);
+    expect(params.get('inspectionId')).toBe('insp-full');
+    expect(params.get('timelineQuery')).toBe('match("Pod")');
+    expect(params.get('timelineExclusionQuery')).toBe('match("Node")');
+    expect(params.get('logQuery')).toBe('severity >= ERROR');
+    expect(params.get('excludeNoLogs')).toBe('false');
+    expect(params.get('filterStartTime')).toBe(
+      '2023-11-14T22:15:00.123456789Z',
+    );
+    expect(params.get('filterEndTime')).toBe('2023-11-14T22:25:00Z');
+    expect(params.get('viewStartTime')).toBe('2023-11-14T22:16:40Z');
+    expect(params.get('viewEndTime')).toBe('2023-11-14T22:21:40Z');
+  });
+
+  // Emits only inspectionId in onOpenFullSession when no optional filter or viewport parameters were applied.
+  it('should omit optional query parameters in onOpenFullSession when absent from lastAppliedParams', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-minimal',
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-minimal',
+    );
+  });
+
+  // Omits invalid or non-positive filter and viewport timestamps when building the full-session URL.
+  it('should omit unparseable or non-positive timestamps in onOpenFullSession', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-invalid-ts',
+    });
+    component['lastAppliedParams'] = {
+      inspectionId: 'insp-invalid-ts',
+      filterStartTimeNs: 'not-a-bigint',
+      filterEndTimeNs: '0',
+      viewStartTimeMs: Number.NaN,
+      viewEndTimeMs: 0,
+    };
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-invalid-ts',
+    );
+  });
 });

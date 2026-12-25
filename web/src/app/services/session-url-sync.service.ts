@@ -22,7 +22,9 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   RemoteStorageClientService,
@@ -37,16 +39,27 @@ import {
   ProgressDialogStatusUpdator,
 } from 'src/app/services/progress/progress-interface';
 import { SelectionManager } from 'src/app/services/selection-manager.service';
-import { ViewStateService } from 'src/app/services/view-state.service';
+import {
+  ViewStateService,
+  ViewportTimeRange,
+} from 'src/app/services/view-state.service';
+import { InspectionData } from 'src/app/store/domain/inspection-data';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { TimelineView } from 'src/app/store/domain/timeline-view';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { formatBytes } from 'src/app/utils/byte-format-util';
+import { parseBooleanQueryParam } from 'src/app/utils/config-resolver';
+import {
+  formatUtcIsoTimestampNs,
+  parseUtcIsoTimestampNs,
+} from 'src/app/utils/time-format-util';
 
 const REMOTE_ENTRY_ID_PARAM = 'remoteEntryId';
 const REMOTE_URI_PARAM = 'remoteUri';
 const REMOTE_PARAM_PREFIX = 'remoteParam.';
 const ERROR_SNACKBAR_DURATION_MS = 8000;
+const DEFAULT_VIEWPORT_SYNC_DEBOUNCE_MS = 300;
+const NANOSECONDS_PER_SECOND = 1_000_000_000n;
 
 /**
  * Adapter interface for reading and replacing the browser URL search query without triggering router navigation.
@@ -75,7 +88,18 @@ export const SESSION_LOCATION_ADAPTER =
   });
 
 /**
- * Opens an existing backend inspection or imports one from remote storage via /session/:id query parameters, and synchronizes active selection and filter state back to the URL.
+ * Dependency injection token controlling the debounce delay in milliseconds before horizontal viewport updates are written to the URL.
+ */
+export const SESSION_VIEWPORT_SYNC_DEBOUNCE_MS = new InjectionToken<number>(
+  'SESSION_VIEWPORT_SYNC_DEBOUNCE_MS',
+  {
+    providedIn: 'root',
+    factory: () => DEFAULT_VIEWPORT_SYNC_DEBOUNCE_MS,
+  },
+);
+
+/**
+ * Opens an existing backend inspection or imports one from remote storage via /session/:id query parameters, and synchronizes active selection, filter, and viewport state back to the URL.
  */
 @Injectable()
 export class SessionUrlSyncService {
@@ -86,16 +110,34 @@ export class SessionUrlSyncService {
   private readonly selectionManager = inject(SelectionManager);
   private readonly viewState = inject(ViewStateService);
   private readonly locationAdapter = inject(SESSION_LOCATION_ADAPTER);
+  private readonly viewportSyncDebounceMs = inject(
+    SESSION_VIEWPORT_SYNC_DEBOUNCE_MS,
+  );
   private readonly remoteStorageClient = inject(RemoteStorageClientService);
   private readonly progress = inject<ProgressDialogStatusUpdator>(
     PROGRESS_DIALOG_STATUS_UPDATOR,
   );
   private readonly snackBar = inject(MatSnackBar);
   private readonly isRestoringFromUrl = signal<boolean>(false);
+  // Reads hideTimelinesWithoutMatchingLogs from ViewStateService because BackendFilter starts at false until the toolbar syncs.
+  private readonly hideTimelinesWithoutMatchingLogs = toSignal(
+    this.viewState.hideTimelinesWithoutMatchingLogs,
+    { initialValue: this.viewState.hideTimelinesWithoutMatchingLogs.value },
+  );
+  private lastSyncedInspectionId: string | null = null;
+  private viewportSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.cancelPendingViewportUrlSync();
+    });
+
     effect(() => {
       this.syncUrlFromState();
+    });
+
+    effect(() => {
+      this.scheduleViewportUrlSync();
     });
   }
 
@@ -135,7 +177,11 @@ export class SessionUrlSyncService {
     const inspectionId = this.dataStore.inspectionId()?.trim() ?? '';
     const timelineView = this.dataStore.timelineView();
     const timelineQuery = timelineView?.timelineQuery() ?? '';
+    const timelineExclusionQuery = timelineView?.timelineExclusionQuery() ?? '';
     const logQuery = timelineView?.logQuery() ?? '';
+    const excludeNoLogs = this.hideTimelinesWithoutMatchingLogs() ?? true;
+    const filterStartTime = timelineView?.filterStartTime() ?? null;
+    const filterEndTime = timelineView?.filterEndTime() ?? null;
     const selectedRevision = this.selectionManager.selectedRevision();
     const selectedLog = this.selectionManager.selectedLog();
     const selectedTimeline = this.selectionManager.selectedTimeline();
@@ -145,10 +191,41 @@ export class SessionUrlSyncService {
       return;
     }
 
+    const inspectionSwitched =
+      this.lastSyncedInspectionId !== null &&
+      this.lastSyncedInspectionId !== inspectionId;
+    this.lastSyncedInspectionId = inspectionId;
+
+    const requestedViewport = untracked(
+      this.viewState.requestedViewportTimeRange,
+    );
+    let effectiveViewport =
+      requestedViewport ?? untracked(this.viewState.activeViewportTimeRange);
+    if (inspectionSwitched && requestedViewport === null) {
+      // Clears stale zoom from the previous inspection immediately on switch.
+      effectiveViewport = null;
+      this.viewState.activeViewportTimeRange.set(null);
+    }
+
+    this.cancelPendingViewportUrlSync();
+
     const params = new URLSearchParams(this.locationAdapter.getSearch());
     params.set('inspectionId', inspectionId);
     setOrDeleteParam(params, 'timelineQuery', timelineQuery);
+    setOrDeleteParam(params, 'timelineExclusionQuery', timelineExclusionQuery);
     setOrDeleteParam(params, 'logQuery', logQuery);
+    setOrDeleteParam(params, 'excludeNoLogs', excludeNoLogs ? '' : 'false');
+    setOrDeleteParam(
+      params,
+      'filterStartTime',
+      filterStartTime !== null ? formatUtcIsoTimestampNs(filterStartTime) : '',
+    );
+    setOrDeleteParam(
+      params,
+      'filterEndTime',
+      filterEndTime !== null ? formatUtcIsoTimestampNs(filterEndTime) : '',
+    );
+    applyViewportParams(params, effectiveViewport);
 
     const timelineId = selectedRevision?.timelineId ?? selectedTimeline?.id;
     const revisionIndex = selectedRevision?.index;
@@ -159,6 +236,65 @@ export class SessionUrlSyncService {
 
     const encoded = params.toString();
     this.locationAdapter.replaceSearch(encoded ? `?${encoded}` : '');
+  }
+
+  private scheduleViewportUrlSync(): void {
+    const activeViewport = this.viewState.activeViewportTimeRange();
+    const isRestoring = this.isRestoringFromUrl();
+    const data = this.dataStore.inspectionData();
+    const inspectionId = this.dataStore.inspectionId()?.trim() ?? '';
+
+    if (isRestoring || !data || !inspectionId) {
+      this.cancelPendingViewportUrlSync();
+      return;
+    }
+    if (untracked(this.viewState.requestedViewportTimeRange) !== null) {
+      return;
+    }
+    if (activeViewport === null) {
+      const currentParams = new URLSearchParams(
+        this.locationAdapter.getSearch(),
+      );
+      if (
+        !currentParams.has('viewStartTime') &&
+        !currentParams.has('viewEndTime')
+      ) {
+        this.cancelPendingViewportUrlSync();
+        return;
+      }
+    }
+
+    this.cancelPendingViewportUrlSync();
+    this.viewportSyncTimer = setTimeout(() => {
+      this.viewportSyncTimer = null;
+      this.flushViewportToUrl();
+    }, this.viewportSyncDebounceMs);
+  }
+
+  private flushViewportToUrl(): void {
+    const data = this.dataStore.inspectionData();
+    const inspectionId = this.dataStore.inspectionId()?.trim() ?? '';
+    if (!data || !inspectionId) {
+      return;
+    }
+    const effectiveViewport =
+      this.viewState.requestedViewportTimeRange() ??
+      this.viewState.activeViewportTimeRange();
+    const currentSearch = this.locationAdapter.getSearch();
+    const params = new URLSearchParams(currentSearch);
+    applyViewportParams(params, effectiveViewport);
+    const encoded = params.toString();
+    const nextSearch = encoded ? `?${encoded}` : '';
+    if (nextSearch !== currentSearch) {
+      this.locationAdapter.replaceSearch(nextSearch);
+    }
+  }
+
+  private cancelPendingViewportUrlSync(): void {
+    if (this.viewportSyncTimer !== null) {
+      clearTimeout(this.viewportSyncTimer);
+      this.viewportSyncTimer = null;
+    }
   }
 
   private async loadFromRemoteAndSelect(
@@ -283,6 +419,20 @@ export class SessionUrlSyncService {
     inspectionId: string,
     params: URLSearchParams,
   ): Promise<void> {
+    const rawViewStart = params.get('viewStartTime');
+    const rawViewEnd = params.get('viewEndTime');
+    const preloadedViewportRange = parseTimeRangeParams(
+      rawViewStart,
+      rawViewEnd,
+      null,
+      true,
+    );
+    // Pre-stages explicit both-ended zoom ranges before loading so frame 1 renders zoomed without an auto-fit flash.
+    this.viewState.requestedViewportTimeRange.set(preloadedViewportRange);
+    this.viewState.suppressedCursorAutoPanTimeNs.set(null);
+    this.cancelPendingViewportUrlSync();
+
+    let loadedSuccessfully = false;
     try {
       await this.dataLoader.loadInspectionDataFromBackend(inspectionId);
       if (this.destroyRef.destroyed) {
@@ -292,21 +442,60 @@ export class SessionUrlSyncService {
       if (!data) {
         return;
       }
+      loadedSuccessfully = true;
+      // Marks this inspection ID as handled by URL restoration so syncUrlFromState does not treat it as an external UI switch.
+      this.lastSyncedInspectionId = inspectionId;
+
+      const archiveBounds = resolveArchiveTimeBounds(data);
+      const resolvedViewportRange =
+        preloadedViewportRange ??
+        parseTimeRangeParams(rawViewStart, rawViewEnd, archiveBounds, true);
+      if (resolvedViewportRange && !preloadedViewportRange) {
+        this.viewState.requestedViewportTimeRange.set(resolvedViewportRange);
+      }
+      const hasRestoredViewport = resolvedViewportRange !== null;
+      if (!hasRestoredViewport) {
+        this.viewState.activeViewportTimeRange.set(null);
+      }
 
       const timelineView = this.dataStore.timelineView();
       if (timelineView) {
         timelineView.resetCollapseToDefaults();
         const timelineQuery = params.get('timelineQuery') ?? '';
+        const timelineExclusionQuery =
+          params.get('timelineExclusionQuery') ?? '';
         const logQuery = params.get('logQuery') ?? '';
-        if (timelineQuery || logQuery) {
-          this.viewState.isAdvancedMode.set(true);
-          this.viewState.advancedTimelineIncludeCel.set(timelineQuery);
-          this.viewState.advancedLogCel.set(logQuery);
-          timelineView.backendFilter.updateFilterParams({
-            timelineQuery,
-            logQuery,
-          });
-        }
+        const excludeNoLogs =
+          parseBooleanQueryParam(params.get('excludeNoLogs')) ?? true;
+        const timeRangeFilter = parseTimeRangeParams(
+          params.get('filterStartTime'),
+          params.get('filterEndTime'),
+          archiveBounds,
+          false,
+        );
+
+        const hasCelQuery = Boolean(
+          timelineQuery || timelineExclusionQuery || logQuery,
+        );
+        // Resets shared root ViewStateService filter state so filters from a previous inspection cannot leak.
+        this.viewState.isAdvancedMode.set(hasCelQuery);
+        this.viewState.standardTimelineFilters.set([]);
+        this.viewState.standardSelectedSeverity.set('ANY');
+        this.viewState.standardLogSearchTerms.set([]);
+        this.viewState.advancedTimelineIncludeCel.set(timelineQuery);
+        this.viewState.advancedTimelineExcludeCel.set(timelineExclusionQuery);
+        this.viewState.advancedLogCel.set(logQuery);
+        this.viewState.setHideTimelinesWithoutMatchingLogs(excludeNoLogs);
+        this.viewState.timeRangeFilter.set(timeRangeFilter);
+
+        timelineView.backendFilter.updateFilterParams({
+          timelineQuery,
+          timelineExclusionQuery,
+          logQuery,
+          excludeNoLogs,
+          filterStartTime: timeRangeFilter?.startTime ?? null,
+          filterEndTime: timeRangeFilter?.endTime ?? null,
+        });
         await this.waitForFilteringComplete(timelineView);
         if (this.destroyRef.destroyed) {
           return;
@@ -339,9 +528,17 @@ export class SessionUrlSyncService {
         revisionIndex !== null &&
         revisionIndex < targetTimeline.revisions.length
       ) {
-        this.selectionManager.onSelectRevision(
-          targetTimeline.revisions[revisionIndex],
-        );
+        const targetRevision = targetTimeline.revisions[revisionIndex];
+        if (hasRestoredViewport) {
+          const cursorTimeNs =
+            targetRevision.changedTime > 0n
+              ? targetRevision.changedTime
+              : (archiveBounds?.startTime ?? 0n);
+          if (cursorTimeNs > 0n) {
+            this.viewState.suppressedCursorAutoPanTimeNs.set(cursorTimeNs);
+          }
+        }
+        this.selectionManager.onSelectRevision(targetRevision);
         return;
       }
 
@@ -351,6 +548,9 @@ export class SessionUrlSyncService {
         }
         try {
           const log = data.logStore.getLog(logId);
+          if (hasRestoredViewport && log.timestamp > 0n) {
+            this.viewState.suppressedCursorAutoPanTimeNs.set(log.timestamp);
+          }
           await this.selectionManager.onSelectLog(log);
           return;
         } catch {
@@ -362,6 +562,10 @@ export class SessionUrlSyncService {
         this.selectionManager.onSelectTimeline(targetTimeline);
       }
     } finally {
+      if (!loadedSuccessfully) {
+        this.viewState.requestedViewportTimeRange.set(null);
+        this.viewState.suppressedCursorAutoPanTimeNs.set(null);
+      }
       this.isRestoringFromUrl.set(false);
     }
   }
@@ -402,6 +606,89 @@ function setOrDeleteParam(
   } else {
     params.delete(key);
   }
+}
+
+function applyViewportParams(
+  params: URLSearchParams,
+  viewport: ViewportTimeRange | null,
+): void {
+  setOrDeleteParam(
+    params,
+    'viewStartTime',
+    viewport !== null ? formatUtcIsoTimestampNs(viewport.startTime) : '',
+  );
+  setOrDeleteParam(
+    params,
+    'viewEndTime',
+    viewport !== null ? formatUtcIsoTimestampNs(viewport.endTime) : '',
+  );
+}
+
+function resolveArchiveTimeBounds(
+  data: InspectionData,
+): ViewportTimeRange | null {
+  const header = data.metadata?.header;
+  if (
+    header &&
+    Number.isFinite(header.startTimeUnixSeconds) &&
+    Number.isFinite(header.endTimeUnixSeconds) &&
+    header.startTimeUnixSeconds > 0 &&
+    header.endTimeUnixSeconds >= header.startTimeUnixSeconds
+  ) {
+    return {
+      startTime:
+        BigInt(Math.trunc(header.startTimeUnixSeconds)) *
+        NANOSECONDS_PER_SECOND,
+      endTime:
+        BigInt(Math.trunc(header.endTimeUnixSeconds)) * NANOSECONDS_PER_SECOND,
+    };
+  }
+  const logStore = data.logStore;
+  if (logStore && logStore.count > 0) {
+    const firstTimestamp = logStore.getTimestamp(logStore.getLogIdByIndex(0));
+    const lastTimestamp = logStore.getTimestamp(
+      logStore.getLogIdByIndex(logStore.count - 1),
+    );
+    if (firstTimestamp > 0n && lastTimestamp >= firstTimestamp) {
+      return {
+        startTime: firstTimestamp,
+        endTime: lastTimestamp,
+      };
+    }
+  }
+  return null;
+}
+
+function parseTimeRangeParams(
+  rawStart: string | null,
+  rawEnd: string | null,
+  archiveBounds: ViewportTimeRange | null,
+  requireStrictOrder: boolean,
+): ViewportTimeRange | null {
+  const hasStartParam = rawStart !== null && rawStart.trim() !== '';
+  const hasEndParam = rawEnd !== null && rawEnd.trim() !== '';
+  if (!hasStartParam && !hasEndParam) {
+    return null;
+  }
+
+  const parsedStart = hasStartParam ? parseUtcIsoTimestampNs(rawStart) : null;
+  const parsedEnd = hasEndParam ? parseUtcIsoTimestampNs(rawEnd) : null;
+  if (
+    (hasStartParam && parsedStart === null) ||
+    (hasEndParam && parsedEnd === null)
+  ) {
+    return null;
+  }
+
+  const startTime = parsedStart ?? archiveBounds?.startTime ?? null;
+  const endTime = parsedEnd ?? archiveBounds?.endTime ?? null;
+  if (startTime === null || endTime === null) {
+    return null;
+  }
+  if (requireStrictOrder ? endTime <= startTime : endTime < startTime) {
+    return null;
+  }
+  return { startTime, endTime };
 }
 
 function defaultReplaceLocationSearch(search: string): void {

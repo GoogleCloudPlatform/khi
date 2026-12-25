@@ -79,6 +79,7 @@ import {
   generateDefaultRulerStyle,
 } from 'src/app/timeline/components/style-model';
 import { BigIntTimeUtil } from 'src/app/utils/bigint-time-util';
+import { formatUtcIsoTimestampNs } from 'src/app/utils/time-format-util';
 
 const NOOP_PROGRESS_UPDATOR: ProgressDialogStatusUpdator = {
   show: () => undefined,
@@ -591,7 +592,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
   }
 
   /**
-   * Opens the current scene's inspection and active queries in a full KHI session.
+   * Opens the current scene's inspection, active filters, and viewport range in a full KHI session.
    */
   protected onOpenFullSession(): void {
     const inspectionId = this.activeInspectionId();
@@ -600,11 +601,52 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     }
     const search = new URLSearchParams();
     search.set('inspectionId', inspectionId);
-    if (this.lastAppliedParams?.timelineQuery) {
-      search.set('timelineQuery', this.lastAppliedParams.timelineQuery);
+    const params = this.lastAppliedParams;
+    if (params?.timelineQuery) {
+      search.set('timelineQuery', params.timelineQuery);
     }
-    if (this.lastAppliedParams?.logQuery) {
-      search.set('logQuery', this.lastAppliedParams.logQuery);
+    if (params?.timelineExclusionQuery) {
+      search.set('timelineExclusionQuery', params.timelineExclusionQuery);
+    }
+    if (params?.logQuery) {
+      search.set('logQuery', params.logQuery);
+    }
+    if (params?.excludeNoLogs === false) {
+      search.set('excludeNoLogs', 'false');
+    }
+    if (params?.filterStartTimeNs) {
+      const formatted = formatTimestampStringNs(params.filterStartTimeNs);
+      if (formatted) {
+        search.set('filterStartTime', formatted);
+      }
+    }
+    if (params?.filterEndTimeNs) {
+      const formatted = formatTimestampStringNs(params.filterEndTimeNs);
+      if (formatted) {
+        search.set('filterEndTime', formatted);
+      }
+    }
+    if (
+      params?.viewStartTimeMs !== undefined &&
+      Number.isFinite(params.viewStartTimeMs)
+    ) {
+      const formatted = formatUtcIsoTimestampNs(
+        BigInt(Math.round(params.viewStartTimeMs)) * 1_000_000n,
+      );
+      if (formatted) {
+        search.set('viewStartTime', formatted);
+      }
+    }
+    if (
+      params?.viewEndTimeMs !== undefined &&
+      Number.isFinite(params.viewEndTimeMs)
+    ) {
+      const formatted = formatUtcIsoTimestampNs(
+        BigInt(Math.round(params.viewEndTimeMs)) * 1_000_000n,
+      );
+      if (formatted) {
+        search.set('viewEndTime', formatted);
+      }
     }
     this.sessionUrlOpener(
       `${ApiPathUtil.getServerBasePath()}/session/${this.resolveSessionId()}?${search.toString()}`,
@@ -847,5 +889,13 @@ export class McpTimelineRenderSmartComponent implements OnInit {
 
   private nextAnimationFrame(): Promise<void> {
     return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  }
+}
+
+function formatTimestampStringNs(rawNs: string): string {
+  try {
+    return formatUtcIsoTimestampNs(BigInt(rawNs));
+  } catch {
+    return '';
   }
 }
