@@ -103,9 +103,6 @@ func IsTargetProductionTSFile(relPath string) bool {
 		strings.HasPrefix(clean, "web/src/environments/") {
 		return false
 	}
-	if clean == "web/src/test.ts" || clean == "web/src/polyfills.ts" {
-		return false
-	}
 	if strings.Contains(clean, "/mock/") || strings.Contains(clean, "/test/") {
 		return false
 	}

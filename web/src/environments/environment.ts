@@ -23,8 +23,6 @@ import {
 export const environment = {
   production: false,
   useBinaryFormat: false,
-  bugReportUrl: '',
-  documentUrl: '',
   pluginModules: [],
   options: {} as Record<string, unknown>,
   upload: {} as UploadEnvironmentConfig,

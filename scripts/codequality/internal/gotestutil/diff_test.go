@@ -155,11 +155,6 @@ func TestIsTargetProductionTSFile(t *testing.T) {
 			want:    false,
 		},
 		{
-			name:    "test bootstrap file excluded",
-			relPath: "web/src/test.ts",
-			want:    false,
-		},
-		{
 			name:    "outside web/src excluded",
 			relPath: "web/karma.conf.ts",
 			want:    false,

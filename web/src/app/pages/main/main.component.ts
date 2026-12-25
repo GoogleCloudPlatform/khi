@@ -36,10 +36,6 @@ import {
 import { NotificationManager } from 'src/app/services/notification/notification';
 import { DiffPageDataSourceServer } from 'src/app/services/frame-connection/frames/diff-page-datasource-server.service';
 import { GraphPageDataSourceServer } from 'src/app/services/frame-connection/frames/graph-page-datasource-server.service';
-import {
-  EXTENSION_STORE,
-  ExtensionStore,
-} from 'src/app/extensions/extension-common/extension-store';
 import { CommonModule } from '@angular/common';
 
 import { HeaderSmartComponent } from 'src/app/header/header-smart.component';
@@ -79,9 +75,6 @@ import { SessionUrlSyncService } from 'src/app/services/session-url-sync.service
   providers: [LayoutService, MenuManager, SessionUrlSyncService],
 })
 export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
-  /** Store for extension data. */
-  private readonly extensionStore = inject<ExtensionStore>(EXTENSION_STORE);
-
   /** Synchronizes session selection and filters to and from URL query parameters. */
   private readonly sessionUrlSync = inject(SessionUrlSyncService);
 
@@ -172,14 +165,11 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /**
    * Initializes the component.
-   * Checks for data in URL, opens startup dialog if needed, and starts monitoring popup requests.
+   * Opens the session from URL query parameters, shows the startup dialog if none is specified, and activates frame data sources.
    */
   ngOnInit() {
     this.setupMenu();
-    if (
-      !this.sessionUrlSync.openFromQueryParams() &&
-      !this.extensionStore.tryOpenDataFromURL()
-    ) {
+    if (!this.sessionUrlSync.openFromQueryParams()) {
       openStartupDialog(this.dialog);
     }
 

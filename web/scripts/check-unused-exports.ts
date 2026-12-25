@@ -234,13 +234,12 @@ function isGeneratedFile(fileName: string): boolean {
 }
 
 /**
- * Checks whether a normalized file path is a unit spec, Storybook story, or test bootstrap file.
+ * Checks whether a normalized file path is a unit spec or Storybook story file.
  */
 function isTestOrStoryFile(fileName: string): boolean {
   return (
     fileName.endsWith('.spec.ts') ||
     fileName.endsWith('.stories.ts') ||
-    fileName.endsWith('/src/test.ts') ||
     fileName.includes('/.storybook/')
   );
 }
@@ -251,7 +250,6 @@ function isTestOrStoryFile(fileName: string): boolean {
 function isEntrypointFile(fileName: string): boolean {
   return (
     fileName.endsWith('/src/main.ts') ||
-    fileName.endsWith('/src/polyfills.ts') ||
     fileName.endsWith('.d.ts') ||
     fileName.includes('/src/environments/')
   );

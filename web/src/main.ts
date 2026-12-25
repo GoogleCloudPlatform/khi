@@ -31,7 +31,6 @@ import { environment } from './environments/environment';
 import { provideRouter } from '@angular/router';
 import { KHIRoutes } from './app/app.route';
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideHighlightOptions } from 'ngx-highlightjs';
 import { TitleStrategy } from '@angular/router';
 import { KHITitleStrategy } from './app/services/title-strategy.service';
 import { ProgressDialogService } from './app/services/progress/progress-dialog.service';
@@ -86,13 +85,6 @@ export const appConfig: ApplicationConfig = {
     provideAnimations(),
     { provide: EXTENSION_STORE, useValue: new ExtensionStore() },
     provideHttpClient(withXhr()),
-    provideHighlightOptions({
-      coreLibraryLoader: () => import('highlight.js/lib/core'),
-      lineNumbersLoader: () => import('ngx-highlightjs/line-numbers'),
-      languages: {
-        yaml: () => import('highlight.js/lib/languages/yaml'),
-      },
-    }),
     { provide: TitleStrategy, useClass: KHITitleStrategy },
     { provide: ErrorHandler, useClass: ReporterErrorHandler },
     ...ProgressDialogService.providers(),

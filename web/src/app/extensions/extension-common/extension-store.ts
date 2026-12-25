@@ -15,7 +15,6 @@
  */
 
 import { InjectionToken, Injector, runInInjectionContext } from '@angular/core';
-import { URLDataOpenerExtension } from './extension-types/url-data-opener';
 import {
   LifecycleHookExtension,
   PageType,
@@ -33,8 +32,6 @@ export const EXTENSION_STORE = new InjectionToken<ExtensionStore>(
  * ExtensionStore is the type to hold the reference to plugin instances of each extensible points in KHI.
  */
 export class ExtensionStore {
-  public readonly urlDataOenerExtensions: URLDataOpenerExtension[] = [];
-
   public readonly lifecycleHookExtensions: LifecycleHookExtension[] = [];
 
   /**
@@ -52,18 +49,6 @@ export class ExtensionStore {
     if (this._injector === null)
       throw new Error('environment injector is not set yet');
     return this._injector;
-  }
-
-  /**
-   * Open files from urlDataLaoderExtensions. Return true when data is loaded.
-   */
-  public tryOpenDataFromURL(): boolean {
-    return runInInjectionContext(this.injector, () => {
-      const opened = this.urlDataOenerExtensions.find((extension) =>
-        extension.tryOpen(),
-      );
-      return opened !== undefined;
-    });
   }
 
   /**
