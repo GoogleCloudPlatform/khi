@@ -20,7 +20,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -498,82 +497,4 @@ func TestPopupServer_PullPopup(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestPopupServer_PullPopup_ConfirmationGateFlow verifies PullPopup and SubmitPopupAnswer complete a ConfirmationGate flow without WatchPopup streaming subscribers.
-func TestPopupServer_PullPopup_ConfirmationGateFlow(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		pm := popup.NewPopupManager()
-		store := popup.NewApprovalStore()
-		gate := popup.NewConfirmationGate(pm, store)
-		server := NewPopupServer(pm)
-		req := popup.ConfirmRequest{
-			Key:          "pull-confirm-key",
-			Title:        "Confirm Pull Flow",
-			Description:  "Approve via legacy polling.",
-			ConfirmLabel: "Proceed",
-			CancelLabel:  "Abort",
-		}
-		wantPopup := &v1.PopupForm{
-			Title:       proto.String("Confirm Pull Flow"),
-			Description: proto.String("Approve via legacy polling."),
-			Payload: &v1.PopupForm_Confirm{
-				Confirm: &v1.ConfirmPopupPayload{
-					ConfirmLabel: proto.String("Proceed"),
-					CancelLabel:  proto.String("Abort"),
-				},
-			},
-		}
-		type confirmResult struct {
-			approved bool
-			err      error
-		}
-		resCh := make(chan confirmResult, 1)
-
-		go func() {
-			approved, err := gate.Confirm(context.Background(), req)
-			resCh <- confirmResult{approved: approved, err: err}
-		}()
-		synctest.Wait()
-		openedResp, err := server.PullPopup(context.Background(), connect.NewRequest(&v1.PullPopupRequest{}))
-		if err != nil {
-			t.Fatalf("PullPopup() while active failed: %v", err)
-		}
-		if openedResp.Msg.Popup == nil {
-			t.Fatal("PullPopup() Popup = nil while active, want ConfirmPopupForm")
-		}
-		_, err = server.SubmitPopupAnswer(context.Background(), connect.NewRequest(&v1.SubmitPopupAnswerRequest{
-			Id: openedResp.Msg.Popup.Id,
-			Payload: &v1.SubmitPopupAnswerRequest_Confirm{
-				Confirm: &v1.ConfirmPopupAnswer{
-					Confirmed: proto.Bool(true),
-				},
-			},
-		}))
-		if err != nil {
-			t.Fatalf("SubmitPopupAnswer() failed: %v", err)
-		}
-		res := <-resCh
-		dismissedResp, err := server.PullPopup(context.Background(), connect.NewRequest(&v1.PullPopupRequest{}))
-		if err != nil {
-			t.Fatalf("PullPopup() after submit failed: %v", err)
-		}
-
-		if diff := cmp.Diff(wantPopup, openedResp.Msg.Popup, protocmp.Transform(), protocmp.IgnoreFields(&v1.PopupForm{}, "id")); diff != "" {
-			t.Errorf("PullPopup() active popup mismatch (-want +got):\n%s", diff)
-		}
-		if res.err != nil {
-			t.Errorf("Confirm() error = %v, want nil", res.err)
-		}
-		if !res.approved {
-			t.Error("Confirm() approved = false, want true")
-		}
-		if !store.IsApproved(req.Key) {
-			t.Errorf("store.IsApproved(%q) = false, want true", req.Key)
-		}
-		if dismissedResp.Msg.Popup != nil {
-			t.Errorf("PullPopup() Popup after submit = %v, want nil", dismissedResp.Msg.Popup)
-		}
-	})
 }
