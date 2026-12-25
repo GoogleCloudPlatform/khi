@@ -1613,4 +1613,39 @@ describe('McpTimelineRenderSmartComponent', () => {
     expect(params.get('viewStartTime')).toBe('2023-11-14T22:16:40Z');
     expect(params.get('viewEndTime')).toBe('2023-11-14T22:21:40Z');
   });
+
+  // Emits only inspectionId in onOpenFullSession when no optional filter or viewport parameters were applied.
+  it('should omit optional query parameters in onOpenFullSession when absent from lastAppliedParams', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-minimal',
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-minimal',
+    );
+  });
+
+  // Omits invalid or non-positive filter and viewport timestamps when building the full-session URL.
+  it('should omit unparseable or non-positive timestamps in onOpenFullSession', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-invalid-ts',
+    });
+    component['lastAppliedParams'] = {
+      inspectionId: 'insp-invalid-ts',
+      filterStartTimeNs: 'not-a-bigint',
+      filterEndTimeNs: '0',
+      viewStartTimeMs: Number.NaN,
+      viewEndTimeMs: 0,
+    };
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-invalid-ts',
+    );
+  });
 });

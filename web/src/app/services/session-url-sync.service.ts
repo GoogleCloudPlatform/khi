@@ -272,9 +272,6 @@ export class SessionUrlSyncService {
   }
 
   private flushViewportToUrl(): void {
-    if (this.destroyRef.destroyed || this.isRestoringFromUrl()) {
-      return;
-    }
     const data = this.dataStore.inspectionData();
     const inspectionId = this.dataStore.inspectionId()?.trim() ?? '';
     if (!data || !inspectionId) {
@@ -647,13 +644,7 @@ function resolveArchiveTimeBounds(
     };
   }
   const logStore = data.logStore;
-  if (
-    logStore &&
-    typeof logStore.count === 'number' &&
-    logStore.count > 0 &&
-    typeof logStore.getLogIdByIndex === 'function' &&
-    typeof logStore.getTimestamp === 'function'
-  ) {
+  if (logStore && logStore.count > 0) {
     const firstTimestamp = logStore.getTimestamp(logStore.getLogIdByIndex(0));
     const lastTimestamp = logStore.getTimestamp(
       logStore.getLogIdByIndex(logStore.count - 1),
