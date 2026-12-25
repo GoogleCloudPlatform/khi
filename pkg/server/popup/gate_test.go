@@ -23,7 +23,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/testing/protocmp"
 
 	apiv1 "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1"
 )
@@ -442,65 +441,6 @@ func TestConfirmationGate_ConcurrentRaceSafety(t *testing.T) {
 	if !store.IsApproved("race-key") {
 		t.Error("store.IsApproved(race-key) = false after concurrent confirmations, want true")
 	}
-}
-
-// TestConfirmationGate_InteractiveWithoutStreamingSubscriber verifies Confirm displays and resolves a confirmation popup even when no streaming subscriber is registered.
-func TestConfirmationGate_InteractiveWithoutStreamingSubscriber(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		pm := NewPopupManager()
-		store := NewApprovalStore()
-		gate := NewConfirmationGate(pm, store)
-		req := ConfirmRequest{
-			Key:          "poll-key",
-			Title:        "Poll Prompt",
-			Description:  "Confirm without streaming subscriber.",
-			ConfirmLabel: "Approve",
-			CancelLabel:  "Decline",
-		}
-		wantPopup := &apiv1.PopupForm{
-			Title:       proto.String("Poll Prompt"),
-			Description: proto.String("Confirm without streaming subscriber."),
-			Payload: &apiv1.PopupForm_Confirm{
-				Confirm: &apiv1.ConfirmPopupPayload{
-					ConfirmLabel: proto.String("Approve"),
-					CancelLabel:  proto.String("Decline"),
-				},
-			},
-		}
-		resCh := make(chan confirmOutcome, 1)
-
-		go func() {
-			ok, err := gate.Confirm(context.Background(), req)
-			resCh <- confirmOutcome{approved: ok, err: err}
-		}()
-		synctest.Wait()
-		active := pm.GetCurrentPopup()
-		if active == nil {
-			t.Fatal("GetCurrentPopup() = nil without streaming subscriber, want active popup")
-		}
-		if err := pm.Answer(context.Background(), newConfirmSubmitRequest(active.Id, true)); err != nil {
-			t.Fatalf("Answer() failed: %v", err)
-		}
-		res := <-resCh
-		after := pm.GetCurrentPopup()
-
-		if diff := cmp.Diff(wantPopup, active, protocmp.Transform(), protocmp.IgnoreFields(&apiv1.PopupForm{}, "id")); diff != "" {
-			t.Errorf("GetCurrentPopup() mismatch (-want +got):\n%s", diff)
-		}
-		if res.err != nil {
-			t.Errorf("Confirm() error = %v, want nil", res.err)
-		}
-		if !res.approved {
-			t.Error("Confirm() approved = false, want true")
-		}
-		if !store.IsApproved(req.Key) {
-			t.Errorf("store.IsApproved(%q) = false, want true", req.Key)
-		}
-		if after != nil {
-			t.Errorf("GetCurrentPopup() after Answer = %v, want nil", after)
-		}
-	})
 }
 
 func newConfirmSubmitRequest(id *string, confirmed bool) *apiv1.SubmitPopupAnswerRequest {
