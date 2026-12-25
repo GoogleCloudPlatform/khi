@@ -32,7 +32,7 @@ type confirmOutcome struct {
 	err      error
 }
 
-// TestConfirmationGate_AlreadyApproved verifies Confirm succeeds immediately without subscribers or popups once a key is approved.
+// TestConfirmationGate_AlreadyApproved verifies Confirm succeeds immediately without displaying a popup once a key is approved.
 func TestConfirmationGate_AlreadyApproved(t *testing.T) {
 	t.Parallel()
 	pm := NewPopupManager()
@@ -55,32 +55,31 @@ func TestConfirmationGate_NonInteractive(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
 		name           string
-		subscribe      bool
 		nonInteractive bool
 		forceOption    bool
 		withCollector  bool
 	}{
-		// Defers when no frontend subscriber is attached and no PendingCollector is present in ctx.
+		// Defers when context carries WithNonInteractive and no PendingCollector is present in ctx.
 		{
-			name:          "no subscribers without collector",
-			withCollector: false,
+			name:           "non-interactive context without collector",
+			nonInteractive: true,
+			withCollector:  false,
 		},
-		// Defers when no frontend subscriber is attached and records into the attached PendingCollector.
+		// Defers when context carries WithNonInteractive and records into the attached PendingCollector.
 		{
-			name:          "no subscribers with collector",
-			withCollector: true,
-		},
-		// Defers when context carries WithNonInteractive even with an active subscriber.
-		{
-			name:           "non-interactive context",
-			subscribe:      true,
+			name:           "non-interactive context with collector",
 			nonInteractive: true,
 			withCollector:  true,
 		},
-		// Defers when WithForceNonInteractive is supplied even with an interactive context and subscriber.
+		// Defers when WithForceNonInteractive is supplied and no PendingCollector is present in ctx.
 		{
-			name:          "force non-interactive option",
-			subscribe:     true,
+			name:          "force non-interactive option without collector",
+			forceOption:   true,
+			withCollector: false,
+		},
+		// Defers when WithForceNonInteractive is supplied and records into the attached PendingCollector.
+		{
+			name:          "force non-interactive option with collector",
 			forceOption:   true,
 			withCollector: true,
 		},
@@ -90,10 +89,6 @@ func TestConfirmationGate_NonInteractive(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			pm := NewPopupManager()
-			if tc.subscribe {
-				_, unsub := pm.Subscribe()
-				defer unsub()
-			}
 			store := NewApprovalStore()
 			gate := NewConfirmationGate(pm, store)
 			ctx := context.Background()

@@ -614,31 +614,6 @@ func TestPopupManager_ConcurrentShowPopupMutualExclusion(t *testing.T) {
 	}
 }
 
-// TestPopupManager_HasSubscribers verifies subscriber presence tracking on zero-value and initialized managers across overlapping subscriptions and unsubscribes.
-func TestPopupManager_HasSubscribers(t *testing.T) {
-	t.Parallel()
-	var zeroPM PopupManager
-	pm := NewPopupManager()
-	gotZeroInitial := zeroPM.HasSubscribers()
-	gotInitial := pm.HasSubscribers()
-
-	_, unsub1 := pm.Subscribe()
-	gotAfterOne := pm.HasSubscribers()
-	_, unsub2 := pm.Subscribe()
-	gotAfterTwo := pm.HasSubscribers()
-	unsub1()
-	gotAfterUnsubOne := pm.HasSubscribers()
-	unsub2()
-	unsub2()
-	gotAfterUnsubAll := pm.HasSubscribers()
-
-	got := []bool{gotZeroInitial, gotInitial, gotAfterOne, gotAfterTwo, gotAfterUnsubOne, gotAfterUnsubAll}
-	want := []bool{false, false, true, true, true, false}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("HasSubscribers() transitions mismatch (-want +got):\n%s", diff)
-	}
-}
-
 // TestPopupManager_ShowPopupWithContext_PreCanceled verifies a pre-canceled context returns context.Canceled immediately without building or registering a popup.
 func TestPopupManager_ShowPopupWithContext_PreCanceled(t *testing.T) {
 	t.Parallel()
@@ -741,8 +716,8 @@ func TestPopupManager_ShowPopupWithContext_CancelQueuedCaller(t *testing.T) {
 	})
 }
 
-// TestPopupManager_ShowPopupWithContext_ZeroValueAndNoSubscriberPollution verifies a zero-value PopupManager lazily initializes its lock and does not register synthetic subscribers while showing a popup.
-func TestPopupManager_ShowPopupWithContext_ZeroValueAndNoSubscriberPollution(t *testing.T) {
+// TestPopupManager_ShowPopupWithContext_ZeroValue verifies a zero-value PopupManager lazily initializes its lock, exposes the active popup while blocking, returns context.Canceled on cancel, and clears the active popup afterward.
+func TestPopupManager_ShowPopupWithContext_ZeroValue(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var pm PopupManager
@@ -757,14 +732,27 @@ func TestPopupManager_ShowPopupWithContext_ZeroValueAndNoSubscriberPollution(t *
 			})
 			resultCh <- showPopupResult{value: val, err: err}
 		}()
-		<-builtCh
+		builtID := <-builtCh
 		synctest.Wait()
-		gotHasSubs := pm.HasSubscribers()
+		activePopup := pm.GetCurrentPopup()
 		cancel()
-		<-resultCh
+		got := <-resultCh
+		afterPopup := pm.GetCurrentPopup()
 
-		if gotHasSubs {
-			t.Error("HasSubscribers() = true while showing popup without external subscribers, want false")
+		if activePopup == nil {
+			t.Fatal("GetCurrentPopup() while blocking = nil, want active popup")
+		}
+		if activePopup.GetId() != builtID {
+			t.Errorf("GetCurrentPopup().GetId() = %q, want %q", activePopup.GetId(), builtID)
+		}
+		if !errors.Is(got.err, context.Canceled) {
+			t.Errorf("ShowPopupWithContext() error = %v, want %v", got.err, context.Canceled)
+		}
+		if got.value != "" {
+			t.Errorf("ShowPopupWithContext() value = %q, want empty", got.value)
+		}
+		if afterPopup != nil {
+			t.Errorf("GetCurrentPopup() after cancel = %v, want nil", afterPopup)
 		}
 	})
 }

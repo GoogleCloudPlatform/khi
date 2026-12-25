@@ -118,13 +118,6 @@ func (p *PopupManager) Subscribe() (<-chan PopupEvent, func()) {
 	return events, unsubscribe
 }
 
-// HasSubscribers reports whether at least one popup lifecycle subscriber is currently registered.
-func (p *PopupManager) HasSubscribers() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.subscribers) > 0
-}
-
 // ShowPopup displays the non-nil form on the frontend and blocks until it is answered or dismissed.
 // Concurrent calls are serialized; it returns the resolved result from Answer or an empty string when dismissed via DismissActivePopup.
 func (p *PopupManager) ShowPopup(form PopupForm) (string, error) {

@@ -121,7 +121,7 @@ func (g *ConfirmationGate) Confirm(ctx context.Context, req ConfirmRequest, opts
 	if g.store.IsApproved(req.Key) {
 		return true, nil
 	}
-	if cfg.forceNonInteractive || IsNonInteractive(ctx) || !g.manager.HasSubscribers() {
+	if cfg.forceNonInteractive || IsNonInteractive(ctx) {
 		g.store.RecordPending(req)
 		if collector, ok := PendingCollectorFromContext(ctx); ok {
 			collector.Record(req)
