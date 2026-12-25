@@ -112,7 +112,6 @@ func TestDomainScopeAndHelpers(t *testing.T) {
 	t.Run("global web triggers", func(t *testing.T) {
 		for _, trigger := range []string{
 			".node-version",
-			"scripts/frontend-codegen/gen.go",
 			"scripts/fontlist-gen/main.go",
 			"scripts/msdf-generator/index.js",
 			"scripts/generate-angular-json.sh",

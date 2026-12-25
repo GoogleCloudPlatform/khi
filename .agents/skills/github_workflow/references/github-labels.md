@@ -34,7 +34,7 @@ When a PR mixes minor cleanup with a feature or bug fix, choose the primary user
 
 | Label | Primary Repository Paths | Scope |
 | :--- | :--- | :--- |
-| `area:backend-core` | `cmd/`, `pkg/core/`, `pkg/server/`, `pkg/api/`, `pkg/common/`, `pkg/parameters/`, `pkg/task/core/`, `pkg/task/inspection/inspectioncore/`, `pkg/model/` (except `khifile/`), `pkg/testutil/`, `pkg/web/`, `proto/` | Core backend frameworks, DAG task runner, MCP/HTTP server API, shared Go models |
+| `area:backend-core` | `cmd/`, `pkg/core/`, `pkg/server/`, `pkg/api/`, `pkg/common/`, `pkg/parameters/`, `pkg/task/core/`, `pkg/task/inspection/inspectioncore/`, `pkg/model/` (except `khifile/`), `pkg/testutil/`, `proto/` | Core backend frameworks, DAG task runner, MCP/HTTP server API, shared Go models |
 | `area:backend-parser` | `pkg/task/inspection/common/`, `pkg/task/inspection/googlecloud/`, `pkg/task/inspection/oss/` | Log parsers, log queries, and log-to-timeline mapper tasks |
 | `area:frontend` | `web/`, `proto/` (when changing UI/server contract) | Angular web application, timeline renderer, UI components, Storybook/VRT |
 | `area:khifile` | `pkg/model/khifile/` | `.khi` file format, serialization, compression, and schema |

@@ -14,8 +14,6 @@
 
 substitutions:
   _VERSION: "dev-${SHORT_SHA}"
-  # TODO(#21): Remove asia.gcr.io from the build targets.
-  # The new repository is gcr.io, but we will keep the old one for a while.
   _DOCKER_TAGS: "-t gcr.io/kubernetes-history-inspector/develop:${COMMIT_SHA}"
   _DOCKER_SLIM_TAGS: "-t gcr.io/kubernetes-history-inspector/develop:${COMMIT_SHA}-slim"
 

@@ -60,14 +60,14 @@ An interface to issue and manage unique integer IDs for various elements. It man
 - ID = 0 always means NULL and is reserved.
 
 ```go
-// Namespace-scoped ID generator defined in pkg/model/khifile/v6/ids.go
-gen := NewIDGenerator()
+// Namespace-scoped ID generator defined in pkg/model/id/generator.go
+gen := id.NewGenerator()
 
 // Issue a timeline ID
-timelineID := gen.New(IDTimelinePath)
+timelineID := gen.New(id.TimelinePath)
 
 // Issue a string pool ID
-stringID := gen.New(IDString)
+stringID := gen.New(id.String)
 ```
 
 ### 1.2 Interning

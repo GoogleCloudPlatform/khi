@@ -85,7 +85,7 @@ has_frontend_changes() {
   while IFS= read -r path; do
     [[ -z "${path}" ]] && continue
     case "${path}" in
-      web/*|scripts/msdf-generator/*|scripts/fontlist-gen/*|pkg/task/inspection/*|pkg/model/enum/*|proto/*|scripts/builder/*|scripts/vrt/*|scripts/run-vrt-ci.sh|.cloudbuild/github-vrt*.yaml)
+      web/*|scripts/msdf-generator/*|scripts/fontlist-gen/*|pkg/task/inspection/*|proto/*|scripts/builder/*|scripts/vrt/*|scripts/run-vrt-ci.sh|.cloudbuild/github-vrt*.yaml)
         return 0
         ;;
     esac

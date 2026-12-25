@@ -21,8 +21,6 @@ generate-frontend: $(GENERATE_FRONTEND_DUMMY) ## Generate frontend source code
 web/angular.json: scripts/generate-angular-json.sh web/angular-template.json web/src/environments/environment.*.ts
 	./scripts/generate-angular-json.sh > ./web/angular.json
 
-# These frontend files are generated from Golang template.
-
 scripts/msdf-generator/zzz_generated_used_icons.json: $(GENERATE_BACKEND_DUMMY) $(BACKEND_SRCS)
 	go run ./scripts/fontlist-gen
 
@@ -54,6 +52,7 @@ $(FRONTEND_GENERATED_ASSETS_DUMMY): scripts/msdf-generator/zzz_generated_used_ic
 	cp web/src/assets/zzz-material-icons-msdf.png pkg/model/khifile/v6/style/assets/
 	touch $(FRONTEND_GENERATED_ASSETS_DUMMY)
 
+.PHONY: generate-frontend-assets
 generate-frontend-assets: $(FRONTEND_GENERATED_ASSETS_DUMMY) ## Generate font atlas
 
 $(MSDF_SETUP_DUMMY):

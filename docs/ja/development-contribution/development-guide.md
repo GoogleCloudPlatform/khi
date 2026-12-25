@@ -145,17 +145,6 @@ make watch-storybook
 
 Storybookは自動的にビルドされ、フロントエンドのコードの変更が自動で適用されます。
 
-## 自動生成コード
-
-### バックエンドコードから自動作成されるフロントエンドコード
-
-下記のフロントエンドのコードは、バックエンドのコードから自動生成されます。
-
-- `/web/src/app/generated.scss`
-- `/web/src/app/generated.ts`
-
-上記のファイルは [`scripts/frontend-codegen/main.go` Golang codes](/scripts/frontend-codegen/main.go)にて、Golang側の一部の定数からテンプレートをもとに生成されます。
-
 ## マークダウンリンター
 
 KHIではmarkdownlint-cli2を使用して、Markdownファイルにおけるキュメントのスタイルを構成します。
@@ -186,9 +175,9 @@ KHIはコンテナイメージのデプロイプロセスを自動化してい�
 GitHubでリリースを作成すると、専用のタグが自動的に生成されます。この操作がトリガーとなり、コンテナが自動的にビルドされ、リポジトリにプッシュされます。
 
 - プレリリース
-  - tagを `vx.y.z-beta`として命名すると、 下記のアドレスとしてデプロイされます。
+  - tagを `vx.y.z-beta-N`（例: `v1.2.3-beta-1`）として命名すると、下記のアドレスとしてデプロイされます。
     - `gcr.io/kubernetes-history-inspector/release:beta`
-    - `gcr.io/kubernetes-history-inspector/release:vx.y.z-beta`
+    - `gcr.io/kubernetes-history-inspector/release:vx.y.z-beta-N`
 - リリース
   - tagを`vx.y.z` として命名すると、 下記のアドレスとしてデプロイされます。
     - `gcr.io/kubernetes-history-inspector/release:vx.y.z`
@@ -199,7 +188,7 @@ GitHubでリリースを作成すると、専用のタグが自動的に生成�
 
 ### プルリクエストのコードに対するオンデマンドビルドの使用
 
-レポジトリ管理者は、プルリクエストに対して `github-deploy-ondemand` チェックを実行できます。これによりイメージが`gcr.io/kubernetes-history-inspector/develop:$SHORT_SHA`にデプロイされます。
+レポジトリ管理者は、プルリクエストに対して `github-deploy-ondemand` チェックを実行できます。これによりイメージが`gcr.io/kubernetes-history-inspector/develop:$COMMIT_SHA`にデプロイされます。
 
 > [!NOTE]
 > このイメージは、最後のチェックのためだけのものです。まず、あなたの環境でコードが正しいことを確認してください。

@@ -78,9 +78,7 @@ var GinEngineInitializer = &coreinit.Initializer{
 		engine.Use(server.HostValidationMiddleware(allowlist))
 		engine.Use(server.CrossOriginProtectionMiddleware())
 		if *debugParams.Verbose {
-			engine.Use(gin.LoggerWithConfig(gin.LoggerConfig{
-				SkipPaths: []string{"/api/v3/inspection", "/api/v3/popup"},
-			}))
+			engine.Use(gin.Logger())
 		}
 
 		coreinit.Set(ctx, GinEngineKey, engine)

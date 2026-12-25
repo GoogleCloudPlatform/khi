@@ -103,8 +103,6 @@ linters:
           deny:
             - pkg: "github.com/GoogleCloudPlatform/khi/pkg/core/inspection"
               desc: "pkg/core/task may only depend on pkg/common"
-            - pkg: "github.com/GoogleCloudPlatform/khi/pkg/core/app"
-              desc: "pkg/core/task may only depend on pkg/common"
             - pkg: "github.com/GoogleCloudPlatform/khi/pkg/model"
               desc: "pkg/core/task may only depend on pkg/common"
             - pkg: "github.com/GoogleCloudPlatform/khi/pkg/server"
@@ -114,7 +112,6 @@ linters:
         pkg-core-subsystems:
           files:
             - "**/pkg/core/inspection/**/*.go"
-            - "**/pkg/core/app/**/*.go"
             - "!**/pkg/core/**/*_test.go"
             - "!**/pkg/core/**/test/**"
             - "!**/pkg/core/**/*test/**"

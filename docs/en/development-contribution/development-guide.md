@@ -146,17 +146,6 @@ make watch-storybook
 
 Storybook automatically builds and serves the new build when you change the frontend code.
 
-## Auto generated codes
-
-### Generated codes from backend codes
-
-Several frontend codes are automatically generated from backend codes.
-
-- `/web/src/app/generated.scss`
-- `/web/src/app/generated.ts`
-
-These files are generated with [`scripts/frontend-codegen/main.go` Golang codes](/scripts/frontend-codegen/main.go). It reads several Golang constant arrays and generate frontend codes with templates.
-
 ## Markdown Linting
 
 We use markdownlint-cli2 to enforce our documentation style and ensure consistency across our Markdown files.
@@ -188,9 +177,9 @@ After creating a dedicated tag by creating a release on GitHub, the container wi
 These tag creations are restricted only for our repository admins.
 
 - Pre-release
-  - Name tag with `vx.y.z-beta` then it will be deployed at the following addresses:
+  - Name tag with `vx.y.z-beta-N` (e.g. `v1.2.3-beta-1`) then it will be deployed at the following addresses:
     - `gcr.io/kubernetes-history-inspector/release:beta`
-    - `gcr.io/kubernetes-history-inspector/release:vx.y.z-beta`
+    - `gcr.io/kubernetes-history-inspector/release:vx.y.z-beta-N`
 - Release
   - Name tag with `vx.y.z` then it will be deployed at the following address:
     - `gcr.io/kubernetes-history-inspector/release:vx.y.z`
@@ -202,7 +191,7 @@ These tag creations are restricted only for our repository admins.
 ### Using on-demand build for pull request code
 
 Repository admins can run `github-deploy-ondemand` check on a Pull request.
-It will deploy the image on `gcr.io/kubernetes-history-inspector/develop:$SHORT_SHA`.
+It will deploy the image on `gcr.io/kubernetes-history-inspector/develop:$COMMIT_SHA`.
 
 > [!NOTE]
 > The image is only for the last check. Please check the code is right on your environment first.
