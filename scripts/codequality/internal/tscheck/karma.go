@@ -41,7 +41,7 @@ const (
   "compilerOptions": {
     "outDir": "./out-tsc/spec",
     "preserveSymlinks": true,
-    "types": ["jasmine", "@types/gtag.js"]
+    "types": ["jasmine"]
   },
   "include": ["src/**/*.spec.ts", "src/**/*.d.ts"]
 }

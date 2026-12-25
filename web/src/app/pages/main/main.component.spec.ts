@@ -22,7 +22,7 @@ import {
 } from '@angular/core/testing';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { AppComponent } from 'src/app/pages/main/main.component';
-import { computed, signal, Injector } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { of } from 'rxjs';
 import { create } from '@bufbuild/protobuf';
 import { Client } from '@connectrpc/connect';
@@ -70,7 +70,6 @@ import {
 } from 'src/app/services/session-url-sync.service';
 
 describe('AppComponent', () => {
-  let extensionStore: ExtensionStore;
   let currentSearch: string;
   let mockLocationAdapter: SessionLocationAdapter;
   let mockLayoutService: jasmine.SpyObj<LayoutService>;
@@ -96,7 +95,6 @@ describe('AppComponent', () => {
   >;
 
   beforeEach(async () => {
-    extensionStore = new ExtensionStore();
     currentSearch = '';
     mockLocationAdapter = {
       getSearch: () => currentSearch,
@@ -156,7 +154,7 @@ describe('AppComponent', () => {
       providers: [
         {
           provide: EXTENSION_STORE,
-          useValue: extensionStore,
+          useValue: new ExtensionStore(),
         },
         {
           provide: PROGRESS_DIALOG_STATUS_UPDATOR,
@@ -217,7 +215,6 @@ describe('AppComponent', () => {
         },
       })
       .compileComponents();
-    extensionStore.injector = TestBed.inject(Injector);
   });
 
   afterEach(() => {

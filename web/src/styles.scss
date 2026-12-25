@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-@use '@angular/material' as mat;
 
 @use '@fontsource/roboto/300.css' as roboto_300;
 @use '@fontsource/roboto/400.css' as roboto_400;
@@ -52,23 +51,6 @@ body {
   max-height: 100%;
 }
 
-.hljs-ln-numbers {
-  text-align: center;
-  color: #ccc;
-  border-right: 1px solid #999;
-  vertical-align: top;
-  padding-right: 5px !important;
-  user-select: none;
-}
-
-.hljs-ln-code {
-  padding-left: 10px;
-}
-
-.hljs-ln-numbers {
-  line-height: 20px;
-}
-
 code {
   white-space: pre-wrap;
   overflow: auto;
@@ -80,26 +62,6 @@ code {
 
 .cdk-overlay-container {
   z-index: 5000;
-}
-
-.button-with-icon-and-label {
-  .mat-button-wrapper {
-    display: grid;
-    grid-template-areas: 'icon label';
-    gap: 5px;
-    align-items: center;
-    justify-content: center;
-
-    mat-icon {
-      font-size: 16px;
-      width: 16px;
-      height: 16px;
-    }
-
-    p {
-      margin: 0;
-    }
-  }
 }
 
 .startup-modalbox > mat-dialog-container {

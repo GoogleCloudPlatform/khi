@@ -24,9 +24,6 @@ import {
 export const environment = {
   production: false,
   useBinaryFormat: false,
-  bugReportUrl:
-    'https://github.com/GoogleCloudPlatform/khi/issues/new?template=Blank+issue',
-  documentUrl: 'https://github.com/GoogleCloudPlatform/khi',
   pluginModules: [PublicKHIExtension],
   options: {} as Record<string, unknown>,
   upload: {} as UploadEnvironmentConfig,
