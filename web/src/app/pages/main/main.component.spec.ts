@@ -279,12 +279,15 @@ describe('AppComponent', () => {
     flush();
   }));
 
+  // Loads the inspection from URL query params on init and skips opening the startup dialog when inspectionId is present.
   it('should load inspection from query params on init when inspectionId is present', fakeAsync(() => {
     currentSearch = '?inspectionId=insp-1';
     const dataLoader = TestBed.inject(InspectionDataLoaderService);
     spyOn(dataLoader, 'loadInspectionDataFromBackend').and.returnValue(
       Promise.resolve(),
     );
+    const dialog = TestBed.inject(MatDialog);
+    const openSpy = spyOn(dialog, 'open');
 
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
@@ -292,6 +295,7 @@ describe('AppComponent', () => {
     expect(dataLoader.loadInspectionDataFromBackend).toHaveBeenCalledWith(
       'insp-1',
     );
+    expect(openSpy).not.toHaveBeenCalled();
     fixture.destroy();
     flush();
   }));
