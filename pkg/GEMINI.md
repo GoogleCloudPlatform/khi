@@ -11,15 +11,18 @@ The `pkg` directory contains the core business logic of the Kubernetes History I
 The following is the current, high-level structure:
 
 - **`common`**: Provides generic, reusable components and utilities that are not specific to this application's domain (e.g., collections, concurrent data structures, time helpers). **This package must not depend on any other `pkg/` packages.**
-- **`core`**: Contains the fundamental components of KHI's task system.
+- **`core`**: Contains the fundamental components of KHI's task and initialization systems.
   - **`task`**: Defines the generic Directed Acyclic Graph (DAG) mechanism, independent of specific tasks. It is only allowed to depend on `pkg/common`.
   - **`inspection`**: Manages the task graph for log inspection. It is only allowed to depend on `pkg/common` and `pkg/core/task`.
-  - **`app`**: Manages the task graph for the KHI application lifecycle. It is only allowed to depend on `pkg/common` and `pkg/core/task`.
+  - **`init`**: Manages the application initialization, execution, and termination lifecycle DAG (`coreinit.Engine` and `coreinit.Initializer`), with default initializers under `pkg/core/init/default`.
 - **`task`**: Contains all packages that define the concrete DAGs for KHI.
 - **`testutil`**: Contains helper packages for KHI's tests. All package names under this directory must end with `_test`. These are utilities; the tests themselves are located in `_test.go` files within the same folder as the code they test. **Code outside of the `testutil` directory is forbidden from importing these packages.**
-  - **`task`**: Provides testing utilities for the generic task graph.
-  - **`inspection`**: Provides testing utilities for the log inspection task components.
-  - **`app`**: Provides testing utilities for the application lifecycle task components.
+  - **`gcp`**: Provides Cloud Logging query validation helpers for GCP tests.
+  - **`inspection`**: Provides conformance and task-graph verification helpers for inspection tasks.
+  - **`inspectionserver`**: Provides test `InspectionTaskServer` setup helpers.
+  - **`taskrecord`**: Provides task recording, replay, and job-test harness utilities.
+  - **`testchangeset`**: Provides fluent assertion helpers for `LogChangeSet` and `TimelineChangeSet`.
+  - **`testlog`**: Provides mock log builders for parser and mapper tests.
 - **`model`**: Contains the primary data models for Kubernetes objects, historical events, and their compositions.
 - **`server`**: Contains the HTTP server implementation.
 

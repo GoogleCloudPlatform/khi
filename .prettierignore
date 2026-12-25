@@ -14,13 +14,9 @@ __debug_bin*
 # Test and coverage reports
 go-cover.html
 go-cover.output
-result.json
 
 # Node dependencies
 node_modules/
-
-# Terraform state
-.terraform/
 
 # OS-specific files
 .DS_Store

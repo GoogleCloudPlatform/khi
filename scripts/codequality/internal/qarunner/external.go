@@ -168,7 +168,6 @@ func (s *domainScope) collectWebFile(repoRoot string, clean string) {
 
 func isGlobalWebTrigger(clean string) bool {
 	return clean == ".node-version" ||
-		strings.HasPrefix(clean, "scripts/frontend-codegen/") ||
 		strings.HasPrefix(clean, "scripts/fontlist-gen/") ||
 		strings.HasPrefix(clean, "scripts/msdf-generator/") ||
 		clean == "scripts/generate-angular-json.sh" ||

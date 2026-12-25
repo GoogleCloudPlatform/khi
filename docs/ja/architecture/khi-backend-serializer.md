@@ -60,14 +60,14 @@ Protobuf でのシリアライズやデータサイズ最適化の基盤とな�
 - ID=0 は常にNULLを意味し、予約されている
 
 ```go
-// pkg/model/khifile/v6/ids.go にて定義されている名前空間付きのIDジェネレーター
-gen := NewIDGenerator()
+// pkg/model/id/generator.go にて定義されている名前空間付きのIDジェネレーター
+gen := id.NewGenerator()
 
 // タイムラインのIDを発行
-timelineID := gen.New(IDTimelinePath)
+timelineID := gen.New(id.TimelinePath)
 
 // 文字列プールのIDを発行
-stringID := gen.New(IDString)
+stringID := gen.New(id.String)
 ```
 
 ### 1.2 インターン

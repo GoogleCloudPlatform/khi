@@ -17,8 +17,6 @@ globs:
   - "**/*.md"
 ignores:
   - "**/node_modules/**"
-  - "docs/en/reference/**"
-  - "docs/template/**"
   - "scripts/msdf-generator/vendor/**"
   - SECURITY.md
   - "**/testdata/**/*.golden.md"  # Golden files hold exact program output and must not be auto-fixed.

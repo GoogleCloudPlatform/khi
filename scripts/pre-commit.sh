@@ -187,7 +187,7 @@ main() {
     esac
 
     case "${path}" in
-      web/*|scripts/frontend-codegen/*|scripts/generate-angular-json.sh|scripts/generate-version.sh)
+      web/*|scripts/generate-angular-json.sh|scripts/generate-version.sh)
         has_web="true"
         ;;
     esac
