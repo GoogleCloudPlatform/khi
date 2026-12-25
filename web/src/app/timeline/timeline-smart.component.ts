@@ -23,6 +23,7 @@ import {
 import {
   TimeRangeFilter,
   ViewStateService,
+  ViewportTimeRange,
 } from 'src/app/services/view-state.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { SelectionManager } from 'src/app/services/selection-manager.service';
@@ -231,6 +232,12 @@ export class TimelineSmartComponent {
   );
 
   protected readonly timeRangeFilter = this.viewStateService.timeRangeFilter;
+
+  protected readonly requestedViewportTimeRange =
+    this.viewStateService.requestedViewportTimeRange;
+
+  protected readonly suppressedCursorAutoPanTimeNs =
+    this.viewStateService.suppressedCursorAutoPanTimeNs;
 
   private readonly highlightedTimeline = computed(() => {
     return this.selectionManager.highlightedTimeline();
@@ -666,6 +673,27 @@ export class TimelineSmartComponent {
    */
   protected onViewportLeftTimeNsChange(viewportLeftTimeNs: bigint): void {
     this.viewStateService.setTimeOffset(viewportLeftTimeNs);
+  }
+
+  /**
+   * Clears the pending requested horizontal viewport range after TimelineFrameComponent applies it.
+   */
+  protected onRequestedViewportTimeRangeConsumed(): void {
+    this.viewStateService.requestedViewportTimeRange.set(null);
+  }
+
+  /**
+   * Clears the one-shot cursor auto-pan suppression timestamp once consumed.
+   */
+  protected onSuppressedCursorAutoPanConsumed(): void {
+    this.viewStateService.suppressedCursorAutoPanTimeNs.set(null);
+  }
+
+  /**
+   * Updates the active horizontal viewport time range in ViewStateService for URL synchronization.
+   */
+  protected onViewportTimeRangeChange(range: ViewportTimeRange | null): void {
+    this.viewStateService.activeViewportTimeRange.set(range);
   }
 
   /**

@@ -60,6 +60,10 @@ export class TimelineView {
   public readonly logQuery;
   /** Whether to hide timelines that have no matching logs. */
   public readonly excludeNoLogs;
+  /** Optional start timestamp of the time range filter in nanoseconds. */
+  public readonly filterStartTime;
+  /** Optional end timestamp of the time range filter in nanoseconds. */
+  public readonly filterEndTime;
 
   private readonly _context = signal<LogTimelineFilterContext>({
     timelineIds: IdBitset.createEmpty(),
@@ -134,6 +138,8 @@ export class TimelineView {
     this.timelineExclusionQuery = this.backendFilter.timelineExclusionQuery;
     this.logQuery = this.backendFilter.logQuery;
     this.excludeNoLogs = this.backendFilter.excludeNoLogs;
+    this.filterStartTime = this.backendFilter.filterStartTime;
+    this.filterEndTime = this.backendFilter.filterEndTime;
 
     const initialTimelineIds = IdBitset.fromSequential(
       this.store.maxTimelineId,

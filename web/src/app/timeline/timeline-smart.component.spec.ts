@@ -20,6 +20,7 @@ import { of } from 'rxjs';
 import {
   TimeRangeFilter,
   ViewStateService,
+  ViewportTimeRange,
 } from 'src/app/services/view-state.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { SelectionManager } from 'src/app/services/selection-manager.service';
@@ -36,12 +37,18 @@ describe('TimelineSmartComponent', () => {
   let mockStyleOverrideService: jasmine.SpyObj<StyleOverrideService>;
 
   let timeRangeFilterSignal: WritableSignal<TimeRangeFilter | null>;
+  let requestedViewportTimeRangeSignal: WritableSignal<ViewportTimeRange | null>;
+  let activeViewportTimeRangeSignal: WritableSignal<ViewportTimeRange | null>;
+  let suppressedCursorAutoPanTimeNsSignal: WritableSignal<bigint | null>;
   let inspectionDataSignal: WritableSignal<unknown>;
   let selectedLogSignal: WritableSignal<unknown>;
   let selectedRevisionSignal: WritableSignal<unknown>;
 
   beforeEach(async () => {
     timeRangeFilterSignal = signal<TimeRangeFilter | null>(null);
+    requestedViewportTimeRangeSignal = signal<ViewportTimeRange | null>(null);
+    activeViewportTimeRangeSignal = signal<ViewportTimeRange | null>(null);
+    suppressedCursorAutoPanTimeNsSignal = signal<bigint | null>(null);
     inspectionDataSignal = signal<unknown>(null);
     selectedLogSignal = signal<unknown>(null);
     selectedRevisionSignal = signal<unknown>(null);
@@ -59,6 +66,9 @@ describe('TimelineSmartComponent', () => {
         timeOffset: of(0n),
         timezoneShift: of(0),
         timeRangeFilter: timeRangeFilterSignal,
+        requestedViewportTimeRange: requestedViewportTimeRangeSignal,
+        activeViewportTimeRange: activeViewportTimeRangeSignal,
+        suppressedCursorAutoPanTimeNs: suppressedCursorAutoPanTimeNsSignal,
       },
     );
 
@@ -232,5 +242,31 @@ describe('TimelineSmartComponent', () => {
       mockRevision as never,
     );
     expect(component['hoveredTime']()).toBe(1200000000n);
+  });
+
+  // Forwards requested viewport range, cursor auto-pan suppression, and active viewport updates between TimelineFrameComponent and ViewStateService.
+  it('should wire viewport range request, cursor auto-pan suppression, and active viewport updates to ViewStateService', () => {
+    const requestedRange: ViewportTimeRange = {
+      startTime: 1_700_000_100_000_000_000n,
+      endTime: 1_700_000_200_000_000_000n,
+    };
+    requestedViewportTimeRangeSignal.set(requestedRange);
+    suppressedCursorAutoPanTimeNsSignal.set(1_700_000_500_000_000_000n);
+
+    expect(component['requestedViewportTimeRange']()).toEqual(requestedRange);
+    expect(component['suppressedCursorAutoPanTimeNs']()).toBe(
+      1_700_000_500_000_000_000n,
+    );
+
+    component['onRequestedViewportTimeRangeConsumed']();
+    component['onSuppressedCursorAutoPanConsumed']();
+    component['onViewportTimeRangeChange'](requestedRange);
+
+    expect(requestedViewportTimeRangeSignal()).toBeNull();
+    expect(suppressedCursorAutoPanTimeNsSignal()).toBeNull();
+    expect(activeViewportTimeRangeSignal()).toEqual(requestedRange);
+
+    component['onViewportTimeRangeChange'](null);
+    expect(activeViewportTimeRangeSignal()).toBeNull();
   });
 });

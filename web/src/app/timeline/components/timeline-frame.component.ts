@@ -74,7 +74,10 @@ import {
   TimeRangeNs,
   TimeRangeOverlayStyle,
 } from './interaction-model';
-import { TimeRangeFilter } from 'src/app/services/view-state.service';
+import {
+  TimeRangeFilter,
+  ViewportTimeRange,
+} from 'src/app/services/view-state.service';
 import { StyleStoreLike } from 'src/app/store/domain/style-store';
 import {
   BASE_ROW_HEIGHT,
@@ -378,6 +381,31 @@ export class TimelineFrameComponent implements AfterViewInit {
    * If true, auto-scaling on load is skipped to preserve the current scale.
    */
   readonly initialScaleApplied = model<boolean>(false);
+
+  /**
+   * Requested horizontal viewport time range to apply once layout and archive bounds are ready.
+   */
+  readonly requestedViewportTimeRange = input<ViewportTimeRange | null>(null);
+
+  /**
+   * One-shot cursor timestamp for which automatic horizontal panning should be suppressed.
+   */
+  readonly suppressedCursorAutoPanTimeNs = input<bigint | null>(null);
+
+  /**
+   * Emits once a non-null requestedViewportTimeRange has been consumed.
+   */
+  readonly requestedViewportTimeRangeConsumed = output<void>();
+
+  /**
+   * Emits once a pending suppressedCursorAutoPanTimeNs has been consumed or superseded by manual navigation.
+   */
+  readonly suppressedCursorAutoPanConsumed = output<void>();
+
+  /**
+   * Emits the visible horizontal viewport time range after zoom/pan updates, or null when showing the default full-archive view.
+   */
+  readonly viewportTimeRangeChange = output<ViewportTimeRange | null>();
   /**
    * Highlights for timelines (rows).
    * Key is the timeline ID, value is the highlight type (Hovered, Selected, etc.).
@@ -1118,26 +1146,41 @@ export class TimelineFrameComponent implements AfterViewInit {
       this.viewportHeight() > 0 &&
       this.viewportWidth() > 0,
   );
+  // Tracks whether the current viewport deviates from default auto-fit so untouched initial loads do not write zoom params to the URL.
+  private readonly customViewportActive = signal(false);
 
   constructor() {
-    // Updates the viewportLeftTimeNs property and pixelsPerNs when the loaded inspection data is updated and viewport size is ready.
+    // Applies a requested horizontal viewport range or default auto-fit once inspection data and viewport width are ready.
     effect(() => {
       const dataID = this.inspectionDataUniqueID();
       const minTimeNs = this.minQueryLogTimeNs();
       const maxTimeNs = this.maxQueryLogTimeNs();
       const viewportWidth = this.viewportWidth();
+      const requestedRange = this.requestedViewportTimeRange();
 
-      if (
-        !dataID ||
-        viewportWidth <= 0 ||
-        untracked(this.initialScaleApplied)
-      ) {
+      if (!dataID || viewportWidth <= 0 || maxTimeNs <= minTimeNs) {
         return;
       }
-      if (maxTimeNs <= minTimeNs) {
+
+      if (requestedRange !== null) {
+        if (requestedRange.endTime > requestedRange.startTime) {
+          this.applyRequestedViewportRange(
+            requestedRange,
+            minTimeNs,
+            maxTimeNs,
+            viewportWidth,
+          );
+          this.requestedViewportTimeRangeConsumed.emit();
+          return;
+        }
+        this.requestedViewportTimeRangeConsumed.emit();
+      }
+
+      if (untracked(this.initialScaleApplied)) {
         return;
       }
       this.initialScaleApplied.set(true);
+      this.customViewportActive.set(false);
 
       const overdrawX = untracked(this.horizontalOverdrawInPx);
       const drawMargin = overdrawX * 0.1; // Scroll and scale to match viewport to show 10% of margin area.
@@ -1149,6 +1192,26 @@ export class TimelineFrameComponent implements AfterViewInit {
 
       this.pixelsPerNs.set(pixelsPerNs);
       this.viewportLeftTimeNs.set(viewportLeftTimeNs);
+      this.viewportTimeRangeChange.emit(null);
+    });
+
+    // Emits the visible horizontal viewport range whenever a custom zoom or pan updates the viewport.
+    effect(() => {
+      if (!this.customViewportActive() || !this.initialScaleApplied()) {
+        return;
+      }
+      const viewportWidth = this.viewportWidth();
+      if (viewportWidth <= 0) {
+        return;
+      }
+      const range = this.computeActiveViewportRange(
+        this.viewportLeftTimeNs(),
+        this.pixelsPerNs(),
+        viewportWidth,
+        this.minQueryLogTimeNs(),
+        this.maxQueryLogTimeNs(),
+      );
+      this.viewportTimeRangeChange.emit(range);
     });
 
     // Smoothly pans viewportLeftTimeNs when the selected cursor moves outside the visible horizontal viewport.
@@ -1157,6 +1220,14 @@ export class TimelineFrameComponent implements AfterViewInit {
       if (rawCursorTimeNs === 0n || !this.isViewportReady()) {
         // Do not scroll when there is no active log selection or before initial layout and scale are ready.
         return;
+      }
+      const suppressedTimeNs = untracked(this.suppressedCursorAutoPanTimeNs);
+      if (suppressedTimeNs !== null) {
+        this.suppressedCursorAutoPanConsumed.emit();
+        if (rawCursorTimeNs === suppressedTimeNs) {
+          // Preserves the URL-restored zoom window instead of panning to the restored cursor.
+          return;
+        }
       }
       const logMinTimeNs = untracked(this.minQueryLogTimeNs);
       if (rawCursorTimeNs <= logMinTimeNs) {
@@ -1261,7 +1332,97 @@ export class TimelineFrameComponent implements AfterViewInit {
     nextViewportLeftTimeNs: bigint,
   ): void {
     this.cancelHorizontalSmoothScroll();
+    this.clearSuppressedCursorAutoPan();
+    this.customViewportActive.set(true);
     this.viewportLeftTimeNs.set(nextViewportLeftTimeNs);
+  }
+
+  private applyRequestedViewportRange(
+    requestedRange: ViewportTimeRange,
+    minTimeNs: bigint,
+    maxTimeNs: bigint,
+    viewportWidth: number,
+  ): void {
+    const calculator = untracked(this.horizontalScrollCalculator);
+    const requestedSpanNs = Number(
+      requestedRange.endTime - requestedRange.startTime,
+    );
+    const minPpn = calculator.minPixelPerNs(viewportWidth);
+    const maxPpn = calculator.maxPixelPerNs();
+    const rawPpn = viewportWidth / Math.max(1, requestedSpanNs);
+    const clampedPpn = Math.min(maxPpn, Math.max(minPpn, rawPpn));
+
+    let targetLeftNs = requestedRange.startTime;
+    if (clampedPpn !== rawPpn) {
+      // Centers the requested span when scale clamping widens or narrows the visible window.
+      const centerNs =
+        requestedRange.startTime +
+        (requestedRange.endTime - requestedRange.startTime) / 2n;
+      const visibleSpanNs = BigInt(Math.round(viewportWidth / clampedPpn));
+      targetLeftNs = centerNs - visibleSpanNs / 2n;
+    }
+
+    const clampedLeftNs = calculator.clampViewportLeftTimeNs(
+      targetLeftNs,
+      clampedPpn,
+      viewportWidth,
+    );
+    this.cancelHorizontalSmoothScroll();
+    this.pendingHorizontalPanDeltaPx = 0;
+    this.initialScaleApplied.set(true);
+    this.customViewportActive.set(true);
+    this.pixelsPerNs.set(clampedPpn);
+    this.viewportLeftTimeNs.set(clampedLeftNs);
+    // Publishes the resolved range before consuming the request so URL sync never sees an empty transition gap.
+    this.viewportTimeRangeChange.emit(
+      this.computeActiveViewportRange(
+        clampedLeftNs,
+        clampedPpn,
+        viewportWidth,
+        minTimeNs,
+        maxTimeNs,
+      ),
+    );
+  }
+
+  private computeActiveViewportRange(
+    viewportLeftTimeNs: bigint,
+    pixelsPerNs: number,
+    viewportWidth: number,
+    minTimeNs: bigint,
+    maxTimeNs: bigint,
+  ): ViewportTimeRange | null {
+    if (
+      viewportWidth <= 0 ||
+      pixelsPerNs <= 0 ||
+      !Number.isFinite(pixelsPerNs) ||
+      maxTimeNs <= minTimeNs
+    ) {
+      return null;
+    }
+    const visibleSpanNs = BigInt(Math.round(viewportWidth / pixelsPerNs));
+    if (visibleSpanNs <= 0n) {
+      return null;
+    }
+    const viewportRightTimeNs = viewportLeftTimeNs + visibleSpanNs;
+    // Treats views spanning the entire archive within a 1px rounding margin as the default unzoomed view.
+    const toleranceNs = BigInt(Math.max(1, Math.round(1 / pixelsPerNs)));
+    if (
+      viewportLeftTimeNs <= minTimeNs + toleranceNs &&
+      viewportRightTimeNs >= maxTimeNs - toleranceNs
+    ) {
+      return null;
+    }
+    return {
+      startTime: viewportLeftTimeNs,
+      endTime: viewportRightTimeNs,
+    };
+  }
+
+  private clearSuppressedCursorAutoPan(): void {
+    if (untracked(this.suppressedCursorAutoPanTimeNs) !== null) {
+      this.suppressedCursorAutoPanConsumed.emit();
+    }
   }
 
   handleTimelineEventForIndex(
@@ -1471,6 +1632,8 @@ export class TimelineFrameComponent implements AfterViewInit {
         vpWidth,
       );
       this.viewportScrollTop.set(container.nativeElement.scrollTop);
+      this.clearSuppressedCursorAutoPan();
+      this.customViewportActive.set(true);
       this.viewportLeftTimeNs.set(newViewportLeftTimeNs);
       this.pixelsPerNs.set(newPixelsPerNs);
     });
@@ -1510,6 +1673,8 @@ export class TimelineFrameComponent implements AfterViewInit {
         this.pixelsPerNs(),
         this.viewportWidth(),
       );
+      this.clearSuppressedCursorAutoPan();
+      this.customViewportActive.set(true);
       this.viewportLeftTimeNs.set(nextLeftNs);
     });
   }
@@ -1526,6 +1691,7 @@ export class TimelineFrameComponent implements AfterViewInit {
       this.horizontalSmoothScroll = null;
       return;
     }
+    this.customViewportActive.set(true);
     const alreadyScheduled = this.horizontalSmoothScroll !== null;
     this.horizontalSmoothScroll = {
       startTimeMs: performance.now(),
