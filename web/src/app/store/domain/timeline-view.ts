@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { signal, computed } from '@angular/core';
+import { Signal, computed, signal } from '@angular/core';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { TimelineStore } from 'src/app/store/domain/timeline-store';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
@@ -60,10 +60,20 @@ export class TimelineView {
   public readonly logQuery;
   /** Whether to hide timelines that have no matching logs. */
   public readonly excludeNoLogs;
-  /** Optional start timestamp of the time range filter in nanoseconds. */
-  public readonly filterStartTime;
-  /** Optional end timestamp of the time range filter in nanoseconds. */
-  public readonly filterEndTime;
+
+  /**
+   * Returns the optional start timestamp signal of the time range filter in nanoseconds.
+   */
+  public get filterStartTime(): Signal<bigint | null> {
+    return this.backendFilter.filterStartTime;
+  }
+
+  /**
+   * Returns the optional end timestamp signal of the time range filter in nanoseconds.
+   */
+  public get filterEndTime(): Signal<bigint | null> {
+    return this.backendFilter.filterEndTime;
+  }
 
   private readonly _context = signal<LogTimelineFilterContext>({
     timelineIds: IdBitset.createEmpty(),
@@ -138,8 +148,6 @@ export class TimelineView {
     this.timelineExclusionQuery = this.backendFilter.timelineExclusionQuery;
     this.logQuery = this.backendFilter.logQuery;
     this.excludeNoLogs = this.backendFilter.excludeNoLogs;
-    this.filterStartTime = this.backendFilter.filterStartTime;
-    this.filterEndTime = this.backendFilter.filterEndTime;
 
     const initialTimelineIds = IdBitset.fromSequential(
       this.store.maxTimelineId,
