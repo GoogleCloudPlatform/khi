@@ -69,6 +69,8 @@ type Browser struct {
 	devToolsHostPort string
 	cmd              *exec.Cmd
 	browserCancel    context.CancelFunc
+	stderrReader     *os.File
+	stderrDone       <-chan struct{}
 	userDataDir      string
 }
 
@@ -156,6 +158,9 @@ func (b *Browser) start(ctx context.Context, opts BrowserOptions) error {
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	userDataDir, err := os.MkdirTemp("", "khi-headless-chrome-*")
 	if err != nil {
@@ -166,21 +171,14 @@ func (b *Browser) start(ctx context.Context, opts BrowserOptions) error {
 	browserCtx, browserCancel := context.WithCancel(context.Background())
 	b.browserCancel = browserCancel
 
-	args := buildChromeArgs(userDataDir, opts)
-	cmd := exec.CommandContext(browserCtx, chromeBin, args...)
-
-	stderrPipe, err := cmd.StderrPipe()
+	stderrReader, err := b.launchChromeProcessLocked(browserCtx, chromeBin, opts)
 	if err != nil {
 		_ = b.closeLocked()
-		return fmt.Errorf("failed to attach chrome stderr pipe: %w", err)
+		return err
 	}
-	if err := cmd.Start(); err != nil {
-		_ = b.closeLocked()
-		return fmt.Errorf("failed to start headless chrome: %w", err)
-	}
-	b.cmd = cmd
 
-	browserWSURL, err := waitForDevToolsURL(ctx, stderrPipe)
+	browserWSURL, stderrDone, err := watchDevToolsURL(ctx, stderrReader)
+	b.stderrDone = stderrDone
 	if err != nil {
 		_ = b.closeLocked()
 		return err
@@ -201,6 +199,25 @@ func (b *Browser) start(ctx context.Context, opts BrowserOptions) error {
 	return nil
 }
 
+func (b *Browser) launchChromeProcessLocked(browserCtx context.Context, chromeBin string, opts BrowserOptions) (*os.File, error) {
+	stderrReader, stderrWriter, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("failed to attach chrome stderr pipe: %w", err)
+	}
+	cmd := exec.CommandContext(browserCtx, chromeBin, buildChromeArgs(b.userDataDir, opts)...)
+	cmd.Stderr = stderrWriter
+	if err := cmd.Start(); err != nil {
+		_ = stderrWriter.Close()
+		_ = stderrReader.Close()
+		return nil, fmt.Errorf("failed to start headless chrome: %w", err)
+	}
+	// Close the parent's write end immediately so EOF triggers when Chrome exits.
+	_ = stderrWriter.Close()
+	b.cmd = cmd
+	b.stderrReader = stderrReader
+	return stderrReader, nil
+}
+
 func (b *Browser) closeLocked() error {
 	b.pageWSURL = ""
 	b.devToolsHostPort = ""
@@ -213,6 +230,15 @@ func (b *Browser) closeLocked() error {
 		_ = b.cmd.Process.Kill()
 		_ = b.cmd.Wait()
 		b.cmd = nil
+	}
+	if b.stderrReader != nil {
+		// Closing the read end unblocks the drain goroutine even if a grandchild inherited stderr.
+		_ = b.stderrReader.Close()
+		b.stderrReader = nil
+	}
+	if b.stderrDone != nil {
+		<-b.stderrDone
+		b.stderrDone = nil
 	}
 	if b.userDataDir != "" {
 		if err := os.RemoveAll(b.userDataDir); err != nil {
@@ -270,77 +296,93 @@ func extractWebSocketHostPort(wsURL string) (string, error) {
 
 func fetchBrowserVersion(ctx context.Context, hostPort string) (BrowserVersion, error) {
 	versionURL := fmt.Sprintf("http://%s/json/version", hostPort)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, versionURL, nil)
-	if err != nil {
-		return BrowserVersion{}, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return BrowserVersion{}, fmt.Errorf("failed to query %s: %w", versionURL, err)
-	}
-	defer resp.Body.Close()
-
 	var version BrowserVersion
-	if err := json.NewDecoder(resp.Body).Decode(&version); err != nil {
-		return BrowserVersion{}, fmt.Errorf("failed to decode CDP version metadata: %w", err)
+	if err := getDevToolsJSON(ctx, versionURL, &version); err != nil {
+		return BrowserVersion{}, err
 	}
 	return version, nil
 }
 
+func getDevToolsJSON(ctx context.Context, endpointURL string, decodeTarget any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpointURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to query %s: %w", endpointURL, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected HTTP status %d from %s", resp.StatusCode, endpointURL)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(decodeTarget); err != nil {
+		return fmt.Errorf("failed to decode CDP JSON from %s: %w", endpointURL, err)
+	}
+	return nil
+}
+
 func waitForDevToolsURL(ctx context.Context, stderr io.Reader) (string, error) {
+	wsURL, _, err := watchDevToolsURL(ctx, stderr)
+	return wsURL, err
+}
+
+func watchDevToolsURL(ctx context.Context, stderr io.Reader) (string, <-chan struct{}, error) {
 	urlCh := make(chan string, 1)
 	errCh := make(chan error, 1)
+	done := make(chan struct{})
 
 	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if matches := devToolsWSRegex.FindStringSubmatch(line); len(matches) == 2 {
-				urlCh <- matches[1]
-				_, _ = io.Copy(io.Discard, stderr)
-				return
-			}
-		}
-		if err := scanner.Err(); err != nil {
+		defer close(done)
+		reader := bufio.NewReader(stderr)
+		wsURL, err := readDevToolsURL(reader)
+		if err != nil {
 			errCh <- err
-		} else {
-			errCh <- errors.New("chrome exited before printing DevTools listening URL")
+			return
 		}
+		urlCh <- wsURL
+		// Drain remaining stderr output so Chrome never blocks on a full pipe buffer.
+		_, _ = io.Copy(io.Discard, reader)
 	}()
 
 	select {
 	case <-ctx.Done():
-		return "", fmt.Errorf("timed out waiting for Chrome DevTools endpoint: %w", ctx.Err())
+		return "", done, fmt.Errorf("timed out waiting for Chrome DevTools endpoint: %w", ctx.Err())
 	case err := <-errCh:
-		return "", err
+		return "", done, err
 	case wsURL := <-urlCh:
-		return wsURL, nil
+		return wsURL, done, nil
+	}
+}
+
+func readDevToolsURL(reader *bufio.Reader) (string, error) {
+	for {
+		line, err := reader.ReadString('\n')
+		// Match before checking EOF so a final line without a trailing newline is still recognized.
+		if matches := devToolsWSRegex.FindStringSubmatch(line); len(matches) == 2 {
+			return matches[1], nil
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return "", errors.New("chrome exited before printing DevTools listening URL")
+			}
+			return "", err
+		}
 	}
 }
 
 func resolvePageWebSocketURL(ctx context.Context, browserWSURL string) (string, error) {
-	// Extract host:port from ws://127.0.0.1:<port>/devtools/browser/<id>
-	trimmed := strings.TrimPrefix(browserWSURL, "ws://")
-	slashIdx := strings.IndexByte(trimmed, '/')
-	if slashIdx <= 0 {
+	trimmed, ok := strings.CutPrefix(browserWSURL, "ws://")
+	hostPort, _, hasPath := strings.Cut(trimmed, "/")
+	if !ok || !hasPath || hostPort == "" {
 		return "", fmt.Errorf("invalid browser DevTools URL: %s", browserWSURL)
 	}
-	hostPort := trimmed[:slashIdx]
 	listURL := fmt.Sprintf("http://%s/json/list", hostPort)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to query %s: %w", listURL, err)
-	}
-	defer resp.Body.Close()
-
 	var targets []targetInfo
-	if err := json.NewDecoder(resp.Body).Decode(&targets); err != nil {
-		return "", fmt.Errorf("failed to decode CDP target list: %w", err)
+	if err := getDevToolsJSON(ctx, listURL, &targets); err != nil {
+		return "", err
 	}
 	for _, target := range targets {
 		if target.Type == "page" && target.WebSocketDebuggerURL != "" {
