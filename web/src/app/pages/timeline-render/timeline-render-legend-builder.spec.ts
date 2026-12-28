@@ -912,28 +912,6 @@ describe('timeline-render-legend-builder', () => {
     expect(vm.estimatedHeightPx).toBe(278);
   });
 
-  // Marks filterMatchKey hasEvents false when visible timelines contain revisions only.
-  it('sets filterMatchKey hasEvents to false for revision-only timelines', () => {
-    const revOnlyTimeline = makeFakeTimeline(2, containerType, [
-      { startTime: 1000n, endTime: 2000n, state: auditReadyState },
-    ]);
-
-    const vm = buildTimelineSceneLegendViewModel({
-      timelines: [revOnlyTimeline],
-      styleStore: fallbackStyleStore,
-      viewStartTimeNs: 1000n,
-      viewEndTimeNs: 2000n,
-      timelineFrameHeightPx: 300,
-      logQuery: 'body("OOMKilled")',
-      measureText: fixedCharWidthMeasurer,
-    });
-
-    expect(vm.filterMatchKey).toEqual({
-      queryText: 'body("OOMKilled")',
-      hasEvents: false,
-    });
-  });
-
   // Adds exact full-width filter match key height plus row gap above the two-column masonry cards.
   it('adds exact filter match key height and row gap in two-column layout', () => {
     const revAndEventTimeline = makeFakeTimeline(
@@ -967,8 +945,8 @@ describe('timeline-render-legend-builder', () => {
     expect(vm.estimatedHeightPx).toBe(304);
   });
 
-  // Falls back to the default canvas text measurer when measureText is omitted with an active logQuery.
-  it('estimates filter match key height with the default text measurer when measureText is omitted', () => {
+  // Marks filterMatchKey hasEvents false for revision-only timelines and falls back to the default canvas text measurer when measureText is omitted.
+  it('marks filterMatchKey hasEvents false and estimates height with the default text measurer when measureText is omitted', () => {
     const revOnlyTimeline = makeFakeTimeline(2, containerType, [
       { startTime: 1000n, endTime: 2000n, state: auditReadyState },
     ]);
