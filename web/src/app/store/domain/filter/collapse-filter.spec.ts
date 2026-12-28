@@ -104,39 +104,4 @@ describe('CollapseTimelineFilter', () => {
     expect(filter.collapsedTimelineIds.has(1)).toBeFalse();
     expect(filter.collapsedTimelineIds.has(2)).toBeTrue();
   });
-
-  it('should expand descendants timelines recursively', () => {
-    const childTimeline = { id: 2 } as unknown as Timeline;
-    const parentTimeline = {
-      id: 1,
-      descendants: function* () {
-        yield childTimeline;
-      },
-    } as unknown as Timeline;
-
-    filter.setCollapsedTimelineIds(new Set([1, 2, 5]));
-    filter.expandDescendants(parentTimeline);
-
-    expect(filter.collapsedTimelineIds.has(1)).toBeFalse();
-    expect(filter.collapsedTimelineIds.has(2)).toBeFalse();
-    expect(filter.collapsedTimelineIds.has(5)).toBeTrue();
-  });
-
-  it('should collapse descendants timelines recursively', () => {
-    const childWithChildren = {
-      id: 2,
-      childrenCount: 1,
-    } as unknown as Timeline;
-    const parentTimeline = {
-      id: 1,
-      descendants: function* () {
-        yield childWithChildren;
-      },
-    } as unknown as Timeline;
-
-    filter.collapseDescendants(parentTimeline);
-
-    expect(filter.collapsedTimelineIds.has(1)).toBeTrue();
-    expect(filter.collapsedTimelineIds.has(2)).toBeTrue();
-  });
 });

@@ -45,8 +45,6 @@ import {
   GetInspectionFeaturesResponseSchema,
   GetInspectionMetadataResponseSchema,
   GetInspectionTypesResponseSchema,
-  GetInspectionsResponseSchema,
-  InspectionPhase,
   RunInspectionResponseSchema,
   UpdateInspectionFeaturesResponseSchema,
 } from 'src/app/generated/api/v1/inspection_pb';
@@ -55,7 +53,6 @@ describe('BackendAPIImpl testing', () => {
   let api: BackendAPIImpl;
   let mockInspectionClient: {
     getInspectionTypes: jasmine.Spy;
-    getInspections: jasmine.Spy;
     createInspection: jasmine.Spy;
     patchInspection: jasmine.Spy;
     getInspectionFeatures: jasmine.Spy;
@@ -70,7 +67,6 @@ describe('BackendAPIImpl testing', () => {
   beforeEach(() => {
     mockInspectionClient = {
       getInspectionTypes: jasmine.createSpy('getInspectionTypes'),
-      getInspections: jasmine.createSpy('getInspections'),
       createInspection: jasmine.createSpy('createInspection'),
       patchInspection: jasmine.createSpy('patchInspection'),
       getInspectionFeatures: jasmine
@@ -104,13 +100,6 @@ describe('BackendAPIImpl testing', () => {
     api = TestBed.inject(BackendAPIImpl);
   });
 
-  it('read server-base-path from meta tag', () => {
-    document.head.innerHTML += `<meta id="server-base-path" content="/api/v3">`;
-    expect(BackendAPIImpl.getServerBasePath()).toEqual('/api/v3');
-    document.getElementById('server-base-path')?.remove();
-    expect(BackendAPIImpl.getServerBasePath()).toEqual('');
-  });
-
   it('can call getInspectionTypes', async () => {
     mockInspectionClient.getInspectionTypes.and.returnValue(
       Promise.resolve(
@@ -139,28 +128,6 @@ describe('BackendAPIImpl testing', () => {
       ],
     });
     expect(mockInspectionClient.getInspectionTypes).toHaveBeenCalledWith({});
-  });
-
-  it('can call getTaskStatuses', async () => {
-    mockInspectionClient.getInspections.and.returnValue(
-      Promise.resolve(
-        create(GetInspectionsResponseSchema, {
-          inspections: [
-            {
-              id: 'test-id',
-              progress: {
-                phase: InspectionPhase.RUNNING,
-              },
-            },
-          ],
-        }),
-      ),
-    );
-
-    const data = await firstValueFrom(api.getInspections());
-    expect(data.inspections['test-id']).toBeDefined();
-    expect(data.inspections['test-id'].progress.phase).toEqual('RUNNING');
-    expect(mockInspectionClient.getInspections).toHaveBeenCalledWith({});
   });
 
   it('can call createInspection', async () => {
@@ -718,19 +685,5 @@ describe('InspectionTaskClient testing', () => {
         expect(response).toEqual(testData);
         done();
       });
-  });
-
-  it('call dryrunResult with right parameter set', (done) => {
-    const testData: InspectionDryRunResponse = {
-      metadata: {
-        query: [],
-        form: [],
-      },
-    };
-    taskClient.dryRunResult.subscribe((response) => {
-      expect(response).toEqual(testData);
-      done();
-    });
-    taskClient.dryrun({ test: 'foo' });
   });
 });

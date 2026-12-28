@@ -22,7 +22,6 @@ export enum PrincipalType {
   Node = 'Node',
   ServiceAccount = 'SA',
   User = 'User',
-  Invalid = 'Invalid',
   NotAvailable = 'N/A',
 }
 

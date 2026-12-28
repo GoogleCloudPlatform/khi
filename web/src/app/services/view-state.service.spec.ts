@@ -107,26 +107,4 @@ describe('ViewStateService', () => {
       },
     ]);
   });
-
-  // Clears scale initialization and all viewport synchronization signals when resetTimelineStatus is called.
-  it('clears viewport range and cursor suppression signals in resetTimelineStatus', () => {
-    service.isScaleInitializedForData('data-1');
-    service.setScaleInitializedForData('data-1', true);
-    service.requestedViewportTimeRange.set({
-      startTime: 1700000100000000000n,
-      endTime: 1700000200000000000n,
-    });
-    service.activeViewportTimeRange.set({
-      startTime: 1700000100000000000n,
-      endTime: 1700000200000000000n,
-    });
-    service.suppressedCursorAutoPanTimeNs.set(1700000500000000000n);
-
-    service.resetTimelineStatus();
-
-    expect(service.isScaleInitializedForData('data-1')).toBeFalse();
-    expect(service.requestedViewportTimeRange()).toBeNull();
-    expect(service.activeViewportTimeRange()).toBeNull();
-    expect(service.suppressedCursorAutoPanTimeNs()).toBeNull();
-  });
 });

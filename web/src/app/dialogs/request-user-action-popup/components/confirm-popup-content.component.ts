@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { Client, Code, ConnectError } from '@connectrpc/connect';
 import { PopupForm, PopupService } from 'src/app/generated/api/v1/popup_pb';
@@ -38,9 +38,6 @@ export class ConfirmPopupContentComponent {
 
   /** Optional callback to notify the parent dialog when the interaction completes. */
   readonly onComplete = input<() => void>();
-
-  /** Emits when the confirmation submission completes or the server popup is already gone. */
-  readonly completed = output<void>();
 
   /** Tracks whether a confirmation response RPC is currently in flight. */
   readonly isSubmitting = signal<boolean>(false);
@@ -113,7 +110,6 @@ export class ConfirmPopupContentComponent {
   }
 
   private notifyCompleted(): void {
-    this.completed.emit();
     this.onComplete()?.();
   }
 }

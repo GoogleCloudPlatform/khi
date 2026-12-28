@@ -45,7 +45,6 @@ export interface Verb {
   readonly label: string;
   readonly backgroundColor: HDRColor4;
   readonly foregroundColor: HDRColor4;
-  readonly visible: boolean;
 }
 
 /**
@@ -92,8 +91,6 @@ export interface TimelineType {
   readonly foregroundColor: HDRColor4;
   readonly typeChipBackgroundColor: HDRColor4;
   readonly typeChipForegroundColor: HDRColor4;
-  readonly visible: boolean;
-  readonly sortPriority: number;
   readonly height: number;
   /** Whether timelines of this type start collapsed when they have children. */
   readonly defaultCollapsed?: boolean;

@@ -66,7 +66,6 @@ describe('StyleStore', () => {
       label: 'Create',
       backgroundColor: mockColor,
       foregroundColor: mockColor,
-      visible: true,
     };
 
     store.addVerbs([item]);
@@ -105,8 +104,6 @@ describe('StyleStore', () => {
       foregroundColor: mockColor,
       typeChipBackgroundColor: mockColor,
       typeChipForegroundColor: mockColor,
-      visible: true,
-      sortPriority: 100,
       height: 1,
     };
 
@@ -162,14 +159,12 @@ describe('StyleStore', () => {
         label: 'Get',
         backgroundColor: mockColor,
         foregroundColor: mockColor,
-        visible: true,
       };
       const verb2 = {
         id: 2,
         label: 'Create',
         backgroundColor: mockColor,
         foregroundColor: mockColor,
-        visible: true,
       };
       store.addVerbs([verb1, verb2]);
       expect(store.verbs).toEqual([verb1, verb2]);
@@ -202,8 +197,6 @@ describe('StyleStore', () => {
         foregroundColor: mockColor,
         typeChipBackgroundColor: mockColor,
         typeChipForegroundColor: mockColor,
-        visible: true,
-        sortPriority: 10,
         height: 1,
       };
       const timelineType2 = {
@@ -215,8 +208,6 @@ describe('StyleStore', () => {
         foregroundColor: mockColor,
         typeChipBackgroundColor: mockColor,
         typeChipForegroundColor: mockColor,
-        visible: true,
-        sortPriority: 20,
         height: 1,
       };
       store.addTimelineTypes([timelineType1, timelineType2]);

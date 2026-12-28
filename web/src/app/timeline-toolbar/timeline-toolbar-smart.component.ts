@@ -23,7 +23,6 @@ import {
   effect,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   Subject,
   debounceTime,
@@ -35,7 +34,6 @@ import {
   takeUntil,
 } from 'rxjs';
 import { ViewStateService } from 'src/app/services/view-state.service';
-import { SelectionManager } from 'src/app/services/selection-manager.service';
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { CelValidationClientService } from 'src/app/services/api/cel/cel-validation-client.service';
 import { TimelineFilterConfig } from 'src/app/timeline-toolbar/types/filter-config';
@@ -70,8 +68,6 @@ export class TimelineToolbarSmartComponent implements OnDestroy {
   private readonly viewStateService = inject(ViewStateService);
   private readonly inspectionDataStore = inject(InspectionDataStore);
   private readonly celValidationClient = inject(CelValidationClientService);
-  private readonly selectionManager = inject(SelectionManager);
-  private readonly breakpointObserver = inject(BreakpointObserver);
 
   private readonly destroyed = new Subject<void>();
 
@@ -107,13 +103,6 @@ export class TimelineToolbarSmartComponent implements OnDestroy {
   protected readonly progressPercent = computed(() => {
     const p = this.filteringProgress();
     return p ? Math.round((p.current / p.total) * 100) : 0;
-  });
-
-  /** Signal locking button triggers when log/timeline selection context is missing. */
-  protected readonly logOrTimelineNotSelected = computed(() => {
-    const selectedTimeline = this.selectionManager.selectedTimeline();
-    const selectedLog = this.selectionManager.selectedLog();
-    return selectedTimeline == null || selectedLog == null;
   });
 
   // Standard Mode properties
@@ -267,14 +256,6 @@ export class TimelineToolbarSmartComponent implements OnDestroy {
       }
       return result;
     },
-  );
-
-  /** Hides labels if screen viewport width is small. */
-  protected readonly showButtonLabel = toSignal(
-    this.breakpointObserver
-      .observe(['(min-width: 1200px)'])
-      .pipe(map((result) => result.matches)),
-    { initialValue: true },
   );
 
   // Advanced Mode properties

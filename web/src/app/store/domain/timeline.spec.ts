@@ -82,8 +82,6 @@ describe('Timeline', () => {
         foregroundColor: mockColor,
         typeChipBackgroundColor: mockColor,
         typeChipForegroundColor: mockColor,
-        visible: true,
-        sortPriority: 0,
         height: 1,
       },
     ]);
@@ -115,7 +113,6 @@ describe('Timeline', () => {
         label: 'V1',
         backgroundColor: mockColor,
         foregroundColor: mockColor,
-        visible: true,
       },
     ]);
 

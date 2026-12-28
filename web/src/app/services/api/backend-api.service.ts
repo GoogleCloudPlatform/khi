@@ -19,22 +19,16 @@ import {
   GetInspectionTypesResponse,
   GetInspectionFeatureResponse,
   InspectionDryRunResponse,
-  GetInspectionResponse,
   InspectionDryRunRequest,
   InspectionRunRequest,
   InspectionMetadataOfRunResult,
   InspectionPatchRequest,
 } from '../../common/schema/api-types';
 import {
-  EMPTY,
   Observable,
   ReplaySubject,
-  Subject,
-  catchError,
   concat,
-  debounceTime,
   defer,
-  exhaustMap,
   from,
   map,
   mergeMap,
@@ -51,7 +45,6 @@ import { ViewStateService } from '../view-state.service';
 import { BackendAPI, DownloadProgressReporter } from './backend-api-interface';
 import { ProgressDialogStatusUpdator } from '../progress/progress-interface';
 import { ProgressUtil } from '../progress/progress-util';
-import { ApiPathUtil } from 'src/app/services/api/api-path-util';
 import { ConnectClientService } from 'src/app/services/api/connect-client.service';
 import { resolveDownloadConfig } from 'src/app/services/api/download-config-resolver';
 import {
@@ -64,7 +57,6 @@ import {
   convertMapToParameterValues,
   convertProtoDryRunResponseToFrontend,
   convertProtoGetInspectionFeaturesResponse,
-  convertProtoListItemToInspectionMetadata,
   convertProtoMetadataToInspectionMetadataOfRunResult,
 } from 'src/app/services/api/inspection-converter';
 
@@ -79,13 +71,6 @@ export class BackendAPIImpl implements BackendAPI {
   private readonly viewState = inject(ViewStateService);
   private readonly connectClient = inject(ConnectClientService);
 
-  /**
-   * Get the server base path configuration path which is a configuration given as meta tag from backend.
-   */
-  public static getServerBasePath(): string {
-    return ApiPathUtil.getServerBasePath();
-  }
-
   public getInspectionTypes(): Observable<GetInspectionTypesResponse> {
     return from(
       this.connectClient.inspectionClient.getInspectionTypes({}),
@@ -98,25 +83,6 @@ export class BackendAPIImpl implements BackendAPI {
           icon: t.icon,
         })),
       })),
-    );
-  }
-
-  public getInspections(): Observable<GetInspectionResponse> {
-    return from(this.connectClient.inspectionClient.getInspections({})).pipe(
-      map((res) => {
-        const inspections: {
-          [key: string]: ReturnType<
-            typeof convertProtoListItemToInspectionMetadata
-          >;
-        } = {};
-        for (const item of res.inspections) {
-          inspections[item.id] = convertProtoListItemToInspectionMetadata(item);
-        }
-        return {
-          inspections,
-          serverStat: { currentMemoryUsage: 0, totalMemory: 0 },
-        };
-      }),
     );
   }
 
@@ -310,27 +276,15 @@ export class BackendAPIImpl implements BackendAPI {
 }
 
 export class InspectionClient {
-  private static DRYRUN_DEBOUNCE_DURATION = 100;
-
   /**
    * Emits the latest feature catalog (features and active axes) for this inspection.
    */
   public featureCatalog = new ReplaySubject<GetInspectionFeatureResponse>(1);
 
-  private dryRunParameter = new Subject<InspectionDryRunRequest>();
-
   private nonFormParameters = concat(this.viewState.timezoneShift).pipe(
     map((tzShift) => ({
       timezoneShiftHours: tzShift,
     })),
-    shareReplay(1),
-  );
-
-  public dryRunResult = this.dryRunParameter.pipe(
-    debounceTime(InspectionClient.DRYRUN_DEBOUNCE_DURATION),
-    exhaustMap((param) =>
-      this.dryrunDirect(param).pipe(catchError(() => EMPTY)),
-    ), // This must be exhaustMap not to cancel a request sent before in slow network environment with switchMap.
     shareReplay(1),
   );
 
@@ -340,10 +294,6 @@ export class InspectionClient {
     private readonly viewState: ViewStateService,
   ) {
     this.downloadFeatureList();
-  }
-
-  public patchInspection(request: InspectionPatchRequest) {
-    return this.api.patchInspection(this.inspectionID, request);
   }
 
   public downloadFeatureList() {
@@ -369,13 +319,8 @@ export class InspectionClient {
     );
   }
 
-  public dryrun(request: InspectionDryRunRequest) {
-    this.dryRunParameter.next(request);
-  }
-
   /**
-   * dryrunDirect calls the dryrun API directly without debouncing.
-   * This method is public for testing purpose. Use dryrun method instead.
+   * Executes the dry-run inspection RPC directly via `BackendAPI.dryRunInspection` with merged non-form parameters.
    */
   public dryrunDirect(request: InspectionDryRunRequest) {
     return this.getRunParameter(request).pipe(

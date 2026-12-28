@@ -43,8 +43,6 @@ export interface MenuItem {
   iconUrl?: string;
   /** Optional directional arrow badge overlaid on iconUrl. */
   iconBadge?: ProviderIconAction;
-  /** Tooltip text. */
-  tooltip?: string;
   /** Shortcut string. */
   shortcut?: string;
   /** Action to perform on click or change. */
@@ -69,7 +67,6 @@ export interface MenuItemViewModel {
   icon: string;
   iconUrl: string;
   iconBadge?: ProviderIconAction;
-  tooltip: string;
   shortcut: string;
   action: (state?: boolean) => void;
   checked: Signal<boolean>;
@@ -101,7 +98,6 @@ function createMenuItemViewModel(item: MenuItem): MenuItemViewModel {
     icon: item.icon || '',
     iconUrl: item.iconUrl || '',
     iconBadge: item.iconBadge || 'none',
-    tooltip: item.tooltip || '',
     shortcut: item.shortcut || '',
     action: item.action || (() => {}),
     checked: item.checked || signal(false),

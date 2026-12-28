@@ -65,8 +65,6 @@ function makeTimelineType(
     foregroundColor: chipFg,
     typeChipBackgroundColor: chipBg,
     typeChipForegroundColor: chipFg,
-    visible: true,
-    sortPriority: id,
     height: 1.5,
   };
 }

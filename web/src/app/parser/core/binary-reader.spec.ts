@@ -99,18 +99,20 @@ describe('BinaryReader', () => {
 
     expect(reader.hasMore()).toBeTrue();
 
-    const chunk1 = await reader.readNextChunk();
-    expect(chunk1.size).toBe(compressed1.length);
-    expect(chunk1.typeId).toBe(1);
-    expect(Array.from(chunk1.data)).toEqual(Array.from(data1));
+    const header1 = reader.readChunkHeader();
+    const chunk1Data = await reader.readChunkPayload(header1.size);
+    expect(header1.size).toBe(compressed1.length);
+    expect(header1.typeId).toBe(1);
+    expect(Array.from(chunk1Data)).toEqual(Array.from(data1));
     expect(reader.currentOffset).toBe(offset2);
 
     expect(reader.hasMore()).toBeTrue();
 
-    const chunk2 = await reader.readNextChunk();
-    expect(chunk2.size).toBe(compressed2.length);
-    expect(chunk2.typeId).toBe(2);
-    expect(Array.from(chunk2.data)).toEqual(Array.from(data2));
+    const header2 = reader.readChunkHeader();
+    const chunk2Data = await reader.readChunkPayload(header2.size);
+    expect(header2.size).toBe(compressed2.length);
+    expect(header2.typeId).toBe(2);
+    expect(Array.from(chunk2Data)).toEqual(Array.from(data2));
     expect(reader.currentOffset).toBe(bufferSize);
 
     expect(reader.hasMore()).toBeFalse();
@@ -168,17 +170,19 @@ describe('BinaryReader', () => {
     expect(reader.hasMore()).toBeFalse();
   });
 
-  it('should throw an error if chunk header is incomplete', async () => {
+  // Rejects an incomplete chunk header when fewer than 8 bytes remain.
+  it('should throw an error if chunk header is incomplete', () => {
     // Header (4) + incomplete chunk header (4)
     const buffer = new Uint8Array([75, 72, 73, 6, 2, 0, 0, 0]).buffer;
     const reader = new BinaryReader(buffer);
     reader.readHeader();
 
-    await expectAsync(reader.readNextChunk()).toBeRejectedWithError(
+    expect(() => reader.readChunkHeader()).toThrowError(
       'Unexpected end of file while reading chunk header',
     );
   });
 
+  // Rejects an incomplete chunk payload when the buffer is truncated before the declared chunk size.
   it('should throw an error if chunk data is incomplete', async () => {
     // Header (4) + chunk header (size=10, type=1) + incomplete data (2)
     const buffer = new Uint8Array([
@@ -186,9 +190,10 @@ describe('BinaryReader', () => {
     ]).buffer;
     const reader = new BinaryReader(buffer);
     reader.readHeader();
+    const header = reader.readChunkHeader();
 
-    await expectAsync(reader.readNextChunk()).toBeRejectedWithError(
-      'Unexpected end of file while reading chunk data',
-    );
+    await expectAsync(
+      reader.readChunkPayload(header.size),
+    ).toBeRejectedWithError('Unexpected end of file while reading chunk data');
   });
 });

@@ -130,28 +130,6 @@ export class SelectionManager {
   });
 
   /**
-   * Computes the revisions on the current highlighted timeline that correspond to highlighted logs.
-   */
-  public readonly highlightedRevisionsOnCurrentTimeline = computed<
-    ReadonlyDomainElement<Revision>[]
-  >(() => {
-    const timeline = this.highlightedTimeline();
-    const logIndices = this.highlightedLogIndices();
-    const result: ReadonlyDomainElement<Revision>[] = [];
-    if (timeline === null) return result;
-    const directRevision = this.highlightedRevision();
-    if (directRevision !== null && directRevision.timelineId === timeline.id) {
-      return [directRevision];
-    }
-    for (const revision of timeline.revisions) {
-      if (logIndices.has(revision.logIndex)) {
-        result.push(revision);
-      }
-    }
-    return result;
-  });
-
-  /**
    * Computes the revision that precedes the currently selected revision on the same timeline.
    */
   public readonly previousOfSelectedRevision =

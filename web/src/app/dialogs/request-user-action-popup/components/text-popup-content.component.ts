@@ -15,14 +15,7 @@
  */
 
 import { CommonModule } from '@angular/common';
-import {
-  Component,
-  OnInit,
-  computed,
-  input,
-  output,
-  signal,
-} from '@angular/core';
+import { Component, OnInit, computed, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatInputModule } from '@angular/material/input';
 import { TextFieldModule } from '@angular/cdk/text-field';
@@ -48,9 +41,6 @@ export class TextPopupContentComponent implements OnInit {
 
   /** Optional callback to notify container when interaction completes. */
   readonly onComplete = input<() => void>();
-
-  /** Notifies the container when answer submission completes successfully. */
-  readonly completed = output<void>();
 
   readonly inputValue = signal<string>('');
   readonly validationError = signal<string>('');
@@ -92,7 +82,6 @@ export class TextPopupContentComponent implements OnInit {
           value: { value: this.inputValue() },
         },
       });
-      this.completed.emit();
       this.onComplete()?.();
     } finally {
       this.isSubmitting.set(false);

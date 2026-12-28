@@ -27,7 +27,6 @@ import {
 import { CommonModule } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { OverlayModule } from '@angular/cdk/overlay';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSelectModule } from '@angular/material/select';
@@ -61,13 +60,6 @@ interface TimelineTypeColor {
   readonly rowForegroundColor: string;
 }
 
-enum ToolbarPopupStatus {
-  None = 'NONE_OPEN',
-  KindFilter = 'KIND_FILTER_OPEN',
-  NamespaceFilter = 'NAMESPACE_FILTER_OPEN',
-  SubresourceFilter = 'SUBRESOURCE_FILTER_OPEN',
-}
-
 @Component({
   selector: 'khi-timeline-toolbar',
   templateUrl: './toolbar.component.html',
@@ -78,7 +70,6 @@ enum ToolbarPopupStatus {
     KHIIconRegistrationModule,
     OverlayModule,
     MatButtonModule,
-    MatButtonToggleModule,
     MatTooltipModule,
     TimelineFilterBuilderComponent,
     TimeRangeFilterBuilderComponent,
@@ -144,16 +135,7 @@ export class ToolbarComponent {
   }
 
   // Inputs (Signals)
-  readonly showButtonLabel = input(false);
-  readonly kinds = input<Set<string>>(new Set());
-  readonly includedKinds = model<Set<string>>(new Set());
-  readonly namespaces = input<Set<string>>(new Set());
-  readonly includedNamespaces = model<Set<string>>(new Set());
-  readonly subresourceRelationships = input<Set<string>>(new Set());
-  readonly includedSubresourceRelationships = model<Set<string>>(new Set());
   readonly timezoneShift = model(0);
-  readonly logOrTimelineNotSelected = input(true);
-  readonly nameFilter = model('');
   readonly selectedSeverity = model<string>('ANY');
   readonly logSearchTerms = model<string[]>([]);
 
@@ -264,10 +246,6 @@ export class ToolbarComponent {
     return `${actionPrefix}${filter.timelineType}: ${formattedValue}`;
   }
 
-  protected readonly ToolbarPopupStatus = ToolbarPopupStatus;
-
-  protected popupStatus: ToolbarPopupStatus = ToolbarPopupStatus.None;
-
   // Popup and Editing States
   protected readonly isFilterBuilderOpen = signal<boolean>(false);
   protected readonly editingFilter = signal<TimelineFilterConfig | null>(null);
@@ -279,11 +257,6 @@ export class ToolbarComponent {
   );
   protected readonly builderRegexValue = signal<string>('');
   protected readonly builderSelectedCandidates = signal<string[]>([]);
-
-  protected setPopupState(state: ToolbarPopupStatus) {
-    this.popupStatus =
-      state === this.popupStatus ? ToolbarPopupStatus.None : state;
-  }
 
   onTimezoneshiftCommit(event: Event) {
     const value = +(event.target as HTMLInputElement).value;

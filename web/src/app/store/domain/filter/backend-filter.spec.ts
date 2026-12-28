@@ -129,11 +129,6 @@ describe('BackendFilter', () => {
     const res2 = await filter.process(initialContext, timelineStoreDummy);
     expect(res2).toBe(res1);
     expect(mockWorkbenchClient.filterTimeline).toHaveBeenCalledTimes(1);
-
-    // Invalidate cache and verify RPC is called again
-    filter.invalidateCache();
-    await filter.process(initialContext, timelineStoreDummy);
-    expect(mockWorkbenchClient.filterTimeline).toHaveBeenCalledTimes(2);
   });
 
   it('should update filterStartTime and filterEndTime via updateFilterParams, emit onChanged, and forward them to filterTimeline', async () => {

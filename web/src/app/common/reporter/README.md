@@ -1,6 +1,6 @@
 # Generic Reporter in KHI
 
-This directory contains the infrastructure for hierarchical event reporting in Kubernetes History Inspector (KHI). This system can be used for analytics, logging, or any other event tracking needs.
+This directory contains the infrastructure for event reporting in Kubernetes History Inspector (KHI). This system can be used for analytics, logging, or any other event tracking needs.
 
 ## Privacy and Tracking in OSS KHI
 
@@ -10,16 +10,14 @@ This directory contains the infrastructure for hierarchical event reporting in K
 
 ## Technical Overview
 
-The system uses Angular's hierarchical dependency injection to allow different parts of the application to add context (labels) to reported events as they bubble up or are delegated to parent reporters.
+The system uses Angular dependency injection to provide a pluggable reporting abstraction across the application.
 
 - `Reporter`: The abstract base class and DI token.
 - `ConsoleReporter`: A simple implementation that logs events to the console.
-- `HierarchicalReporter`: An implementation that merges local labels and delegates to a parent reporter.
-- `provideReporterContext(labels)`: A helper function to add static labels at a component or module level in the DI tree.
 
 ## Usage
 
-### 1. Basic Usage (Injecting and Sending Events)
+### Basic Usage (Injecting and Sending Events)
 
 Inject the `Reporter` and use the `send` method to report events.
 
@@ -38,22 +36,3 @@ export class MyComponent {
   }
 }
 ```
-
-### 2. Adding Context Labels in Components
-
-Use `provideReporterContext` in the `providers` array of a component to add static labels for that component and its children. These labels will be merged with the event data.
-
-```typescript
-import { Component } from "@angular/core";
-import { provideReporterContext } from "./common/reporter/reporter";
-
-@Component({
-  // ...
-  providers: [provideReporterContext({ feature: "my-feature" })],
-})
-export class MyFeatureComponent {
-  // ...
-}
-```
-
-When events are sent from within `MyFeatureComponent` or its children, they will automatically include `{ feature: 'my-feature' }`.

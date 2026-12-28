@@ -245,33 +245,6 @@ export class TimelineView {
   }
 
   /**
-   * Expands a parent timeline and all of its descendants recursively.
-   * @param parentTimeline - The parent timeline to expand recursively.
-   */
-  public expandDescendants(parentTimeline: Timeline): void {
-    this.collapseFilter.expandDescendants(parentTimeline);
-    this._collapsedTimelineIds.set(this.collapseFilter.collapsedTimelineIds);
-  }
-
-  /**
-   * Collapses a parent timeline and all of its descendants recursively.
-   * @param parentTimeline - The parent timeline to collapse recursively.
-   */
-  public collapseDescendants(parentTimeline: Timeline): void {
-    this.collapseFilter.collapseDescendants(parentTimeline);
-    this._collapsedTimelineIds.set(this.collapseFilter.collapsedTimelineIds);
-  }
-
-  /**
-   * Collapses a specific timeline.
-   * @param timelineId - The ID of the timeline to collapse.
-   */
-  public collapseTimeline(timelineId: number): void {
-    this.collapseFilter.collapseTimeline(timelineId);
-    this._collapsedTimelineIds.set(this.collapseFilter.collapsedTimelineIds);
-  }
-
-  /**
    * Toggles the collapse state of a specific timeline.
    * @param timelineId - The ID of the timeline to toggle collapse.
    */
@@ -352,33 +325,6 @@ export class TimelineView {
       });
       this.subscriptions.set(filter, sub);
     }
-    this.schedulePipeline();
-  }
-
-  /**
-   * Removes a previously registered filter step from the processing pipeline.
-   */
-  public removeFilter(filter: LogTimelineFilter): void {
-    if (!this.filters.has(filter)) return;
-    this.filters.delete(filter);
-
-    const sub = this.subscriptions.get(filter);
-    if (sub) {
-      sub.unsubscribe();
-      this.subscriptions.delete(filter);
-    }
-    this.schedulePipeline();
-  }
-
-  /**
-   * Clears all registered filters from the processing pipeline.
-   */
-  public clearFilters(): void {
-    for (const sub of this.subscriptions.values()) {
-      sub.unsubscribe();
-    }
-    this.subscriptions.clear();
-    this.filters.clear();
     this.schedulePipeline();
   }
 }

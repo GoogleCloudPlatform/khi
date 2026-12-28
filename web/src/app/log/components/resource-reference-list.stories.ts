@@ -34,8 +34,6 @@ const mockClusterType: TimelineType = {
   foregroundColor: { r: 0.1, g: 0.14, b: 0.49, a: 1 },
   typeChipBackgroundColor: { r: 0.77, g: 0.79, b: 0.91, a: 1 },
   typeChipForegroundColor: { r: 0.1, g: 0.14, b: 0.49, a: 1 },
-  visible: true,
-  sortPriority: 1,
   height: 1,
 };
 
@@ -48,8 +46,6 @@ const mockNamespaceType: TimelineType = {
   foregroundColor: { r: 0, g: 0.3, b: 0.25, a: 1 },
   typeChipBackgroundColor: { r: 0.7, g: 0.87, b: 0.86, a: 1 },
   typeChipForegroundColor: { r: 0, g: 0.3, b: 0.25, a: 1 },
-  visible: true,
-  sortPriority: 2,
   height: 1,
 };
 
@@ -62,8 +58,6 @@ const mockConfigMapType: TimelineType = {
   foregroundColor: { r: 0.1, g: 0.14, b: 0.49, a: 1 },
   typeChipBackgroundColor: { r: 0.77, g: 0.79, b: 0.91, a: 1 },
   typeChipForegroundColor: { r: 0.1, g: 0.14, b: 0.49, a: 1 },
-  visible: true,
-  sortPriority: 3,
   height: 1,
 };
 
@@ -76,8 +70,6 @@ const mockSecretType: TimelineType = {
   foregroundColor: { r: 0.9, g: 0.32, b: 0, a: 1 },
   typeChipBackgroundColor: { r: 1, g: 0.88, b: 0.7, a: 1 },
   typeChipForegroundColor: { r: 0.9, g: 0.32, b: 0, a: 1 },
-  visible: true,
-  sortPriority: 4,
   height: 1,
 };
 

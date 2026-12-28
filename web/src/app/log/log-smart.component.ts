@@ -171,14 +171,6 @@ export class LogSmartComponent {
   protected readonly filterByTimeline = signal(true);
 
   /**
-   * Signal tracking the currently selected timeline path to visually indicate selection state.
-   */
-  public readonly currentSelectedTimelinePath = computed(() => {
-    const selected = this.selectedTimeline();
-    return selected ? selected.path.map((n) => n.label).join('#') : '';
-  });
-
-  /**
    * A signal representing whether children of the selected timeline(s) should be included
    * in the timeline filter.
    */

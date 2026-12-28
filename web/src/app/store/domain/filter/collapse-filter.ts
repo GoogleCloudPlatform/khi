@@ -87,44 +87,6 @@ export class CollapseTimelineFilter implements LogTimelineFilter {
   }
 
   /**
-   * Expands a parent timeline and all of its descendants recursively.
-   * @param parentTimeline - The parent timeline to expand recursively.
-   */
-  public expandDescendants(parentTimeline: Timeline): void {
-    const next = new Set(this._collapsedTimelineIds);
-    next.delete(parentTimeline.id);
-    for (const desc of parentTimeline.descendants()) {
-      next.delete(desc.id);
-    }
-    this.setCollapsedTimelineIds(next);
-  }
-
-  /**
-   * Collapses a parent timeline and all of its descendants recursively.
-   * @param parentTimeline - The parent timeline to collapse recursively.
-   */
-  public collapseDescendants(parentTimeline: Timeline): void {
-    const next = new Set(this._collapsedTimelineIds);
-    next.add(parentTimeline.id);
-    for (const desc of parentTimeline.descendants()) {
-      if (desc.childrenCount > 0) {
-        next.add(desc.id);
-      }
-    }
-    this.setCollapsedTimelineIds(next);
-  }
-
-  /**
-   * Collapses a specific timeline.
-   * @param timelineId - The ID of the timeline to collapse.
-   */
-  public collapseTimeline(timelineId: number): void {
-    const next = new Set(this._collapsedTimelineIds);
-    next.add(timelineId);
-    this.setCollapsedTimelineIds(next);
-  }
-
-  /**
    * Toggles the collapse state of a specific timeline.
    * @param timelineId - The ID of the timeline to toggle.
    */

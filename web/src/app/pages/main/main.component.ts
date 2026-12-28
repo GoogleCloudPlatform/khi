@@ -27,7 +27,7 @@ import {
   effect,
 } from '@angular/core';
 import { LayoutService } from 'src/app/services/layout/layout.service';
-import { firstValueFrom, Subject } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import {
   POPUP_MANAGER,
@@ -90,9 +90,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /** Container element for GoldenLayout. */
   readonly layoutContainer = viewChild<ElementRef>('layoutContainer');
-
-  /** Subject for cleaning up subscriptions. */
-  private readonly destroyed = new Subject<void>();
 
   /** Popup manager service. */
   private readonly popupManager: PopupManager = inject(POPUP_MANAGER);
@@ -174,11 +171,10 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   /**
-   * Cleans up subscriptions when the component is destroyed.
+   * Marks the component as destroyed to skip late async menu registration.
    */
   ngOnDestroy(): void {
     this.isDestroyed = true;
-    this.destroyed.next();
   }
 
   private setupMenu() {

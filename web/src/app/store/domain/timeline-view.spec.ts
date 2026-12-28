@@ -87,55 +87,6 @@ describe('TimelineView', () => {
     expect(filter2.process).toHaveBeenCalledBefore(filter1.process);
   });
 
-  it('should allow removing and clearing filters', async () => {
-    const logStoreSpy = jasmine.createSpyObj<LogStore>('LogStore', [
-      'getLog',
-      'logs',
-    ]);
-    logStoreSpy.logs.and.returnValue([][Symbol.iterator]());
-    const timelineStoreSpy = jasmine.createSpyObj<TimelineStore>(
-      'TimelineStore',
-      ['getTimeline'],
-    );
-    Object.defineProperty(timelineStoreSpy, 'logStore', {
-      get: () => logStoreSpy,
-    });
-    Object.defineProperty(timelineStoreSpy, 'timelines', {
-      get: () => [],
-    });
-    Object.defineProperty(timelineStoreSpy, 'maxTimelineId', {
-      get: () => 0,
-    });
-
-    const filter = jasmine.createSpyObj<LogTimelineFilter>('Filter', [
-      'priority',
-      'process',
-    ]);
-    Object.defineProperty(filter, 'priority', { get: () => 10 });
-    filter.process.and.callFake((ctx) => Promise.resolve(ctx));
-
-    const view = new TimelineView(timelineStoreSpy);
-
-    view.addFilter(filter);
-    await waitForFiltering(view);
-    expect(filter.process).toHaveBeenCalledTimes(1);
-
-    filter.process.calls.reset();
-    view.removeFilter(filter);
-    await waitForFiltering(view);
-    expect(filter.process).not.toHaveBeenCalled();
-
-    filter.process.calls.reset();
-    view.addFilter(filter);
-    await waitForFiltering(view);
-    expect(filter.process).toHaveBeenCalledTimes(1);
-
-    filter.process.calls.reset();
-    view.clearFilters();
-    await waitForFiltering(view);
-    expect(filter.process).not.toHaveBeenCalled();
-  });
-
   it('should expose filtered results as signals', async () => {
     const logStoreSpy = jasmine.createSpyObj<LogStore>('LogStore', [
       'getLog',
@@ -208,10 +159,9 @@ describe('TimelineView', () => {
 
     view.addFilter(filter);
 
-    // Change filters mid-run by clear and re-add
+    // Trigger another pipeline run mid-flight via collapse state change.
     await new Promise((resolve) => setTimeout(resolve, 10));
-    view.clearFilters();
-    view.addFilter(filter);
+    view.toggleTimelineCollapse(1);
 
     await waitForFiltering(view);
 
@@ -480,8 +430,6 @@ describe('TimelineView', () => {
         foregroundColor: color,
         typeChipBackgroundColor: color,
         typeChipForegroundColor: color,
-        visible: true,
-        sortPriority: 0,
         height: 1,
       },
       {
@@ -493,8 +441,6 @@ describe('TimelineView', () => {
         foregroundColor: color,
         typeChipBackgroundColor: color,
         typeChipForegroundColor: color,
-        visible: true,
-        sortPriority: 1,
         height: 1,
         defaultCollapsed: true,
       },
@@ -563,7 +509,7 @@ describe('TimelineView', () => {
     const store = createHierarchicalTimelineStore();
     const view = new TimelineView(store);
     view.toggleTimelineCollapse(2);
-    view.collapseTimeline(1);
+    view.toggleTimelineCollapse(1);
     await waitForFiltering(view);
 
     view.resetCollapseToDefaults();

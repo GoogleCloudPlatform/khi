@@ -104,13 +104,9 @@ describe('ConfirmPopupContentComponent', () => {
     expect(getButton('.confirm-button').textContent?.trim()).toBe('Allow');
   });
 
-  // Submits confirmed=true and invokes both completion callbacks when Confirm is clicked.
-  it('submits confirmed=true and invokes completion callbacks on confirm', async () => {
-    let completedCount = 0;
+  // Submits confirmed=true and invokes onComplete when Confirm is clicked.
+  it('submits confirmed=true and invokes onComplete callback on confirm', async () => {
     const onCompleteSpy = jasmine.createSpy('onComplete');
-    component.completed.subscribe(() => {
-      completedCount++;
-    });
     fixture.componentRef.setInput('onComplete', onCompleteSpy);
     fixture.detectChanges();
 
@@ -123,17 +119,12 @@ describe('ConfirmPopupContentComponent', () => {
         value: { confirmed: true },
       },
     });
-    expect(completedCount).toBe(1);
     expect(onCompleteSpy).toHaveBeenCalledTimes(1);
   });
 
-  // Submits confirmed=false and invokes both completion callbacks when Cancel is clicked.
-  it('submits confirmed=false and invokes completion callbacks on cancel', async () => {
-    let completedCount = 0;
+  // Submits confirmed=false and invokes onComplete when Cancel is clicked.
+  it('submits confirmed=false and invokes onComplete callback on cancel', async () => {
     const onCompleteSpy = jasmine.createSpy('onComplete');
-    component.completed.subscribe(() => {
-      completedCount++;
-    });
     fixture.componentRef.setInput('onComplete', onCompleteSpy);
     fixture.detectChanges();
 
@@ -146,7 +137,6 @@ describe('ConfirmPopupContentComponent', () => {
         value: { confirmed: false },
       },
     });
-    expect(completedCount).toBe(1);
     expect(onCompleteSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -176,11 +166,7 @@ describe('ConfirmPopupContentComponent', () => {
 
   // Closes the popup without showing an error when the server reports NotFound for a dismissed popup.
   it('completes without error on ConnectError Code.NotFound', async () => {
-    let completedCount = 0;
     const onCompleteSpy = jasmine.createSpy('onComplete');
-    component.completed.subscribe(() => {
-      completedCount++;
-    });
     fixture.componentRef.setInput('onComplete', onCompleteSpy);
     mockClient.submitPopupAnswer.and.rejectWith(
       new ConnectError('no active popup', Code.NotFound),
@@ -189,7 +175,6 @@ describe('ConfirmPopupContentComponent', () => {
     await component.onConfirm();
     fixture.detectChanges();
 
-    expect(completedCount).toBe(1);
     expect(onCompleteSpy).toHaveBeenCalledTimes(1);
     expect(component.submitError()).toBe('');
     expect(component.isSubmitting()).toBeFalse();
@@ -197,11 +182,7 @@ describe('ConfirmPopupContentComponent', () => {
 
   // Closes the popup without showing an error when the server reports InvalidArgument for a replaced popup.
   it('completes without error on ConnectError Code.InvalidArgument', async () => {
-    let completedCount = 0;
     const onCompleteSpy = jasmine.createSpy('onComplete');
-    component.completed.subscribe(() => {
-      completedCount++;
-    });
     fixture.componentRef.setInput('onComplete', onCompleteSpy);
     mockClient.submitPopupAnswer.and.rejectWith(
       new ConnectError('id mismatch', Code.InvalidArgument),
@@ -210,7 +191,6 @@ describe('ConfirmPopupContentComponent', () => {
     await component.onCancel();
     fixture.detectChanges();
 
-    expect(completedCount).toBe(1);
     expect(onCompleteSpy).toHaveBeenCalledTimes(1);
     expect(component.submitError()).toBe('');
     expect(component.isSubmitting()).toBeFalse();
@@ -218,11 +198,7 @@ describe('ConfirmPopupContentComponent', () => {
 
   // Displays the error message and re-enables buttons without closing when a transient ConnectError occurs.
   it('displays inline error and stays open on transient ConnectError', async () => {
-    let completedCount = 0;
     const onCompleteSpy = jasmine.createSpy('onComplete');
-    component.completed.subscribe(() => {
-      completedCount++;
-    });
     fixture.componentRef.setInput('onComplete', onCompleteSpy);
     mockClient.submitPopupAnswer.and.rejectWith(
       new ConnectError('temporary network outage', Code.Internal),
@@ -233,7 +209,6 @@ describe('ConfirmPopupContentComponent', () => {
 
     const errorEl = fixture.nativeElement.querySelector('.submit-error');
     expect(errorEl?.textContent?.trim()).toContain('temporary network outage');
-    expect(completedCount).toBe(0);
     expect(onCompleteSpy).not.toHaveBeenCalled();
     expect(getButton('.confirm-button').disabled).toBeFalse();
     expect(getButton('.cancel-button').disabled).toBeFalse();
@@ -241,17 +216,15 @@ describe('ConfirmPopupContentComponent', () => {
 
   // Clears a prior inline error and completes when a subsequent retry succeeds.
   it('clears a prior inline error when a retry succeeds', async () => {
-    let completedCount = 0;
-    component.completed.subscribe(() => {
-      completedCount++;
-    });
+    const onCompleteSpy = jasmine.createSpy('onComplete');
+    fixture.componentRef.setInput('onComplete', onCompleteSpy);
     component.submitError.set('previous error');
 
     await component.onConfirm();
     fixture.detectChanges();
 
     expect(component.submitError()).toBe('');
-    expect(completedCount).toBe(1);
+    expect(onCompleteSpy).toHaveBeenCalledTimes(1);
     expect(component.isSubmitting()).toBeFalse();
   });
 

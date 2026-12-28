@@ -40,33 +40,27 @@ export class TimestampFormatPipe implements PipeTransform {
   }
 }
 
-@Pipe({
-  name: 'tsflong',
-})
-export class LongTimestampFormatPipe implements PipeTransform {
-  private readonly _viewStateService = inject(ViewStateService);
-
-  transform(unixTimeNs: bigint): Observable<string> {
-    return this._viewStateService.timezoneShift.pipe(
-      map((t) => LongTimestampFormatPipe.toLongDisplayTimestamp(unixTimeNs, t)),
-    );
-  }
-  public static toLongDisplayTimestamp(timeNs: bigint, timezoneShift: number) {
-    const shiftHour = Math.floor(timezoneShift);
-    const shiftMinute = Math.floor((timezoneShift % 1) * 60);
-    const shiftHourStr = ('' + Math.abs(shiftHour)).padStart(2, '0');
-    const shiftMinuteStr = ('' + Math.abs(shiftMinute)).padStart(2, '0');
-    const sign = timezoneShift >= 0 ? '+' : '-';
-    const shiftLabel = `${sign}${shiftHourStr}:${shiftMinuteStr}`;
-    const timeMs = BigIntTimeUtil.NsToNumberMs(timeNs);
-    const date = new Date(timeMs + timezoneShift * 60 * 60 * 1000);
-    const year = '' + date.getUTCFullYear();
-    const month = ('' + (date.getUTCMonth() + 1)).padStart(2, '0');
-    const day = ('' + date.getUTCDate()).padStart(2, '0');
-    const hour = ('' + date.getUTCHours()).padStart(2, '0');
-    const minute = ('' + date.getUTCMinutes()).padStart(2, '0');
-    const second = ('' + date.getUTCSeconds()).padStart(2, '0');
-    const milliSec = ('' + date.getUTCMilliseconds()).padStart(3, '0');
-    return `${year}-${month}-${day}T${hour}:${minute}:${second}.${milliSec}${shiftLabel}`;
-  }
+/**
+ * Formats a Unix timestamp in nanoseconds as an ISO-8601 timestamp string shifted by the given UTC offset in hours.
+ */
+export function toLongDisplayTimestamp(
+  timeNs: bigint,
+  timezoneShift: number,
+): string {
+  const shiftHour = Math.floor(timezoneShift);
+  const shiftMinute = Math.floor((timezoneShift % 1) * 60);
+  const shiftHourStr = ('' + Math.abs(shiftHour)).padStart(2, '0');
+  const shiftMinuteStr = ('' + Math.abs(shiftMinute)).padStart(2, '0');
+  const sign = timezoneShift >= 0 ? '+' : '-';
+  const shiftLabel = `${sign}${shiftHourStr}:${shiftMinuteStr}`;
+  const timeMs = BigIntTimeUtil.NsToNumberMs(timeNs);
+  const date = new Date(timeMs + timezoneShift * 60 * 60 * 1000);
+  const year = '' + date.getUTCFullYear();
+  const month = ('' + (date.getUTCMonth() + 1)).padStart(2, '0');
+  const day = ('' + date.getUTCDate()).padStart(2, '0');
+  const hour = ('' + date.getUTCHours()).padStart(2, '0');
+  const minute = ('' + date.getUTCMinutes()).padStart(2, '0');
+  const second = ('' + date.getUTCSeconds()).padStart(2, '0');
+  const milliSec = ('' + date.getUTCMilliseconds()).padStart(3, '0');
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}.${milliSec}${shiftLabel}`;
 }

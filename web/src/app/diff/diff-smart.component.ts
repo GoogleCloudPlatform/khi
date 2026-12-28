@@ -205,12 +205,6 @@ export class DiffSmartComponent implements OnInit, OnDestroy {
   });
 
   /**
-   * Signal containing the revision immediately preceding the currently selected one.
-   */
-  protected readonly previousRevision =
-    this.selectionManager.previousOfSelectedRevision;
-
-  /**
    * Computed string of the previous revision's content, formatted according to managed fields visibility.
    */
   protected readonly previousRevisionContent = computed<string | null>(() => {

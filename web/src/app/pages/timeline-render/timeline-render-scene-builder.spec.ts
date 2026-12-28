@@ -93,8 +93,6 @@ describe('extractTimelineRowMetrics', () => {
     foregroundColor: zeroColor,
     typeChipBackgroundColor: zeroColor,
     typeChipForegroundColor: zeroColor,
-    visible: true,
-    sortPriority: 0,
     height,
   });
 

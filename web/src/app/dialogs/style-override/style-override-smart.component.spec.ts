@@ -50,8 +50,6 @@ describe('StyleOverrideSmartComponent', () => {
     foregroundColor: originalColor,
     typeChipBackgroundColor: originalColor,
     typeChipForegroundColor: originalColor,
-    visible: true,
-    sortPriority: 10,
     height: 1.2,
   };
 

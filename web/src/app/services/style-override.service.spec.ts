@@ -47,8 +47,6 @@ describe('StyleOverrideService', () => {
     foregroundColor: originalColor,
     typeChipBackgroundColor: originalColor,
     typeChipForegroundColor: originalColor,
-    visible: true,
-    sortPriority: 10,
     height: 30,
   };
 

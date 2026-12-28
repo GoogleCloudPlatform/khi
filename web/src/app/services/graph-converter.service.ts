@@ -30,7 +30,7 @@ import {
   PodOwnerKinds,
   PodOwnerOwnerKinds,
 } from 'src/app/common/schema/graph-schema';
-import { LongTimestampFormatPipe } from 'src/app/common/timestamp-format.pipe';
+import { toLongDisplayTimestamp } from 'src/app/common/timestamp-format.pipe';
 import { ViewStateService } from 'src/app/services/view-state.service';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { WorkbenchClientService } from 'src/app/services/api/workbench/workbench-client.service';
@@ -261,7 +261,7 @@ export class GraphConverterService {
       }
     }
 
-    const graphTime = LongTimestampFormatPipe.toLongDisplayTimestamp(
+    const graphTime = toLongDisplayTimestamp(
       timestampNs,
       this.timezoneShift() ?? 0,
     );

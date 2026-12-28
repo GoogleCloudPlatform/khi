@@ -147,7 +147,6 @@ export class V6StyleAssembler implements DataAssembler<TimelineStyleChunk> {
           label: v.label,
           backgroundColor: mapColor(v.backgroundColor),
           foregroundColor: mapColor(v.foregroundColor),
-          visible: v.visible,
         })),
       );
     }
@@ -185,8 +184,6 @@ export class V6StyleAssembler implements DataAssembler<TimelineStyleChunk> {
           foregroundColor: mapColor(tt.foregroundColor),
           typeChipBackgroundColor: mapColor(tt.typeChipBackgroundColor),
           typeChipForegroundColor: mapColor(tt.typeChipForegroundColor),
-          visible: tt.visible,
-          sortPriority: tt.sortPriority,
           height: tt.height,
           defaultCollapsed: tt.defaultCollapsed,
         })),

@@ -101,7 +101,6 @@ describe('InspectionDataBuilder (Core)', () => {
       label: 'VERB',
       backgroundColor: mockColor,
       foregroundColor: mockColor,
-      visible: true,
     };
 
     const rawRevisionState: RevisionState = {
@@ -122,8 +121,6 @@ describe('InspectionDataBuilder (Core)', () => {
       foregroundColor: mockColor,
       typeChipBackgroundColor: mockColor,
       typeChipForegroundColor: mockColor,
-      visible: true,
-      sortPriority: 0,
       height: 1,
     };
 
@@ -185,7 +182,7 @@ describe('InspectionDataBuilder (Core)', () => {
 
     const result = await builder.build();
     expect(result.logStore.count).toBe(1);
-    expect(result.timelineStore.count).toBe(1);
+    expect(result.timelineStore.timelines.length).toBe(1);
   });
 
   // Builds empty intern pool, log store, and timeline store when no elements are added.
@@ -193,6 +190,6 @@ describe('InspectionDataBuilder (Core)', () => {
     const result = await builder.build();
     expect(result.internPool.count).toBe(0);
     expect(result.logStore.count).toBe(0);
-    expect(result.timelineStore.count).toBe(0);
+    expect(result.timelineStore.timelines.length).toBe(0);
   });
 });

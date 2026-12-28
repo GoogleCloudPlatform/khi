@@ -112,8 +112,8 @@ export class TimelineStore {
 
   private timelineCount = 0;
   private _maxTimelineId = 0;
-  private _revisionCount = 0;
-  private _eventCount = 0;
+  private revisionCount = 0;
+  private eventCount = 0;
   private relationshipsDirty = true;
 
   // Timeline views
@@ -176,27 +176,6 @@ export class TimelineStore {
       Math.max(initialEventCapacity, 1),
     );
     return store;
-  }
-
-  /**
-   * Gets the total number of timelines.
-   */
-  public get count(): number {
-    return this.timelineCount;
-  }
-
-  /**
-   * Gets the total number of revisions.
-   */
-  public get revisionCount(): number {
-    return this._revisionCount;
-  }
-
-  /**
-   * Gets the total number of events.
-   */
-  public get eventCount(): number {
-    return this._eventCount;
   }
 
   /**
@@ -362,29 +341,29 @@ export class TimelineStore {
       );
     }
 
-    if (this._revisionCount > 0 && prevRevisionLogIds) {
+    if (this.revisionCount > 0 && prevRevisionLogIds) {
       this.revisionLogIds.set(
-        prevRevisionLogIds.subarray(0, this._revisionCount),
+        prevRevisionLogIds.subarray(0, this.revisionCount),
       );
       this.revisionPrincipalStringIds.set(
-        prevRevisionPrincipalStringIds.subarray(0, this._revisionCount),
+        prevRevisionPrincipalStringIds.subarray(0, this.revisionCount),
       );
       this.revisionVerbTypeIds.set(
-        prevRevisionVerbTypeIds.subarray(0, this._revisionCount),
+        prevRevisionVerbTypeIds.subarray(0, this.revisionCount),
       );
       this.revisionStateTypeIds.set(
-        prevRevisionStateTypeIds.subarray(0, this._revisionCount),
+        prevRevisionStateTypeIds.subarray(0, this.revisionCount),
       );
       this.revisionBodyStructIds.set(
-        prevRevisionBodyStructIds.subarray(0, this._revisionCount),
+        prevRevisionBodyStructIds.subarray(0, this.revisionCount),
       );
       this.revisionChangedTimes.set(
-        prevRevisionChangedTimes.subarray(0, this._revisionCount),
+        prevRevisionChangedTimes.subarray(0, this.revisionCount),
       );
     }
 
-    if (this._eventCount > 0 && prevEventLogIds) {
-      this.eventLogIds.set(prevEventLogIds.subarray(0, this._eventCount));
+    if (this.eventCount > 0 && prevEventLogIds) {
+      this.eventLogIds.set(prevEventLogIds.subarray(0, this.eventCount));
     }
   }
 
@@ -427,13 +406,13 @@ export class TimelineStore {
     this.rebuildRelationships();
     if (
       this.timelineCount === this.timelineCapacity &&
-      this._revisionCount === this.revisionCapacity &&
-      this._eventCount === this.eventCapacity
+      this.revisionCount === this.revisionCapacity &&
+      this.eventCount === this.eventCapacity
     ) {
       return;
     }
 
-    this.reallocate(this.timelineCount, this._revisionCount, this._eventCount);
+    this.reallocate(this.timelineCount, this.revisionCount, this.eventCount);
   }
 
   /**
@@ -488,8 +467,8 @@ export class TimelineStore {
    * @param revision The raw RevisionDTO to add.
    */
   public addRevision(revision: RevisionDTO): void {
-    this.ensureRevisionCapacity(this._revisionCount + 1);
-    const rIndex = this._revisionCount;
+    this.ensureRevisionCapacity(this.revisionCount + 1);
+    const rIndex = this.revisionCount;
     this.revisionLogIds[rIndex] = revision.logId;
     this.revisionChangedTimes[rIndex] = revision.changedTime;
     this.revisionPrincipalStringIds[rIndex] = revision.principalStringId;
@@ -499,7 +478,7 @@ export class TimelineStore {
     this.revisionFieldAnnotations[rIndex] = revision.fieldAnnotations;
 
     this.revisionIdToIndex[revision.id] = rIndex;
-    this._revisionCount++;
+    this.revisionCount++;
   }
 
   /**
@@ -509,7 +488,7 @@ export class TimelineStore {
    */
   public addRevisions(revisions: Iterable<RevisionDTO>): void {
     if (Array.isArray(revisions)) {
-      this.ensureRevisionCapacity(this._revisionCount + revisions.length);
+      this.ensureRevisionCapacity(this.revisionCount + revisions.length);
     }
     for (const revision of revisions) {
       this.addRevision(revision);
@@ -522,12 +501,12 @@ export class TimelineStore {
    * @param event The raw EventDTO to add.
    */
   public addEvent(event: EventDTO): void {
-    this.ensureEventCapacity(this._eventCount + 1);
-    const eIndex = this._eventCount;
+    this.ensureEventCapacity(this.eventCount + 1);
+    const eIndex = this.eventCount;
     this.eventLogIds[eIndex] = event.logId;
 
     this.eventIdToIndex[event.id] = eIndex;
-    this._eventCount++;
+    this.eventCount++;
   }
 
   /**
@@ -537,7 +516,7 @@ export class TimelineStore {
    */
   public addEvents(events: Iterable<EventDTO>): void {
     if (Array.isArray(events)) {
-      this.ensureEventCapacity(this._eventCount + events.length);
+      this.ensureEventCapacity(this.eventCount + events.length);
     }
     for (const event of events) {
       this.addEvent(event);

@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import { Provider, SkipSelf } from '@angular/core';
-
 /**
  * @fileoverview Abstract class and implementations for event reporting.
  */
@@ -69,41 +67,4 @@ export class ConsoleReporter extends Reporter {
     const merged = { ...this.labels, ...event };
     console.log('Event Reported:', merged);
   }
-}
-
-/**
- * Reporter that delegates to a parent reporter while adding its own static labels.
- */
-export class HierarchicalReporter extends Reporter {
-  /**
-   * Merges event data with static labels and delegates to parent.
-   * Throws error if no parent is found.
-   * @param event The event data to send.
-   */
-  override send(event: Record<string, unknown>): void {
-    const merged = { ...this.labels, ...event };
-    if (!this.parent) {
-      throw new Error('No parent Reporter found');
-    }
-    this.parent.send(merged);
-  }
-}
-
-/**
- * Provides labels at a component or module level.
- * It overrides the `Reporter` provider to use `HierarchicalReporter`.
- *
- * @param labels Static labels to apply in this context.
- * @returns A single provider.
- */
-export function provideReporterContext(
-  labels: Record<string, unknown>,
-): Provider {
-  return {
-    provide: Reporter,
-    useFactory: (parent: Reporter) => {
-      return new HierarchicalReporter(labels, parent);
-    },
-    deps: [[new SkipSelf(), Reporter]],
-  };
 }

@@ -36,7 +36,6 @@ type Story = StoryObj<ToolbarAdvancedComponent>;
 export const Default: Story = {
   args: {
     timezoneShift: 0,
-    logOrTimelineNotSelected: false,
     timelineIncludeCelFilter: 'timeline.name == "foo"',
     timelineIncludeCelError: '',
     timelineExcludeCelFilter: 'timeline.name == "bar"',
