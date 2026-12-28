@@ -622,17 +622,16 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     const { viewStartTimeNs, viewEndTimeNs } = this.activeViewportRangeNs();
     const minLogNs = this.minQueryLogTimeNs();
     const maxLogNs = this.maxQueryLogTimeNs();
-    if (viewEndTimeNs <= viewStartTimeNs || maxLogNs <= minLogNs) {
+    const visibleSpanNs = viewEndTimeNs - viewStartTimeNs;
+    const archiveSpanNs = maxLogNs - minLogNs;
+    if (visibleSpanNs <= 0n || archiveSpanNs <= 0n) {
       return null;
     }
     const currentPixelsPerNs = this.pixelsPerNs();
     const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
-    // Treats views spanning the entire archive within a 1px rounding margin as the default unzoomed view.
+    // Treats views spanning the entire archive duration within a 1px-per-side rounding margin as the default unzoomed view.
     const toleranceNs = BigInt(Math.max(1, Math.round(1 / safeScale)));
-    if (
-      viewStartTimeNs <= minLogNs + toleranceNs &&
-      viewEndTimeNs >= maxLogNs - toleranceNs
-    ) {
+    if (visibleSpanNs >= archiveSpanNs - 2n * toleranceNs) {
       return null;
     }
     return {

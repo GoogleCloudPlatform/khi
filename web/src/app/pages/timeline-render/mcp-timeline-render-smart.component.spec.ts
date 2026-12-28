@@ -1745,4 +1745,24 @@ describe('McpTimelineRenderSmartComponent', () => {
       '/session/0?inspectionId=insp-zero-viewport',
     );
   });
+
+  // Omits viewStartTime and viewEndTime in onOpenFullSession when zoomed out to the full archive duration even if offset into overscroll.
+  it('should omit viewport query parameters in onOpenFullSession when full archive span is offset into overscroll', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-full-offset',
+      excludeNoLogs: true,
+    });
+    fixture.detectChanges();
+
+    const chartWidthPx = component['appliedViewport']()!.chartViewportWidthPx;
+    component['viewportLeftTimeNs'].set(1_050_000_000_000n);
+    component['pixelsPerNs'].set(chartWidthPx / 1_000_000_000_000);
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-full-offset',
+    );
+  });
 });

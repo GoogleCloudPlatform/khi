@@ -1400,18 +1400,15 @@ export class TimelineFrameComponent implements AfterViewInit {
       return null;
     }
     const visibleSpanNs = BigInt(Math.round(viewportWidth / pixelsPerNs));
-    const viewportRightTimeNs = viewportLeftTimeNs + visibleSpanNs;
-    // Treats views spanning the entire archive within a 1px rounding margin as the default unzoomed view.
+    const archiveSpanNs = maxTimeNs - minTimeNs;
+    // Treats views spanning the entire archive duration within a 1px-per-side rounding margin as the default unzoomed view, even if cursor-anchored zoom-out lands slightly offset in overscroll margins.
     const toleranceNs = BigInt(Math.max(1, Math.round(1 / pixelsPerNs)));
-    if (
-      viewportLeftTimeNs <= minTimeNs + toleranceNs &&
-      viewportRightTimeNs >= maxTimeNs - toleranceNs
-    ) {
+    if (visibleSpanNs >= archiveSpanNs - 2n * toleranceNs) {
       return null;
     }
     return {
       startTime: viewportLeftTimeNs,
-      endTime: viewportRightTimeNs,
+      endTime: viewportLeftTimeNs + visibleSpanNs,
     };
   }
 

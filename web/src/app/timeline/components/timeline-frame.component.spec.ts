@@ -1225,6 +1225,39 @@ describe('TimelineFrameComponent - time range selection', () => {
     expect(emittedRanges[emittedRanges.length - 1]).toBeNull();
   });
 
+  // Emits null when zooming back out to the full-archive minimum scale even if viewportLeftTimeNs is offset into overscroll margins.
+  it('should emit null when full-archive minimum scale is offset into overscroll margin', () => {
+    const baseTimeNs = 1_700_000_000_000_000_000n;
+    const emittedRanges: (ViewportTimeRange | null)[] = [];
+    frameComponent['containerWidth'].set(1308);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('inspectionDataUniqueID', 'data-full-2');
+    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
+    frameFixture.componentRef.setInput(
+      'maxQueryLogTimeNs',
+      baseTimeNs + 1_000_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('initialScaleApplied', true);
+    frameFixture.componentRef.setInput(
+      'viewportLeftTimeNs',
+      baseTimeNs + 200_000_000_000n,
+    );
+    frameFixture.componentRef.setInput('pixelsPerNs', 5e-9);
+    frameFixture.detectChanges();
+    frameComponent.viewportTimeRangeChange.subscribe((range) => {
+      emittedRanges.push(range);
+    });
+
+    // Pan at minimum full-archive scale (1000px / 1000s = 1e-9 px/ns) offset +50s into the right overscroll margin.
+    frameComponent.pixelsPerNs.set(1e-9);
+    frameComponent['onHorizontalScrollbarViewportChange'](
+      baseTimeNs + 50_000_000_000n,
+    );
+    frameFixture.detectChanges();
+
+    expect(emittedRanges).toEqual([null]);
+  });
+
   // Skips emitting viewportTimeRangeChange when the chart viewport width collapses to zero while custom zoom is active.
   it('should skip viewportTimeRangeChange emission when chart viewportWidth collapses to zero', () => {
     const baseTimeNs = 1_700_000_000_000_000_000n;
