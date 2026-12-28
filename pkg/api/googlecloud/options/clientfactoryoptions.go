@@ -110,11 +110,24 @@ func GRPCConnPool(num int) googlecloud.ClientFactoryOption {
 // adaptive rate limiting managed by the given ratelimit.Pool.
 func AdaptiveRateLimiter(pool *ratelimit.Pool) googlecloud.ClientFactoryOption {
 	return func(s *googlecloud.ClientFactory) error {
-		s.LoggingClientOptions = append(s.LoggingClientOptions, func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
-			opts = append(opts, option.WithGRPCDialOption(grpc.WithChainUnaryInterceptor(ratelimit.PoolUnaryClientInterceptor(pool, c))))
-			return opts, nil
-		})
+		s.LoggingClientOptions = append(s.LoggingClientOptions, adaptiveRateLimiterModifier(pool))
 		return nil
+	}
+}
+
+// MonitoringAdaptiveRateLimiter returns a googlecloud.ClientFactoryOption that configures Cloud Monitoring metric clients to use
+// adaptive rate limiting managed by the given ratelimit.Pool.
+func MonitoringAdaptiveRateLimiter(pool *ratelimit.Pool) googlecloud.ClientFactoryOption {
+	return func(s *googlecloud.ClientFactory) error {
+		s.MonitoringMetricClientOptions = append(s.MonitoringMetricClientOptions, adaptiveRateLimiterModifier(pool))
+		return nil
+	}
+}
+
+func adaptiveRateLimiterModifier(pool *ratelimit.Pool) googlecloud.ClientFactoryOptionsModifiers {
+	return func(opts []option.ClientOption, c googlecloud.ResourceContainer) ([]option.ClientOption, error) {
+		opts = append(opts, option.WithGRPCDialOption(grpc.WithChainUnaryInterceptor(ratelimit.PoolUnaryClientInterceptor(pool, c))))
+		return opts, nil
 	}
 }
 

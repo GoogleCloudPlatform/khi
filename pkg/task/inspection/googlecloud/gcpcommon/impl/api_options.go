@@ -45,24 +45,25 @@ var apiClientFactoryOptionsTask = inspectiontaskbase.DefineInspectionTask(
 				options = *optionsFromContext
 			}
 
+			quotaProjectID := ""
+			if parameters.Auth.QuotaProjectID != nil {
+				quotaProjectID = *parameters.Auth.QuotaProjectID
+			}
 			if parameters.RateLimit.LoggingAdaptiveRateLimitEnabled == nil || *parameters.RateLimit.LoggingAdaptiveRateLimitEnabled {
-				quotaProjectID := ""
-				if parameters.Auth.QuotaProjectID != nil {
-					quotaProjectID = *parameters.Auth.QuotaProjectID
-				}
-				cfg := ratelimit.DefaultAdaptiveRateLimiterConfig()
-				if parameters.RateLimit.LoggingInitialQPS != nil {
-					cfg.InitialQPS = *parameters.RateLimit.LoggingInitialQPS
-				}
-				if parameters.RateLimit.LoggingMinQPS != nil {
-					cfg.MinQPS = *parameters.RateLimit.LoggingMinQPS
-				}
-				if parameters.RateLimit.LoggingMaxQPS != nil {
-					cfg.MaxQPS = *parameters.RateLimit.LoggingMaxQPS
-				}
-
-				limiterPool := ratelimit.NewPool(cfg, quotaProjectID)
+				limiterPool := newAdaptiveRateLimiterPool(quotaProjectID, adaptiveRateLimitOverrides{
+					initialQPS: parameters.RateLimit.LoggingInitialQPS,
+					minQPS:     parameters.RateLimit.LoggingMinQPS,
+					maxQPS:     parameters.RateLimit.LoggingMaxQPS,
+				})
 				options = append(options, optionspkg.AdaptiveRateLimiter(limiterPool))
+			}
+			if parameters.RateLimit.MonitoringAdaptiveRateLimitEnabled == nil || *parameters.RateLimit.MonitoringAdaptiveRateLimitEnabled {
+				limiterPool := newAdaptiveRateLimiterPool(quotaProjectID, adaptiveRateLimitOverrides{
+					initialQPS: parameters.RateLimit.MonitoringInitialQPS,
+					minQPS:     parameters.RateLimit.MonitoringMinQPS,
+					maxQPS:     parameters.RateLimit.MonitoringMaxQPS,
+				})
+				options = append(options, optionspkg.MonitoringAdaptiveRateLimiter(limiterPool))
 			}
 
 			return options, nil
@@ -90,3 +91,23 @@ var apiClientCallOptionsInjectorTask = inspectiontaskbase.DefineInspectionTask(
 	},
 	coretask.WithSelectionPriority(gcpcommon.DefaultAPIClientOptionTasksPriority),
 )
+
+type adaptiveRateLimitOverrides struct {
+	initialQPS *float64
+	minQPS     *float64
+	maxQPS     *float64
+}
+
+func newAdaptiveRateLimiterPool(quotaProjectID string, overrides adaptiveRateLimitOverrides) *ratelimit.Pool {
+	cfg := ratelimit.DefaultAdaptiveRateLimiterConfig()
+	if overrides.initialQPS != nil {
+		cfg.InitialQPS = *overrides.initialQPS
+	}
+	if overrides.minQPS != nil {
+		cfg.MinQPS = *overrides.minQPS
+	}
+	if overrides.maxQPS != nil {
+		cfg.MaxQPS = *overrides.maxQPS
+	}
+	return ratelimit.NewPool(cfg, quotaProjectID)
+}

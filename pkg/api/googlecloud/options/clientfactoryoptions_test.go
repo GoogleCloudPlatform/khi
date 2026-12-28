@@ -405,3 +405,33 @@ func TestAdaptiveRateLimiter(t *testing.T) {
 		t.Errorf("Expected 1 option to be added, but got %d", len(opts))
 	}
 }
+
+// TestMonitoringAdaptiveRateLimiter verifies that MonitoringAdaptiveRateLimiter attaches its interceptor modifier only to MonitoringMetricClientOptions.
+func TestMonitoringAdaptiveRateLimiter(t *testing.T) {
+	pool := ratelimit.NewPool(ratelimit.DefaultAdaptiveRateLimiterConfig(), "")
+	optionFunc := MonitoringAdaptiveRateLimiter(pool)
+	container := googlecloud.Project("any-project")
+	clientFactory := googlecloud.ClientFactory{}
+
+	err := optionFunc(&clientFactory)
+
+	if err != nil {
+		t.Fatalf("MonitoringAdaptiveRateLimiter() unexpected error: %v", err)
+	}
+	if len(clientFactory.MonitoringMetricClientOptions) != 1 {
+		t.Fatalf("len(MonitoringMetricClientOptions) = %d, want 1", len(clientFactory.MonitoringMetricClientOptions))
+	}
+	if len(clientFactory.LoggingClientOptions) != 0 {
+		t.Errorf("len(LoggingClientOptions) = %d, want 0", len(clientFactory.LoggingClientOptions))
+	}
+	if len(clientFactory.ClientOptions) != 0 {
+		t.Errorf("len(ClientOptions) = %d, want 0", len(clientFactory.ClientOptions))
+	}
+	opts, err := clientFactory.MonitoringMetricClientOptions[0]([]option.ClientOption{}, container)
+	if err != nil {
+		t.Fatalf("monitoring client option modifier unexpected error: %v", err)
+	}
+	if len(opts) != 1 {
+		t.Errorf("len(opts) = %d, want 1", len(opts))
+	}
+}

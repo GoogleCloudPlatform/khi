@@ -35,6 +35,14 @@ type RateLimitParameters struct {
 	LoggingMaxQPS *float64
 	// LoggingAdaptiveRateLimitEnabled specifies whether adaptive rate limiting is enabled for Cloud Logging.
 	LoggingAdaptiveRateLimitEnabled *bool
+	// MonitoringInitialQPS is the starting request rate in QPS for Cloud Monitoring.
+	MonitoringInitialQPS *float64
+	// MonitoringMinQPS is the minimum request rate in QPS for Cloud Monitoring.
+	MonitoringMinQPS *float64
+	// MonitoringMaxQPS is the maximum request rate in QPS for Cloud Monitoring.
+	MonitoringMaxQPS *float64
+	// MonitoringAdaptiveRateLimitEnabled specifies whether adaptive rate limiting is enabled for Cloud Monitoring.
+	MonitoringAdaptiveRateLimitEnabled *bool
 }
 
 // Prepare implements ParameterStore.
@@ -43,19 +51,30 @@ func (r *RateLimitParameters) Prepare() error {
 	r.LoggingMinQPS = flag.Float64("logging-min-qps", 1.0, "The minimum QPS for Cloud Logging API queries.", "")
 	r.LoggingMaxQPS = flag.Float64("logging-max-qps", 100.0, "The maximum QPS for Cloud Logging API queries.", "")
 	r.LoggingAdaptiveRateLimitEnabled = flag.Bool("logging-adaptive-rate-limit-enabled", true, "Enable adaptive rate limiting for Cloud Logging API queries.", "")
+	r.MonitoringInitialQPS = flag.Float64("monitoring-initial-qps", 5.0, "The initial QPS for Cloud Monitoring API queries.", "")
+	r.MonitoringMinQPS = flag.Float64("monitoring-min-qps", 1.0, "The minimum QPS for Cloud Monitoring API queries.", "")
+	r.MonitoringMaxQPS = flag.Float64("monitoring-max-qps", 100.0, "The maximum QPS for Cloud Monitoring API queries.", "")
+	r.MonitoringAdaptiveRateLimitEnabled = flag.Bool("monitoring-adaptive-rate-limit-enabled", true, "Enable adaptive rate limiting for Cloud Monitoring API queries.", "")
 	return nil
 }
 
 // PostProcess implements ParameterStore.
 func (r *RateLimitParameters) PostProcess() error {
-	if *r.LoggingMinQPS <= 0 {
-		return fmt.Errorf("--logging-min-qps must be positive")
+	if err := validateQPSBounds("logging", r.LoggingInitialQPS, r.LoggingMinQPS, r.LoggingMaxQPS); err != nil {
+		return err
 	}
-	if *r.LoggingMaxQPS < *r.LoggingMinQPS {
-		return fmt.Errorf("--logging-max-qps must be greater than or equal to --logging-min-qps")
+	return validateQPSBounds("monitoring", r.MonitoringInitialQPS, r.MonitoringMinQPS, r.MonitoringMaxQPS)
+}
+
+func validateQPSBounds(flagPrefix string, initial, minQPS, maxQPS *float64) error {
+	if *minQPS <= 0 {
+		return fmt.Errorf("--%s-min-qps must be positive", flagPrefix)
 	}
-	if *r.LoggingInitialQPS < *r.LoggingMinQPS || *r.LoggingInitialQPS > *r.LoggingMaxQPS {
-		return fmt.Errorf("--logging-initial-qps must be between --logging-min-qps and --logging-max-qps")
+	if *maxQPS < *minQPS {
+		return fmt.Errorf("--%s-max-qps must be greater than or equal to --%s-min-qps", flagPrefix, flagPrefix)
+	}
+	if *initial < *minQPS || *initial > *maxQPS {
+		return fmt.Errorf("--%s-initial-qps must be between --%s-min-qps and --%s-max-qps", flagPrefix, flagPrefix, flagPrefix)
 	}
 	return nil
 }

@@ -28,7 +28,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// serializerTask is a subsequent task that must be included in the task graph after tasks like TimelineMapper and LogIngester.
+// serializerTask is a subsequent task that must be included in the task graph after log and metric ingester, mapper, and binder tasks.
 // It retrieves the Builder instance populated by its preceding tasks and serializes its accumulated contents into the final KHI file.
 var serializerTask = inspectiontaskbase.DefineInspectionTask(
 	inspectioncore.SerializerTaskID,
@@ -37,6 +37,8 @@ var serializerTask = inspectiontaskbase.DefineInspectionTask(
 		coretask.After(b, inspectioncore.InputInspectionNameTaskID.Ref())
 		coretask.After(b, inspectiontaskbase.TagLogIngester.Ref(coretask.FromActiveGraph))
 		coretask.After(b, inspectiontaskbase.TagTimelineMapper.Ref(coretask.FromActiveGraph))
+		coretask.After(b, inspectiontaskbase.TagMetricIngester.Ref(coretask.FromActiveGraph))
+		coretask.After(b, inspectiontaskbase.TagMetricBinder.Ref(coretask.FromActiveGraph))
 		return func(ctx context.Context, taskMode inspectioncore.InspectionTaskModeType) (*inspectioncore.FileSystemStore, error) {
 
 			if taskMode == inspectioncore.TaskModeDryRun {

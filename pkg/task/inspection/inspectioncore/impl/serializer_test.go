@@ -20,6 +20,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -30,7 +32,10 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
 	inspectionmetadata "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/metadata"
+	inspectiontaskbase "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/taskbase"
 	inspectiontest "github.com/GoogleCloudPlatform/khi/pkg/core/inspection/test"
+	coretask "github.com/GoogleCloudPlatform/khi/pkg/core/task"
+	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/log"
@@ -232,6 +237,135 @@ func TestSerializeTask(t *testing.T) {
 						}
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestSerializerTask_MetricTagDependencies verifies that serializerTask waits for active metric ingester and binder tasks without pulling unselected ones into the graph.
+func TestSerializerTask_MetricTagDependencies(t *testing.T) {
+	testCases := []struct {
+		name               string
+		selectMetric       bool
+		wantMetricBound    bool
+		wantRunOrder       []string
+		wantIncomingMetric []string
+	}{
+		// Waits for both active metric ingester and binder tasks before serializerTask executes.
+		{
+			name:            "active metric feature",
+			selectMetric:    true,
+			wantMetricBound: true,
+			wantRunOrder:    []string{"metric-ingester", "metric-binder", "serializer"},
+			wantIncomingMetric: []string{
+				"serializer-metric-test.ingester#default",
+				"serializer-metric-test.binder#default",
+			},
+		},
+		// Does not pull inactive metric ingester or binder tasks into the graph when unselected.
+		{
+			name:               "inactive metric feature",
+			selectMetric:       false,
+			wantMetricBound:    false,
+			wantRunOrder:       []string{"serializer"},
+			wantIncomingMetric: nil,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ingesterID := taskid.NewDefaultImplementationID[struct{}]("serializer-metric-test.ingester")
+			binderID := taskid.NewDefaultImplementationID[struct{}]("serializer-metric-test.binder")
+			featureID := taskid.NewDefaultImplementationID[struct{}]("serializer-metric-test.feature")
+
+			var mu sync.Mutex
+			var runOrder []string
+			record := func(step string) {
+				mu.Lock()
+				runOrder = append(runOrder, step)
+				mu.Unlock()
+			}
+			jobModeStub := coretask.DefineConstant[any](jobModeCommandTaskID, nil)
+			inspectionNameStub := coretask.DefineConstant(inspectioncore.InputInspectionNameTaskID, "test-inspection")
+			ingesterTask := coretask.Define(ingesterID, func(_ *coretask.Binder) func(context.Context) (struct{}, error) {
+				return func(_ context.Context) (struct{}, error) {
+					record("metric-ingester")
+					return struct{}{}, nil
+				}
+			}, coretask.ProvidesTag(inspectiontaskbase.TagMetricIngester))
+			binderTask := coretask.Define(binderID, func(b *coretask.Binder) func(context.Context) (struct{}, error) {
+				coretask.After(b, ingesterID.Ref())
+				return func(_ context.Context) (struct{}, error) {
+					record("metric-binder")
+					return struct{}{}, nil
+				}
+			}, coretask.ProvidesTag(inspectiontaskbase.TagMetricBinder))
+			featureTask := inspectiontaskbase.DefineMetricFeatureTask(
+				featureID,
+				[]coretask.Dependency{binderID.Ref()},
+				inspectioncore.FeatureTaskSpec{
+					Title:       "Test Metric Feature",
+					Description: "Test metric time series.",
+				},
+			)
+
+			available := []coretask.UntypedTask{
+				jobModeStub,
+				inspectionNameStub,
+				ingesterTask,
+				binderTask,
+				featureTask,
+				serializerTask,
+			}
+			initial := []coretask.UntypedTask{serializerTask}
+			if tc.selectMetric {
+				initial = append(initial, featureTask)
+			}
+
+			resolved, err := coretask.ResolveGraph(initial, available, nil)
+			if err != nil {
+				t.Fatalf("ResolveGraph() unexpected error: %v", err)
+			}
+			runner, err := coretask.NewLocalRunner(resolved)
+			if err != nil {
+				t.Fatalf("NewLocalRunner() unexpected error: %v", err)
+			}
+			runner.AddInterceptor(func(ctx context.Context, task coretask.UntypedTask, next func(context.Context) (any, error)) (any, error) {
+				if task.UntypedID().String() == serializerTask.UntypedID().String() {
+					record("serializer")
+				}
+				return next(ctx)
+			})
+			ctx := inspectiontest.WithDefaultTestInspectionTaskContext(t.Context())
+			ctx = khictx.WithValue(ctx, inspectioncore.InspectionTaskMode, inspectioncore.TaskModeDryRun)
+			if err := runner.Run(ctx); err != nil {
+				t.Fatalf("runner.Run() unexpected error: %v", err)
+			}
+			<-runner.Wait()
+			if _, err := runner.Result(); err != nil {
+				t.Fatalf("runner.Result() unexpected error: %v", err)
+			}
+
+			if got := resolved.IsBound(ingesterID.ReferenceIDString()); got != tc.wantMetricBound {
+				t.Errorf("IsBound(ingester) = %v, want %v", got, tc.wantMetricBound)
+			}
+			if got := resolved.IsBound(binderID.ReferenceIDString()); got != tc.wantMetricBound {
+				t.Errorf("IsBound(binder) = %v, want %v", got, tc.wantMetricBound)
+			}
+			var gotIncomingMetric []string
+			for _, edge := range resolved.IncomingEdges(serializerTask.UntypedID().String()) {
+				if edge.SourceImplID == ingesterID.String() || edge.SourceImplID == binderID.String() {
+					gotIncomingMetric = append(gotIncomingMetric, edge.SourceImplID)
+				}
+			}
+			slices.Sort(gotIncomingMetric)
+			wantIncoming := slices.Clone(tc.wantIncomingMetric)
+			slices.Sort(wantIncoming)
+			if diff := cmp.Diff(wantIncoming, gotIncomingMetric); diff != "" {
+				t.Errorf("serializerTask incoming metric edges mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tc.wantRunOrder, runOrder); diff != "" {
+				t.Errorf("execution order mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
