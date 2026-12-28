@@ -357,8 +357,8 @@ describe('TimelineRendererSharedResource', () => {
   });
 
   describe('beforeRender ViewState UBO', () => {
-    // Encodes isLogFilterActive into the ViewState UBO slot read by event shaders for matched-event emphasis.
-    it('writes logFilterActive flag into ViewState UBO offset 28', async () => {
+    // Encodes an active log filter as uint 1 at ViewState UBO offset 28 so event shaders emphasize matched events.
+    it('writes 1 into ViewState UBO offset 28 when isLogFilterActive is true', async () => {
       await sharedResource.setup(gl, tmpBuffer);
 
       sharedResource.beforeRender(gl, {
@@ -372,8 +372,14 @@ describe('TimelineRendererSharedResource', () => {
         visibleViewportLeftPx: 0,
         visibleViewportRightPx: 800,
       });
+
       const dv = new DataView(sharedResource.uboViewStateSource);
       expect(dv.getUint32(28, true)).toBe(1);
+    });
+
+    // Encodes an inactive log filter as uint 0 at ViewState UBO offset 28 so event shaders preserve unfiltered sizing.
+    it('writes 0 into ViewState UBO offset 28 when isLogFilterActive is false', async () => {
+      await sharedResource.setup(gl, tmpBuffer);
 
       sharedResource.beforeRender(gl, {
         width: 800,
@@ -386,6 +392,8 @@ describe('TimelineRendererSharedResource', () => {
         visibleViewportLeftPx: 0,
         visibleViewportRightPx: 800,
       });
+
+      const dv = new DataView(sharedResource.uboViewStateSource);
       expect(dv.getUint32(28, true)).toBe(0);
     });
   });

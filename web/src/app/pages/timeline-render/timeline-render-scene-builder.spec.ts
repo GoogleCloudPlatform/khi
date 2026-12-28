@@ -1545,6 +1545,7 @@ describe('buildTimelineSceneViewModel', () => {
     );
   });
 
+  // Constrains overlays to timelineStageWidthPx, extends excerpt drop stems to match a taller right-side legend, and ignores measuredLegendHeightPx when the legend is hidden.
   it('isolates markers, spans, and callouts strictly within timelineStageWidthPx and extends excerpt drop stems when a short timeline has a taller right-side legend', () => {
     const tallTwoColLegend: TimelineSceneLegendViewModel = {
       columnLayout: TimelineLegendColumnLayout.TWO_COLUMN,
@@ -1615,6 +1616,15 @@ describe('buildTimelineSceneViewModel', () => {
         ],
       },
     });
+    const hiddenLegendVm = buildTimelineSceneViewModel({
+      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
+      viewportLeftTimeMs: 1_000_000,
+      pixelsPerMs: 0.01,
+      rows: [{ id: 10, heightPx: 50 }],
+      legend: EMPTY_TIMELINE_SCENE_LEGEND,
+      measuredLegendHeightPx: 400,
+      overlay: null,
+    });
 
     expect(vm.timelineStageWidthPx).toBe(1588);
     expect(vm.legendPaneWidthPx).toBe(464);
@@ -1647,15 +1657,6 @@ describe('buildTimelineSceneViewModel', () => {
     );
 
     // Ignores stale measuredLegendHeightPx when the legend panel is hidden (legendPaneWidthPx === 0).
-    const hiddenLegendVm = buildTimelineSceneViewModel({
-      indexPaneWidthPx: MIN_INDEX_PANE_WIDTH_PX,
-      viewportLeftTimeMs: 1_000_000,
-      pixelsPerMs: 0.01,
-      rows: [{ id: 10, heightPx: 50 }],
-      legend: EMPTY_TIMELINE_SCENE_LEGEND,
-      measuredLegendHeightPx: 400,
-      overlay: null,
-    });
     expect(hiddenLegendVm.legendPaneWidthPx).toBe(0);
     expect(hiddenLegendVm.stageHeightPx).toBe(
       hiddenLegendVm.timelineStageHeightPx,

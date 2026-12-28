@@ -209,11 +209,8 @@ describe('TimelineRenderLayoutComponent', () => {
     expect(stubFrame.staticExport()).toBeFalse();
   });
 
+  // Verifies legend-host is omitted when legendPaneWidthPx is 0 and mounts with non-zero height once an active legend scene is provided.
   it('omits legend-host when legendPaneWidthPx is 0 and renders right-side legend column when active', () => {
-    fixture.detectChanges();
-    expect(fixture.debugElement.query(By.css('.legend-host'))).toBeNull();
-    expect(component.measureLegendHeightPx()).toBe(0);
-
     const activeLegend: TimelineSceneLegendViewModel = {
       columnLayout: TimelineLegendColumnLayout.SINGLE_COLUMN,
       paneWidthPx: 280,
@@ -263,7 +260,6 @@ describe('TimelineRenderLayoutComponent', () => {
       ],
       rightColumnCards: [],
     };
-
     const sceneWithLegend = buildTimelineSceneViewModel({
       indexPaneWidthPx: 300,
       viewportLeftTimeMs: 1_000_000,
@@ -272,9 +268,17 @@ describe('TimelineRenderLayoutComponent', () => {
       overlay: null,
       legend: activeLegend,
     });
+
+    fixture.detectChanges();
+    const initialLegendHost = fixture.debugElement.query(
+      By.css('.legend-host'),
+    );
+    const initialLegendHeightPx = component.measureLegendHeightPx();
     fixture.componentRef.setInput('scene', sceneWithLegend);
     fixture.detectChanges();
 
+    expect(initialLegendHost).toBeNull();
+    expect(initialLegendHeightPx).toBe(0);
     expect(
       fixture.debugElement.query(By.css('.composite-canvas.with-legend')),
     ).not.toBeNull();

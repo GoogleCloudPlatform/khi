@@ -306,8 +306,7 @@ export class TimelineFrameComponent implements AfterViewInit {
    * Reports whether an active log filter excludes at least one log from matching.
    */
   protected readonly isLogFilterActive = computed(() => {
-    const totalLogs = this.allLogs().length;
-    return totalLogs > 0 && this.filteredLogIds().size < totalLogs;
+    return this.filteredLogIds().size < this.allLogs().length;
   });
 
   /**

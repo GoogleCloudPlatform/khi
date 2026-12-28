@@ -116,6 +116,7 @@ describe('TimelineSceneLegendComponent', () => {
     expect(fixture.debugElement.query(By.css('.scene-legend-root'))).toBeNull();
   });
 
+  // Renders a single-column revision-only legend with normal, deleted, partial-info swatches, and a light type chip.
   it('renders single-column revision-only legend with normal, deleted, and partial-info swatches', () => {
     const singleColVm: TimelineSceneLegendViewModel = {
       columnLayout: TimelineLegendColumnLayout.SINGLE_COLUMN,
@@ -153,6 +154,7 @@ describe('TimelineSceneLegendComponent', () => {
     ).not.toBeNull();
   });
 
+  // Renders a two-column masonry legend with the severity header band and aligned lower-half diamond swatches.
   it('renders two-column masonry layout with severity header band and event lower-diamond swatches', () => {
     const twoColVm: TimelineSceneLegendViewModel = {
       columnLayout: TimelineLegendColumnLayout.TWO_COLUMN,

@@ -141,32 +141,35 @@ describe('GLSLFunctionTester', () => {
     });
 
     describe('filteredOutCrosshatchCoverage function', () => {
-      // Evaluates the +/-45-degree crosshatch mask at line intersections, mid-cell centers, phase-shifted centers, and Nyquist damping.
-      it('returns high coverage on diagonal intersections, zero at open diamond centers, and analytic duty near Nyquist', async () => {
-        const evalCrosshatch = async (
-          x: number,
-          y: number,
-          pitch: number,
-          lineWidth: number,
-          halfPx: number,
-          phaseOffset: number,
-        ): Promise<number> => {
-          return tester.runExpression<number>({
-            expression: `filteredOutCrosshatchCoverage(vec2(${x.toFixed(6)}, ${y.toFixed(6)}), ${pitch.toFixed(6)}, ${lineWidth.toFixed(6)}, ${halfPx.toFixed(6)}, ${phaseOffset.toFixed(6)})`,
-            returnType: GLSLDataType.Float,
-            includes: {
-              '#include "shared.glsl"': 'assets/shared.glsl',
-            },
-          });
-        };
+      const evalCrosshatch = async (
+        x: number,
+        y: number,
+        pitch: number,
+        lineWidth: number,
+        halfPx: number,
+        phaseOffset: number,
+      ): Promise<number> => {
+        return tester.runExpression<number>({
+          expression: `filteredOutCrosshatchCoverage(vec2(${x.toFixed(6)}, ${y.toFixed(6)}), ${pitch.toFixed(6)}, ${lineWidth.toFixed(6)}, ${halfPx.toFixed(6)}, ${phaseOffset.toFixed(6)})`,
+          returnType: GLSLDataType.Float,
+          includes: {
+            '#include "shared.glsl"': 'assets/shared.glsl',
+          },
+        });
+      };
 
-        // Origin lies directly on both x-y=0 and x+y=0 when phaseOffset is 0.
-        const onLine = await evalCrosshatch(0.0, 0.0, 3.5, 1.2, 0.25, 0.0);
-        expect(onLine).toBeCloseTo(1.0, 4);
+      // Returns full coverage at the origin where both +/-45-degree diagonals intersect with phaseOffset 0.
+      it('returns full coverage at diagonal line intersections', async () => {
+        const coverage = await evalCrosshatch(0.0, 0.0, 3.5, 1.2, 0.25, 0.0);
 
-        // Shifting along +x by pitch / sqrt(2) moves both u1 and u2 by pitch/2 into an open diamond center.
+        expect(coverage).toBeCloseTo(1.0, 4);
+      });
+
+      // Returns zero coverage at the center of an open diamond cell shifted by pitch / sqrt(2) along +x.
+      it('returns zero coverage at open diamond centers', async () => {
         const openCenterX = 3.5 / Math.SQRT2;
-        const inOpenCell = await evalCrosshatch(
+
+        const coverage = await evalCrosshatch(
           openCenterX,
           0.0,
           3.5,
@@ -174,24 +177,22 @@ describe('GLSLFunctionTester', () => {
           0.25,
           0.0,
         );
-        expect(inOpenCell).toBeCloseTo(0.0, 4);
 
-        // Phase offset 0.5 centers an open diamond cell at the origin for symmetric event diamonds.
-        const symmetricOrigin = await evalCrosshatch(
-          0.0,
-          0.0,
-          3.4,
-          1.14,
-          0.25,
-          0.5,
-        );
-        expect(symmetricOrigin).toBeCloseTo(0.0, 4);
+        expect(coverage).toBeCloseTo(0.0, 4);
+      });
 
-        // Near Nyquist (halfPx / pitch >= 0.5), coverage damps to the analytic union duty cycle 2f - f^2.
-        const duty = 1.2 / 3.5;
-        const expectedAnalytic = 2 * duty - duty * duty;
-        const damped = await evalCrosshatch(0.0, 0.0, 3.5, 1.2, 2.0, 0.0);
-        expect(damped).toBeCloseTo(expectedAnalytic, 4);
+      // Centers an open diamond cell on the origin when phaseOffset is 0.5 for symmetric event diamonds.
+      it('centers an open diamond cell at the origin when phaseOffset is 0.5', async () => {
+        const coverage = await evalCrosshatch(0.0, 0.0, 3.4, 1.14, 0.25, 0.5);
+
+        expect(coverage).toBeCloseTo(0.0, 4);
+      });
+
+      // Damps crosshatch contrast toward the analytic union duty cycle 2f - f^2 (~0.5682 for 1.2/3.5) near Nyquist.
+      it('damps toward the analytic crosshatch duty cycle near Nyquist', async () => {
+        const coverage = await evalCrosshatch(0.0, 0.0, 3.5, 1.2, 2.0, 0.0);
+
+        expect(coverage).toBeCloseTo(0.5682, 4);
       });
     });
 
@@ -282,8 +283,8 @@ describe('GLSLFunctionTester', () => {
         uintView[5] = 500;
         // selectedLogIndex: 12345u -> offset 24
         uintView[6] = 12345;
-        // logFilterActive: 1u -> offset 28
-        uintView[7] = 1;
+        // padding -> offset 28
+        uintView[7] = 0;
         // visibleViewportXRangePx: vec2(100.0, 700.0) -> offset 32
         floatView[8] = 100.0;
         floatView[9] = 700.0;
@@ -327,6 +328,21 @@ describe('GLSLFunctionTester', () => {
         });
         expect(pixelsPerMs).toBeCloseTo(0.5, 4);
 
+        gl.deleteBuffer(uboBuffer);
+      });
+
+      // Reads the std140 uint at byte offset 28 in the ViewState UBO as vs.logFilterActive.
+      it('reads logFilterActive flag from ViewState block', async () => {
+        const gl = tester.gl;
+        const uboBuffer = gl.createBuffer()!;
+        const source = new ArrayBuffer(48);
+        const uintView = new Uint32Array(source);
+        uintView[7] = 1;
+
+        gl.bindBuffer(gl.UNIFORM_BUFFER, uboBuffer);
+        gl.bufferData(gl.UNIFORM_BUFFER, source, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+
         const logFilterActive = await tester.runExpression<number>({
           expression: 'vs.logFilterActive',
           returnType: GLSLDataType.Uint,
@@ -341,9 +357,9 @@ describe('GLSLFunctionTester', () => {
             },
           ],
         });
-        expect(logFilterActive).toBe(1);
-
         gl.deleteBuffer(uboBuffer);
+
+        expect(logFilterActive).toBe(1);
       });
     });
   });

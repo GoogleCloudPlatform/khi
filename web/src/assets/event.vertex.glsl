@@ -63,8 +63,8 @@ void main(){
 
   // 4. Calculate the screen size and pad the quad so outer SDF antialiasing does not clip at polygon edges.
   float logFilterActive = step(0.5, float(vs.logFilterActive));
-  float filterActive = float(eventModel.filterStatus);
-  float isHighlighted = step(0.5, float(eventModel.selectionStatus));
+  float filterActive = float(filterStatus);
+  float isHighlighted = step(0.5, float(selectionStatus));
   float aaPadPx = 1.5 / max(vs.devicePixelRatio, 1.0);
   float maxSafeSize = max(els.timelineHeight - 2.0 * aaPadPx, 4.0);
 
@@ -101,8 +101,8 @@ void main(){
   // Importance criteria 3: severity (higher severity -> closer to camera)
   // baseOffset ensures these events are rendered in front of revisions (Z in [-0.12, 0.0]).
   float baseOffset = -0.5;
-  float filterPriority = - 0.1 * float(eventModel.filterStatus);
-  float selectionPriority = - 0.01 * float(SELECTION_STATE_TO_DEPTH_PRIORITY[eventModel.selectionStatus]);
+  float filterPriority = - 0.1 * float(filterStatus);
+  float selectionPriority = - 0.01 * float(SELECTION_STATE_TO_DEPTH_PRIORITY[selectionStatus]);
   float importancePriority = - 0.001 / float(MAX_LOG_SEVERITY_COUNT) * float(intStaticMeta.y);
   pos.z = filterPriority + selectionPriority + importancePriority + baseOffset;
 
