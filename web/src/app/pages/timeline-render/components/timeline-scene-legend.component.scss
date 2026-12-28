@@ -49,6 +49,31 @@ $diamond-outline-stroke: rgba(
   mat.m2-get-color-from-palette(mat.$m2-gray-palette, 900),
   0.38
 );
+$filter-key-border: mat.m2-get-color-from-palette(mat.$m2-indigo-palette, 100);
+$filter-key-header-bg: mat.m2-get-color-from-palette(
+  mat.$m2-indigo-palette,
+  50
+);
+$filter-key-accent: mat.m2-get-color-from-palette(mat.$m2-indigo-palette, 700);
+$filter-key-query-bg: mat.m2-get-color-from-palette(mat.$m2-gray-palette, 100);
+$filter-key-query-border: mat.m2-get-color-from-palette(
+  mat.$m2-gray-palette,
+  200
+);
+$filter-sample-rev-border: rgb(0 119 0);
+$filter-sample-rev-fill: rgb(0 119 0 / 40%);
+$filter-sample-rev-filtered-fill: rgb(0 119 0 / 36%);
+$filter-sample-rev-filtered-border: rgb(0 119 0 / 30%);
+$filter-sample-crosshatch-white: rgb(255 255 255 / 54%);
+$filter-sample-ev-crosshatch-white: rgb(255 255 255 / 58%);
+$filter-sample-ev-upper: rgb(255 170 68);
+$filter-sample-ev-lower: rgb(63 181 73);
+$filter-sample-ev-upper-filtered: rgb(255 170 68 / 62%);
+$filter-sample-ev-lower-filtered: rgb(63 181 73 / 62%);
+$filter-sample-ev-rim-upper: rgb(255 170 68 / 34%);
+$filter-sample-ev-rim-lower: rgb(63 181 73 / 34%);
+$filter-sample-ev-match-outer: rgb(20 26 36);
+$filter-sample-white: #fff;
 
 :host {
   display: block;
@@ -230,18 +255,223 @@ $diamond-outline-stroke: rgba(
   display: grid;
   grid-area: body;
   padding: 8px 10px;
+  row-gap: 8px;
 
   &.cols-1 {
     grid-template:
       'col-left' auto
       / 1fr;
+
+    &.has-filter-key {
+      grid-template:
+        'filter-key' auto
+        'col-left' auto
+        / 1fr;
+    }
   }
 
   &.cols-2 {
     grid-template:
       'col-left col-right' auto
       / 1fr 1fr;
+
+    &.has-filter-key {
+      grid-template:
+        'filter-key filter-key' auto
+        'col-left col-right' auto
+        / 1fr 1fr;
+    }
   }
+}
+
+.filter-match-key {
+  background-color: $card-bg;
+  border: 1px solid $filter-key-border;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px $card-shadow;
+  box-sizing: border-box;
+  display: grid;
+  grid-area: filter-key;
+  grid-template:
+    'key-header' auto
+    'key-body' auto
+    / 1fr;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.filter-key-header {
+  align-items: center;
+  background-color: $filter-key-header-bg;
+  border-bottom: 1px solid $filter-key-border;
+  column-gap: 6px;
+  display: grid;
+  grid-area: key-header;
+  grid-template:
+    'title scope' auto
+    / 1fr auto;
+  padding: 3px 8px;
+}
+
+.filter-key-title {
+  color: $filter-key-accent;
+  font-size: 9px;
+  font-weight: 700;
+  grid-area: title;
+  letter-spacing: 0.04em;
+  line-height: 13px;
+}
+
+.filter-key-scope {
+  color: $text-muted;
+  font-size: 9px;
+  font-weight: 500;
+  grid-area: scope;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.filter-key-body {
+  display: grid;
+  grid-area: key-body;
+  grid-auto-rows: auto;
+  min-width: 0;
+  padding: 6px 8px;
+  row-gap: 5px;
+}
+
+.filter-key-query {
+  background-color: $filter-key-query-bg;
+  border: 1px solid $filter-key-query-border;
+  border-radius: 4px;
+  color: $text-primary;
+  display: block;
+  font-family: 'Google Sans Code', monospace;
+  font-size: 10px;
+  line-height: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 2px 6px;
+}
+
+.filter-key-samples {
+  align-items: center;
+  column-gap: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.filter-key-sample {
+  align-items: center;
+  column-gap: 5px;
+  display: inline-grid;
+  grid-template-columns: auto 1fr;
+  min-width: 0;
+}
+
+.filter-sample-icons {
+  align-items: center;
+  column-gap: 4px;
+  display: inline-flex;
+}
+
+.filter-rev-swatch {
+  border-radius: 2px;
+  box-sizing: border-box;
+  display: inline-block;
+  height: 14px;
+  width: 22px;
+
+  &.is-matched {
+    background-color: $filter-sample-rev-fill;
+    border: 1.5px solid $filter-sample-rev-border;
+  }
+
+  &.is-filtered-out {
+    background-color: $filter-sample-rev-filtered-fill;
+    background-image:
+      repeating-linear-gradient(
+        45deg,
+        $filter-sample-crosshatch-white 0,
+        $filter-sample-crosshatch-white 1.2px,
+        transparent 1.2px,
+        transparent 3.5px
+      ),
+      repeating-linear-gradient(
+        -45deg,
+        $filter-sample-crosshatch-white 0,
+        $filter-sample-crosshatch-white 1.2px,
+        transparent 1.2px,
+        transparent 3.5px
+      );
+    border: 1.5px solid $filter-sample-rev-filtered-border;
+  }
+}
+
+.filter-event-diamond {
+  display: block;
+}
+
+.filter-ev-backing {
+  fill: $filter-sample-white;
+}
+
+.filter-ev-upper {
+  fill: $filter-sample-ev-upper;
+
+  &.is-filtered-out {
+    fill: $filter-sample-ev-upper-filtered;
+  }
+}
+
+.filter-ev-lower {
+  fill: $filter-sample-ev-lower;
+
+  &.is-filtered-out {
+    fill: $filter-sample-ev-lower-filtered;
+  }
+}
+
+.filter-ev-match-inner-ring {
+  fill: none;
+  stroke: $filter-sample-white;
+  stroke-linejoin: miter;
+  stroke-width: 1;
+}
+
+.filter-ev-match-outer-ring {
+  fill: none;
+  stroke: $filter-sample-ev-match-outer;
+  stroke-linejoin: miter;
+  stroke-width: 1.35;
+}
+
+.filter-ev-crosshatch-lines {
+  fill: none;
+  stroke: $filter-sample-ev-crosshatch-white;
+  stroke-width: 1.14;
+}
+
+.filter-ev-rim-upper {
+  fill: none;
+  stroke: $filter-sample-ev-rim-upper;
+  stroke-linejoin: round;
+  stroke-width: 0.55;
+}
+
+.filter-ev-rim-lower {
+  fill: none;
+  stroke: $filter-sample-ev-rim-lower;
+  stroke-linejoin: round;
+  stroke-width: 0.55;
+}
+
+.filter-sample-label {
+  color: $text-secondary;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
 }
 
 .legend-column {

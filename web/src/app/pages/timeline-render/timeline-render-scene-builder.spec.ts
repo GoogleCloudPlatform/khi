@@ -1552,6 +1552,7 @@ describe('buildTimelineSceneViewModel', () => {
       estimatedHeightPx: 320,
       hasEvents: true,
       severities: [],
+      filterMatchKey: null,
       cards: [],
       leftColumnCards: [],
       rightColumnCards: [],

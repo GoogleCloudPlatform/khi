@@ -114,6 +114,7 @@ class RenderingLoopStarter implements OnInit {
           [chartViewModel]="vm.chartViewModel"
           [rulerViewModel]="vm.rulerViewModel"
           [filteredLogIds]="vm.filteredLogIds"
+          [isLogFilterActive]="filterToErrorLogs()"
           [leftEdgeTime]="vm.leftEdgeTime"
           [pixelsPerNs]="vm.pixelsPerNs"
           [rulerStyle]="vm.rulerStyle"
@@ -130,6 +131,8 @@ class TimelineChartStoriesComponent {
   readonly forceNotReadyToRender = input(false);
 
   readonly showTimelineHighlights = input(false);
+
+  readonly filterToErrorLogs = input(false);
 
   readonly khiInspectionData = resource({
     loader: async () => {
@@ -170,10 +173,14 @@ class TimelineChartStoriesComponent {
       startTimeNs,
       endTimeNs,
     );
+    const matchedLogs = this.filterToErrorLogs()
+      ? logsList.filter((log) => log.severity.order >= 3)
+      : logsList;
+    const filteredLogIds = IdBitset.fromAll(matchedLogs.map((log) => log.id));
     const filteredLogsCache = new HistogramCache(
       mockData.styleStore.severities,
       logsList,
-      allLogIds,
+      filteredLogIds,
       getMinTimeSpanForHistogram(10000, startTimeNs, endTimeNs),
       startTimeNs,
       endTimeNs,
@@ -188,8 +195,6 @@ class TimelineChartStoriesComponent {
       allLogsCache,
       filteredLogsCache,
     );
-
-    const filteredLogIds = IdBitset.fromAll(logsList.map((log) => log.id));
 
     const timelineHighlights: TimelineHighlight = {};
     if (this.showTimelineHighlights()) {
@@ -237,6 +242,9 @@ const meta: Meta<TimelineChartStoriesComponent> = {
     showTimelineHighlights: {
       control: 'boolean',
     },
+    filterToErrorLogs: {
+      control: 'boolean',
+    },
   },
 };
 
@@ -256,6 +264,18 @@ export const Default: Story = {
 export const WithTimelineHighlights: Story = {
   args: {
     showTimelineHighlights: true,
+  },
+  parameters: {
+    vrt: {
+      readySelector: 'khi-timeline-chart canvas.gl-canvas',
+      waitForHiddenSelector: 'khi-timeline-chart .overlay',
+    },
+  },
+};
+
+export const WithLogFilter: Story = {
+  args: {
+    filterToErrorLogs: true,
   },
   parameters: {
     vrt: {

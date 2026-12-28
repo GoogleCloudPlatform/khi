@@ -42,6 +42,8 @@ interface TimelineRendererSharedResourceState {
   leftEdgeTime: bigint;
   /** The index of the selected log, or 0xFFFFFFFF if none. */
   selectedLogIndex: number;
+  /** True when an active log filter excludes at least one log from matching. */
+  isLogFilterActive: boolean;
   /** Left edge of the visible chart viewport in canvas logical pixels. */
   visibleViewportLeftPx: number;
   /** Right edge of the visible chart viewport in canvas logical pixels. */
@@ -267,7 +269,7 @@ export class TimelineRendererSharedResource {
     dv.setUint32(16, seconds, true);
     dv.setUint32(20, nanoSeconds, true);
     dv.setUint32(24, state.selectedLogIndex, true);
-    dv.setUint32(28, 0, true);
+    dv.setUint32(28, state.isLogFilterActive ? 1 : 0, true);
     dv.setFloat32(32, state.visibleViewportLeftPx, true);
     dv.setFloat32(36, state.visibleViewportRightPx, true);
     dv.setFloat32(40, 0, true);

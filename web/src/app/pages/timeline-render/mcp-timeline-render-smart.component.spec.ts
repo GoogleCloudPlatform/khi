@@ -1766,4 +1766,52 @@ describe('McpTimelineRenderSmartComponent', () => {
       '/session/0?inspectionId=insp-full-offset',
     );
   });
+
+  // Displays the legend filter match key when applyAndMeasure receives a non-empty logQuery and hides it when cleared.
+  it('should render legend filter match key when logQuery is set and clear it when logQuery is omitted', async () => {
+    const readyState: RevisionState = {
+      id: 10,
+      label: 'Resource may be ready',
+      description: 'Ready',
+      icon: 'check',
+      style: RevisionStateStyle.NORMAL,
+      backgroundColor: { r: 0.2, g: 0.7, b: 0.3, a: 1 },
+    };
+    const filteredRow = createFakeTimeline(
+      401,
+      [401],
+      'checkout-api',
+      mockTimelineType,
+      [
+        {
+          startTimeNs: 1_100_000_000_000n,
+          endTimeNs: 1_500_000_000_000n,
+          state: readyState,
+        },
+      ],
+    );
+    filteredTimelinesSignal.set([filteredRow]);
+
+    await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_200_000,
+      viewEndTimeMs: 1_400_000,
+      logQuery: 'severity >= WARNING',
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.debugElement.query(By.css('.filter-key-query')).nativeElement
+        .textContent,
+    ).toContain('severity >= WARNING');
+
+    await component.applyAndMeasure({
+      inspectionId: 'insp-1',
+      viewStartTimeMs: 1_200_000,
+      viewEndTimeMs: 1_400_000,
+    });
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.css('.filter-match-key'))).toBeNull();
+  });
 });

@@ -170,6 +170,11 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
    */
   private hideEvents = false;
 
+  /**
+   * Whether an active log filter excludes at least one log from matching.
+   */
+  private isLogFilterActive = false;
+
   private filterBitsetUpdated = true;
   private highlightBitsetUpdated = true;
 
@@ -264,6 +269,7 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
       pixelsPerNs: args.pixelsPerNs,
       leftEdgeTime: args.leftEdgeTime,
       selectedLogIndex: this.selectedLogIndex,
+      isLogFilterActive: this.isLogFilterActive,
       visibleViewportLeftPx,
       visibleViewportRightPx,
     });
@@ -329,6 +335,7 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
    * @param highlightedLogIndices The bitset of highlighted log indices.
    * @param filteredLogIds The bitset of filtered log IDs.
    * @param hideEvents Whether events should be excluded from rendering and hit testing.
+   * @param isLogFilterActive Whether an active log filter excludes at least one log.
    */
   update(
     chartViewModel: TimelineChartViewModel,
@@ -340,6 +347,7 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
     highlightedLogIndices: IdBitset,
     filteredLogIds: IdBitset,
     hideEvents = false,
+    isLogFilterActive = false,
   ) {
     this.chartViewModel = chartViewModel;
     this.chartStyle = chartStyle;
@@ -350,6 +358,7 @@ export class TimelineRenderer implements GLRenderer<TimelineRendererRenderArgs> 
     this.eventSharedResource.updateChartStyle(chartStyle);
     this.selectedLogIndex = selectedLogIndex;
     this.hideEvents = hideEvents;
+    this.isLogFilterActive = isLogFilterActive;
     if (this.highlightedLogIndices !== highlightedLogIndices) {
       this.highlightedLogIndices = highlightedLogIndices;
       this.highlightBitsetUpdated = true;

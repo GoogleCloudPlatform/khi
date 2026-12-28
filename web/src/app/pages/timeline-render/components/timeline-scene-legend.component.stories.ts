@@ -192,6 +192,7 @@ const twoColumnLegend: TimelineSceneLegendViewModel = {
       order: 3,
     },
   ],
+  filterMatchKey: null,
   cards: [resourceCard, containerCard, conditionCard],
   leftColumnCards: [resourceCard],
   rightColumnCards: [containerCard, conditionCard],
@@ -203,6 +204,19 @@ export const TwoColumnMasonry: Story = {
   },
 };
 
+export const WithActiveLogFilter: Story = {
+  args: {
+    legend: {
+      ...twoColumnLegend,
+      estimatedHeightPx: 360,
+      filterMatchKey: {
+        queryText: 'severity >= WARNING',
+        hasEvents: true,
+      },
+    },
+  },
+};
+
 export const SingleColumnCompact: Story = {
   args: {
     legend: {
@@ -211,6 +225,7 @@ export const SingleColumnCompact: Story = {
       estimatedHeightPx: 210,
       hasEvents: false,
       severities: [],
+      filterMatchKey: null,
       cards: [conditionCard],
       leftColumnCards: [conditionCard],
       rightColumnCards: [],

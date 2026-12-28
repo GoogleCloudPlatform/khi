@@ -861,4 +861,99 @@ describe('timeline-render-legend-builder', () => {
     expect(reversedRangeVm.cards.length).toBe(1);
     expect(reversedRangeVm.hasEvents).toBeTrue();
   });
+
+  // Populates filterMatchKey only for non-empty log queries and adds its wrapped height to estimatedHeightPx.
+  it('populates filterMatchKey with trimmed logQuery, reflects hasEvents, and expands estimatedHeightPx', () => {
+    const revAndEventTimeline = makeFakeTimeline(
+      1,
+      resourceType,
+      [{ startTime: 1000n, endTime: 2000n, state: auditReadyState }],
+      [{ timestamp: 1500n, logType: auditLogType, severity: errorSeverity }],
+    );
+    const revOnlyTimeline = makeFakeTimeline(2, containerType, [
+      { startTime: 1000n, endTime: 2000n, state: auditReadyState },
+    ]);
+
+    const unfilteredVm = buildTimelineSceneLegendViewModel({
+      timelines: [revAndEventTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 300,
+      logQuery: '   ',
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(unfilteredVm.filterMatchKey).toBeNull();
+
+    const filteredSingleColVm = buildTimelineSceneLegendViewModel({
+      timelines: [revAndEventTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 300,
+      logQuery: '  severity >= WARNING  ',
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(filteredSingleColVm.filterMatchKey).toEqual({
+      queryText: 'severity >= WARNING',
+      hasEvents: true,
+    });
+    expect(filteredSingleColVm.estimatedHeightPx).toBeGreaterThan(
+      unfilteredVm.estimatedHeightPx,
+    );
+
+    const revOnlyFilteredVm = buildTimelineSceneLegendViewModel({
+      timelines: [revOnlyTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 300,
+      logQuery: 'body("OOMKilled")',
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(revOnlyFilteredVm.filterMatchKey).toEqual({
+      queryText: 'body("OOMKilled")',
+      hasEvents: false,
+    });
+
+    const filteredTwoColVm = buildTimelineSceneLegendViewModel({
+      timelines: [
+        revAndEventTimeline,
+        revOnlyTimeline,
+        makeFakeTimeline(3, statusType, [
+          { startTime: 1000n, endTime: 2000n, state: deletedState },
+        ]),
+      ],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 600,
+      logQuery: 'severity >= ERROR',
+      measureText: fixedCharWidthMeasurer,
+    });
+    const unfilteredTwoColVm = buildTimelineSceneLegendViewModel({
+      timelines: [
+        revAndEventTimeline,
+        revOnlyTimeline,
+        makeFakeTimeline(3, statusType, [
+          { startTime: 1000n, endTime: 2000n, state: deletedState },
+        ]),
+      ],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 600,
+      measureText: fixedCharWidthMeasurer,
+    });
+    expect(filteredTwoColVm.columnLayout).toBe(
+      TimelineLegendColumnLayout.TWO_COLUMN,
+    );
+    expect(filteredTwoColVm.filterMatchKey).toEqual({
+      queryText: 'severity >= ERROR',
+      hasEvents: true,
+    });
+    expect(filteredTwoColVm.estimatedHeightPx).toBeGreaterThan(
+      unfilteredTwoColVm.estimatedHeightPx,
+    );
+  });
 });

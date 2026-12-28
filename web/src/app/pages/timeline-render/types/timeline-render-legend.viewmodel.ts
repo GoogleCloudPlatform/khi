@@ -107,6 +107,16 @@ export interface TimelineTypeLegendCardViewModel {
 }
 
 /**
+ * Filter match key metadata explaining matched vs. crosshatched filtered-out items when a log filter is active.
+ */
+export interface TimelineLegendFilterMatchKeyViewModel {
+  /** Trimmed active log filter expression displayed above the matched and filtered-out samples. */
+  readonly queryText: string;
+  /** True when observed events exist so event diamond samples accompany revision bar samples. */
+  readonly hasEvents: boolean;
+}
+
+/**
  * Complete ViewModel for the right-side timeline legend panel in MCP timeline renders.
  */
 export interface TimelineSceneLegendViewModel {
@@ -120,6 +130,8 @@ export interface TimelineSceneLegendViewModel {
   readonly hasEvents: boolean;
   /** Global observed event severities ordered by severity.order for the 60px header band. */
   readonly severities: readonly TimelineLegendSeverityItemViewModel[];
+  /** Optional filter match key rendered when an active log query dims non-matching items. */
+  readonly filterMatchKey: TimelineLegendFilterMatchKeyViewModel | null;
   /** Ordered active TimelineType legend cards in order of first appearance on screen. */
   readonly cards: readonly TimelineTypeLegendCardViewModel[];
   /** Cards placed in the primary (left or sole) masonry column. */
@@ -137,6 +149,7 @@ export const EMPTY_TIMELINE_SCENE_LEGEND: TimelineSceneLegendViewModel = {
   estimatedHeightPx: 0,
   hasEvents: false,
   severities: [],
+  filterMatchKey: null,
   cards: [],
   leftColumnCards: [],
   rightColumnCards: [],

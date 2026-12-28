@@ -220,6 +220,7 @@ describe('TimelineRenderLayoutComponent', () => {
       estimatedHeightPx: 140,
       hasEvents: false,
       severities: [],
+      filterMatchKey: null,
       cards: [
         {
           typeId: 1,

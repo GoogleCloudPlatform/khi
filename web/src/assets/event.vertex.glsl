@@ -62,9 +62,24 @@ void main(){
   eventModel.filterStatus = filterStatus;
 
   // 4. Calculate the screen size and pad the quad so outer SDF antialiasing does not clip at polygon edges.
-  // If the event is not selected/hovered (selectionStatus < 0.5), it is slightly smaller.
-  eventScreenSize = els.timelineHeight - 2.0 * els.verticalPadding * mix(1.0, 0.7, step(0.5, float(eventModel.selectionStatus)));
+  float logFilterActive = step(0.5, float(vs.logFilterActive));
+  float filterActive = float(eventModel.filterStatus);
+  float isHighlighted = step(0.5, float(eventModel.selectionStatus));
   float aaPadPx = 1.5 / max(vs.devicePixelRatio, 1.0);
+  float maxSafeSize = max(els.timelineHeight - 2.0 * aaPadPx, 4.0);
+
+  // Preserve historical sizing when unfiltered; under an active log filter, promote matched events
+  // near the full safe row height and gently step back filtered-out events for figure-ground clarity.
+  float unfilteredSize =
+    els.timelineHeight - 2.0 * els.verticalPadding * mix(1.0, 0.7, isHighlighted);
+  float matchedFilteredSize =
+    els.timelineHeight - 2.0 * els.verticalPadding * mix(0.38, 0.22, isHighlighted);
+  float excludedFilteredSize = max(
+    8.0,
+    els.timelineHeight - 2.0 * els.verticalPadding * 1.25
+  );
+  float filteredSize = mix(excludedFilteredSize, matchedFilteredSize, filterActive);
+  eventScreenSize = min(maxSafeSize, mix(unfilteredSize, filteredSize, logFilterActive));
   float paddedSize = eventScreenSize + 2.0 * aaPadPx;
   localPx = pos.xy * (paddedSize * 0.5);
   uvAfterRotation = localPx / max(eventScreenSize, 1e-6) + 0.5;

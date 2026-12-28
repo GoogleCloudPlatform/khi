@@ -89,6 +89,7 @@
         [selectedLogIndex]="selectedLogIndex()"
         [highlightedLogIndexBitset]="highlightedLogIndexBitset()"
         [filteredLogIds]="filteredLogIds()"
+        [isLogFilterActive]="isLogFilterActive()"
         [hideEvents]="altStatus()"
         (mouseMoveOnTimelineItem)="
           handleTimelineChartItemEvent($event, hoverOnTimelineItem)
@@ -210,6 +211,7 @@
           [selectedLogIndex]="selectedLogIndex()"
           [highlightedLogIndexBitset]="highlightedLogIndexBitset()"
           [filteredLogIds]="filteredLogIds()"
+          [isLogFilterActive]="isLogFilterActive()"
           [hideEvents]="altStatus()"
           (mouseMoveOnTimelineItem)="
             handleTimelineChartItemEvent($event, hoverOnTimelineItem)

@@ -148,6 +148,11 @@ export class TimelineChartComponent implements AfterViewInit {
   readonly filteredLogIds = input<IdBitset>(IdBitset.createEmpty());
 
   /**
+   * Whether an active log filter excludes at least one log, enabling matched-event emphasis.
+   */
+  readonly isLogFilterActive = input<boolean>(false);
+
+  /**
    * Whether events should be hidden from rendering and hit testing (e.g., while holding Alt).
    */
   readonly hideEvents = input<boolean>(false);
@@ -203,6 +208,7 @@ export class TimelineChartComponent implements AfterViewInit {
       this.visibleViewportWidthPx();
       this.pixelsPerNs();
       this.filteredLogIds();
+      this.isLogFilterActive();
       this.selectedLogIndex();
       this.highlightedLogIndexBitset();
       this.timelineHighlights();
@@ -344,6 +350,7 @@ export class TimelineChartComponent implements AfterViewInit {
     const selectedLogIndex = this.selectedLogIndex();
     const highlightedLogIndexBitset = this.highlightedLogIndexBitset();
     const filteredLogIds = this.filteredLogIds();
+    const isLogFilterActive = this.isLogFilterActive();
     const hideEvents = this.hideEvents();
     this.invalidate = true;
     // TimelineRenderer.update() only stores state, so it is safe to call before the GL context is set up;
@@ -366,6 +373,7 @@ export class TimelineChartComponent implements AfterViewInit {
       highlightedLogIndexBitset,
       filteredLogIds,
       hideEvents,
+      isLogFilterActive,
     );
   }
 }

@@ -19,7 +19,14 @@ import {
   TimelineFrameComponent,
   TimelineHoverOverlayRequest,
 } from 'src/app/timeline/components/timeline-frame.component';
-import { Component, computed, effect, resource, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  input,
+  resource,
+  signal,
+} from '@angular/core';
 import { Timeline } from 'src/app/store/domain/timeline';
 import { TimelineChartMouseEvent } from 'src/app/timeline/components/timeline-chart.component';
 import { TimelineHoverOverlay } from 'src/app/timeline/components/timeline-hover-overlay.component';
@@ -79,6 +86,7 @@ type TimelineFrameStoryViewModel =
   TimelineFrameStoryViewModelNotReady | TimelineFrameStoryViewModelReady;
 
 @Component({
+  selector: 'khi-timeline-frame-stories',
   template: `
     @let vm = viewModel();
     @if (vm.ready) {
@@ -109,6 +117,8 @@ type TimelineFrameStoryViewModel =
   imports: [TimelineFrameComponent],
 })
 class TimelineFrameStoriesComponent {
+  readonly filterToErrorLogs = input(false);
+
   readonly khiInspectionData = resource({
     loader: async () => {
       return await createMockInspectionData();
@@ -147,11 +157,14 @@ class TimelineFrameStoriesComponent {
       ? BigInt(data.metadata.header.endTimeUnixSeconds) * 1_000_000_000n
       : 0n;
     const logs = Array.from(data.logStore.logs());
+    const matchedLogs = this.filterToErrorLogs()
+      ? logs.filter((log) => log.severity.order >= 3)
+      : logs;
     return {
       ready: true,
       timelines: data.timelineStore.timelines,
       logs,
-      filteredLogIds: IdBitset.fromAll(logs.map((log) => log.id)),
+      filteredLogIds: IdBitset.fromAll(matchedLogs.map((log) => log.id)),
       minLogTimeNs: minTimeNs,
       maxLogTimeNs: maxTimeNs,
       chartStyle: generateDefaultChartStyle(),
@@ -340,6 +353,9 @@ const meta: Meta<TimelineFrameStoriesComponent> = {
     },
   },
   argTypes: {
+    filterToErrorLogs: {
+      control: 'boolean',
+    },
     viewModel: {
       control: false,
     },
@@ -365,13 +381,14 @@ const meta: Meta<TimelineFrameStoriesComponent> = {
 };
 
 export default meta;
-type Story = StoryObj<TimelineFrameComponent>;
+type Story = StoryObj<TimelineFrameStoriesComponent>;
 
 export const Default: Story = {
   args: {},
-  argTypes: {
-    timezoneShiftHours: {
-      control: 'number',
-    },
+};
+
+export const WithLogFilter: Story = {
+  args: {
+    filterToErrorLogs: true,
   },
 };

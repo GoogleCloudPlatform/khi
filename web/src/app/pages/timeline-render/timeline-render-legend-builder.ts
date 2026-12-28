@@ -18,6 +18,7 @@ import {
   EMPTY_TIMELINE_SCENE_LEGEND,
   TimelineLegendColumnLayout,
   TimelineLegendEventItemViewModel,
+  TimelineLegendFilterMatchKeyViewModel,
   TimelineLegendRevisionItemViewModel,
   TimelineLegendSeverityItemViewModel,
   TimelineSceneLegendViewModel,
@@ -58,6 +59,10 @@ const LEGEND_EVENT_ITEM_CHROME_PX = 18;
 const LEGEND_EVENT_COLUMN_GAP_PX = 10;
 const LEGEND_EVENT_ROW_HEIGHT_PX = 16;
 const LEGEND_ITEM_FONT = '400 11px Roboto, sans-serif';
+const LEGEND_FILTER_KEY_QUERY_FONT = '400 10px "Google Sans Code", monospace';
+const LEGEND_FILTER_KEY_BASE_HEIGHT_PX = 58;
+const LEGEND_FILTER_KEY_QUERY_LINE_HEIGHT_PX = 14;
+const LEGEND_FILTER_KEY_HORIZONTAL_CHROME_PX = 24;
 const LIGHT_BACKGROUND_LUMINANCE_THRESHOLD = 0.72;
 const REVISION_FILL_ALPHA = 0.4;
 const REVISION_STRIPE_ALT_ALPHA = 0.2;
@@ -79,6 +84,8 @@ interface TimelineSceneLegendBuildInput {
   readonly viewEndTimeNs: bigint;
   /** Rendered height of the timeline frame (header + rows) in CSS pixels. */
   readonly timelineFrameHeightPx: number;
+  /** Optional active log filter query shown in the legend filter match key. */
+  readonly logQuery?: string;
   /** Optional text width measurer for deterministic card height estimation. */
   readonly measureText?: TextWidthMeasurer;
 }
@@ -283,9 +290,25 @@ export function buildTimelineSceneLegendViewModel(
   const severities = Array.from(severityMap.values()).sort(
     (a, b) => a.order - b.order || a.id - b.id,
   );
+  const trimmedLogQuery = input.logQuery?.trim() ?? '';
+  const filterMatchKey: TimelineLegendFilterMatchKeyViewModel | null =
+    trimmedLogQuery !== ''
+      ? {
+          queryText: trimmedLogQuery,
+          hasEvents: severities.length > 0,
+        }
+      : null;
 
   const singleColCardWidthPx =
     LEGEND_SINGLE_COL_WIDTH_PX - LEGEND_BODY_HORIZONTAL_PADDING_PX;
+  const singleColFilterKeyHeightPx =
+    filterMatchKey !== null
+      ? estimateFilterMatchKeyHeightPx(
+          filterMatchKey.queryText,
+          singleColCardWidthPx,
+          input.measureText,
+        ) + LEGEND_CARD_ROW_GAP_PX
+      : 0;
   let singleColCardsHeightPx = 0;
   for (let i = 0; i < cards.length; i++) {
     singleColCardsHeightPx += estimateLegendCardHeightPx(
@@ -300,6 +323,7 @@ export function buildTimelineSceneLegendViewModel(
   const singleColTotalHeightPx =
     TIMELINE_HEADER_HEIGHT_PX +
     LEGEND_BODY_VERTICAL_PADDING_PX +
+    singleColFilterKeyHeightPx +
     singleColCardsHeightPx;
 
   const useSingleColumn =
@@ -314,17 +338,25 @@ export function buildTimelineSceneLegendViewModel(
       estimatedHeightPx: singleColTotalHeightPx,
       hasEvents: severities.length > 0,
       severities,
+      filterMatchKey,
       cards,
       leftColumnCards: cards,
       rightColumnCards: [],
     };
   }
 
+  const twoColBodyWidthPx =
+    LEGEND_TWO_COL_WIDTH_PX - LEGEND_BODY_HORIZONTAL_PADDING_PX;
+  const twoColFilterKeyHeightPx =
+    filterMatchKey !== null
+      ? estimateFilterMatchKeyHeightPx(
+          filterMatchKey.queryText,
+          twoColBodyWidthPx,
+          input.measureText,
+        ) + LEGEND_CARD_ROW_GAP_PX
+      : 0;
   const twoColCardWidthPx = Math.floor(
-    (LEGEND_TWO_COL_WIDTH_PX -
-      LEGEND_BODY_HORIZONTAL_PADDING_PX -
-      LEGEND_COLUMN_GAP_PX) /
-      2,
+    (twoColBodyWidthPx - LEGEND_COLUMN_GAP_PX) / 2,
   );
   const leftColumnCards: TimelineTypeLegendCardViewModel[] = [];
   const rightColumnCards: TimelineTypeLegendCardViewModel[] = [];
@@ -355,6 +387,7 @@ export function buildTimelineSceneLegendViewModel(
   const twoColTotalHeightPx =
     TIMELINE_HEADER_HEIGHT_PX +
     LEGEND_BODY_VERTICAL_PADDING_PX +
+    twoColFilterKeyHeightPx +
     Math.max(leftColHeightPx, rightColHeightPx);
 
   return {
@@ -363,10 +396,33 @@ export function buildTimelineSceneLegendViewModel(
     estimatedHeightPx: twoColTotalHeightPx,
     hasEvents: severities.length > 0,
     severities,
+    filterMatchKey,
     cards,
     leftColumnCards,
     rightColumnCards,
   };
+}
+
+function estimateFilterMatchKeyHeightPx(
+  queryText: string,
+  containerWidthPx: number,
+  measureText: TextWidthMeasurer = defaultLegendTextMeasurer,
+): number {
+  const availableQueryWidthPx = Math.max(
+    72,
+    containerWidthPx - LEGEND_FILTER_KEY_HORIZONTAL_CHROME_PX,
+  );
+  const queryLines = Math.max(
+    1,
+    Math.ceil(
+      measureText(queryText, LEGEND_FILTER_KEY_QUERY_FONT) /
+        availableQueryWidthPx,
+    ),
+  );
+  return (
+    LEGEND_FILTER_KEY_BASE_HEIGHT_PX +
+    queryLines * LEGEND_FILTER_KEY_QUERY_LINE_HEIGHT_PX
+  );
 }
 
 function toCssColor(color: HDRColor4): string {

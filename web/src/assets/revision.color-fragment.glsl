@@ -240,19 +240,55 @@ void main(){
   if(outerAlpha <= 0.0){
     discard;
   }
+  float filterActive = float(revisionModel.filterStatus);
   vec3 baseColor = revisionModel.baseColor.rgb;
   vec3 bodyColor = mix(baseColor, vec3(1.0), smoothstep(0.45, 1.0, uv.y) * 0.14);
   bodyColor *= 1.0 - smoothstep(0.55, 0.0, uv.y) * 0.12;
   vec3 surfaceColor = mix(bodyColor, vec3(1.0), topHighlightAlpha * 0.45);
+  // Keep filtered-out bodies flat and pure-hue so white crosshatch lines carry visual recession.
+  vec3 activeOrFilteredSurface = mix(baseColor, surfaceColor, filterActive);
   vec3 normalBorderColor = baseColor * (1.0 - bottomRimWeight * 0.16 - sideRimWeight * 0.12);
-  vec3 colorWithBorder = mix(surfaceColor, normalBorderColor, normalBorderAlpha);
+  vec3 colorWithBorder = mix(activeOrFilteredSurface, normalBorderColor, normalBorderAlpha);
   colorWithBorder = mix(colorWithBorder, baseColor * 0.76, hoverBorderAlpha);
   colorWithBorder = mix(colorWithBorder, selectionInnerLineColor, selectionInnerAlpha);
   colorWithBorder = mix(colorWithBorder, selectionFocusColor, selectionOuterAlpha);
-  float filterActive = float(revisionModel.filterStatus);
   vec3 finalRgb = mix(colorWithBorder, baseColor * (0.6 - isSelected * 0.15), glyphAlpha);
-  float bodyAlpha = max(baseAlpha, topHighlightAlpha * 0.55);
-  fragColor.rgb = adjustSaturation(finalRgb, mix(FILTERED_OUT_SATURATION, 1.0, filterActive));
-  fragColor.a = mix(bodyAlpha, 1.0, darkAlpha) * mix(FILTERED_OUT_ALPHA, 1.0, filterActive) * outerAlpha;
+
+  float activeBodyAlpha = max(baseAlpha, topHighlightAlpha * 0.55);
+  float activeAlpha = mix(activeBodyAlpha, 1.0, darkAlpha);
+
+  float crosshatch = filteredOutCrosshatchCoverage(
+    vec2(viewportXPx, localPosPx.y),
+    FILTERED_OUT_REVISION_CROSSHATCH_PITCH_PX,
+    FILTERED_OUT_REVISION_CROSSHATCH_LINE_WIDTH_PX,
+    halfPx,
+    0.0
+  );
+  // Attenuate body alpha on +/-45-degree lines so filtered-out bars show a crisp white weave
+  // on white backgrounds while keeping hovered row highlights unobscured.
+  float filteredBodyAlpha =
+    baseAlpha *
+    FILTERED_OUT_REVISION_BODY_ALPHA_SCALE *
+    (1.0 - crosshatch * FILTERED_OUT_REVISION_WHITE_MIX);
+  float interactiveBorderAlpha = max(
+    hoverBorderAlpha,
+    max(selectionOuterAlpha, selectionInnerAlpha * 0.95)
+  );
+  // Composite muted border and glyph alphas source-over the body so rims stay subtler than
+  // matched items yet never drop lighter than the underlying body fill.
+  float filteredWithBorderAlpha = mix(
+    filteredBodyAlpha,
+    filteredBodyAlpha + FILTERED_OUT_REVISION_BORDER_ALPHA * (1.0 - filteredBodyAlpha),
+    normalBorderAlpha
+  );
+  float filteredWithGlyphAlpha = mix(
+    filteredWithBorderAlpha,
+    filteredWithBorderAlpha + FILTERED_OUT_REVISION_GLYPH_ALPHA * (1.0 - filteredWithBorderAlpha),
+    glyphAlpha
+  );
+  float filteredAlpha = mix(filteredWithGlyphAlpha, 1.0, interactiveBorderAlpha);
+
+  fragColor.rgb = finalRgb;
+  fragColor.a = mix(filteredAlpha, activeAlpha, filterActive) * outerAlpha;
   fragColor.rgb *= fragColor.a;
 }

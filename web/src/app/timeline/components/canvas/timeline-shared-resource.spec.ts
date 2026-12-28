@@ -355,4 +355,38 @@ describe('TimelineRendererSharedResource', () => {
       }).toThrowError('icon code invalid-icon is not found');
     });
   });
+
+  describe('beforeRender ViewState UBO', () => {
+    // Encodes isLogFilterActive into the ViewState UBO slot read by event shaders for matched-event emphasis.
+    it('writes logFilterActive flag into ViewState UBO offset 28', async () => {
+      await sharedResource.setup(gl, tmpBuffer);
+
+      sharedResource.beforeRender(gl, {
+        width: 800,
+        height: 600,
+        devicePixelRatio: 2,
+        pixelsPerNs: 1e-6,
+        leftEdgeTime: 0n,
+        selectedLogIndex: 0xffffffff,
+        isLogFilterActive: true,
+        visibleViewportLeftPx: 0,
+        visibleViewportRightPx: 800,
+      });
+      const dv = new DataView(sharedResource.uboViewStateSource);
+      expect(dv.getUint32(28, true)).toBe(1);
+
+      sharedResource.beforeRender(gl, {
+        width: 800,
+        height: 600,
+        devicePixelRatio: 2,
+        pixelsPerNs: 1e-6,
+        leftEdgeTime: 0n,
+        selectedLogIndex: 0xffffffff,
+        isLogFilterActive: false,
+        visibleViewportLeftPx: 0,
+        visibleViewportRightPx: 800,
+      });
+      expect(dv.getUint32(28, true)).toBe(0);
+    });
+  });
 });

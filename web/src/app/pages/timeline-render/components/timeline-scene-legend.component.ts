@@ -29,6 +29,8 @@ import {
 import { KHIIconRegistrationModule } from 'src/app/shared/module/icon-registration.module';
 import { RevisionStateStyle } from 'src/app/store/domain/style';
 
+let nextLegendPatternInstanceId = 0;
+
 /**
  * Positioned column descriptor used by the legend template to render 1-column or 2-column masonry tracks.
  */
@@ -50,6 +52,16 @@ interface LegendColumnTrack {
   imports: [MatIconModule, KHIIconRegistrationModule],
 })
 export class TimelineSceneLegendComponent {
+  /**
+   * Unique SVG pattern identifier scoped to this component instance to prevent defs collisions across multiple legends.
+   */
+  protected readonly crosshatchPatternId = `khi-legend-filter-crosshatch-${++nextLegendPatternInstanceId}`;
+
+  /**
+   * SVG url() fill reference pointing to this component instance's crosshatch pattern.
+   */
+  protected readonly crosshatchPatternUrl = `url(#${this.crosshatchPatternId})`;
+
   /**
    * Exports RevisionStateStyle enum to the template.
    */
