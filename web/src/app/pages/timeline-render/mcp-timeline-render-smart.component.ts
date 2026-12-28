@@ -79,6 +79,10 @@ import {
   generateDefaultRulerStyle,
 } from 'src/app/timeline/components/style-model';
 import { BigIntTimeUtil } from 'src/app/utils/bigint-time-util';
+import {
+  buildSessionUrl,
+  resolveSessionIdFromPathname,
+} from 'src/app/utils/session-url-params';
 
 const NOOP_PROGRESS_UPDATOR: ProgressDialogStatusUpdator = {
   show: () => undefined,
@@ -574,19 +578,17 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     if (!inspectionId) {
       return;
     }
-    const search = new URLSearchParams();
-    search.set('inspectionId', inspectionId);
-    if (target.timelineId !== undefined) {
-      search.set('timelineId', String(target.timelineId));
-    }
-    if (target.revisionIndex !== undefined) {
-      search.set('revisionIndex', String(target.revisionIndex));
-    }
-    if (target.logId !== undefined) {
-      search.set('logId', String(target.logId));
-    }
     this.sessionUrlOpener(
-      `${ApiPathUtil.getServerBasePath()}/session/${this.resolveSessionId()}?${search.toString()}`,
+      buildSessionUrl(
+        ApiPathUtil.getServerBasePath(),
+        resolveSessionIdFromPathname(window.location.pathname),
+        {
+          inspectionId,
+          timelineId: target.timelineId,
+          revisionIndex: target.revisionIndex,
+          logId: target.logId,
+        },
+      ),
     );
   }
 
@@ -598,22 +600,17 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     if (!inspectionId) {
       return;
     }
-    const search = new URLSearchParams();
-    search.set('inspectionId', inspectionId);
-    if (this.lastAppliedParams?.timelineQuery) {
-      search.set('timelineQuery', this.lastAppliedParams.timelineQuery);
-    }
-    if (this.lastAppliedParams?.logQuery) {
-      search.set('logQuery', this.lastAppliedParams.logQuery);
-    }
     this.sessionUrlOpener(
-      `${ApiPathUtil.getServerBasePath()}/session/${this.resolveSessionId()}?${search.toString()}`,
+      buildSessionUrl(
+        ApiPathUtil.getServerBasePath(),
+        resolveSessionIdFromPathname(window.location.pathname),
+        {
+          inspectionId,
+          timelineQuery: this.lastAppliedParams?.timelineQuery,
+          logQuery: this.lastAppliedParams?.logQuery,
+        },
+      ),
     );
-  }
-
-  private resolveSessionId(): string {
-    const sessionMatch = window.location.pathname.match(/\/session\/([^/]+)/);
-    return sessionMatch ? sessionMatch[1] : '0';
   }
 
   private async loadInteractiveScene(sceneId: string): Promise<void> {
@@ -660,7 +657,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     if (cachedData) {
       this.loadedInspectionId = null;
       const workbenchId = await this.workbenchClient.openWorkbench(
-        this.resolveSessionId(),
+        resolveSessionIdFromPathname(window.location.pathname),
         inspectionId,
       );
       if (!workbenchId) {
