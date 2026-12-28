@@ -66,6 +66,12 @@ var (
 					Icon:        "layers",
 					Order:       200,
 				},
+				{
+					Value:       "Cloud Monitoring",
+					Description: "Time-series metrics from Cloud Monitoring (ListTimeSeries)",
+					Icon:        "monitoring",
+					Order:       300,
+				},
 			},
 		},
 	}
@@ -78,6 +84,9 @@ var (
 
 	// SourceCloudAssetInventory labels a feature reading from the Cloud Asset Inventory API.
 	SourceCloudAssetInventory = inspectioncore.FeatureAxisSource.NewLabel("Cloud Asset Inventory")
+
+	// SourceCloudMonitoring labels a feature reading time-series metrics from the Cloud Monitoring API.
+	SourceCloudMonitoring = inspectioncore.FeatureAxisSource.NewLabel("Cloud Monitoring")
 )
 
 // NewOptInLogNote returns a FeatureNote indicating that a feature requires opt-in logging configuration.
