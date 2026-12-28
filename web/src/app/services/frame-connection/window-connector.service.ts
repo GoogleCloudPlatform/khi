@@ -16,9 +16,7 @@
 
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import {
-  BehaviorSubject,
   filter,
-  map,
   Observable,
   ReplaySubject,
   Subscription,
@@ -30,8 +28,6 @@ import { randomString } from '../../utils/random';
 export const WINDOW_CONNECTION_PROVIDER = new InjectionToken(
   'window-connection-provider',
 );
-
-export type KHIPageType = 'Main' | 'Diagram' | 'Diff';
 
 export interface KHIWindowPacket<T> {
   type: string;
@@ -46,32 +42,14 @@ export interface WindowConnectionProvider {
   receive(): Observable<KHIWindowPacket<unknown>>;
 }
 
-/**
- * Represents a page meta information joinning a session.
- */
-interface KHISessionPage {
-  frameId: string;
-  pageType: KHIPageType;
-}
-
 interface SessionCreateMessage {
   sessionId: number;
 }
 
-interface SessionJoinMessage {
-  sessionId: number;
-  pageType: KHIPageType;
-}
-
-interface SessionStatusNotificationMessage {
-  pages: KHISessionPage[];
-}
-
 /**
- * Provides functionality to connect frames with message passing way.
- * Each page have frame ID to identify the source or destination of inter-frame messages.
- * Pages needs to create/join a `session`. Main window creates a session and other type of pages joins them.
- * Main window will be a server of the other pages joined the session.
+ * Coordinates session ownership and inter-frame message passing across browser windows.
+ * Each window receives a unique frame ID to identify message sources and destinations,
+ * ensuring at most one window owns any given session ID.
  */
 @Injectable({ providedIn: 'root' })
 export class WindowConnectorService {
@@ -83,33 +61,11 @@ export class WindowConnectorService {
 
   readonly sessionEstablished = new ReplaySubject(1);
 
-  readonly sessionPages = new BehaviorSubject<KHISessionPage[]>([]);
-
-  /**
-   * Indicates if connected session contains main page connection or not.
-   * This will be false when the main page was closed.
-   */
-  readonly mainPageConenctionEstablished = this.sessionPages.pipe(
-    map(
-      (pages) => pages.filter((page) => page.pageType === 'Main').length === 1,
-    ),
-  );
-
   readonly frameId: string = '';
-
-  private isHost = false;
 
   private messageSource: Observable<KHIWindowPacket<unknown>>;
 
   private exclusiveSessionSubscription?: Subscription;
-
-  private sessionAcceptionSubscription?: Subscription;
-
-  private sessionInfoNotificationSubscription?: Subscription;
-
-  private leaveSessionSubscription?: Subscription;
-
-  private focusWindowSubscription?: Subscription;
 
   constructor() {
     this.frameId = randomString();
@@ -131,11 +87,10 @@ export class WindowConnectorService {
   }
 
   /**
-   * Attempts to create a session with given session ID.
-   * If there were another frames having the same session ID already, this attempt will fails.
-   * Monitor the other pages joining/creating session requests after creating session and reject/accept as responding to these requests.
+   * Attempts to create a session with the given session ID.
+   * Fails if another window already owns the same session ID, and rejects subsequent duplicate creation requests once owned.
    *
-   * @returns If the session creation succeeded or not.
+   * @returns True if session creation succeeded, or false if another window rejected it.
    */
   async createSession(sessionId: number): Promise<boolean> {
     this.broadcast<SessionCreateMessage>('CREATE_SESSION', { sessionId }, true);
@@ -145,85 +100,7 @@ export class WindowConnectorService {
     }
 
     this.sessionId = sessionId;
-    this.isHost = true;
-    this.sessionPages.next([
-      {
-        pageType: 'Main',
-        frameId: this.frameId,
-      },
-    ]);
     this.subscribeSessionExclusiveMessages(sessionId);
-    this.subscribeWindowFocusMessage();
-    this.sessionAcceptionSubscription = this.receiver<SessionJoinMessage>(
-      'JOIN_SESSION',
-    )
-      .pipe(filter((data) => data.data.sessionId === sessionId))
-      .subscribe((packet) => {
-        this.unicast('ACCEPT_JOIN_SESSION', {}, packet.sourceFrameId!);
-        this.sessionPages.next(
-          this.dedupePages([
-            ...this.sessionPages.value,
-            {
-              frameId: packet.sourceFrameId!,
-              pageType: packet.data.pageType,
-            },
-          ]),
-        );
-        this.broadcast<SessionStatusNotificationMessage>(
-          'NOTIFY_SESSION_INFO',
-          {
-            pages: this.sessionPages.value,
-          },
-        );
-      });
-    this.leaveSessionSubscription = this.receiver<null>(
-      'LEAVE_SESSION',
-    ).subscribe((packet) => {
-      this.sessionPages.next(
-        this.sessionPages.value.filter(
-          (page) => page.frameId !== packet.sourceFrameId,
-        ),
-      );
-    });
-    window.addEventListener('beforeunload', () => this.beforeUnload());
-    this.sessionEstablished.next(1);
-    this.sessionEstablished.complete();
-    return true;
-  }
-
-  /**
-   * Attempts to join the session.
-   * If there were no page created the session, this attempt will fails.
-   *
-   * @returns If the session joining succeeded or not.
-   */
-  async joinSession(
-    sessionId: number,
-    pageType: KHIPageType,
-  ): Promise<boolean> {
-    this.broadcast<SessionJoinMessage>(
-      'JOIN_SESSION',
-      {
-        sessionId,
-        pageType,
-      },
-      true,
-    );
-    if ((await this.waitMessage('ACCEPT_JOIN_SESSION', 300)) === null) {
-      console.warn(`Session joining rejected for session ID: ${sessionId}`);
-      return false;
-    }
-
-    this.sessionId = sessionId;
-    this.isHost = false;
-    this.subscribeSessionExclusiveMessages(sessionId);
-    this.subscribeWindowFocusMessage();
-    this.sessionInfoNotificationSubscription =
-      this.receiver<SessionStatusNotificationMessage>(
-        'NOTIFY_SESSION_INFO',
-      ).subscribe((packet) => {
-        this.sessionPages.next(packet.data.pages);
-      });
     window.addEventListener('beforeunload', () => this.beforeUnload());
     this.sessionEstablished.next(1);
     this.sessionEstablished.complete();
@@ -232,18 +109,8 @@ export class WindowConnectorService {
 
   leaveSession() {
     this.broadcast('LEAVE_SESSION', {});
-    if (this.isHost) {
-      this.broadcast<SessionStatusNotificationMessage>('NOTIFY_SESSION_INFO', {
-        pages: [],
-      });
-    }
     this.sessionId = -1;
     this.exclusiveSessionSubscription?.unsubscribe();
-    this.sessionAcceptionSubscription?.unsubscribe();
-    this.sessionInfoNotificationSubscription?.unsubscribe();
-    this.leaveSessionSubscription?.unsubscribe();
-    this.focusWindowSubscription?.unsubscribe();
-    this.sessionPages.next([]);
   }
 
   receiver<T>(messageType: string): Observable<KHIWindowPacket<T>> {
@@ -299,17 +166,12 @@ export class WindowConnectorService {
     return result;
   }
 
-  focusWindow(frameId: string) {
-    window.blur();
-    this.unicast('FOCUS_WINDOW', {}, frameId);
-  }
-
   private beforeUnload() {
     this.leaveSession();
   }
 
   /**
-   * Register a window message handler to send rejection to a window when the window requested to create a session already existed.
+   * Registers a window message handler to reject duplicate session creation requests for the owned session ID.
    */
   private subscribeSessionExclusiveMessages(sessionId: number) {
     this.exclusiveSessionSubscription = this.receiver<SessionCreateMessage>(
@@ -320,32 +182,6 @@ export class WindowConnectorService {
         console.warn('Rejecting creating session for ', packet.data.sessionId);
         this.unicast('REJECT_CREATE_SESSION', {}, packet.sourceFrameId!);
       });
-  }
-
-  /**
-   * Monitor FOCUS_WINDOW message to focus current window when it was requested.
-   */
-  private subscribeWindowFocusMessage() {
-    this.focusWindowSubscription = this.receiver('FOCUS_WINDOW').subscribe(
-      () => {
-        window.focus();
-      },
-    );
-  }
-
-  /**
-   * Dedupe KHI session pages by checking the uniqueness of the frame IDs.
-   */
-  private dedupePages(pages: KHISessionPage[]): KHISessionPage[] {
-    const usedFrame = new Set<string>();
-    const result: KHISessionPage[] = [];
-    for (const page of pages) {
-      if (!usedFrame.has(page.frameId)) {
-        usedFrame.add(page.frameId);
-        result.push(page);
-      }
-    }
-    return result;
   }
 
   private waitFor<T>(msec: number, resolutionData: T): Promise<T> {

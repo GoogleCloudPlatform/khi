@@ -35,9 +35,6 @@ import { TitleStrategy } from '@angular/router';
 import { KHITitleStrategy } from './app/services/title-strategy.service';
 import { ProgressDialogService } from './app/services/progress/progress-dialog.service';
 import { InspectionDataLoaderService } from './app/services/data-loader.service';
-import { DiffPageDataSourceServer } from './app/services/frame-connection/frames/diff-page-datasource-server.service';
-import { GraphPageDataSourceServer } from './app/services/frame-connection/frames/graph-page-datasource-server.service';
-import { GraphPageDataSource } from './app/services/frame-connection/frames/graph-page-datasource.service';
 import {
   WindowConnectorService,
   WINDOW_CONNECTION_PROVIDER,
@@ -60,7 +57,6 @@ import {
   KHIServerFileUploader,
 } from './app/dialogs/new-inspection/components/service/file-uploader';
 import { NotificationManager } from './app/services/notification/notification';
-import { DiffPageDataSource } from './app/services/frame-connection/frames/diff-page-datasource.service';
 import {
   EXTENSION_STORE,
   ExtensionStore,
@@ -89,9 +85,6 @@ export const appConfig: ApplicationConfig = {
     { provide: ErrorHandler, useClass: ReporterErrorHandler },
     ...ProgressDialogService.providers(),
     InspectionDataLoaderService,
-    DiffPageDataSourceServer,
-    GraphPageDataSourceServer,
-    GraphPageDataSource,
     WindowConnectorService,
     {
       provide: WINDOW_CONNECTION_PROVIDER,
@@ -122,7 +115,6 @@ export const appConfig: ApplicationConfig = {
       useClass: KHIServerFileUploader,
     },
     NotificationManager,
-    DiffPageDataSource,
     importProvidersFrom(KHIIconRegistrationModule),
     importProvidersFrom(...environment.pluginModules),
     provideAppInitializer(() => {

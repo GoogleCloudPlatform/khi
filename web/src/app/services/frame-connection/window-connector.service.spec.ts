@@ -51,6 +51,7 @@ function getUniqueWindowConnectorService(
 }
 
 describe('WindowConnectorService', () => {
+  // Routes a session-agnostic broadcast packet to all other frames while excluding the sender.
   it('should route broadcasted packet to all frames', async () => {
     const connectionProvider = new InMemoryWindowConnectionProvider();
 
@@ -59,10 +60,10 @@ describe('WindowConnectorService', () => {
     expect(await windowConnector1.createSession(1)).toBe(true);
     const windowConnector2 =
       getUniqueWindowConnectorService(connectionProvider);
-    expect(await windowConnector2.joinSession(1, 'Diagram')).toBe(true);
+    expect(await windowConnector2.createSession(2)).toBe(true);
     const windowConnector3 =
       getUniqueWindowConnectorService(connectionProvider);
-    expect(await windowConnector3.joinSession(1, 'Diagram')).toBe(true);
+    expect(await windowConnector3.createSession(3)).toBe(true);
     const connector1Packets: KHIWindowPacket<unknown>[] = [];
     const connector2Packets: KHIWindowPacket<unknown>[] = [];
     const connector3Packets: KHIWindowPacket<unknown>[] = [];
@@ -76,7 +77,7 @@ describe('WindowConnectorService', () => {
       .receiver('test')
       .subscribe((packet) => connector3Packets.push(packet));
 
-    windowConnector1.broadcast('test', 'bar');
+    windowConnector1.broadcast('test', 'bar', true);
     await waitFor(100);
 
     expect(connector1Packets.length).toBe(0);

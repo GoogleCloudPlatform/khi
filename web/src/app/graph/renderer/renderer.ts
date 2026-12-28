@@ -18,7 +18,7 @@ import {
   GraphData,
   PodOwnerKinds,
   PodOwnerOwnerKinds,
-} from '../../../../common/schema/graph-schema';
+} from 'src/app/common/schema/graph-schema';
 import { Direction, AnchorPoints, GraphObject } from './base/base-containers';
 import {
   $alignedGroup,

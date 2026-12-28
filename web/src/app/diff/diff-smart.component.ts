@@ -288,21 +288,6 @@ export class DiffSmartComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Opens the current diff view in a separate window tab.
-   */
-  openDiffInAnotherWindow() {
-    const currentTimeline = this.selectedTimeline();
-    if (!currentTimeline) {
-      return;
-    }
-    window.open(
-      window.location.pathname +
-        `/diff?timeline=${currentTimeline.id}&logIndex=${this.currentRevision()?.logIndex}`,
-      '_blank',
-    );
-  }
-
-  /**
    * Utility to safely remove Kubernetes managed fields from a YAML text resource representation.
    * @param content The original YAML string.
    * @returns Cleaned text string without managedFields, or the original on error.

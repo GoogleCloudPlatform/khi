@@ -22,13 +22,8 @@ import {
   RouterStateSnapshot,
   UrlTree,
 } from '@angular/router';
-import { ReplaySubject, map, tap } from 'rxjs';
-import {
-  KHIPageType,
-  WindowConnectorService,
-} from './services/frame-connection/window-connector.service';
-import { DiffPageDataSource } from './services/frame-connection/frames/diff-page-datasource.service';
-import { GraphPageDataSource } from './services/frame-connection/frames/graph-page-datasource.service';
+import { ReplaySubject } from 'rxjs';
+import { WindowConnectorService } from './services/frame-connection/window-connector.service';
 import { PageType } from './extensions/extension-common/extension-types/lifecycle-hook';
 import { EXTENSION_STORE } from './extensions/extension-common/extension-store';
 
@@ -93,8 +88,8 @@ export const SessionHostGuard = (route: ActivatedRouteSnapshot) => {
 };
 
 /**
- * CanDeactivate route guard for /session/:sessionId/?*
- * Leave session in the connector.
+ * CanDeactivate route guard for /session/:sessionId.
+ * Leaves the session in the connector when navigating to a different session ID.
  */
 export const SessionDeactivateGuard = (
   _: Component,
@@ -112,90 +107,10 @@ export const SessionDeactivateGuard = (
   return true;
 };
 
-/**
- * CanActivate route guard for `/session/:sessionId/*`
- * `/session/:sessionId` window must be opened to newly open a child window.
- */
-export const SessionChildGuard =
-  (pageType: KHIPageType) => (route: ActivatedRouteSnapshot) => {
-    const guardResult = new ReplaySubject<boolean | UrlTree>(1);
-    const snackBar = inject(MatSnackBar);
-    const router = inject(Router);
-    const connector = inject(WindowConnectorService);
-
-    const sessionIdStr: string = route.params[SESSION_ID_PARAM_KEY];
-    const sessionId = Number.parseInt(sessionIdStr);
-
-    // sessionID must be an integer. Redirect "/" if session ID can't be parsed as number
-    if (isNaN(sessionId) || sessionIdStr === '') {
-      guardResult.next(router.createUrlTree(['/session', 0]));
-      guardResult.complete();
-      snackBar.open('Invalid session ID', 'OK', { duration: 1000 });
-      return guardResult;
-    }
-
-    async function checkAcceptanceOfSessionJoin() {
-      let attempt = 0;
-      while (
-        !(await connector.joinSession(sessionId, pageType)) &&
-        attempt < 10
-      ) {
-        attempt += 1;
-      }
-      if (attempt == 10) {
-        guardResult.next(router.createUrlTree(['/session', 0]));
-        guardResult.complete();
-        snackBar.open('Failed to join the given session', 'OK', {
-          duration: 1000,
-        });
-        return;
-      }
-      guardResult.next(true);
-      guardResult.complete();
-    }
-    checkAcceptanceOfSessionJoin();
-
-    return guardResult;
-  };
-
-export const DiffPageGuard = () => {
-  const diffSource = inject(DiffPageDataSource);
-  const connector = inject(WindowConnectorService);
-  return connector.sessionEstablished.pipe(
-    tap(() => {
-      diffSource.enable();
-    }),
-    map(() => true),
-  );
-};
-
 export const PageOpenLifecycleGuard = (page: PageType) => {
   return () => {
     const extension = inject(EXTENSION_STORE);
     extension.notifyLifecycleOnPageOpen(page);
     return true;
   };
-};
-
-export const DiffPageDeactivateGuard = () => {
-  const diffSource = inject(DiffPageDataSource);
-
-  diffSource.disable();
-};
-
-export const GraphPageGuard = () => {
-  const graphSource = inject(GraphPageDataSource);
-  const connector = inject(WindowConnectorService);
-  return connector.sessionEstablished.pipe(
-    tap(() => {
-      graphSource.enable();
-    }),
-    map(() => true),
-  );
-};
-
-export const GraphPageDeactiveGuard = () => {
-  const graphSource = inject(GraphPageDataSource);
-
-  graphSource.disable();
 };

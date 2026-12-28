@@ -65,14 +65,5 @@
     <button matIconButton class="toolbar-button" (click)="copyContent.emit()">
       <mat-icon>content_paste</mat-icon>
     </button>
-    @if (showOpenInNewTabButton()) {
-      <button
-        matIconButton
-        class="toolbar-button"
-        (click)="openInNewTab.emit()"
-      >
-        <mat-icon>open_in_new</mat-icon>
-      </button>
-    }
   </div>
 </div>

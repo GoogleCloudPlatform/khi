@@ -18,7 +18,7 @@ import {
   ContainerGraphData,
   GraphNode,
   PodGraphData,
-} from '../../../../../common/schema/graph-schema';
+} from 'src/app/common/schema/graph-schema';
 import {
   AnchorPoints,
   Direction,

@@ -17,7 +17,6 @@
 import { $alignedGroup, $sized_rect } from '../builder-alias';
 import { graphRootIt } from '../test/graph-test-utiility';
 import { Direction } from './base-containers';
-import { ArrowHead } from './element';
 
 describe('Sized rect', () => {
   graphRootIt('Sized rect should retain the size', (r) => {
@@ -44,11 +43,5 @@ describe('Sized rect', () => {
     expect(big?.getAttribute('height')).toBe('300');
     expect(big?.getAttribute('x')).toBe('130');
     expect(big?.getAttribute('y')).toBe('0');
-  });
-});
-
-describe('Arrow head', () => {
-  graphRootIt('Arrow head should be rendered correctly', (r) => {
-    r.withChildren([new ArrowHead(10, 0)]).render();
   });
 });

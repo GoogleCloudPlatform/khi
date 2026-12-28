@@ -16,7 +16,7 @@
 
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, RouterModule, UrlTree } from '@angular/router';
-import { SessionChildGuard, SessionHostGuard } from './app.route.guard';
+import { SessionHostGuard } from './app.route.guard';
 import { lastValueFrom } from 'rxjs';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import {
@@ -125,57 +125,5 @@ describe('SessionHostGuard', () => {
     expect(redirectTo.toString()).toBe(
       '/session/1?inspectionId=insp-1&timelineId=3&revisionIndex=1',
     );
-  });
-});
-
-describe('SessionChildGuard', () => {
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      imports: [RouterModule, NoopAnimationsModule],
-      providers: [
-        WindowConnectorService,
-        {
-          provide: WINDOW_CONNECTION_PROVIDER,
-          useValue: new InMemoryWindowConnectionProvider(),
-        },
-      ],
-    });
-  });
-
-  it('should redirect to / when non-number session ID was given', async () => {
-    const route = createActivateRouteSnapshotWithSessionId('foo');
-
-    const guardResult = TestBed.runInInjectionContext(() =>
-      SessionHostGuard(route),
-    );
-
-    const redirectTo = (await lastValueFrom(guardResult)) as UrlTree;
-    expect(redirectTo.toString()).toBe('/session/0');
-  });
-
-  it('should accept when the main window with same session ID is existing', async () => {
-    const route = createActivateRouteSnapshotWithSessionId('11');
-    const connectionProvider = new InMemoryWindowConnectionProvider();
-    const connector = getUniqueWindowConnectorService(connectionProvider);
-    await connector.createSession(11);
-    getUniqueWindowConnectorService(connectionProvider); // Forcibly reset TestBed to create a new window connector in the later injection.
-
-    const guardResult = TestBed.runInInjectionContext(() =>
-      SessionChildGuard('Diagram')(route),
-    );
-
-    const redirectTo = (await lastValueFrom(guardResult)) as boolean;
-    expect(redirectTo).toBe(true);
-  });
-
-  it('should redirect to /session/0 when the session ID main window is missing', async () => {
-    const route = createActivateRouteSnapshotWithSessionId('11');
-
-    const guardResult = TestBed.runInInjectionContext(() =>
-      SessionChildGuard('Diagram')(route),
-    );
-
-    const redirectTo = (await lastValueFrom(guardResult)) as UrlTree;
-    expect(redirectTo.toString()).toBe('/session/0');
   });
 });

@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-import { LongTimestampFormatPipe } from '../../../../common/timestamp-format.pipe';
+import { LongTimestampFormatPipe } from 'src/app/common/timestamp-format.pipe';
 import {
   ContainerGraphData,
   GraphData,
   GraphNode,
   PodGraphData,
   ServiceGraphData,
-} from '../../../../common/schema/graph-schema';
+} from 'src/app/common/schema/graph-schema';
 import { rendererIt } from './test/graph-test-utiility';
 
 function $node(name: string, ...pods: PodGraphData[]): GraphNode {
