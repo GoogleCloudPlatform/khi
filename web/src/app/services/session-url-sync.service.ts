@@ -42,6 +42,12 @@ import { Timeline } from 'src/app/store/domain/timeline';
 import { TimelineView } from 'src/app/store/domain/timeline-view';
 import { ReadonlyDomainElement } from 'src/app/store/domain/types';
 import { formatBytes } from 'src/app/utils/byte-format-util';
+import {
+  SESSION_URL_PARAM_KEYS,
+  SessionUrlState,
+  applySessionUrlParams,
+  parseSessionUrlParams,
+} from 'src/app/utils/session-url-params';
 
 const REMOTE_ENTRY_ID_PARAM = 'remoteEntryId';
 const REMOTE_URI_PARAM = 'remoteUri';
@@ -106,7 +112,7 @@ export class SessionUrlSyncService {
    */
   public openFromQueryParams(): boolean {
     const params = new URLSearchParams(this.locationAdapter.getSearch());
-    const inspectionId = params.get('inspectionId')?.trim();
+    const { inspectionId } = parseSessionUrlParams(params);
     if (inspectionId) {
       this.isRestoringFromUrl.set(true);
       void this.loadAndSelect(inspectionId, params);
@@ -146,16 +152,15 @@ export class SessionUrlSyncService {
     }
 
     const params = new URLSearchParams(this.locationAdapter.getSearch());
-    params.set('inspectionId', inspectionId);
-    setOrDeleteParam(params, 'timelineQuery', timelineQuery);
-    setOrDeleteParam(params, 'logQuery', logQuery);
-
-    const timelineId = selectedRevision?.timelineId ?? selectedTimeline?.id;
-    const revisionIndex = selectedRevision?.index;
-    const logId = selectedRevision === null ? selectedLog?.id : undefined;
-    setOrDeleteParam(params, 'timelineId', String(timelineId ?? ''));
-    setOrDeleteParam(params, 'revisionIndex', String(revisionIndex ?? ''));
-    setOrDeleteParam(params, 'logId', String(logId ?? ''));
+    const state: SessionUrlState = {
+      inspectionId,
+      timelineQuery,
+      logQuery,
+      timelineId: selectedRevision?.timelineId ?? selectedTimeline?.id,
+      revisionIndex: selectedRevision?.index,
+      logId: selectedRevision === null ? selectedLog?.id : undefined,
+    };
+    applySessionUrlParams(params, state);
 
     const encoded = params.toString();
     this.locationAdapter.replaceSearch(encoded ? `?${encoded}` : '');
@@ -293,11 +298,11 @@ export class SessionUrlSyncService {
         return;
       }
 
+      const parsedParams = parseSessionUrlParams(params);
       const timelineView = this.dataStore.timelineView();
       if (timelineView) {
         timelineView.resetCollapseToDefaults();
-        const timelineQuery = params.get('timelineQuery') ?? '';
-        const logQuery = params.get('logQuery') ?? '';
+        const { timelineQuery, logQuery } = parsedParams;
         if (timelineQuery || logQuery) {
           this.viewState.isAdvancedMode.set(true);
           this.viewState.advancedTimelineIncludeCel.set(timelineQuery);
@@ -313,9 +318,7 @@ export class SessionUrlSyncService {
         }
       }
 
-      const timelineId = parseNonNegativeInt(params.get('timelineId'));
-      const revisionIndex = parseNonNegativeInt(params.get('revisionIndex'));
-      const logId = parseNonNegativeInt(params.get('logId'));
+      const { timelineId, revisionIndex, logId } = parsedParams;
 
       let targetTimeline: ReadonlyDomainElement<Timeline> | null = null;
       if (timelineId !== null && timelineId > 0) {
@@ -392,18 +395,6 @@ export class SessionUrlSyncService {
   }
 }
 
-function setOrDeleteParam(
-  params: URLSearchParams,
-  key: string,
-  value: string,
-): void {
-  if (value !== '') {
-    params.set(key, value);
-  } else {
-    params.delete(key);
-  }
-}
-
 function defaultReplaceLocationSearch(search: string): void {
   const pathname = window.location.pathname;
   const hash = window.location.hash;
@@ -417,18 +408,6 @@ function defaultReplaceLocationSearch(search: string): void {
   if (nextUrl !== currentUrl) {
     window.history.replaceState(window.history.state, '', nextUrl);
   }
-}
-
-function parseNonNegativeInt(raw: string | null): number | null {
-  if (raw === null) {
-    return null;
-  }
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return null;
-  }
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 function extractRemoteParams(params: URLSearchParams): Record<string, string> {
@@ -450,10 +429,10 @@ function buildPostImportParams(
   inspectionId: string,
 ): URLSearchParams {
   const updated = new URLSearchParams();
-  updated.set('inspectionId', inspectionId);
+  updated.set(SESSION_URL_PARAM_KEYS.inspectionId, inspectionId);
   for (const [key, value] of sourceParams.entries()) {
     if (
-      key === 'inspectionId' ||
+      key === SESSION_URL_PARAM_KEYS.inspectionId ||
       key === REMOTE_ENTRY_ID_PARAM ||
       key === REMOTE_URI_PARAM ||
       key.startsWith(REMOTE_PARAM_PREFIX)
