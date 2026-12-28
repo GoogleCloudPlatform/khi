@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/structured"
+	khifilepb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile"
 	khifilev6 "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 	"github.com/GoogleCloudPlatform/khi/pkg/model/id"
 	khifilev6model "github.com/GoogleCloudPlatform/khi/pkg/model/khifile/v6"
@@ -345,7 +346,7 @@ func TestInspectionIndexManager_BuildTrigramIndexFromReader(t *testing.T) {
 		want    wantSearchHits
 		wantErr bool
 	}{
-		// Skips invalid non-gzip metric and non-target chunks while indexing client intern pool, server intern pool, and log chunks.
+		// Skips invalid non-gzip metadata, style, timeline, and metric chunks 7-9 while indexing client intern pool, server intern pool, and log chunks.
 		{
 			name: "skips metric chunks 7-9 and other non-target chunks with invalid gzip bytes",
 			build: func(t *testing.T) *bytes.Buffer {
@@ -364,27 +365,50 @@ func TestInspectionIndexManager_BuildTrigramIndexFromReader(t *testing.T) {
 					}
 				}
 
-				idGen := id.NewGenerator()
-				b := khifilev6model.NewBuilder(idGen, writer)
-				node := structured.NewStandardMap(
-					[]string{"message"},
-					[]structured.Node{
-						structured.NewStandardScalarNode("body-beta-token"),
-					},
+				const (
+					summaryStrID   uint32 = 1
+					fieldKeyStrID  uint32 = 0x80000001
+					bodyValueStrID uint32 = 0x80000002
+					fieldPathSetID uint32 = 0x80000001
+					bodyStructID   uint32 = 0x80000001
 				)
-				severityID := uint32(1)
-				logTypeID := uint32(2)
-				if err := b.LogAccumulator.AddLog(&khifilev6model.StagingLog{
-					Log:       log.NewLog(idGen, structured.NewNodeReader(node)),
-					Summary:   "summary-alpha-token",
-					Timestamp: time.Date(2026, 4, 29, 8, 0, 0, 0, time.UTC),
-					Severity:  &khifilev6.Severity{Id: &severityID},
-					LogType:   &khifilev6.LogType{Id: &logTypeID},
+				if err := writer.WriteChunk(khifilev6model.ChunkTypeInternPool, &khifilev6.InterningPoolChunk{
+					Strings: []*khifilev6.InternString{
+						{Id: proto.Uint32(summaryStrID), Value: proto.String("summary-alpha-token")},
+					},
 				}); err != nil {
-					t.Fatalf("AddLog() unexpected error: %v", err)
+					t.Fatalf("WriteChunk(InternPool) unexpected error: %v", err)
 				}
-				if err := b.Build(t.Context()); err != nil {
-					t.Fatalf("Build() unexpected error: %v", err)
+				if err := writer.WriteChunk(khifilev6model.ChunkTypeServerInternPool, &khifilev6.InterningPoolChunk{
+					Strings: []*khifilev6.InternString{
+						{Id: proto.Uint32(fieldKeyStrID), Value: proto.String("message")},
+						{Id: proto.Uint32(bodyValueStrID), Value: proto.String("body-beta-token")},
+					},
+					FieldPathSets: []*khifilev6.InternFieldPathSet{
+						{Id: proto.Uint32(fieldPathSetID), FieldPathStringIds: []uint32{fieldKeyStrID}},
+					},
+					Structs: []*khifilepb.InternedStruct{
+						{
+							Id:             proto.Uint32(bodyStructID),
+							FieldPathSetId: proto.Uint32(fieldPathSetID),
+							Values: []*khifilepb.InternedValue{
+								{Kind: &khifilepb.InternedValue_StringValue{StringValue: bodyValueStrID}},
+							},
+						},
+					},
+				}); err != nil {
+					t.Fatalf("WriteChunk(ServerInternPool) unexpected error: %v", err)
+				}
+				if err := writer.WriteChunk(khifilev6model.ChunkTypeLog, &khifilev6.LogChunk{
+					Logs: []*khifilev6.Log{
+						{
+							Id:              proto.Uint32(1),
+							SummaryStringId: proto.Uint32(summaryStrID),
+							BodyStructId:    proto.Uint32(bodyStructID),
+						},
+					},
+				}); err != nil {
+					t.Fatalf("WriteChunk(Log) unexpected error: %v", err)
 				}
 
 				trailingInvalidChunks := []*khifilev6model.RawChunk{
