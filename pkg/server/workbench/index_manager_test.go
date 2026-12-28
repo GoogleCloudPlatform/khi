@@ -367,10 +367,10 @@ func TestInspectionIndexManager_BuildTrigramIndexFromReader(t *testing.T) {
 
 				const (
 					summaryStrID   uint32 = 1
-					fieldKeyStrID  uint32 = 0x80000001
-					bodyValueStrID uint32 = 0x80000002
-					fieldPathSetID uint32 = 0x80000001
-					bodyStructID   uint32 = 0x80000001
+					fieldKeyStrID  uint32 = id.ServerStringIDBase + 1
+					bodyValueStrID uint32 = id.ServerStringIDBase + 2
+					fieldPathSetID uint32 = 1
+					bodyStructID   uint32 = 1
 				)
 				if err := writer.WriteChunk(khifilev6model.ChunkTypeInternPool, &khifilev6.InterningPoolChunk{
 					Strings: []*khifilev6.InternString{
