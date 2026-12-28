@@ -135,23 +135,21 @@ export function calculateCursorOverlayLayout(
   const isTight = absGapPx < TIGHT_GAP_THRESHOLD_PX;
 
   let bridge: CursorDeltaBridgeLayout | null = null;
-  if (viewportWidthPx > 0) {
-    const rawLeftPx = Math.min(primaryOffsetPx, secondaryOffsetPx);
-    const rawRightPx = Math.max(primaryOffsetPx, secondaryOffsetPx);
-    const clippedLeftPx = Math.max(0, rawLeftPx);
-    const clippedRightPx = Math.min(viewportWidthPx, rawRightPx);
-    const widthPx = clippedRightPx - clippedLeftPx;
-    if (widthPx > 0) {
-      bridge = {
-        leftPx: clippedLeftPx,
-        widthPx,
-        direction,
-        showArrowHead:
-          secondaryOffsetPx >= 0 && secondaryOffsetPx <= viewportWidthPx,
-        showDeltaChip: widthPx >= BRIDGE_DELTA_MIN_SPAN_PX,
-        deltaChipCenterPx: widthPx / 2,
-      };
-    }
+  const rawLeftPx = Math.min(primaryOffsetPx, secondaryOffsetPx);
+  const rawRightPx = Math.max(primaryOffsetPx, secondaryOffsetPx);
+  const clippedLeftPx = Math.max(0, rawLeftPx);
+  const clippedRightPx = Math.min(viewportWidthPx, rawRightPx);
+  const widthPx = clippedRightPx - clippedLeftPx;
+  if (widthPx > 0) {
+    bridge = {
+      leftPx: clippedLeftPx,
+      widthPx,
+      direction,
+      showArrowHead:
+        secondaryOffsetPx >= 0 && secondaryOffsetPx <= viewportWidthPx,
+      showDeltaChip: widthPx >= BRIDGE_DELTA_MIN_SPAN_PX,
+      deltaChipCenterPx: widthPx / 2,
+    };
   }
 
   const showInlineDeltaInSecondaryLabel = !(bridge?.showDeltaChip ?? false);

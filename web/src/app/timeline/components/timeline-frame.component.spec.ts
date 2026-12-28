@@ -539,7 +539,7 @@ describe('TimelineFrameComponent - time range selection', () => {
     expect(frameComponent['cursorOffsetLeft']()).toBe(offsetAtMinQueryTime);
   });
 
-  // Renders the secondary dashed cursor line, compact timestamp pill, and directional bridge delta label only when secondaryCursorTimeNs differs from cursorTimeNs.
+  // Keeps the secondary cursor and delta bridge hidden while secondaryCursorTimeNs is 0n, then renders the dashed line, compact 00:00:14.400 pill, and +4.4s bridge chip once set to 14.4s.
   it('should render secondary cursor line and delta label only when secondaryCursorTimeNs differs from cursorTimeNs', () => {
     frameComponent['containerWidth'].set(1000);
     frameComponent['indexAreaWidthPixels'].set(300);
@@ -576,6 +576,29 @@ describe('TimelineFrameComponent - time range selection', () => {
         '.secondary-cursor-vertical-line-body',
       ),
     ).not.toBeNull();
+  });
+
+  // Omits the secondary cursor and delta bridge when secondaryCursorTimeNs is 0n even if 0n falls inside the visible viewport.
+  it('should omit secondary cursor and delta bridge when secondaryCursorTimeNs is unset inside a 0n-based viewport', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 0n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
+    frameFixture.componentRef.setInput('cursorTimeNs', 2_000_000_000n);
+    frameFixture.componentRef.setInput('secondaryCursorTimeNs', 0n);
+
+    frameFixture.detectChanges();
+
+    expect(
+      frameFixture.nativeElement.querySelector(
+        '.cursor-delta-bridge-container',
+      ),
+    ).toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelector(
+        '.secondary-cursor-time-label-container',
+      ),
+    ).toBeNull();
   });
 
   // Displays the inline delta badge inside the secondary pill when the horizontal gap between cursors is narrower than the bridge chip minimum.

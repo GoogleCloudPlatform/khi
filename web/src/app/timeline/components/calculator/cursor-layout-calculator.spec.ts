@@ -34,10 +34,10 @@ describe('calculateCursorOverlayLayout', () => {
     });
   });
 
-  // Flips the single primary pill to the left when placing it on the right would exceed the viewport edge.
+  // Flips the single primary pill to the left when right-side placement exceeds viewportWidthPx - 6 by 1px.
   it('flips primary pill left near the right viewport edge', () => {
     const layout = calculateCursorOverlayLayout({
-      primaryOffsetPx: 920,
+      primaryOffsetPx: 885,
       secondaryOffsetPx: null,
       viewportWidthPx: 1000,
     });
@@ -71,6 +71,17 @@ describe('calculateCursorOverlayLayout', () => {
     });
 
     expect(layout.primaryLabelOffsetPx).toBe(46);
+  });
+
+  // Clamps the single primary pill into the right viewport padding when the cursor sits past the right viewport edge.
+  it('clamps primary pill into the right viewport edge when cursor offset exceeds viewportWidthPx', () => {
+    const layout = calculateCursorOverlayLayout({
+      primaryOffsetPx: 1200,
+      secondaryOffsetPx: null,
+      viewportWidthPx: 1000,
+    });
+
+    expect(layout.primaryLabelOffsetPx).toBe(-308);
   });
 
   // Uses unclipped offsets and omits the bridge before viewport width is measured (viewportWidthPx === 0).
@@ -162,11 +173,28 @@ describe('calculateCursorOverlayLayout', () => {
     });
   });
 
-  // Flips primary left when positive separation is 164px (just under the 165px threshold).
-  it('flips primary pill left at 164px positive separation', () => {
+  // Omits the zero-width bridge and separates coincident cursors outward using positive direction.
+  it('omits bridge and treats coincident cursors as positive direction', () => {
     const layout = calculateCursorOverlayLayout({
-      primaryOffsetPx: 200,
-      secondaryOffsetPx: 364,
+      primaryOffsetPx: 300,
+      secondaryOffsetPx: 300,
+      viewportWidthPx: 1000,
+    });
+
+    expect(layout).toEqual({
+      primaryLabelOffsetPx: -110,
+      secondaryLabelOffsetPx: 8,
+      secondaryLabelTopPx: 5,
+      showInlineDeltaInSecondaryLabel: true,
+      bridge: null,
+    });
+  });
+
+  // Keeps the tight-left primary pill on the left when its left edge lands on the exact 6px viewport padding boundary.
+  it('keeps tight-left primary pill on the left at the exact left-edge padding boundary', () => {
+    const layout = calculateCursorOverlayLayout({
+      primaryOffsetPx: 116,
+      secondaryOffsetPx: 200,
       viewportWidthPx: 1000,
     });
 
@@ -198,50 +226,76 @@ describe('calculateCursorOverlayLayout', () => {
     });
   });
 
-  // Flips primary right near the left viewport edge when tight-left placement would clip, and nudges secondary right to prevent overlap.
+  // Flips primary right near the left edge and nudges secondary right when the horizontal gap falls inside the 6px collision margin.
   it('prevents pill collision near the left viewport edge by shifting secondary to the right of primary', () => {
     const layout = calculateCursorOverlayLayout({
       primaryOffsetPx: 40,
-      secondaryOffsetPx: 120,
+      secondaryOffsetPx: 145,
       viewportWidthPx: 1000,
     });
 
     expect(layout).toEqual({
       primaryLabelOffsetPx: 8,
-      secondaryLabelOffsetPx: 36,
+      secondaryLabelOffsetPx: 11,
       secondaryLabelTopPx: 5,
       showInlineDeltaInSecondaryLabel: false,
       bridge: {
         leftPx: 40,
-        widthPx: 80,
+        widthPx: 105,
         direction: 1,
         showArrowHead: true,
         showDeltaChip: true,
-        deltaChipCenterPx: 40,
+        deltaChipCenterPx: 52.5,
       },
     });
   });
 
-  // Resolves right-edge collision by clamping secondary to the left of primary when no space remains on the right.
+  // Leaves a flipped secondary pill to the left of primary when the spacing equals the exact 6px collision gap.
+  it('keeps secondary pill left of primary at the exact 6px collision gap boundary', () => {
+    const layout = calculateCursorOverlayLayout({
+      primaryOffsetPx: 202,
+      secondaryOffsetPx: 60,
+      viewportWidthPx: 1000,
+    });
+
+    expect(layout.primaryLabelOffsetPx).toBe(8);
+    expect(layout.secondaryLabelOffsetPx).toBe(8);
+    expect(layout.secondaryLabelTopPx).toBe(5);
+  });
+
+  // Moves a flipped secondary pill right of primary when its right edge intrudes 1px into the 6px collision margin.
+  it('resolves collision when secondary right edge enters the 6px gap left of primary', () => {
+    const layout = calculateCursorOverlayLayout({
+      primaryOffsetPx: 202,
+      secondaryOffsetPx: 61,
+      viewportWidthPx: 1000,
+    });
+
+    expect(layout.primaryLabelOffsetPx).toBe(8);
+    expect(layout.secondaryLabelOffsetPx).toBe(257);
+    expect(layout.secondaryLabelTopPx).toBe(5);
+  });
+
+  // Resolves right-edge collision by moving secondary left of primary when right-side placement exceeds viewportWidthPx - 6 by 1px.
   it('shifts secondary left of primary when both cursors are tightly packed at the right edge', () => {
     const layout = calculateCursorOverlayLayout({
-      primaryOffsetPx: 920,
-      secondaryOffsetPx: 940,
+      primaryOffsetPx: 809,
+      secondaryOffsetPx: 850,
       viewportWidthPx: 1000,
     });
 
     expect(layout).toEqual({
       primaryLabelOffsetPx: -110,
-      secondaryLabelOffsetPx: -324,
+      secondaryLabelOffsetPx: -345,
       secondaryLabelTopPx: 5,
       showInlineDeltaInSecondaryLabel: true,
       bridge: {
-        leftPx: 920,
-        widthPx: 20,
+        leftPx: 809,
+        widthPx: 41,
         direction: 1,
         showArrowHead: true,
         showDeltaChip: false,
-        deltaChipCenterPx: 10,
+        deltaChipCenterPx: 20.5,
       },
     });
   });
@@ -270,6 +324,19 @@ describe('calculateCursorOverlayLayout', () => {
     });
   });
 
+  // Places secondary to the left of primary without vertical stacking when left fallback lands on the exact 6px edge padding.
+  it('places secondary left of primary at the exact left-edge fallback boundary', () => {
+    const layout = calculateCursorOverlayLayout({
+      primaryOffsetPx: 258,
+      secondaryOffsetPx: 330,
+      viewportWidthPx: 390,
+    });
+
+    expect(layout.primaryLabelOffsetPx).toBe(-110);
+    expect(layout.secondaryLabelOffsetPx).toBe(-324);
+    expect(layout.secondaryLabelTopPx).toBe(5);
+  });
+
   // Stacks the secondary pill below the primary pill on an ultra-narrow viewport where both pills cannot fit side-by-side.
   it('stacks secondary pill vertically when viewport is too narrow for side-by-side pills', () => {
     const layout = calculateCursorOverlayLayout({
@@ -281,23 +348,40 @@ describe('calculateCursorOverlayLayout', () => {
     expect(layout.secondaryLabelTopPx).toBe(25);
   });
 
-  // Clips the bridge to the visible viewport when primary is off-screen left while keeping the arrowhead and centered delta chip visible.
-  it('clips bridge to viewport when primary is off-screen left and secondary is visible', () => {
+  // Keeps the bridge arrowhead visible when secondary lies exactly on the left viewport boundary (0px).
+  it('shows bridge arrowhead when secondary cursor sits at the left viewport boundary', () => {
     const layout = calculateCursorOverlayLayout({
-      primaryOffsetPx: -500,
-      secondaryOffsetPx: 180,
+      primaryOffsetPx: 200,
+      secondaryOffsetPx: 0,
       viewportWidthPx: 1000,
     });
 
     expect(layout.bridge).toEqual({
       leftPx: 0,
-      widthPx: 180,
+      widthPx: 200,
+      direction: -1,
+      showArrowHead: true,
+      showDeltaChip: true,
+      deltaChipCenterPx: 100,
+    });
+  });
+
+  // Keeps the bridge arrowhead visible when secondary lies exactly on the right viewport boundary (viewportWidthPx).
+  it('shows bridge arrowhead when secondary cursor sits at the right viewport boundary', () => {
+    const layout = calculateCursorOverlayLayout({
+      primaryOffsetPx: 700,
+      secondaryOffsetPx: 1000,
+      viewportWidthPx: 1000,
+    });
+
+    expect(layout.bridge).toEqual({
+      leftPx: 700,
+      widthPx: 300,
       direction: 1,
       showArrowHead: true,
       showDeltaChip: true,
-      deltaChipCenterPx: 90,
+      deltaChipCenterPx: 150,
     });
-    expect(layout.showInlineDeltaInSecondaryLabel).toBeFalse();
   });
 
   // Hides the bridge arrowhead when secondary lies beyond the right viewport edge while preserving the clipped bridge rail.
@@ -348,16 +432,20 @@ describe('calculateCursorOverlayLayout', () => {
     expect(layout.showInlineDeltaInSecondaryLabel).toBeTrue();
   });
 
-  // Keeps unclipped right placement for both pills when viewportWidthPx is zero and separation is wide.
-  it('uses unclipped right-side offsets when viewportWidthPx is zero and gap is wide', () => {
+  // Resolves pill overlap to the right without viewport clamping when viewportWidthPx is zero and separation is wide.
+  it('resolves right-side pill overlap without clamping when viewportWidthPx is zero', () => {
     const layout = calculateCursorOverlayLayout({
-      primaryOffsetPx: 100,
-      secondaryOffsetPx: 400,
+      primaryOffsetPx: 370,
+      secondaryOffsetPx: 200,
       viewportWidthPx: 0,
     });
 
-    expect(layout.primaryLabelOffsetPx).toBe(8);
-    expect(layout.secondaryLabelOffsetPx).toBe(8);
-    expect(layout.bridge).toBeNull();
+    expect(layout).toEqual({
+      primaryLabelOffsetPx: 8,
+      secondaryLabelOffsetPx: 286,
+      secondaryLabelTopPx: 5,
+      showInlineDeltaInSecondaryLabel: true,
+      bridge: null,
+    });
   });
 });
