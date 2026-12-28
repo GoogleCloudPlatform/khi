@@ -21,6 +21,13 @@
     "moduleResolution": "bundler",
     "importHelpers": true,
     "target": "es2022",
+    "lib": [
+      "es2022",
+      "dom",
+      "dom.iterable",
+      "dom.asynciterable",
+      "esnext.temporal"
+    ],
     "module": "es2020",
     "useDefineForClassFields": false
   },
