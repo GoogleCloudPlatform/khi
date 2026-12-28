@@ -1,0 +1,198 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+edition = "2023";
+
+package khifile.v6;
+
+option go_package = "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6;khifilev6";
+
+// MetricKind specifies how metric values are accumulated across sample intervals.
+enum MetricKind {
+  METRIC_KIND_UNSPECIFIED = 0;
+  METRIC_KIND_GAUGE = 1;
+  METRIC_KIND_DELTA = 2;
+  METRIC_KIND_CUMULATIVE = 3;
+}
+
+// MetricValueType specifies the underlying value representation of points in a metric.
+enum MetricValueType {
+  METRIC_VALUE_TYPE_UNSPECIFIED = 0;
+  METRIC_VALUE_TYPE_DOUBLE = 1;
+  METRIC_VALUE_TYPE_INT64 = 2;
+  METRIC_VALUE_TYPE_DISTRIBUTION = 3;
+}
+
+// MetricVisualizationType specifies how the UI renders a metric timeline.
+enum MetricVisualizationType {
+  METRIC_VISUALIZATION_TYPE_UNSPECIFIED = 0;
+  METRIC_VISUALIZATION_TYPE_LINE = 1;
+  METRIC_VISUALIZATION_TYPE_HEATMAP = 2;
+}
+
+// MetricTransform specifies the per-series temporal transformation applied before reduction.
+enum MetricTransform {
+  METRIC_TRANSFORM_UNSPECIFIED = 0;
+  METRIC_TRANSFORM_RAW = 1;
+  METRIC_TRANSFORM_RATE = 2;
+  METRIC_TRANSFORM_DELTA = 3;
+}
+
+// MetricReducer specifies how aligned series values are combined within a group.
+enum MetricReducer {
+  METRIC_REDUCER_UNSPECIFIED = 0;
+  METRIC_REDUCER_NONE = 1;
+  METRIC_REDUCER_SUM = 2;
+  METRIC_REDUCER_MEAN = 3;
+  METRIC_REDUCER_MIN = 4;
+  METRIC_REDUCER_MAX = 5;
+  METRIC_REDUCER_COUNT = 6;
+  METRIC_REDUCER_P50 = 7;
+  METRIC_REDUCER_P95 = 8;
+  METRIC_REDUCER_P99 = 9;
+  METRIC_REDUCER_DISTRIBUTION_SUM = 10;
+}
+
+// MetricCatalogChunk (Chunk 7, client-readable) stores lightweight metric metadata shared with the browser.
+// All strings are referenced via clientInternPool (Chunk 2) IDs; no raw string fields exist.
+message MetricCatalogChunk {
+  repeated MetricDefinition definitions = 1;
+  repeated MetricBindingTemplate templates = 2;
+}
+
+// MetricSeriesChunk (Chunk 8, server-only; skipped without decompression by browser) stores series and bucket dictionaries.
+message MetricSeriesChunk {
+  // Deduplication dictionary of Distribution histogram bucket boundaries,
+  // referenced by DistributionSeriesBatch.bucket_options_ids.
+  repeated BucketOptions bucket_options = 1;
+  repeated MetricSeries series = 2;
+}
+
+// MetricDefinition describes a metric schema and its ordered label key dictionary.
+message MetricDefinition {
+  uint32 metric_id = 1;
+  uint32 metric_type_string_id = 2;
+  uint32 display_name_string_id = 3;
+  uint32 source_provider_string_id = 4;
+  uint32 resource_type_string_id = 5;
+  MetricKind kind = 6;
+  MetricValueType value_type = 7;
+  uint32 unit_string_id = 8;
+  int64 sample_period_ns = 9;
+  // Sorted union (by canonical key string) of label key clientInternPool IDs.
+  // Defines order for MetricSeries.label_value_string_ids.
+  repeated uint32 label_key_string_ids = 10;
+}
+
+// MetricSeries identifies one unique label-value combination belonging to a MetricDefinition.
+message MetricSeries {
+  uint32 series_id = 1;
+  uint32 metric_id = 2;
+  // Dense array aligned 1:1 with MetricDefinition.label_key_string_ids (serverInternPool IDs).
+  // 0 represents an absent label (InternPool IDs start at 1 / 0x80000001; "" gets a non-zero ID).
+  repeated uint32 label_value_string_ids = 3;
+  uint64 point_count = 4;
+  int64 min_end_time_ns = 5;
+  int64 max_end_time_ns = 6;
+}
+
+// LinearBuckets defines linearly spaced finite histogram buckets.
+message LinearBuckets {
+  int32 num_finite_buckets = 1;
+  double width = 2;
+  double offset = 3;
+}
+
+// ExponentialBuckets defines exponentially scaled finite histogram buckets.
+message ExponentialBuckets {
+  int32 num_finite_buckets = 1;
+  double growth_factor = 2;
+  double scale = 3;
+}
+
+// ExplicitBuckets defines explicit finite histogram bucket boundaries.
+message ExplicitBuckets {
+  repeated double bounds = 1;
+}
+
+// BucketOptions stores deduplicated histogram bucket boundary definitions for DISTRIBUTION metrics.
+message BucketOptions {
+  uint32 bucket_options_id = 1;
+  oneof options {
+    LinearBuckets linear = 2;
+    ExponentialBuckets exponential = 3;
+    ExplicitBuckets explicit = 4;
+  }
+}
+
+// MetricLabelFilter defines an exact-match (EQ) per-timeline label filter stored in TimelineItems.metric.
+// Both IDs live in clientInternPool (Chunk 2).
+message MetricLabelFilter {
+  uint32 label_key_string_id = 1;
+  uint32 value_string_id = 2;
+}
+
+// TimelineMetricAttachment binds a MetricBindingTemplate with per-timeline EQ filters on TimelineItems.metric.
+message TimelineMetricAttachment {
+  uint32 template_id = 1;
+  repeated MetricLabelFilter filters = 2;
+}
+
+// MetricBindingTemplate holds shared default aggregation and visualization settings.
+// All string references live in clientInternPool (Chunk 2).
+message MetricBindingTemplate {
+  uint32 template_id = 1;
+  uint32 metric_id = 2;
+  repeated uint32 default_group_by_key_string_ids = 3;
+  MetricTransform default_transform = 4;
+  MetricReducer default_reducer = 5;
+  MetricVisualizationType visualization = 6;
+  // clientInternPool ID; 0 means unset (fall back to MetricDefinition.unit_string_id).
+  uint32 display_unit_string_id = 7;
+  bool zero_based_y_axis = 8;
+}
+
+// MetricDataChunk (Chunk 9, server-only; skipped without decompression by browser) stores raw point batches in SoA layout.
+message MetricDataChunk {
+  repeated ScalarSeriesBatch scalar_batches = 1;
+  repeated DistributionSeriesBatch distribution_batches = 2;
+}
+
+// ScalarSeriesBatch stores N (> 0) scalar points for a single series in SoA layout.
+// start_time presence is indicated by len(start_time_delta_ns) > 0 (must be 0 or N).
+// GAUGE / point-in-time samples omit start_time_delta_ns.
+message ScalarSeriesBatch {
+  uint32 series_id = 1;
+  int64 base_end_time_ns = 2;
+  repeated int64 end_time_delta_ns = 3;
+  int64 base_start_time_ns = 4;
+  repeated sint64 start_time_delta_ns = 5;
+  repeated double double_values = 6;
+  repeated sint64 int64_values = 7;
+}
+
+// DistributionSeriesBatch stores N (> 0) histogram points for a single series in CSR SoA layout.
+message DistributionSeriesBatch {
+  uint32 series_id = 1;
+  int64 base_end_time_ns = 2;
+  repeated int64 end_time_delta_ns = 3;
+  int64 base_start_time_ns = 4;
+  repeated sint64 start_time_delta_ns = 5;
+  repeated uint32 bucket_options_ids = 6;
+  repeated uint64 counts = 7;
+  repeated double means = 8;
+  repeated uint32 nnz_bucket_offsets = 9;
+  repeated uint32 nnz_bucket_indices = 10;
+  repeated uint64 nnz_bucket_counts = 11;
+}
