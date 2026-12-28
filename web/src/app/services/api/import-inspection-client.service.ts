@@ -21,8 +21,6 @@ import { ConnectClientService } from 'src/app/services/api/connect-client.servic
 import {
   executeChunkedUpload,
   ChunkUploadProgressCallback,
-  DEFAULT_CHUNK_SIZE_BYTES,
-  DEFAULT_MAX_CONCURRENCY,
 } from 'src/app/services/api/chunked-uploader';
 import { resolveUploadConfig } from 'src/app/services/api/upload-config-resolver';
 
@@ -62,12 +60,6 @@ interface ImportInspectionResult {
   providedIn: 'root',
 })
 export class ImportInspectionClientService {
-  /** Default chunk size in bytes (16 MB). */
-  public static readonly DEFAULT_CHUNK_SIZE_BYTES = DEFAULT_CHUNK_SIZE_BYTES;
-
-  /** Default maximum number of concurrent chunk uploads. */
-  public static readonly DEFAULT_MAX_CONCURRENCY = DEFAULT_MAX_CONCURRENCY;
-
   private readonly connectClient = inject(ConnectClientService);
   private readonly client: Client<typeof ImportInspectionService> =
     this.connectClient.importInspectionClient;

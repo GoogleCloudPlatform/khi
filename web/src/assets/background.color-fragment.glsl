@@ -2,8 +2,6 @@
 precision highp float;
 precision highp int;
 
-#include "shared.glsl"
-
 layout(location = 0) out vec4 fragColor;
 
 in vec2 devicePx;

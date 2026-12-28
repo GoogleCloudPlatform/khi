@@ -17,7 +17,6 @@
 import { Observable } from 'rxjs';
 import {
   GetInspectionFeatureResponse,
-  GetInspectionResponse,
   GetInspectionTypesResponse,
   InspectionDryRunRequest,
   InspectionDryRunResponse,
@@ -29,9 +28,9 @@ import { InspectionClient } from './backend-api.service';
 import { InjectionToken } from '@angular/core';
 
 /**
- * A function type to report the progress of download.
- * @param allBytes
- * @param doneBytes downloaded bytes for each calls
+ * Reports download progress in bytes.
+ * @param allBytes Total bytes expected for the download.
+ * @param doneBytes Downloaded bytes completed so far.
  */
 export type DownloadProgressReporter = (
   allBytes: number,
@@ -42,33 +41,22 @@ export const BACKEND_API = new InjectionToken<BackendAPI>('BACKEND_API');
 
 export interface BackendAPI {
   /**
-   * Get the list of inspection types.
-   * Expected called endpoint: GET /api/v3/inspection/types
+   * Lists supported inspection types via Connect-RPC `InspectionService.GetInspectionTypes`.
    */
   getInspectionTypes(): Observable<GetInspectionTypesResponse>;
 
   /**
-   * List the status of tasks.
-   * Expected called endpoint: GET /api/v3/inspection
-   */
-  getInspections(): Observable<GetInspectionResponse>;
-
-  /**
-   * Create an inspection.
-   * Expected called endpoint: POST /api/v3/inspection/types/<inspection-type>
+   * Creates an inspection via Connect-RPC `InspectionService.CreateInspection` and returns an `InspectionClient` bound to its ID.
    *
-   * This function will return a http client for operating the generated task instead of returning the API response directly.
-   *
-   * @param inspectionTypeId the type of inspection id listed in the result of `getInspectionTypes()`
+   * @param inspectionTypeId The inspection type ID listed by `getInspectionTypes()`.
    */
   createInspection(inspectionTypeId: string): Observable<InspectionClient>;
 
   /**
-   * Patch an inspection.
-   * Expected called endpoint: PATCH /api/v3/inspection/<inspection-id>
+   * Updates mutable inspection fields via Connect-RPC `InspectionService.UpdateInspection`.
    *
-   * @param inspectionID inspection ID to patch
-   * @param request parameter of the task
+   * @param inspectionID Inspection ID to update.
+   * @param request Updated inspection fields.
    */
   patchInspection(
     inspectionID: string,
@@ -76,21 +64,19 @@ export interface BackendAPI {
   ): Observable<void>;
 
   /**
-   * List the features selectable of this task.
-   * Expected called endpoint: GET /api/v3/inspection/<inspection-id>/features
+   * Lists selectable features for an inspection via Connect-RPC `InspectionService.GetInspectionFeatures`.
    *
-   * @param inspectionID inspection ID to list the feature
+   * @param inspectionID Inspection ID whose feature catalog is requested.
    */
   getFeatureList(
     inspectionID: string,
   ): Observable<GetInspectionFeatureResponse>;
 
   /**
-   * Set the selected features of this task.
-   * Expected called endpoint: PUT /api/v3/inspection/<inspection-id>/features
+   * Updates enabled features for an inspection via Connect-RPC `InspectionService.UpdateInspectionFeatures`.
    *
-   * @param inspectionID inspection ID to set the selected feature
-   * @param featureStatusMap Map of features mapped against true if enabled
+   * @param inspectionID Inspection ID whose features are updated.
+   * @param featureStatusMap Map of feature IDs to their enabled state.
    */
   setEnabledFeatures(
     inspectionID: string,
@@ -98,21 +84,19 @@ export interface BackendAPI {
   ): Observable<void>;
 
   /**
-   * Get the metadata of an inspection with taskId.
-   * Expected called endpoint: GET /api/v3/inspection/<inspection-id>/metadata
+   * Retrieves inspection metadata via Connect-RPC `InspectionService.GetInspectionMetadata`.
    *
-   * @param inspectionID inspection ID to download the metadata
+   * @param inspectionID Inspection ID whose metadata is requested.
    */
   getInspectionMetadata(
     inspectionID: string,
   ): Observable<InspectionMetadataOfRunResult>;
 
   /**
-   * Request running a task.
-   * Expected called endpoint: POST /api/v3/inspection/<inspection-id>/run
+   * Starts running an inspection task via Connect-RPC `InspectionService.RunInspection`.
    *
-   * @param inspectionID inspection taskId to run
-   * @param request parameter of the task
+   * @param inspectionID Inspection ID to run.
+   * @param request Parameter values for the inspection run.
    */
   runInspection(
     inspectionID: string,
@@ -120,10 +104,10 @@ export interface BackendAPI {
   ): Observable<void>;
 
   /**
-   * Request dry run a task.
-   * Expected called endpoint: POST /api/v3/inspection/<inspection-id>/dryrun
-   * @param inspectionID inspection taskId to dryrun
-   * @param request parameter of the task
+   * Runs a dry-run validation of an inspection via Connect-RPC `InspectionService.DryRunInspection`.
+   *
+   * @param inspectionID Inspection ID to dry-run.
+   * @param request Parameter values for the dry run.
    */
   dryRunInspection(
     inspectionID: string,
@@ -131,13 +115,10 @@ export interface BackendAPI {
   ): Observable<InspectionDryRunResponse>;
 
   /**
-   * Download the inspection data with specified inspectionID in parallel.
-   * Expected called endpoint:
-   *   GET /api/v3/inspection/<inspection-id>/metadata
-   *   GET /api/v3/inspection/<inspection-id>/data
+   * Downloads inspection archive data in parallel chunks via Connect-RPC `InspectionService.GetInspectionMetadata` and `InspectionService.GetInspectionDataChunk`.
    *
-   * @param inspectionID inspection ID to download the data.
-   * @param reporter task progress reporter.
+   * @param inspectionID Inspection ID whose archive data is downloaded.
+   * @param reporter Callback reporting download progress in bytes.
    */
   getInspectionData(
     inspectionID: string,
@@ -145,10 +126,9 @@ export interface BackendAPI {
   ): Observable<{ fileName: string; content: Blob }>;
 
   /**
-   * Cancel the inspection task.
-   * Expected called endpoint: POST /api/v3/inspection/<inspection-id>/cancel
+   * Cancels a running inspection via Connect-RPC `InspectionService.CancelInspection`.
    *
-   * @param inspectionID inspection ID to cancel
+   * @param inspectionID Inspection ID to cancel.
    */
   cancelInspection(inspectionID: string): Observable<void>;
 }

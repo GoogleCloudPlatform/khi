@@ -48,8 +48,6 @@ describe('TimelineStore', () => {
         foregroundColor: mockColor,
         typeChipBackgroundColor: mockColor,
         typeChipForegroundColor: mockColor,
-        visible: true,
-        sortPriority: 0,
         height: 1,
       },
     ]);
@@ -81,7 +79,6 @@ describe('TimelineStore', () => {
         label: 'V1',
         backgroundColor: mockColor,
         foregroundColor: mockColor,
-        visible: true,
       },
     ]);
 
@@ -251,9 +248,7 @@ describe('TimelineStore', () => {
         1,
         1,
       );
-      expect(dynamicStore.count).toBe(0);
-      expect(dynamicStore.revisionCount).toBe(0);
-      expect(dynamicStore.eventCount).toBe(0);
+      expect(dynamicStore.timelines.length).toBe(0);
 
       dynamicStore.addRevision({
         id: 101,
@@ -289,9 +284,7 @@ describe('TimelineStore', () => {
         eventIds: [],
       });
 
-      expect(dynamicStore.count).toBe(2);
-      expect(dynamicStore.revisionCount).toBe(1);
-      expect(dynamicStore.eventCount).toBe(1);
+      expect(dynamicStore.timelines.length).toBe(2);
 
       // Verify lazy relationship rebuild even without calling shrinkToFit
       const childIdsBeforeShrink = dynamicStore._getChildIdsForTimeline(1);
@@ -299,9 +292,7 @@ describe('TimelineStore', () => {
 
       dynamicStore.shrinkToFit();
 
-      expect(dynamicStore.count).toBe(2);
-      expect(dynamicStore.revisionCount).toBe(1);
-      expect(dynamicStore.eventCount).toBe(1);
+      expect(dynamicStore.timelines.length).toBe(2);
 
       const t1 = dynamicStore.getTimeline(1);
       expect(t1.id).toBe(1);
@@ -322,9 +313,7 @@ describe('TimelineStore', () => {
         0,
       );
       emptyStore.shrinkToFit();
-      expect(emptyStore.count).toBe(0);
-      expect(emptyStore.revisionCount).toBe(0);
-      expect(emptyStore.eventCount).toBe(0);
+      expect(emptyStore.timelines.length).toBe(0);
     });
 
     it('should handle multiple buffer expansions across all views from capacity 1 and preserve domain relationships', () => {
@@ -368,9 +357,7 @@ describe('TimelineStore', () => {
         });
       }
 
-      expect(store.count).toBe(15);
-      expect(store.revisionCount).toBe(15);
-      expect(store.eventCount).toBe(15);
+      expect(store.timelines.length).toBe(15);
 
       store.shrinkToFit();
 

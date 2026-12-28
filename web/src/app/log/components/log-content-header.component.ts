@@ -24,7 +24,7 @@ import {
   ResourceRefAnnotationViewModel,
 } from './resource-reference-list.component';
 import { Timeline } from 'src/app/store/domain/timeline';
-import { LongTimestampFormatPipe } from 'src/app/common/timestamp-format.pipe';
+import { toLongDisplayTimestamp } from 'src/app/common/timestamp-format.pipe';
 import { TypeSeverityComponent } from './type-severity.component';
 
 import { LogType, Severity } from 'src/app/store/domain/style';
@@ -108,10 +108,7 @@ export class LogContentHeaderComponent {
     return {
       logType: l.logType,
       severity: l.severity,
-      timestamp: LongTimestampFormatPipe.toLongDisplayTimestamp(
-        l.timestamp,
-        this.timezoneShift(),
-      ),
+      timestamp: toLongDisplayTimestamp(l.timestamp, this.timezoneShift()),
       resourceRefs: this.resourceRefs(),
     };
   });

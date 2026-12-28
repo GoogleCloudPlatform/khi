@@ -53,8 +53,6 @@ const ROW_TYPE: TimelineType = {
   foregroundColor: OPAQUE_BLACK,
   typeChipBackgroundColor: OPAQUE_BLACK,
   typeChipForegroundColor: OPAQUE_BLACK,
-  visible: true,
-  sortPriority: 0,
   height: 1,
 };
 

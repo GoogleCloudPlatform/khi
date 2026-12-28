@@ -67,8 +67,6 @@ function fakeTimelineType(
     foregroundColor: BLACK,
     typeChipBackgroundColor: BLACK,
     typeChipForegroundColor: BLACK,
-    visible: true,
-    sortPriority: 0,
     height,
   };
 }

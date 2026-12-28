@@ -78,8 +78,6 @@ function createTimelines(): Timeline[] {
       foregroundColor: { r: 63 / 255, g: 81 / 255, b: 181 / 255, a: 1 },
       typeChipBackgroundColor: { r: 63 / 255, g: 81 / 255, b: 181 / 255, a: 1 },
       typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-      visible: true,
-      sortPriority: 1,
       height: 0.7,
     },
     {
@@ -96,8 +94,6 @@ function createTimelines(): Timeline[] {
         a: 1,
       },
       typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-      visible: true,
-      sortPriority: 2,
       height: 0.7,
     },
     {
@@ -114,8 +110,6 @@ function createTimelines(): Timeline[] {
         a: 1,
       },
       typeChipForegroundColor: { r: 0.2, g: 0.2, b: 0.2, a: 1 },
-      visible: true,
-      sortPriority: 3,
       height: 1,
     },
     {
@@ -127,8 +121,6 @@ function createTimelines(): Timeline[] {
       foregroundColor: { r: 100 / 255, g: 100 / 255, b: 100 / 255, a: 1 },
       typeChipBackgroundColor: { r: 1, g: 1, b: 1, a: 1 },
       typeChipForegroundColor: { r: 0.2, g: 0.2, b: 0.2, a: 1 },
-      visible: true,
-      sortPriority: 4,
       height: 0.5,
     },
     {
@@ -140,8 +132,6 @@ function createTimelines(): Timeline[] {
       foregroundColor: { r: 100 / 255, g: 100 / 255, b: 100 / 255, a: 1 },
       typeChipBackgroundColor: { r: 1, g: 1, b: 1, a: 1 },
       typeChipForegroundColor: { r: 0.2, g: 0.2, b: 0.2, a: 1 },
-      visible: true,
-      sortPriority: 5,
       height: 0.5,
     },
   ]);

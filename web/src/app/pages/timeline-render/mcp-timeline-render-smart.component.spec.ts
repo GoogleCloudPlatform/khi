@@ -111,8 +111,6 @@ const mockTimelineType: TimelineType = {
   foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
   typeChipBackgroundColor: { r: 0, g: 0, b: 0, a: 1 },
   typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-  visible: true,
-  sortPriority: 0,
   height: 2,
 };
 

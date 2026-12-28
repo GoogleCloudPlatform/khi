@@ -84,8 +84,6 @@ describe('SelectionManager', () => {
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
         typeChipBackgroundColor: { r: 0, g: 0, b: 1, a: 1 },
         typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
-        sortPriority: 1,
         height: 1,
       },
       {
@@ -97,8 +95,6 @@ describe('SelectionManager', () => {
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
         typeChipBackgroundColor: { r: 0, g: 1, b: 0, a: 1 },
         typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
-        sortPriority: 2,
         height: 1,
       },
       {
@@ -110,8 +106,6 @@ describe('SelectionManager', () => {
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
         typeChipBackgroundColor: { r: 0.5, g: 0, b: 0.5, a: 1 },
         typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
-        sortPriority: 3,
         height: 1,
       },
       {
@@ -123,8 +117,6 @@ describe('SelectionManager', () => {
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
         typeChipBackgroundColor: { r: 1, g: 0.5, b: 0, a: 1 },
         typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
-        sortPriority: 4,
         height: 1,
       },
     ]);
@@ -135,7 +127,6 @@ describe('SelectionManager', () => {
         label: 'CREATE',
         backgroundColor: { r: 0, g: 0.5, b: 1, a: 1 },
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
       },
     ]);
 
@@ -418,8 +409,6 @@ describe('SelectionManager', () => {
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
         typeChipBackgroundColor: { r: 1, g: 0.5, b: 0, a: 1 },
         typeChipForegroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
-        sortPriority: 4,
         height: 1,
       },
     ]);
@@ -429,7 +418,6 @@ describe('SelectionManager', () => {
         label: 'PATCH',
         backgroundColor: { r: 0, g: 0.5, b: 1, a: 1 },
         foregroundColor: { r: 1, g: 1, b: 1, a: 1 },
-        visible: true,
       },
     ]);
     styleStore.addRevisionStates([
@@ -519,10 +507,7 @@ describe('SelectionManager', () => {
     await service.onSelectLog(secondRevision.log);
     expect(service.selectedRevision()?.id).toBe(2);
 
-    service.onHighlightTimeline(timeline);
     service.onHighlightRevision(secondRevision);
-    expect(
-      service.highlightedRevisionsOnCurrentTimeline().map((r) => r.id),
-    ).toEqual([2]);
+    expect(service.highlightedRevision()?.id).toBe(2);
   });
 });

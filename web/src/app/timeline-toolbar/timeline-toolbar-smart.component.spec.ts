@@ -17,7 +17,6 @@
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
-import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   TimeRangeFilter,
   ViewStateService,
@@ -25,7 +24,6 @@ import {
 import { InspectionDataStore } from 'src/app/services/inspection-data-store.service';
 import { InspectionData } from 'src/app/store/domain/inspection-data';
 import { CelValidationClientService } from 'src/app/services/api/cel/cel-validation-client.service';
-import { SelectionManager } from 'src/app/services/selection-manager.service';
 import {
   compileLogFiltersToCel,
   compileFiltersToCel,
@@ -361,19 +359,6 @@ describe('TimelineToolbarSmartComponent', () => {
         {
           provide: CelValidationClientService,
           useValue: mockCelValidationClient,
-        },
-        {
-          provide: SelectionManager,
-          useValue: {
-            selectedTimeline: signal(null),
-            selectedLog: signal(null),
-          },
-        },
-        {
-          provide: BreakpointObserver,
-          useValue: {
-            observe: () => of({ matches: true, breakpoints: {} }),
-          },
         },
       ],
     }).compileComponents();

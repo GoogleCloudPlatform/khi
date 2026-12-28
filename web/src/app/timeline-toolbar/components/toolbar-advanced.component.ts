@@ -67,8 +67,6 @@ import { isEventFromOverlay, isSearchShortcut } from 'src/app/common/dom-util';
   ],
 })
 export class ToolbarAdvancedComponent {
-  protected readonly CelGuideTab = CelGuideTab;
-
   // Time Range Filter (Dumb state)
   /** Two-way model binding managing the time range filter state. */
   readonly timeRangeFilter = model<TimeRangeFilter | null>(null);
@@ -153,11 +151,6 @@ export class ToolbarAdvancedComponent {
    * Holds the two-way bound timezone shift in hours.
    */
   readonly timezoneShift = model(0);
-
-  /**
-   * Specifies whether a log or timeline is currently not selected.
-   */
-  readonly logOrTimelineNotSelected = input(true);
 
   /**
    * Holds the current active search scope.

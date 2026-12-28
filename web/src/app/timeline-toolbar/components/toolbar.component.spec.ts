@@ -43,9 +43,8 @@ describe('ToolbarComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  // Verifies default input values on component initialization.
   it('should have default input values', () => {
-    expect(component.showButtonLabel()).toBeFalse();
-    expect(component.logOrTimelineNotSelected()).toBeTrue();
     expect(component.timezoneShift()).toBe(0);
   });
 

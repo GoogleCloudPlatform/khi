@@ -47,7 +47,6 @@ function createMockData(rowCount: number): {
       label: 'UPDATE',
       backgroundColor: { r: 0.2, g: 0.4, b: 0.8, a: 1.0 },
       foregroundColor: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-      visible: true,
     },
     logIndex: i,
   })) as unknown as ReadonlyDomainElement<Revision>[];

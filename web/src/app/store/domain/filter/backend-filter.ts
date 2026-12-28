@@ -127,21 +127,6 @@ export class BackendFilter implements LogTimelineFilter {
   }
 
   /**
-   * Notifies subscribers that filter signals were updated.
-   */
-  public notifyChanged(): void {
-    this._onChanged.next();
-  }
-
-  /**
-   * Invalidates the backend response cache, forcing the next evaluation to query the backend.
-   */
-  public invalidateCache(): void {
-    this.lastCacheKey = null;
-    this.lastResultContext = null;
-  }
-
-  /**
    * Executes the backend filtering pipeline or returns the cached result if parameters haven't changed.
    *
    * @param context - The incoming filter context.

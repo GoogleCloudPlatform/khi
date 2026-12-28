@@ -92,11 +92,11 @@ describe('TextPopupContentComponent', () => {
     expect(component.isValid()).toBeFalse();
   });
 
-  it('should submit answer and emit completed event', async () => {
-    let completedEmitted = false;
-    component.completed.subscribe(() => {
-      completedEmitted = true;
-    });
+  // Submits the validated text answer and invokes onComplete once the RPC succeeds.
+  it('should submit answer and invoke onComplete callback', async () => {
+    const onCompleteSpy = jasmine.createSpy('onComplete');
+    fixture.componentRef.setInput('onComplete', onCompleteSpy);
+    fixture.detectChanges();
 
     await component.onTextInput({
       target: { value: 'valid-cluster' },
@@ -117,7 +117,7 @@ describe('TextPopupContentComponent', () => {
         value: { value: 'valid-cluster' },
       },
     });
-    expect(completedEmitted).toBeTrue();
+    expect(onCompleteSpy).toHaveBeenCalledTimes(1);
   });
 
   it('should discard out-of-order validation responses', async () => {

@@ -58,9 +58,6 @@ export class ToolbarFrameComponent {
   /** Input holding the current timezone shift in hours. */
   readonly timezoneShift = input.required<number>();
 
-  /** Flag locking button triggers when selection context is missing. */
-  readonly logOrTimelineNotSelected = input.required<boolean>();
-
   // Time Range Filter properties
   /** Two-way model binding managing the time range filter state. */
   readonly timeRangeFilter = model<TimeRangeFilter | null>(null);
@@ -92,9 +89,6 @@ export class ToolbarFrameComponent {
 
   /** Calculated type candidate counts. */
   readonly typeCandidateCounts = input.required<Record<string, number>>();
-
-  /** Controls button label visibility based on screen width. */
-  readonly showButtonLabel = input.required<boolean>();
 
   // Advanced Toolbar properties
   /** Holds the advanced timeline include CEL filter text. */

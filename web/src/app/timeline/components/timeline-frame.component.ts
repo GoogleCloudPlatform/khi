@@ -725,10 +725,6 @@ export class TimelineFrameComponent implements AfterViewInit {
    */
   readonly collapseChildren = output<Timeline>();
   /**
-   * Emitted when toggling timeline registration in the CEL debugger.
-   */
-  readonly toggleDebugTimeline = output<Timeline>();
-  /**
    * Emitted when requesting to exclude a specific timeline.
    */
   readonly excludeTimeline = output<Timeline>();

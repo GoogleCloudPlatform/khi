@@ -53,7 +53,6 @@ const mockTimeline = {
         label: 'CREATE',
         backgroundColor: { r: 0.1, g: 0.5, b: 0.9, a: 1.0 },
         foregroundColor: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-        visible: true,
       },
       bodyYAML: 'apiVersion: v1\nkind: Pod\nmetadata:\n  name: my-pod\n',
       logIndex: 0,
@@ -69,7 +68,6 @@ const mockTimeline = {
         label: 'UPDATE',
         backgroundColor: { r: 0.9, g: 0.8, b: 0.2, a: 1.0 },
         foregroundColor: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-        visible: true,
       },
       bodyYAML:
         'apiVersion: v1\nkind: Pod\nmetadata:\n  name: my-pod\nspec:\n  containers:\n  - name: nginx\n',
@@ -86,7 +84,6 @@ const mockTimeline = {
         label: 'DELETE',
         backgroundColor: { r: 0.9, g: 0.2, b: 0.2, a: 1.0 },
         foregroundColor: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
-        visible: true,
       },
       bodyYAML: '',
       logIndex: 2,

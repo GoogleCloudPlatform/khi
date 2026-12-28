@@ -111,8 +111,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#FFFFFF'),
       typeChipBackgroundColor: parseHexColor('#0078D7'),
       typeChipForegroundColor: parseHexColor('#FFFFFF'),
-      visible: true,
-      sortPriority: 1,
       height: 0.7,
     },
     {
@@ -124,8 +122,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#FFFFFF'),
       typeChipBackgroundColor: parseHexColor('#3f51b5'),
       typeChipForegroundColor: parseHexColor('#FFFFFF'),
-      visible: true,
-      sortPriority: 2,
       height: 0.7,
     },
     {
@@ -137,8 +133,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#FFFFFF'),
       typeChipBackgroundColor: parseHexColor('#646464'),
       typeChipForegroundColor: parseHexColor('#FFFFFF'),
-      visible: true,
-      sortPriority: 3,
       height: 0.7,
     },
     {
@@ -150,8 +144,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#323232'),
       typeChipBackgroundColor: parseHexColor('#c8c8c8'),
       typeChipForegroundColor: parseHexColor('#323232'),
-      visible: true,
-      sortPriority: 4,
       height: 1.0,
     },
     {
@@ -163,8 +155,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#646464'),
       typeChipBackgroundColor: parseHexColor('#ffffff'),
       typeChipForegroundColor: parseHexColor('#646464'),
-      visible: true,
-      sortPriority: 5,
       height: 0.6,
     },
     {
@@ -176,8 +166,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#ffffff'),
       typeChipBackgroundColor: parseHexColor('#ffffff'),
       typeChipForegroundColor: parseHexColor('#ff1111'),
-      visible: true,
-      sortPriority: 0,
       height: 0.7,
     },
     {
@@ -189,8 +177,6 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       foregroundColor: parseHexColor('#000000'),
       typeChipBackgroundColor: parseHexColor('#ffffff'),
       typeChipForegroundColor: parseHexColor('#000000'),
-      visible: true,
-      sortPriority: 0,
       height: 1,
     },
   ]);
@@ -202,21 +188,18 @@ export async function createMockInspectionData(): Promise<InspectionData> {
       label: 'CREATE',
       backgroundColor: parseHexColor('#1E88E5'),
       foregroundColor: parseHexColor('#FFFFFF'),
-      visible: true,
     },
     {
       id: 2,
       label: 'UPDATE',
       backgroundColor: parseHexColor('#FDD835'),
       foregroundColor: parseHexColor('#FFFFFF'),
-      visible: true,
     },
     {
       id: 3,
       label: 'DELETE',
       backgroundColor: parseHexColor('#F54945'),
       foregroundColor: parseHexColor('#FFFFFF'),
-      visible: true,
     },
   ]);
 

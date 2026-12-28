@@ -17,8 +17,8 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import {
-  LongTimestampFormatPipe,
   TimestampFormatPipe,
+  toLongDisplayTimestamp,
 } from './timestamp-format.pipe';
 import { ViewStateService } from '../services/view-state.service';
 
@@ -113,89 +113,44 @@ describe('TimestampFormatPipe', () => {
   });
 });
 
-describe('LongTimestampFormatPipe', () => {
-  it('create an instance', () => {
-    TestBed.configureTestingModule({
-      providers: [
-        LongTimestampFormatPipe,
-        {
-          provide: ViewStateService,
-          useValue: generateViewStateServiceWithTimeShift(0),
-        },
-      ],
-    });
-    const pipe = TestBed.inject(LongTimestampFormatPipe);
-    expect(pipe).toBeTruthy();
-  });
-  it('should timestamp transform works valid', () => {
-    TestBed.configureTestingModule({
-      providers: [
-        LongTimestampFormatPipe,
-        {
-          provide: ViewStateService,
-          useValue: generateViewStateServiceWithTimeShift(0),
-        },
-      ],
-    });
-    const pipe = TestBed.inject(LongTimestampFormatPipe);
+describe('toLongDisplayTimestamp', () => {
+  // Formats a UTC timestamp with a zero hour offset.
+  it('formats a UTC timestamp with zero timezone offset', () => {
     const time = new Date('2022-03-04T17:06:07.800+00:00');
     const timeNs = BigInt(time.getTime()) * 1000000n;
-    const date = pipe.transform(timeNs);
-    date.subscribe((d) => expect(d).toBe('2022-03-04T17:06:07.800+00:00'));
-  });
-  it('should timestamp transform works valid with positive time offset', () => {
-    TestBed.configureTestingModule({
-      providers: [
-        LongTimestampFormatPipe,
-        {
-          provide: ViewStateService,
-          useValue: generateViewStateServiceWithTimeShift(3),
-        },
-      ],
-    });
-    const pipe = TestBed.inject(LongTimestampFormatPipe);
-    const time = new Date('2022-03-04T17:06:07.800+00:00');
-    const timeNs = BigInt(time.getTime()) * 1000000n;
-    const date = pipe.transform(timeNs);
-    date.subscribe((d) => expect(d).toBe('2022-03-04T20:06:07.800+03:00'));
-  });
 
-  it('should timestamp transform works valid with negative time offset', () => {
-    TestBed.configureTestingModule({
-      providers: [
-        LongTimestampFormatPipe,
-        {
-          provide: ViewStateService,
-          useValue: generateViewStateServiceWithTimeShift(-5),
-        },
-      ],
-    });
-    const pipe = TestBed.inject(LongTimestampFormatPipe);
-    const time = new Date('2022-03-04T17:06:07.800+00:00');
-    const timeNs = BigInt(time.getTime()) * 1000000n;
-    let date = pipe.transform(timeNs);
-    date = pipe.transform(timeNs);
-    date.subscribe((date) =>
-      expect(date).toBe('2022-03-04T12:06:07.800-05:00'),
+    expect(toLongDisplayTimestamp(timeNs, 0)).toBe(
+      '2022-03-04T17:06:07.800+00:00',
     );
   });
-  it('should timestamp transform works valid with float point offset', () => {
-    TestBed.configureTestingModule({
-      providers: [
-        LongTimestampFormatPipe,
-        {
-          provide: ViewStateService,
-          useValue: generateViewStateServiceWithTimeShift(1.5),
-        },
-      ],
-    });
-    const pipe = TestBed.inject(LongTimestampFormatPipe);
+
+  // Shifts and labels a timestamp using a positive whole-hour timezone offset.
+  it('formats a timestamp with positive time offset', () => {
     const time = new Date('2022-03-04T17:06:07.800+00:00');
     const timeNs = BigInt(time.getTime()) * 1000000n;
-    let date = pipe.transform(timeNs);
-    date = pipe.transform(timeNs);
-    date.subscribe((date) =>
-      expect(date).toBe('2022-03-04T18:36:07.800+01:30'),
+
+    expect(toLongDisplayTimestamp(timeNs, 3)).toBe(
+      '2022-03-04T20:06:07.800+03:00',
+    );
+  });
+
+  // Shifts and labels a timestamp using a negative whole-hour timezone offset.
+  it('formats a timestamp with negative time offset', () => {
+    const time = new Date('2022-03-04T17:06:07.800+00:00');
+    const timeNs = BigInt(time.getTime()) * 1000000n;
+
+    expect(toLongDisplayTimestamp(timeNs, -5)).toBe(
+      '2022-03-04T12:06:07.800-05:00',
+    );
+  });
+
+  // Shifts and labels a timestamp using a fractional hour timezone offset.
+  it('formats a timestamp with floating point offset', () => {
+    const time = new Date('2022-03-04T17:06:07.800+00:00');
+    const timeNs = BigInt(time.getTime()) * 1000000n;
+
+    expect(toLongDisplayTimestamp(timeNs, 1.5)).toBe(
+      '2022-03-04T18:36:07.800+01:30',
     );
   });
 });

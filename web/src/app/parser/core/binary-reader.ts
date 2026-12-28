@@ -25,15 +25,6 @@ interface ChunkHeader {
 }
 
 /**
- * Data associated with a single chunk in the KHI file.
- */
-interface ChunkData {
-  readonly size: number;
-  readonly typeId: number;
-  readonly data: Uint8Array;
-}
-
-/**
  * A utility class to sequentially read binary chunks from a KHI file ArrayBuffer.
  */
 export class BinaryReader {
@@ -139,14 +130,5 @@ export class BinaryReader {
     const data = new Uint8Array(uncompressedBuffer);
     this.offset += size;
     return data;
-  }
-
-  /**
-   * Reads the next chunk metadata and its binary payload, decompressing the payload using gzip.
-   */
-  public async readNextChunk(): Promise<ChunkData> {
-    const { size, typeId } = this.readChunkHeader();
-    const data = await this.readChunkPayload(size);
-    return { size, typeId, data };
   }
 }

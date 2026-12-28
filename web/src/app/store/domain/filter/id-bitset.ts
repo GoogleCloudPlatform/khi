@@ -111,14 +111,6 @@ export class IdBitset {
   }
 
   /**
-   * Clears all set bits in the bitset.
-   */
-  public clear(): void {
-    this._words.fill(0);
-    this.count = 0;
-  }
-
-  /**
    * Gets the total count of active set entity IDs in the bitset.
    */
   public get size(): number {

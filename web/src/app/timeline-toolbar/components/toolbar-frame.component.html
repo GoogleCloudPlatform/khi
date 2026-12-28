@@ -21,7 +21,6 @@ limitations under the License.
     [defaultEndTime]="defaultEndTime()"
     [timezoneShift]="timezoneShift()"
     (timezoneShiftChange)="timezoneShiftChange.emit($event)"
-    [logOrTimelineNotSelected]="logOrTimelineNotSelected()"
     [hideTimelinesWithoutMatchingLogs]="hideTimelinesWithoutMatchingLogs()"
     (hideTimelinesWithoutMatchingLogsChange)="
       hideTimelinesWithoutMatchingLogsChange.emit($event)
@@ -54,10 +53,8 @@ limitations under the License.
     [timelineTypes]="timelineTypes()"
     [candidates]="candidates()"
     [typeCandidateCounts]="typeCandidateCounts()"
-    [showButtonLabel]="showButtonLabel()"
     [timezoneShift]="timezoneShift()"
     (timezoneShiftChange)="timezoneShiftChange.emit($event)"
-    [logOrTimelineNotSelected]="logOrTimelineNotSelected()"
     [activeSearchScope]="activeSearchScope()"
     (switchToAdvanced)="isAdvancedMode.set(true)"
   ></khi-timeline-toolbar>
