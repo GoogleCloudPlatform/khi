@@ -16,18 +16,11 @@
 
 import { Routes } from '@angular/router';
 import { AppComponent } from './pages/main/main.component';
-import { GraphComponent } from './pages/graph/graph.component';
 import {
-  DiffPageDeactivateGuard,
-  DiffPageGuard,
-  GraphPageDeactiveGuard,
-  GraphPageGuard,
   PageOpenLifecycleGuard,
-  SessionChildGuard,
   SessionDeactivateGuard,
   SessionHostGuard,
 } from './app.route.guard';
-import { DiffComponent } from './pages/diff/diff.component';
 import { TaskGraphDebugSmartComponent } from 'src/app/pages/task-graph-debug/task-graph-debug-smart.component';
 import { McpTimelineRenderSmartComponent } from 'src/app/pages/timeline-render/mcp-timeline-render-smart.component';
 import { TimelineRenderSmartComponent } from 'src/app/pages/timeline-render/timeline-render-smart.component';
@@ -56,28 +49,6 @@ export const KHIRoutes: Routes = [
     title: 'KHI - Main view',
     canActivate: [SessionHostGuard, PageOpenLifecycleGuard(PageType.Main)],
     canDeactivate: [SessionDeactivateGuard],
-  },
-  {
-    path: 'session/:sessionId/graph',
-    component: GraphComponent,
-    title: 'KHI - Graph view',
-    canActivate: [
-      SessionChildGuard('Diagram'),
-      GraphPageGuard,
-      PageOpenLifecycleGuard(PageType.GraphView),
-    ],
-    canDeactivate: [SessionDeactivateGuard, GraphPageDeactiveGuard],
-  },
-  {
-    path: 'session/:sessionId/diff',
-    component: DiffComponent,
-    title: 'KHI - Diff view',
-    canActivate: [
-      SessionChildGuard('Diff'),
-      DiffPageGuard,
-      PageOpenLifecycleGuard(PageType.DiffView),
-    ],
-    canDeactivate: [SessionDeactivateGuard, DiffPageDeactivateGuard],
   },
   { path: '**', redirectTo: '/' },
 ];

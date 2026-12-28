@@ -34,8 +34,6 @@ import {
   PopupManager,
 } from 'src/app/services/popup/popup-manager';
 import { NotificationManager } from 'src/app/services/notification/notification';
-import { DiffPageDataSourceServer } from 'src/app/services/frame-connection/frames/diff-page-datasource-server.service';
-import { GraphPageDataSourceServer } from 'src/app/services/frame-connection/frames/graph-page-datasource-server.service';
 import { CommonModule } from '@angular/common';
 
 import { HeaderSmartComponent } from 'src/app/header/header-smart.component';
@@ -99,16 +97,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
   /** Popup manager service. */
   private readonly popupManager: PopupManager = inject(POPUP_MANAGER);
 
-  /** Data source server for diff page. */
-  private readonly diffPageSourceSender: DiffPageDataSourceServer = inject(
-    DiffPageDataSourceServer,
-  );
-
-  /** Data source server for graph page. */
-  private readonly graphPageSourceSender: GraphPageDataSourceServer = inject(
-    GraphPageDataSourceServer,
-  );
-
   /** Notification manager service. */
   private readonly notificationManager: NotificationManager =
     inject(NotificationManager);
@@ -165,16 +153,13 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /**
    * Initializes the component.
-   * Opens the session from URL query parameters, shows the startup dialog if none is specified, and activates frame data sources.
+   * Opens the session from URL query parameters, or shows the startup dialog if none is specified.
    */
   ngOnInit() {
     this.setupMenu();
     if (!this.sessionUrlSync.openFromQueryParams()) {
       openStartupDialog(this.dialog);
     }
-
-    this.diffPageSourceSender.activate();
-    this.graphPageSourceSender.activate();
   }
 
   /**

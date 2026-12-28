@@ -51,8 +51,6 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { LayoutService } from 'src/app/services/layout/layout.service';
 import { POPUP_MANAGER } from 'src/app/services/popup/popup-manager';
 import { MockPopupManager } from 'src/app/services/popup/mock';
-import { DiffPageDataSourceServer } from 'src/app/services/frame-connection/frames/diff-page-datasource-server.service';
-import { GraphPageDataSourceServer } from 'src/app/services/frame-connection/frames/graph-page-datasource-server.service';
 import {
   EXTENSION_STORE,
   ExtensionStore,
@@ -186,8 +184,6 @@ describe('AppComponent', () => {
           },
         },
         provideHttpClient(withXhr()),
-        DiffPageDataSourceServer,
-        GraphPageDataSourceServer,
         MenuManager,
         {
           provide: SESSION_LOCATION_ADAPTER,

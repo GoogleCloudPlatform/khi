@@ -28,7 +28,7 @@ import {
   GraphData,
   emptyGraphData,
 } from 'src/app/common/schema/graph-schema';
-import { GraphRenderer } from 'src/app/pages/graph/architecture-graph/graph/renderer';
+import { GraphRenderer } from 'src/app/graph/renderer/renderer';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { GraphToolbarComponent } from 'src/app/graph/components/graph-toolbar.component';
 

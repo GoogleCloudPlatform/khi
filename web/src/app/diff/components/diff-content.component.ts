@@ -93,11 +93,6 @@ export class DiffContentComponent {
   readonly showManagedFields = model.required<boolean>();
 
   /**
-   * Emitted when requesting to open the diff in a new window/tab.
-   */
-  readonly openInNewTab = output<void>();
-
-  /**
    * Emitted when the mouse hovers over or focus enters/leaves the diff content area.
    */
   readonly scopeActiveChange = output<boolean>();
@@ -307,13 +302,6 @@ export class DiffContentComponent {
     }
     const prev = Math.max(this.currentDiffIndex() - 1, 1);
     this.currentDiffIndex.set(prev);
-  }
-
-  /**
-   * Triggers the openInNewTab output event.
-   */
-  protected _openInNewTab() {
-    this.openInNewTab.emit();
   }
 
   /**

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { ServiceGraphData } from '../../../../../common/schema/graph-schema';
+import { ServiceGraphData } from 'src/app/common/schema/graph-schema';
 import { Direction, GraphObject } from '../base/base-containers';
 import {
   $alignedBox,

@@ -106,8 +106,7 @@ export const Default: Story = {
           [currentRevisionContent]="currentRevisionContent"
           [previousRevisionContent]="previousRevisionContent"
           [timezoneShift]="timezoneShift"
-          [(showManagedFields)]="showManagedFields"
-          (openInNewTab)="openInNewTab($event)"></khi-diff-content>
+          [(showManagedFields)]="showManagedFields"></khi-diff-content>
       </div>
     `,
   }),

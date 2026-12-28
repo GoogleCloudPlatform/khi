@@ -126,18 +126,3 @@ export class SizedRect extends ArchShape<SVGRectElement> {
     return this;
   }
 }
-
-export class ArrowHead extends ArchShape<SVGPathElement> {
-  constructor(arrowHead: number, rotation: number) {
-    super(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
-    this.transform.onSvgElementUpdate = (p) => {
-      this.typedElement.setAttribute(
-        'transform',
-        `rotate(${rotation + 180})translate(${p.x},${p.y})`,
-      );
-    };
-    const l = arrowHead;
-    const path = `M 0,${l} L${-l},${-l} L0,${-l / 2} L${l},${-l}Z`;
-    this.typedElement.setAttribute('d', path);
-  }
-}

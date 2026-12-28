@@ -23,7 +23,7 @@ import { MatTooltip } from '@angular/material/tooltip';
 
 /**
  * Component for the toolbar displayed above the diff content.
- * Provides controls for toggling managed fields and opening in a new tab.
+ * Provides controls for toggling managed fields, navigating diffs, searching, and copying content.
  */
 @Component({
   selector: 'khi-diff-toolbar',
@@ -44,12 +44,6 @@ export class DiffToolbarComponent {
   showManagedFields = model(false);
 
   /**
-   * Input to control the visibility of the "Open in new tab" button.
-   * Typically hidden when already in a separate diff window.
-   */
-  showOpenInNewTabButton = input(true);
-
-  /**
    * The total number of diff blocks.
    */
   readonly diffCount = input<number>(0);
@@ -63,11 +57,6 @@ export class DiffToolbarComponent {
    * Emitted when the copy content button is clicked.
    */
   copyContent = output<void>();
-
-  /**
-   * Emitted when the open in new tab button is clicked.
-   */
-  openInNewTab = output<void>();
 
   /**
    * Emitted when the open search button is clicked.
