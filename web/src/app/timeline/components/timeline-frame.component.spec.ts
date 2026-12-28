@@ -539,6 +539,7 @@ describe('TimelineFrameComponent - time range selection', () => {
     expect(frameComponent['cursorOffsetLeft']()).toBe(offsetAtMinQueryTime);
   });
 
+  // Keeps the secondary cursor and delta bridge hidden while secondaryCursorTimeNs is 0n, then renders the dashed line, compact 00:00:14.400 pill, and +4.4s bridge chip once set to 14.4s.
   it('should render secondary cursor line and delta label only when secondaryCursorTimeNs differs from cursorTimeNs', () => {
     frameComponent['containerWidth'].set(1000);
     frameComponent['indexAreaWidthPixels'].set(300);
@@ -548,11 +549,12 @@ describe('TimelineFrameComponent - time range selection', () => {
     frameFixture.componentRef.setInput('secondaryCursorTimeNs', 0n);
     frameFixture.detectChanges();
 
-    expect(
-      frameFixture.nativeElement.querySelector(
-        '.secondary-cursor-time-label-container',
-      ),
-    ).toBeNull();
+    const initialSecondaryContainer = frameFixture.nativeElement.querySelector(
+      '.secondary-cursor-time-label-container',
+    );
+    const initialBridgeContainer = frameFixture.nativeElement.querySelector(
+      '.cursor-delta-bridge-container',
+    );
 
     frameFixture.componentRef.setInput('secondaryCursorTimeNs', 14400000000n);
     frameFixture.detectChanges();
@@ -560,13 +562,110 @@ describe('TimelineFrameComponent - time range selection', () => {
     const labelEl = frameFixture.nativeElement.querySelector(
       '.secondary-cursor-time-label',
     ) as HTMLElement | null;
+    const bridgeLabelEl = frameFixture.nativeElement.querySelector(
+      '.cursor-delta-bridge-label',
+    ) as HTMLElement | null;
+    expect(initialSecondaryContainer).toBeNull();
+    expect(initialBridgeContainer).toBeNull();
     expect(labelEl).not.toBeNull();
-    expect(labelEl?.textContent).toContain('+4.4s');
+    expect(labelEl?.textContent).toContain('00:00:14.400');
+    expect(bridgeLabelEl).not.toBeNull();
+    expect(bridgeLabelEl?.textContent).toContain('+4.4s');
     expect(
       frameFixture.nativeElement.querySelector(
         '.secondary-cursor-vertical-line-body',
       ),
     ).not.toBeNull();
+  });
+
+  // Omits the secondary cursor and delta bridge when secondaryCursorTimeNs is 0n even if 0n falls inside the visible viewport.
+  it('should omit secondary cursor and delta bridge when secondaryCursorTimeNs is unset inside a 0n-based viewport', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 0n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
+    frameFixture.componentRef.setInput('cursorTimeNs', 2_000_000_000n);
+    frameFixture.componentRef.setInput('secondaryCursorTimeNs', 0n);
+
+    frameFixture.detectChanges();
+
+    expect(
+      frameFixture.nativeElement.querySelector(
+        '.cursor-delta-bridge-container',
+      ),
+    ).toBeNull();
+    expect(
+      frameFixture.nativeElement.querySelector(
+        '.secondary-cursor-time-label-container',
+      ),
+    ).toBeNull();
+  });
+
+  // Displays the inline delta badge inside the secondary pill when the horizontal gap between cursors is narrower than the bridge chip minimum.
+  it('should render inline delta inside secondary cursor label for tight cursor offsets', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 10_000_000_000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
+    frameFixture.componentRef.setInput('cursorTimeNs', 12_000_000_000n);
+    frameFixture.componentRef.setInput(
+      'secondaryCursorTimeNs',
+      12_200_000_000n,
+    );
+
+    frameFixture.detectChanges();
+
+    const inlineDeltaEl = frameFixture.nativeElement.querySelector(
+      '.secondary-cursor-inline-delta',
+    ) as HTMLElement | null;
+    const bridgeLabelEl = frameFixture.nativeElement.querySelector(
+      '.cursor-delta-bridge-label',
+    );
+    expect(inlineDeltaEl?.textContent?.trim()).toBe('+200ms');
+    expect(bridgeLabelEl).toBeNull();
+  });
+
+  // Displays a left-pointing bridge arrow and negative delta when secondaryCursorTimeNs precedes cursorTimeNs.
+  it('should render left-pointing delta bridge when secondary cursor precedes primary cursor', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 10_000_000_000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
+    frameFixture.componentRef.setInput('cursorTimeNs', 14_000_000_000n);
+    frameFixture.componentRef.setInput(
+      'secondaryCursorTimeNs',
+      11_500_000_000n,
+    );
+
+    frameFixture.detectChanges();
+
+    const bridgeLabelEl = frameFixture.nativeElement.querySelector(
+      '.cursor-delta-bridge-label',
+    ) as HTMLElement | null;
+    const leftArrowEl = frameFixture.nativeElement.querySelector(
+      '.cursor-delta-bridge-arrow.direction-left',
+    );
+    expect(bridgeLabelEl?.textContent).toContain('←');
+    expect(bridgeLabelEl?.textContent).toContain('-2.5s');
+    expect(leftArrowEl).not.toBeNull();
+  });
+
+  // Formats the primary cursor playhead pill with compact HH:MM:SS.mmm time and full ISO tooltip shifted by timezoneShiftHours.
+  it('should format primary cursor label with timezone-shifted time and full ISO title', () => {
+    frameComponent['containerWidth'].set(1000);
+    frameComponent['indexAreaWidthPixels'].set(300);
+    frameFixture.componentRef.setInput('timezoneShiftHours', 9);
+    frameFixture.componentRef.setInput('viewportLeftTimeNs', 10_000_000_000n);
+    frameFixture.componentRef.setInput('pixelsPerNs', 1e-7);
+    frameFixture.componentRef.setInput('cursorTimeNs', 12_345_000_000n);
+
+    frameFixture.detectChanges();
+
+    const labelEl = frameFixture.nativeElement.querySelector(
+      '.cursor-time-label',
+    ) as HTMLElement | null;
+    expect(labelEl?.textContent?.trim()).toBe('09:00:12.345');
+    expect(labelEl?.getAttribute('title')).toBe('1970-01-01T09:00:12.345');
   });
 
   it('should scroll vertically to selected timeline once viewport and initial scale are ready, accounting for sticky ancestors', async () => {

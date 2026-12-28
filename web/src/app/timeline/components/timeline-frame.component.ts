@@ -40,6 +40,10 @@ import {
   clipTimeRangeToSpan,
   HorizontalScrollCalculator,
 } from './calculator/horizontal-scroll-calculator';
+import {
+  calculateCursorOverlayLayout,
+  CursorOverlayLayout,
+} from './calculator/cursor-layout-calculator';
 import { TimelineRulerComponent } from './timeline-ruler.component';
 import {
   TimelineChartComponent,
@@ -594,16 +598,17 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * Formatted string of the current cursor time.
+   * Full ISO-like timestamp string of the primary cursor for tooltips and accessibility labels.
+   */
+  protected readonly cursorTimeFullString = computed(() => {
+    return this.formatShiftedIsoWithoutZ(this.cursorTimeNs());
+  });
+
+  /**
+   * Compact HH:MM:SS.mmm time string displayed inside the primary cursor playhead pill.
    */
   protected readonly cursorTimeString = computed(() => {
-    const cursorTimeMS = BigIntTimeUtil.NsToNumberMs(this.cursorTimeNs());
-    const timezoneShiftHours = this.timezoneShiftHours();
-    const cursorTimeDate = new Date(
-      cursorTimeMS + timezoneShiftHours * 60 * 60 * 1000,
-    );
-    const timeString = cursorTimeDate.toISOString();
-    return timeString.slice(0, timeString.length - 1);
+    return this.cursorTimeFullString().slice(11, 23);
   });
 
   /**
@@ -654,25 +659,50 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
-   * Formatted string of the secondary cursor time, including the delta from the primary cursor time.
+   * Full ISO-like timestamp string of the secondary cursor for tooltips and accessibility labels.
+   */
+  protected readonly secondaryCursorTimeFullString = computed(() => {
+    return this.formatShiftedIsoWithoutZ(this.secondaryCursorTimeNs());
+  });
+
+  /**
+   * Compact HH:MM:SS.mmm time string displayed inside the secondary cursor pill.
    */
   protected readonly secondaryCursorTimeString = computed(() => {
-    const secondaryTimeNs = this.secondaryCursorTimeNs();
-    const primaryTimeNs = this.cursorTimeNs();
-    const secondaryTimeMS = BigIntTimeUtil.NsToNumberMs(secondaryTimeNs);
-    const timezoneShiftHours = this.timezoneShiftHours();
-    const secondaryTimeDate = new Date(
-      secondaryTimeMS + timezoneShiftHours * 60 * 60 * 1000,
-    );
-    const timeString = secondaryTimeDate.toISOString();
-    const formattedTime = timeString.slice(0, timeString.length - 1);
+    return this.secondaryCursorTimeFullString().slice(11, 23);
+  });
+
+  /**
+   * Signed duration string between the secondary log timestamp and the primary cursor time (e.g., "+3.5s", "-180ms").
+   */
+  protected readonly secondaryCursorDeltaString = computed(() => {
     const deltaMs = BigIntTimeUtil.NsToNumberMs(
-      secondaryTimeNs - primaryTimeNs,
+      this.secondaryCursorTimeNs() - this.cursorTimeNs(),
     );
     const sign = deltaMs >= 0 ? '+' : '-';
-    const deltaLabel = `${sign}${formatDurationMs(Math.abs(deltaMs))}`;
-    return `Log: ${formattedTime} (${deltaLabel})`;
+    return `${sign}${formatDurationMs(Math.abs(deltaMs))}`;
   });
+
+  /**
+   * Collision-aware header pill offsets and clipped delta bridge layout for the active cursors.
+   */
+  protected readonly cursorOverlayLayout = computed<CursorOverlayLayout>(() => {
+    return calculateCursorOverlayLayout({
+      primaryOffsetPx: this.cursorOffsetLeft(),
+      secondaryOffsetPx: this.hasSecondaryCursor()
+        ? this.secondaryCursorOffsetLeft()
+        : null,
+      viewportWidthPx: this.viewportWidth(),
+    });
+  });
+
+  private formatShiftedIsoWithoutZ(timeNs: bigint): string {
+    const timeMs = BigIntTimeUtil.NsToNumberMs(timeNs);
+    const shiftedDate = new Date(
+      timeMs + this.timezoneShiftHours() * 60 * 60 * 1000,
+    );
+    return shiftedDate.toISOString().slice(0, 23);
+  }
 
   /**
    * Emitted when the user hovers over a timeline (row).
