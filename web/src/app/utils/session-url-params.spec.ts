@@ -74,8 +74,8 @@ describe('session-url-params', () => {
       });
     });
 
-    // Resolves half-open filter and viewport bounds from archiveBounds while allowing equal filter bounds and rejecting equal viewport bounds.
-    it('resolves half-open time ranges from archiveBounds and enforces strict ordering on viewport ranges', () => {
+    // Resolves half-open filterStartTime and viewEndTime bounds using archiveBounds.
+    it('resolves half-open time ranges from archiveBounds', () => {
       const archiveBounds = {
         startTime: 1700000000000000000n,
         endTime: 1700001000000000000n,

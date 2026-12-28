@@ -850,6 +850,7 @@ describe('McpTimelineRenderSmartComponent', () => {
     expect(res.height).toBeGreaterThan(310);
   });
 
+  // Loads the scene document from the backend and enables interactive session jump and full-session actions when sceneId is present in route queryParams.
   it('should load scene from backend and enable interactive mode when sceneId is in route queryParams', async () => {
     const queryParamsMap = new Map<string, string>([
       ['sceneId', 'scn_test123'],

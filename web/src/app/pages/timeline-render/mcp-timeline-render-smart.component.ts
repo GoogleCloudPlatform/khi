@@ -606,12 +606,12 @@ export class McpTimelineRenderSmartComponent implements OnInit {
         resolveSessionIdFromPathname(window.location.pathname),
         {
           inspectionId,
-          timelineQuery: timelineView?.timelineQuery() ?? '',
-          timelineExclusionQuery: timelineView?.timelineExclusionQuery() ?? '',
-          logQuery: timelineView?.logQuery() ?? '',
-          excludeNoLogs: timelineView?.excludeNoLogs() ?? true,
-          filterStartTime: timelineView?.filterStartTime() ?? null,
-          filterEndTime: timelineView?.filterEndTime() ?? null,
+          timelineQuery: timelineView?.timelineQuery(),
+          timelineExclusionQuery: timelineView?.timelineExclusionQuery(),
+          logQuery: timelineView?.logQuery(),
+          excludeNoLogs: timelineView?.excludeNoLogs(),
+          filterStartTime: timelineView?.filterStartTime(),
+          filterEndTime: timelineView?.filterEndTime(),
           viewportTimeRange: this.resolveCurrentZoomViewportRange(),
         },
       ),
@@ -624,13 +624,12 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     const maxLogNs = this.maxQueryLogTimeNs();
     const visibleSpanNs = viewEndTimeNs - viewStartTimeNs;
     const archiveSpanNs = maxLogNs - minLogNs;
-    if (visibleSpanNs <= 0n || archiveSpanNs <= 0n) {
+    const currentPixelsPerNs = this.pixelsPerNs();
+    if (visibleSpanNs <= 0n || archiveSpanNs <= 0n || currentPixelsPerNs <= 0) {
       return null;
     }
-    const currentPixelsPerNs = this.pixelsPerNs();
-    const safeScale = currentPixelsPerNs > 0 ? currentPixelsPerNs : 1e-8;
     // Treats views spanning the entire archive duration within a 1px-per-side rounding margin as the default unzoomed view.
-    const toleranceNs = BigInt(Math.max(1, Math.round(1 / safeScale)));
+    const toleranceNs = BigInt(Math.max(1, Math.round(1 / currentPixelsPerNs)));
     if (visibleSpanNs >= archiveSpanNs - 2n * toleranceNs) {
       return null;
     }

@@ -1197,9 +1197,13 @@ describe('SessionUrlSyncService', () => {
       timelineStore: fakeData.timelineStore,
       logStore: {
         count: 2,
-        getLogIdByIndex: (idx: number) => (idx === 0 ? 10 : 20),
+        getLogIdByIndex: (idx: number) => [10, 20][idx],
         getTimestamp: (id: number) =>
-          id === 10 ? 1700000050000000000n : 1700000950000000000n,
+          id === 10
+            ? 1700000050000000000n
+            : id === 20
+              ? 1700000950000000000n
+              : 0n,
         getLog: fakeData.logStore.getLog,
       },
     } as unknown as InspectionData;

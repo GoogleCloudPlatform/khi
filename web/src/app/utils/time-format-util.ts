@@ -223,12 +223,7 @@ export function formatUtcIsoTimestampNs(timestampNs: bigint): string {
  * @param input - Input ISO 8601 timestamp string.
  * @returns Positive timestamp in nanoseconds as bigint, or null when input is empty or invalid.
  */
-export function parseUtcIsoTimestampNs(
-  input: string | null | undefined,
-): bigint | null {
-  if (input === null || input === undefined) {
-    return null;
-  }
+export function parseUtcIsoTimestampNs(input: string): bigint | null {
   const trimmed = input.trim();
   if (!trimmed) {
     return null;
@@ -246,15 +241,7 @@ export function parseUtcIsoTimestampNs(
   const minute = match[5] ? Number.parseInt(match[5], 10) : 0;
   const second = match[6] ? Number.parseInt(match[6], 10) : 0;
 
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59
-  ) {
+  if (hour > 23 || minute > 59 || second > 59) {
     return null;
   }
 

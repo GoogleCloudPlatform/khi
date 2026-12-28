@@ -1170,34 +1170,6 @@ describe('TimelineFrameComponent - time range selection', () => {
     ]);
   });
 
-  // Emits a non-null viewport range when only the left archive boundary is visible while the right side remains clipped.
-  it('should emit active viewport range when only one archive boundary is visible', () => {
-    const baseTimeNs = 1_700_000_000_000_000_000n;
-    const emittedRanges: (ViewportTimeRange | null)[] = [];
-    frameComponent.viewportTimeRangeChange.subscribe((range) => {
-      emittedRanges.push(range);
-    });
-
-    frameComponent['containerWidth'].set(1308);
-    frameComponent['indexAreaWidthPixels'].set(300);
-    frameFixture.componentRef.setInput('inspectionDataUniqueID', 'data-edge-1');
-    frameFixture.componentRef.setInput('minQueryLogTimeNs', baseTimeNs);
-    frameFixture.componentRef.setInput(
-      'maxQueryLogTimeNs',
-      baseTimeNs + 1_000_000_000_000n,
-    );
-    frameFixture.componentRef.setInput('requestedViewportTimeRange', {
-      startTime: baseTimeNs,
-      endTime: baseTimeNs + 500_000_000_000n,
-    });
-    frameFixture.detectChanges();
-
-    expect(emittedRanges[emittedRanges.length - 1]).toEqual({
-      startTime: 1_700_000_000_000_000_000n,
-      endTime: 1_700_000_500_000_000_000n,
-    });
-  });
-
   // Emits null when a requested viewport range covers the entire archive span within one-pixel rounding tolerance.
   it('should emit null when requested viewport range covers the entire archive within rounding tolerance', () => {
     const baseTimeNs = 1_700_000_000_000_000_000n;

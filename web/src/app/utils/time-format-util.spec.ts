@@ -322,8 +322,6 @@ describe('time-format-util', () => {
 
     // Rejects empty values, malformed syntax, rollover calendar dates, out-of-range offsets, 2-digit remapped years, and non-positive epochs.
     it('should return null for empty, malformed, rollover, or non-positive timestamps', () => {
-      expect(parseUtcIsoTimestampNs(null)).toBeNull();
-      expect(parseUtcIsoTimestampNs(undefined)).toBeNull();
       expect(parseUtcIsoTimestampNs('')).toBeNull();
       expect(parseUtcIsoTimestampNs('   ')).toBeNull();
       expect(parseUtcIsoTimestampNs('not-a-timestamp')).toBeNull();

@@ -179,12 +179,12 @@ export class SessionUrlSyncService {
     const data = this.dataStore.inspectionData();
     const inspectionId = this.dataStore.inspectionId()?.trim() ?? '';
     const timelineView = this.dataStore.timelineView();
-    const timelineQuery = timelineView?.timelineQuery() ?? '';
-    const timelineExclusionQuery = timelineView?.timelineExclusionQuery() ?? '';
-    const logQuery = timelineView?.logQuery() ?? '';
-    const excludeNoLogs = this.hideTimelinesWithoutMatchingLogs() ?? true;
-    const filterStartTime = timelineView?.filterStartTime() ?? null;
-    const filterEndTime = timelineView?.filterEndTime() ?? null;
+    const timelineQuery = timelineView?.timelineQuery();
+    const timelineExclusionQuery = timelineView?.timelineExclusionQuery();
+    const logQuery = timelineView?.logQuery();
+    const excludeNoLogs = this.hideTimelinesWithoutMatchingLogs();
+    const filterStartTime = timelineView?.filterStartTime();
+    const filterEndTime = timelineView?.filterEndTime();
     const selectedRevision = this.selectionManager.selectedRevision();
     const selectedLog = this.selectionManager.selectedLog();
     const selectedTimeline = this.selectionManager.selectedTimeline();
@@ -594,7 +594,7 @@ function resolveArchiveTimeBounds(
     };
   }
   const logStore = data.logStore;
-  if (logStore && logStore.count > 0) {
+  if (logStore.count > 0) {
     const firstTimestamp = logStore.getTimestamp(logStore.getLogIdByIndex(0));
     const lastTimestamp = logStore.getTimestamp(
       logStore.getLogIdByIndex(logStore.count - 1),
