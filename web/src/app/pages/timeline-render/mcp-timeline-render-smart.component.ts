@@ -212,6 +212,8 @@ export class McpTimelineRenderSmartComponent implements OnInit {
 
   protected readonly activeInspectionId = signal<string>('');
 
+  protected readonly activeLogQuery = signal<string>('');
+
   protected readonly errorMessage = signal<string>('');
 
   protected readonly hoveredBadge = signal<string | null>(null);
@@ -286,6 +288,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
         viewStartTimeNs,
         viewEndTimeNs,
         timelineFrameHeightPx,
+        logQuery: this.activeLogQuery(),
         measureText: this.measureText,
       });
     },
@@ -425,6 +428,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
     this.activeInspectionId.set(params.inspectionId);
     this.activeSceneId.set(params.sceneId ?? '');
     this.activeParentSceneId.set(params.parentSceneId ?? '');
+    this.activeLogQuery.set(params.logQuery?.trim() ?? '');
     this.hoveredBadge.set(null);
 
     await this.applyBackendFilter(timelineView, params);
@@ -461,6 +465,7 @@ export class McpTimelineRenderSmartComponent implements OnInit {
       viewStartTimeNs: requestedRangeNs.viewStartTimeNs,
       viewEndTimeNs: requestedRangeNs.viewEndTimeNs,
       timelineFrameHeightPx,
+      logQuery: this.activeLogQuery(),
       measureText: this.measureText,
     });
 

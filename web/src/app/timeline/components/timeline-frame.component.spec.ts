@@ -18,6 +18,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TimelineFrameComponent } from 'src/app/timeline/components/timeline-frame.component';
+import { IdBitset } from 'src/app/store/domain/filter/id-bitset';
 import { Timeline, Event } from 'src/app/store/domain/timeline';
 import { TimelineStore } from 'src/app/store/domain/timeline-store';
 import { Log } from 'src/app/store/domain/log';
@@ -1481,5 +1482,89 @@ describe('TimelineFrameComponent - time range selection', () => {
       startTime: 1_700_000_680_000_000_000n,
       endTime: 1_700_000_880_000_000_000n,
     });
+  });
+});
+
+describe('TimelineFrameComponent - log filter active state', () => {
+  let frameFixture: ComponentFixture<TimelineFrameComponent>;
+
+  beforeEach(async () => {
+    spyOn(GLContextManager.prototype, 'setup').and.resolveTo();
+    spyOn(GLContextManager.prototype, 'dispose').and.stub();
+    spyOn(TimelineChartComponent.prototype, 'ngAfterViewInit').and.stub();
+    spyOn(TimelineRulerComponent.prototype, 'ngAfterViewInit').and.stub();
+    TestBed.configureTestingModule({
+      imports: [TimelineFrameComponent],
+    });
+    TestBed.overrideComponent(TimelineChartComponent, {
+      set: { template: '' },
+    });
+    TestBed.overrideComponent(TimelineRulerComponent, {
+      set: {
+        template: '<div #container><canvas #backgroundCanvas></canvas></div>',
+      },
+    });
+    await TestBed.compileComponents();
+
+    frameFixture = TestBed.createComponent(TimelineFrameComponent);
+    frameFixture.componentRef.setInput(
+      'chartStyle',
+      generateDefaultChartStyle(),
+    );
+    frameFixture.componentRef.setInput(
+      'rulerStyle',
+      generateDefaultRulerStyle(mockStyleStore),
+    );
+    frameFixture.componentRef.setInput('styleStore', mockStyleStore);
+  });
+
+  // Keeps isLogFilterActive false on child charts when the archive has no logs.
+  it('passes isLogFilterActive false when allLogs is empty', () => {
+    frameFixture.componentRef.setInput('allLogs', []);
+    frameFixture.componentRef.setInput(
+      'filteredLogIds',
+      IdBitset.createEmpty(),
+    );
+
+    frameFixture.detectChanges();
+
+    const charts = frameFixture.debugElement
+      .queryAll(By.directive(TimelineChartComponent))
+      .map((el) => el.componentInstance as TimelineChartComponent);
+    expect(charts.map((c) => c.isLogFilterActive())).toEqual([false, false]);
+  });
+
+  // Keeps isLogFilterActive false when every log matches the active filter bitset.
+  it('passes isLogFilterActive false when every log matches filteredLogIds', () => {
+    const logs = [new MockLog(0), new MockLog(1), new MockLog(2)];
+    frameFixture.componentRef.setInput('allLogs', logs);
+    frameFixture.componentRef.setInput(
+      'filteredLogIds',
+      IdBitset.fromSequential(3),
+    );
+
+    frameFixture.detectChanges();
+
+    const charts = frameFixture.debugElement
+      .queryAll(By.directive(TimelineChartComponent))
+      .map((el) => el.componentInstance as TimelineChartComponent);
+    expect(charts.map((c) => c.isLogFilterActive())).toEqual([false, false]);
+  });
+
+  // Propagates isLogFilterActive true to child charts when filteredLogIds excludes at least one log.
+  it('passes isLogFilterActive true when filteredLogIds excludes at least one log', () => {
+    const logs = [new MockLog(0), new MockLog(1), new MockLog(2)];
+    frameFixture.componentRef.setInput('allLogs', logs);
+    frameFixture.componentRef.setInput(
+      'filteredLogIds',
+      IdBitset.fromSequential(2),
+    );
+
+    frameFixture.detectChanges();
+
+    const charts = frameFixture.debugElement
+      .queryAll(By.directive(TimelineChartComponent))
+      .map((el) => el.componentInstance as TimelineChartComponent);
+    expect(charts.map((c) => c.isLogFilterActive())).toEqual([true, true]);
   });
 });

@@ -34,6 +34,7 @@ import {
   TimelineRenderer,
   TimelineRendererRenderArgs,
 } from './timeline-renderer';
+import { TimelineRendererSharedResource } from './timeline-shared-resource';
 
 const CANVAS_WIDTH = 32;
 const CANVAS_HEIGHT = 50;
@@ -216,5 +217,57 @@ describe('TimelineRenderer', () => {
     renderer.render(gl, RENDER_ARGS);
 
     expect(readPixel(16, 12)).toEqual([0, 0, 0, 0]);
+  });
+
+  // Propagates isLogFilterActive true from update into TimelineRendererSharedResource.beforeRender during render.
+  it('forwards isLogFilterActive true to shared resources during render', () => {
+    const beforeRenderSpy = spyOn(
+      TimelineRendererSharedResource.prototype,
+      'beforeRender',
+    ).and.callThrough();
+    renderer.update(
+      CHART_VIEW_MODEL,
+      generateDefaultChartStyle(),
+      RULER_VIEW_MODEL,
+      generateDefaultRulerStyle(STYLE_STORE),
+      {},
+      0xffffffff,
+      IdBitset.createEmpty(),
+      IdBitset.createEmpty(),
+      false,
+      true,
+    );
+
+    renderer.render(gl, RENDER_ARGS);
+
+    expect(beforeRenderSpy).toHaveBeenCalledWith(
+      gl,
+      jasmine.objectContaining({ isLogFilterActive: true }),
+    );
+  });
+
+  // Defaults isLogFilterActive to false in TimelineRendererSharedResource.beforeRender when omitted from update.
+  it('defaults isLogFilterActive to false when omitted in update', () => {
+    const beforeRenderSpy = spyOn(
+      TimelineRendererSharedResource.prototype,
+      'beforeRender',
+    ).and.callThrough();
+    renderer.update(
+      CHART_VIEW_MODEL,
+      generateDefaultChartStyle(),
+      RULER_VIEW_MODEL,
+      generateDefaultRulerStyle(STYLE_STORE),
+      {},
+      0xffffffff,
+      IdBitset.createEmpty(),
+      IdBitset.createEmpty(),
+    );
+
+    renderer.render(gl, RENDER_ARGS);
+
+    expect(beforeRenderSpy).toHaveBeenCalledWith(
+      gl,
+      jasmine.objectContaining({ isLogFilterActive: false }),
+    );
   });
 });

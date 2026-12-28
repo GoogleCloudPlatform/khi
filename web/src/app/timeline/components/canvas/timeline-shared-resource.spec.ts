@@ -355,4 +355,46 @@ describe('TimelineRendererSharedResource', () => {
       }).toThrowError('icon code invalid-icon is not found');
     });
   });
+
+  describe('beforeRender ViewState UBO', () => {
+    // Encodes an active log filter as uint 1 at ViewState UBO offset 28 so event shaders emphasize matched events.
+    it('writes 1 into ViewState UBO offset 28 when isLogFilterActive is true', async () => {
+      await sharedResource.setup(gl, tmpBuffer);
+
+      sharedResource.beforeRender(gl, {
+        width: 800,
+        height: 600,
+        devicePixelRatio: 2,
+        pixelsPerNs: 1e-6,
+        leftEdgeTime: 0n,
+        selectedLogIndex: 0xffffffff,
+        isLogFilterActive: true,
+        visibleViewportLeftPx: 0,
+        visibleViewportRightPx: 800,
+      });
+
+      const dv = new DataView(sharedResource.uboViewStateSource);
+      expect(dv.getUint32(28, true)).toBe(1);
+    });
+
+    // Encodes an inactive log filter as uint 0 at ViewState UBO offset 28 so event shaders preserve unfiltered sizing.
+    it('writes 0 into ViewState UBO offset 28 when isLogFilterActive is false', async () => {
+      await sharedResource.setup(gl, tmpBuffer);
+
+      sharedResource.beforeRender(gl, {
+        width: 800,
+        height: 600,
+        devicePixelRatio: 2,
+        pixelsPerNs: 1e-6,
+        leftEdgeTime: 0n,
+        selectedLogIndex: 0xffffffff,
+        isLogFilterActive: false,
+        visibleViewportLeftPx: 0,
+        visibleViewportRightPx: 800,
+      });
+
+      const dv = new DataView(sharedResource.uboViewStateSource);
+      expect(dv.getUint32(28, true)).toBe(0);
+    });
+  });
 });

@@ -861,4 +861,109 @@ describe('timeline-render-legend-builder', () => {
     expect(reversedRangeVm.cards.length).toBe(1);
     expect(reversedRangeVm.hasEvents).toBeTrue();
   });
+
+  // Omits filterMatchKey when logQuery contains only whitespace.
+  it('sets filterMatchKey to null when logQuery is whitespace-only', () => {
+    const revAndEventTimeline = makeFakeTimeline(
+      1,
+      resourceType,
+      [{ startTime: 1000n, endTime: 2000n, state: auditReadyState }],
+      [{ timestamp: 1500n, logType: auditLogType, severity: errorSeverity }],
+    );
+
+    const vm = buildTimelineSceneLegendViewModel({
+      timelines: [revAndEventTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 300,
+      logQuery: '   ',
+      measureText: fixedCharWidthMeasurer,
+    });
+
+    expect(vm.filterMatchKey).toBeNull();
+    expect(vm.estimatedHeightPx).toBe(184);
+  });
+
+  // Trims logQuery, marks hasEvents true when events are present, and adds exact wrapped filter-key height plus row gap in single-column layout.
+  it('populates filterMatchKey with trimmed wrapped query and exact height in single-column layout', () => {
+    const revAndEventTimeline = makeFakeTimeline(
+      1,
+      resourceType,
+      [{ startTime: 1000n, endTime: 2000n, state: auditReadyState }],
+      [{ timestamp: 1500n, logType: auditLogType, severity: errorSeverity }],
+    );
+
+    const vm = buildTimelineSceneLegendViewModel({
+      timelines: [revAndEventTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 300,
+      logQuery: '  severity >= WARNING && body("OOMKilled")  ',
+      measureText: fixedCharWidthMeasurer,
+    });
+
+    expect(vm.columnLayout).toBe(TimelineLegendColumnLayout.SINGLE_COLUMN);
+    expect(vm.filterMatchKey).toEqual({
+      queryText: 'severity >= WARNING && body("OOMKilled")',
+      hasEvents: true,
+    });
+    expect(vm.estimatedHeightPx).toBe(278);
+  });
+
+  // Adds exact full-width filter match key height plus row gap above the two-column masonry cards.
+  it('adds exact filter match key height and row gap in two-column layout', () => {
+    const revAndEventTimeline = makeFakeTimeline(
+      1,
+      resourceType,
+      [{ startTime: 1000n, endTime: 2000n, state: auditReadyState }],
+      [{ timestamp: 1500n, logType: auditLogType, severity: errorSeverity }],
+    );
+    const revOnlyTimeline = makeFakeTimeline(2, containerType, [
+      { startTime: 1000n, endTime: 2000n, state: auditReadyState },
+    ]);
+    const deletedTimeline = makeFakeTimeline(3, statusType, [
+      { startTime: 1000n, endTime: 2000n, state: deletedState },
+    ]);
+
+    const vm = buildTimelineSceneLegendViewModel({
+      timelines: [revAndEventTimeline, revOnlyTimeline, deletedTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 600,
+      logQuery: 'severity >= ERROR',
+      measureText: fixedCharWidthMeasurer,
+    });
+
+    expect(vm.columnLayout).toBe(TimelineLegendColumnLayout.TWO_COLUMN);
+    expect(vm.filterMatchKey).toEqual({
+      queryText: 'severity >= ERROR',
+      hasEvents: true,
+    });
+    expect(vm.estimatedHeightPx).toBe(304);
+  });
+
+  // Marks filterMatchKey hasEvents false for revision-only timelines and falls back to the default canvas text measurer when measureText is omitted.
+  it('marks filterMatchKey hasEvents false and estimates height with the default text measurer when measureText is omitted', () => {
+    const revOnlyTimeline = makeFakeTimeline(2, containerType, [
+      { startTime: 1000n, endTime: 2000n, state: auditReadyState },
+    ]);
+
+    const vm = buildTimelineSceneLegendViewModel({
+      timelines: [revOnlyTimeline],
+      styleStore: fallbackStyleStore,
+      viewStartTimeNs: 1000n,
+      viewEndTimeNs: 2000n,
+      timelineFrameHeightPx: 300,
+      logQuery: 'severity >= WARNING',
+    });
+
+    expect(vm.filterMatchKey).toEqual({
+      queryText: 'severity >= WARNING',
+      hasEvents: false,
+    });
+    expect(vm.estimatedHeightPx).toBeGreaterThan(200);
+  });
 });

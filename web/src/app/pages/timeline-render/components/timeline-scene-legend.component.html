@@ -95,7 +95,109 @@
       [class.cols-2]="
         legendVm.columnLayout === TimelineLegendColumnLayout.TWO_COLUMN
       "
+      [class.has-filter-key]="legendVm.filterMatchKey !== null"
     >
+      @if (legendVm.filterMatchKey; as filterKey) {
+        <section class="filter-match-key">
+          <div class="filter-key-header">
+            <span class="filter-key-title">FILTER MATCH KEY</span>
+            <span class="filter-key-scope">{{
+              filterKey.hasEvents ? "Rev + Events" : "Revisions"
+            }}</span>
+          </div>
+          <div class="filter-key-body">
+            <code class="filter-key-query">{{ filterKey.queryText }}</code>
+            <div class="filter-key-samples">
+              <div class="filter-key-sample">
+                <div class="filter-sample-icons">
+                  <span class="filter-rev-swatch is-matched"></span>
+                  @if (filterKey.hasEvents) {
+                    <svg
+                      class="filter-event-diamond is-matched"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      width="16"
+                    >
+                      <polygon
+                        class="filter-ev-upper"
+                        points="8,1 14.3,7.3 1.7,7.3"
+                      />
+                      <polygon
+                        class="filter-ev-lower"
+                        points="1.7,7.3 14.3,7.3 15,8 8,15 1,8"
+                      />
+                      <polygon
+                        class="filter-ev-match-inner-ring"
+                        points="8,2.6 13.4,8 8,13.4 2.6,8"
+                      />
+                      <polygon
+                        class="filter-ev-match-outer-ring"
+                        points="8,1.2 14.8,8 8,14.8 1.2,8"
+                      />
+                    </svg>
+                  }
+                </div>
+                <span class="filter-sample-label">Matched</span>
+              </div>
+
+              <div class="filter-key-sample">
+                <div class="filter-sample-icons">
+                  <span class="filter-rev-swatch is-filtered-out"></span>
+                  @if (filterKey.hasEvents) {
+                    <svg
+                      class="filter-event-diamond is-filtered-out"
+                      height="12"
+                      viewBox="0 0 14 14"
+                      width="12"
+                    >
+                      <defs>
+                        <pattern
+                          [attr.id]="crosshatchPatternId"
+                          height="3.4"
+                          patternTransform="rotate(45)"
+                          patternUnits="userSpaceOnUse"
+                          width="3.4"
+                        >
+                          <path
+                            class="filter-ev-crosshatch-lines"
+                            d="M 0 0 L 3.4 0 M 0 0 L 0 3.4"
+                          />
+                        </pattern>
+                      </defs>
+                      <polygon
+                        class="filter-ev-backing"
+                        points="7,1 13,7 7,13 1,7"
+                      />
+                      <polygon
+                        class="filter-ev-upper is-filtered-out"
+                        points="7,1 12.4,6.4 1.6,6.4"
+                      />
+                      <polygon
+                        class="filter-ev-lower is-filtered-out"
+                        points="1.6,6.4 12.4,6.4 13,7 7,13 1,7"
+                      />
+                      <polygon
+                        [attr.fill]="crosshatchPatternUrl"
+                        points="7,1 13,7 7,13 1,7"
+                      />
+                      <polyline
+                        class="filter-ev-rim-upper"
+                        points="1.6,6.4 7,1 12.4,6.4"
+                      />
+                      <polyline
+                        class="filter-ev-rim-lower"
+                        points="1.6,6.4 1,7 7,13 13,7 12.4,6.4"
+                      />
+                    </svg>
+                  }
+                </div>
+                <span class="filter-sample-label">Filtered out</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      }
+
       @for (col of columns(); track col.area) {
         <div
           class="legend-column"

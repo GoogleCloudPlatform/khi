@@ -116,6 +116,7 @@ describe('TimelineSceneLegendComponent', () => {
     expect(fixture.debugElement.query(By.css('.scene-legend-root'))).toBeNull();
   });
 
+  // Renders a single-column revision-only legend with normal, deleted, partial-info swatches, and a light type chip.
   it('renders single-column revision-only legend with normal, deleted, and partial-info swatches', () => {
     const singleColVm: TimelineSceneLegendViewModel = {
       columnLayout: TimelineLegendColumnLayout.SINGLE_COLUMN,
@@ -123,6 +124,7 @@ describe('TimelineSceneLegendComponent', () => {
       estimatedHeightPx: 180,
       hasEvents: false,
       severities: [],
+      filterMatchKey: null,
       cards: [{ ...podCard, events: [] }],
       leftColumnCards: [{ ...podCard, events: [] }],
       rightColumnCards: [],
@@ -152,6 +154,7 @@ describe('TimelineSceneLegendComponent', () => {
     ).not.toBeNull();
   });
 
+  // Renders a two-column masonry legend with the severity header band and aligned lower-half diamond swatches.
   it('renders two-column masonry layout with severity header band and event lower-diamond swatches', () => {
     const twoColVm: TimelineSceneLegendViewModel = {
       columnLayout: TimelineLegendColumnLayout.TWO_COLUMN,
@@ -176,6 +179,7 @@ describe('TimelineSceneLegendComponent', () => {
           order: 30,
         },
       ],
+      filterMatchKey: null,
       cards: [podCard, containerCard],
       leftColumnCards: [podCard],
       rightColumnCards: [containerCard],
@@ -226,6 +230,7 @@ describe('TimelineSceneLegendComponent', () => {
       estimatedHeightPx: 140,
       hasEvents: true,
       severities: [],
+      filterMatchKey: null,
       cards: [podCard],
       leftColumnCards: [podCard],
       rightColumnCards: [],
@@ -237,5 +242,74 @@ describe('TimelineSceneLegendComponent', () => {
     const flowEl = fixture.debugElement.query(By.css('.severity-flow'))
       .nativeElement as HTMLElement;
     expect(flowEl.style.getPropertyValue('--anatomy-upper')).toBe('');
+    expect(fixture.debugElement.query(By.css('.filter-match-key'))).toBeNull();
+  });
+
+  // Renders the filter match key with both revision and event diamond crosshatch samples when a log filter is active.
+  it('renders filter match key with matched and crosshatched filtered-out samples when filterMatchKey is set', () => {
+    const filteredVm: TimelineSceneLegendViewModel = {
+      columnLayout: TimelineLegendColumnLayout.TWO_COLUMN,
+      paneWidthPx: LEGEND_TWO_COL_WIDTH_PX,
+      estimatedHeightPx: 280,
+      hasEvents: true,
+      severities: [],
+      filterMatchKey: {
+        queryText: 'severity >= WARNING',
+        hasEvents: true,
+      },
+      cards: [podCard, containerCard],
+      leftColumnCards: [podCard],
+      rightColumnCards: [containerCard],
+    };
+
+    fixture.componentRef.setInput('legend', filteredVm);
+    fixture.detectChanges();
+
+    expect(
+      fixture.debugElement.query(By.css('.legend-cards-body.has-filter-key')),
+    ).not.toBeNull();
+    expect(
+      fixture.debugElement.query(By.css('.filter-key-query')).nativeElement
+        .textContent,
+    ).toContain('severity >= WARNING');
+    expect(
+      fixture.debugElement.query(By.css('.filter-key-scope')).nativeElement
+        .textContent,
+    ).toContain('Rev + Events');
+    expect(
+      fixture.debugElement.queryAll(By.css('.filter-rev-swatch')).length,
+    ).toBe(2);
+    expect(
+      fixture.debugElement.queryAll(By.css('.filter-event-diamond')).length,
+    ).toBe(2);
+  });
+
+  // Omits event diamond samples inside the filter match key when only revisions are observed in the scene.
+  it('shows revision-only scope inside filter match key when filterMatchKey.hasEvents is false', () => {
+    const revOnlyFilteredVm: TimelineSceneLegendViewModel = {
+      columnLayout: TimelineLegendColumnLayout.SINGLE_COLUMN,
+      paneWidthPx: LEGEND_SINGLE_COL_WIDTH_PX,
+      estimatedHeightPx: 220,
+      hasEvents: false,
+      severities: [],
+      filterMatchKey: {
+        queryText: 'body("OOMKilled")',
+        hasEvents: false,
+      },
+      cards: [{ ...podCard, events: [] }],
+      leftColumnCards: [{ ...podCard, events: [] }],
+      rightColumnCards: [],
+    };
+
+    fixture.componentRef.setInput('legend', revOnlyFilteredVm);
+    fixture.detectChanges();
+
+    expect(
+      fixture.debugElement.query(By.css('.filter-key-scope')).nativeElement
+        .textContent,
+    ).toContain('Revisions');
+    expect(
+      fixture.debugElement.queryAll(By.css('.filter-event-diamond')).length,
+    ).toBe(0);
   });
 });

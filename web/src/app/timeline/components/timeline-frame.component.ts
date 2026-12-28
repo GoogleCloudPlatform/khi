@@ -303,6 +303,13 @@ export class TimelineFrameComponent implements AfterViewInit {
   });
 
   /**
+   * Reports whether an active log filter excludes at least one log from matching.
+   */
+  protected readonly isLogFilterActive = computed(() => {
+    return this.filteredLogIds().size < this.allLogs().length;
+  });
+
+  /**
    * The minimum time span for a single histogram bucket.
    * Calculated based on the total time range and the maximum number of buckets.
    */

@@ -8,10 +8,22 @@
 // Sentinel value indicating that no log is currently selected.
 #define NO_LOG_INDEX_SELECTED 0xFFFFFFFFu
 
-// Saturation multiplier applied to filtered-out revisions and events (0.0=grayscale, 1.0=unchanged).
-#define FILTERED_OUT_SATURATION 0.15
-// Alpha multiplier applied to filtered-out revisions and events; higher than 0.2 because desaturation already separates matches.
-#define FILTERED_OUT_ALPHA 0.40
+// Filtered-out +/-45-degree white diamond crosshatch geometry and blend constants.
+// Revisions and events preserve full hue while receding behind matched items via a fine white weave.
+#define FILTERED_OUT_REVISION_CROSSHATCH_PITCH_PX 3.5
+#define FILTERED_OUT_REVISION_CROSSHATCH_LINE_WIDTH_PX 1.2
+#define FILTERED_OUT_REVISION_WHITE_MIX 0.54
+#define FILTERED_OUT_REVISION_BODY_ALPHA_SCALE 0.90
+#define FILTERED_OUT_REVISION_BORDER_ALPHA 0.30
+#define FILTERED_OUT_REVISION_GLYPH_ALPHA 0.40
+#define FILTERED_OUT_EVENT_CROSSHATCH_PITCH_PX 3.4
+#define FILTERED_OUT_EVENT_CROSSHATCH_LINE_WIDTH_PX 1.14
+#define FILTERED_OUT_EVENT_BASE_WHITE_MIX 0.38
+#define FILTERED_OUT_EVENT_LINE_WHITE_MIX 0.58
+#define FILTERED_OUT_EVENT_BORDER_THICKNESS_PX 0.55
+#define FILTERED_OUT_EVENT_BORDER_STRENGTH 0.30
+#define FILTERED_MATCH_EVENT_OUTER_RING_PX 1.35
+#define FILTERED_MATCH_EVENT_INNER_RING_PX 0.90
 
 // ViewState containing the global viewport and time state.
 // This uniform block is shared across all renderers.
@@ -21,7 +33,7 @@ layout(std140) uniform ViewState {
     float pixelsPerMs; // The current zoom level: pixels per millisecond.
     uvec2 leftEdgeTime; // The timestamp at the left edge of the viewport. x: seconds, y: nanoseconds.
     uint selectedLogIndex; // The index of the selected log, or NO_LOG_INDEX_SELECTED (0xFFFFFFFFu) if none.
-    uint _padding;
+    uint logFilterActive; // 1u when an active log filter excludes at least one log; 0u when unfiltered.
     vec2 visibleViewportXRangePx; // Visible horizontal viewport span in canvas logical pixels: x=left, y=right.
     vec2 _padding2;
 } vs;
@@ -38,8 +50,28 @@ bool checkBitset(highp usampler2D bitsetTexture, uint id) {
     return (word & (1u << bitOffset)) != 0u;
 }
 
-// Adjusts RGB saturation toward Display-P3 luminance.
-vec3 adjustSaturation(vec3 color, float saturation) {
-    float luma = dot(color, vec3(0.2290, 0.6917, 0.0793));
-    return mix(vec3(luma), color, saturation);
+// Evaluates an antialiased +/-45-degree diamond crosshatch coverage mask in [0, 1].
+// Both axes use perpendicular logical pixel distances and damp smoothly toward the analytic
+// duty cycle near Nyquist to prevent moire aliasing at low DPI or downscaled renders.
+float filteredOutCrosshatchCoverage(
+    vec2 posPx,
+    float pitchPx,
+    float lineWidthPx,
+    float halfPx,
+    float phaseOffset
+) {
+    float safePitch = max(pitchPx, 1e-6);
+    float aaHalfPx = max(halfPx, 1e-6);
+    float halfLinePx = clamp(lineWidthPx * 0.5, 0.0, safePitch * 0.5);
+    float u1 = (posPx.x - posPx.y) / SQRT2;
+    float u2 = (posPx.x + posPx.y) / SQRT2;
+    float d1 = abs(fract(u1 / safePitch - phaseOffset + 0.5) - 0.5) * safePitch;
+    float d2 = abs(fract(u2 / safePitch - phaseOffset + 0.5) - 0.5) * safePitch;
+    float cov1 = 1.0 - smoothstep(halfLinePx - aaHalfPx, halfLinePx + aaHalfPx, d1);
+    float cov2 = 1.0 - smoothstep(halfLinePx - aaHalfPx, halfLinePx + aaHalfPx, d2);
+    float crosshatch = max(cov1, cov2);
+    float lineDuty = clamp(lineWidthPx / safePitch, 0.0, 1.0);
+    float analyticCoverage = 2.0 * lineDuty - lineDuty * lineDuty;
+    float nyquistBlend = smoothstep(0.25, 0.50, halfPx / safePitch);
+    return mix(crosshatch, analyticCoverage, nyquistBlend);
 }

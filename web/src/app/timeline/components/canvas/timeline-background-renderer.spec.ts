@@ -57,6 +57,7 @@ describe('TimelineBackgroundRenderer', () => {
       pixelsPerNs: 1,
       leftEdgeTime: 0n,
       selectedLogIndex: 0xffffffff,
+      isLogFilterActive: false,
       visibleViewportLeftPx: 0,
       visibleViewportRightPx: CANVAS_WIDTH,
     });

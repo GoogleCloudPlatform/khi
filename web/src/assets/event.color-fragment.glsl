@@ -41,23 +41,81 @@ void main(){
     smoothstep(-halfPx, halfPx, splitOffsetPx)
   );
 
-  // Apply borders based on selection status (Hover, Selected, or None).
-  vec3 colorWithBorder = mix(
-    mix(
-      mix(
-        baseColor,
-        mix(baseColor, vec3(1.0), 0.5), // Standard border is a lighter version of the base color.
-        borderAlpha
-      ),
-      els.hoverBorderColor,
-      hoverBorderAlpha * step(0.5, float(eventModel.selectionStatus)) // Apply hover border if Hover or Selected.
-    ),
-    els.selectionBorderColor,
-    selectionBorderAlpha * step(1.5, float(eventModel.selectionStatus)) // Apply selection border if Selected.
+  float filterActive = float(eventModel.filterStatus);
+  float logFilterActive = step(0.5, float(vs.logFilterActive));
+  float isMatchedUnderFilter = filterActive * logFilterActive;
+  float isHovered = step(0.5, float(eventModel.selectionStatus));
+  float isSelected = step(1.5, float(eventModel.selectionStatus));
+
+  // Unfiltered matched appearance uses the standard lighter bevel border.
+  vec3 standardMatchedColor = mix(
+    baseColor,
+    mix(baseColor, vec3(1.0), 0.5),
+    borderAlpha
   );
 
-  float filterActive = float(eventModel.filterStatus);
-  fragColor.rgb = adjustSaturation(colorWithBorder, mix(FILTERED_OUT_SATURATION, 1.0, filterActive));
-  fragColor.a = mix(0.9, 1.0, borderAlpha) * mix(FILTERED_OUT_ALPHA, 1.0, filterActive) * outerAlpha;
+  // Under an active log filter, frame matched events with a dark outer ring and crisp white
+  // inner hairline so hits pop cleanly out of dense clusters without colliding with state hues.
+  const vec3 matchFocusOuterColor = vec3(0.08, 0.10, 0.14);
+  const vec3 matchFocusInnerColor = vec3(1.0);
+  float outerRingPx = FILTERED_MATCH_EVENT_OUTER_RING_PX;
+  float innerRingPx =
+    FILTERED_MATCH_EVENT_INNER_RING_PX * smoothstep(10.0, 16.0, eventScreenSize);
+  float matchOuterRing = isBorder(outerRingPx * SQRT2, sdfPx, halfPx);
+  float matchInnerRing = isBorder((outerRingPx + innerRingPx) * SQRT2, sdfPx, halfPx);
+  vec3 emphasizedMatchedColor = mix(baseColor, matchFocusInnerColor, matchInnerRing);
+  emphasizedMatchedColor = mix(emphasizedMatchedColor, matchFocusOuterColor, matchOuterRing);
+
+  vec3 activeBaseWithBorder = mix(
+    standardMatchedColor,
+    emphasizedMatchedColor,
+    isMatchedUnderFilter
+  );
+
+  // Filtered-out event appearance preserves full hue with a diamond-aligned white crosshatch
+  // and a slim outer rim over an opaque white-mixed base so underlying revisions do not bleed through.
+  float crosshatch = filteredOutCrosshatchCoverage(
+    localPx,
+    FILTERED_OUT_EVENT_CROSSHATCH_PITCH_PX,
+    FILTERED_OUT_EVENT_CROSSHATCH_LINE_WIDTH_PX,
+    halfPx,
+    0.5
+  );
+  vec3 filteredBodyColor = mix(
+    mix(baseColor, vec3(1.0), FILTERED_OUT_EVENT_BASE_WHITE_MIX),
+    vec3(1.0),
+    crosshatch * FILTERED_OUT_EVENT_LINE_WHITE_MIX
+  );
+  float filteredSlimBorder = isBorder(
+    FILTERED_OUT_EVENT_BORDER_THICKNESS_PX * SQRT2,
+    sdfPx,
+    halfPx
+  );
+  vec3 filteredBaseWithBorder = mix(
+    filteredBodyColor,
+    baseColor,
+    filteredSlimBorder * FILTERED_OUT_EVENT_BORDER_STRENGTH
+  );
+
+  vec3 baseWithStandardBorder = mix(
+    filteredBaseWithBorder,
+    activeBaseWithBorder,
+    filterActive
+  );
+
+  // Apply hover and selection borders above both matched and filtered-out fills.
+  vec3 colorWithBorder = mix(
+    mix(
+      baseWithStandardBorder,
+      els.hoverBorderColor,
+      hoverBorderAlpha * isHovered
+    ),
+    els.selectionBorderColor,
+    selectionBorderAlpha * isSelected
+  );
+
+  float activeAlpha = mix(mix(0.9, 1.0, borderAlpha), 1.0, isMatchedUnderFilter);
+  fragColor.rgb = colorWithBorder;
+  fragColor.a = mix(1.0, activeAlpha, filterActive) * outerAlpha;
   fragColor.rgb *= fragColor.a; // Canvas expects premultiplied alpha.
 }
