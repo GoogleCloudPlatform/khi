@@ -1,0 +1,179 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+edition = "2023";
+
+package api.v1;
+
+option go_package = "github.com/GoogleCloudPlatform/khi/pkg/generated/api/v1;apiv1";
+
+// MetricService evaluates dynamic filtering, transformation, alignment, and aggregation
+// over raw time-series metrics loaded in an active Workbench session.
+service MetricService {
+  // QueryMetrics evaluates one or more explicit metric queries against an active Workbench.
+  rpc QueryMetrics(QueryMetricsRequest) returns (QueryMetricsResponse);
+}
+
+// LabelMatchOp specifies the matching operator for a label filter predicate.
+enum LabelMatchOp {
+  LABEL_MATCH_OP_UNSPECIFIED = 0;
+  LABEL_MATCH_OP_EQ = 1;
+  LABEL_MATCH_OP_NEQ = 2;
+  LABEL_MATCH_OP_IN = 3;
+  LABEL_MATCH_OP_REGEX = 4;
+  LABEL_MATCH_OP_EXISTS = 5;
+  LABEL_MATCH_OP_NOT_EXISTS = 6;
+}
+
+// MetricKind classifies how raw time-series samples accumulate over time.
+enum MetricKind {
+  METRIC_KIND_UNSPECIFIED = 0;
+  METRIC_KIND_GAUGE = 1;
+  METRIC_KIND_DELTA = 2;
+  METRIC_KIND_CUMULATIVE = 3;
+}
+
+// MetricValueType identifies the underlying data representation of a metric's samples.
+enum MetricValueType {
+  METRIC_VALUE_TYPE_UNSPECIFIED = 0;
+  METRIC_VALUE_TYPE_DOUBLE = 1;
+  METRIC_VALUE_TYPE_INT64 = 2;
+  METRIC_VALUE_TYPE_DISTRIBUTION = 3;
+}
+
+// MetricTransform selects the temporal transformation applied before alignment and reduction.
+enum MetricTransform {
+  METRIC_TRANSFORM_UNSPECIFIED = 0;
+  METRIC_TRANSFORM_RAW = 1;
+  METRIC_TRANSFORM_RATE = 2;
+  METRIC_TRANSFORM_DELTA = 3;
+}
+
+// MetricReducer selects how matched series are aggregated within each group.
+enum MetricReducer {
+  METRIC_REDUCER_UNSPECIFIED = 0;
+  METRIC_REDUCER_NONE = 1;
+  METRIC_REDUCER_SUM = 2;
+  METRIC_REDUCER_MEAN = 3;
+  METRIC_REDUCER_MIN = 4;
+  METRIC_REDUCER_MAX = 5;
+  METRIC_REDUCER_COUNT = 6;
+  METRIC_REDUCER_P50 = 7;
+  METRIC_REDUCER_P95 = 8;
+  METRIC_REDUCER_P99 = 9;
+  METRIC_REDUCER_DISTRIBUTION_SUM = 10;
+}
+
+// LabelFilter matches a canonical flat label key (e.g., "resource.pod_name", "metric.memory_type").
+message LabelFilter {
+  string label_key = 1;
+  LabelMatchOp op = 2;
+  repeated string values = 3;
+}
+
+// MetricQueryItem specifies a single explicit metric query against a Workbench.
+message MetricQueryItem {
+  string query_id = 1;
+  uint32 metric_id = 2;
+  int64 start_time_ns = 3;
+  int64 end_time_ns = 4;
+  // Optional step size in nanoseconds; 0 lets the server compute a snapped step.
+  int64 step_ns = 5;
+  // Target bucket count; 0 defaults to 600. Explicit positive values are honored without a hard upper cap.
+  uint32 max_points = 6;
+  repeated LabelFilter filters = 7;
+  // Canonical label keys to group by; empty means no grouping (aggregate all matched series).
+  repeated string group_by = 8;
+  // Required transform (METRIC_TRANSFORM_UNSPECIFIED is rejected).
+  MetricTransform transform = 9;
+  // Required reducer (METRIC_REDUCER_UNSPECIFIED is rejected).
+  MetricReducer reducer = 10;
+  // Maximum groups returned; 0 means unlimited. When > 0, keeps the top max_groups by peak value.
+  uint32 max_groups = 11;
+  bool has_selected_group = 12;
+  map<string, string> selected_group = 13;
+}
+
+// QueryMetricsRequest evaluates a batch of metric queries on an active Workbench session.
+message QueryMetricsRequest {
+  string workbench_id = 1;
+  repeated MetricQueryItem queries = 2;
+}
+
+// QueryMetricsResponse contains one result per item in QueryMetricsRequest.queries.
+message QueryMetricsResponse {
+  repeated MetricQueryResult results = 1;
+}
+
+// MetricQueryResult holds aligned scalar series or heatmap distribution cells for a single query.
+message MetricQueryResult {
+  string query_id = 1;
+  int64 effective_step_ns = 2;
+  int64 aligned_start_time_ns = 3;
+  uint32 point_count = 4;
+  string unit = 5;
+  uint32 matched_series_count = 6;
+  bool groups_truncated = 7;
+  repeated string warnings = 8;
+  repeated MetricGroupKey available_groups = 9;
+  oneof data {
+    ScalarSeriesSet scalar = 10;
+    HeatmapData heatmap = 11;
+  }
+  MetricKind kind = 12;
+  MetricValueType value_type = 13;
+  MetricTransform transform = 14;
+  MetricReducer reducer = 15;
+}
+
+// MetricGroupKey identifies one grouped label set in query results.
+message MetricGroupKey {
+  map<string, string> labels = 1;
+  string display_label = 2;
+  uint32 series_count = 3;
+}
+
+// ScalarSeries holds aligned scalar bucket values for one series or group.
+message ScalarSeries {
+  string display_label = 1;
+  map<string, string> labels = 2;
+  // Aligned values per bucket; NaN indicates missing data or a post-reset gap.
+  repeated double values = 3;
+  repeated uint32 reset_indices = 4;
+}
+
+// ScalarSeriesSet holds all aligned scalar series and their value range.
+message ScalarSeriesSet {
+  bool has_values = 1;
+  double y_min = 2;
+  double y_max = 3;
+  repeated ScalarSeries series = 4;
+}
+
+// HeatmapData holds sparse non-zero histogram cells and per-column summary statistics.
+message HeatmapData {
+  MetricGroupKey active_group = 1;
+  uint32 active_group_series_count = 2;
+  // Finite bucket boundaries of length B, defining B+1 buckets.
+  repeated double bucket_bounds = 3;
+  repeated uint32 cell_time_indices = 4;
+  repeated uint32 cell_bucket_indices = 5;
+  repeated uint64 cell_counts = 6;
+  repeated uint64 column_totals = 7;
+  repeated double column_means = 8;
+  repeated double column_p50 = 9;
+  repeated double column_p95 = 10;
+  repeated double column_p99 = 11;
+  uint64 max_cell_count = 12;
+}
