@@ -48,12 +48,6 @@ func TestKHIServer_EndpointExistsWithConfigs(t *testing.T) {
 			wantCode:      200,
 		},
 		{
-			name:          "render route should serve SPA index.html",
-			requestMethod: "GET",
-			requestPath:   "/render/timeline",
-			wantCode:      200,
-		},
-		{
 			name:          "mcp render route should serve SPA index.html",
 			requestMethod: "GET",
 			requestPath:   "/render/mcp-timeline",
@@ -84,13 +78,6 @@ func TestKHIServer_EndpointExistsWithConfigs(t *testing.T) {
 			serverBasePath: "/custom/base/path/foo",
 			requestMethod:  "GET",
 			requestPath:    "/custom/base/path/foo/debug/task-graph",
-			wantCode:       200,
-		},
-		{
-			name:           "render route should serve SPA index.html with custom server base path",
-			serverBasePath: "/custom/base/path/foo",
-			requestMethod:  "GET",
-			requestPath:    "/custom/base/path/foo/render/timeline",
 			wantCode:       200,
 		},
 		{

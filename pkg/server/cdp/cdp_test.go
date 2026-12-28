@@ -371,7 +371,7 @@ func TestClient_HighLevelMethodsAndTransportError(t *testing.T) {
 	}
 	defer client.Close()
 
-	if err := client.Navigate(context.Background(), "http://127.0.0.1:8080/render/timeline"); err != nil {
+	if err := client.Navigate(context.Background(), "http://127.0.0.1:8080/render/mcp-timeline"); err != nil {
 		t.Fatalf("client.Navigate() unexpected error = %v", err)
 	}
 
@@ -430,7 +430,7 @@ func TestClient_HighLevelMethodsAndTransportError(t *testing.T) {
 		{Method: "Runtime.enable"},
 		{
 			Method: "Page.navigate",
-			Params: map[string]any{"url": "http://127.0.0.1:8080/render/timeline"},
+			Params: map[string]any{"url": "http://127.0.0.1:8080/render/mcp-timeline"},
 		},
 		{
 			Method: "Emulation.setDeviceMetricsOverride",
