@@ -28,7 +28,7 @@
     "@fontsource/google-sans-code": "^5.3.0",
     "@fontsource/roboto": "^5.3.0",
     "angular-split": "^20.0.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "golden-layout": "^2.6.0",
     "js-yaml": "^5.2.3",
     "jsondiffpatch": "^0.7.6",
