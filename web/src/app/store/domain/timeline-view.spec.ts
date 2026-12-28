@@ -634,4 +634,18 @@ describe('TimelineView', () => {
       Array.from(view.collapsedTimelineIds()).sort((a, b) => a - b),
     ).toEqual([2, 3, 6]);
   });
+
+  // Exposes backendFilter filterStartTime and filterEndTime signals directly on TimelineView.
+  it('exposes filterStartTime and filterEndTime signals from backendFilter', () => {
+    const store = createHierarchicalTimelineStore();
+    const view = new TimelineView(store);
+
+    view.backendFilter.updateFilterParams({
+      filterStartTime: 1700000100000000000n,
+      filterEndTime: 1700000500000000000n,
+    });
+
+    expect(view.filterStartTime()).toBe(1700000100000000000n);
+    expect(view.filterEndTime()).toBe(1700000500000000000n);
+  });
 });

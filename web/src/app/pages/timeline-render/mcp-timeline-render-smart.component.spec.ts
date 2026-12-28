@@ -189,6 +189,12 @@ describe('McpTimelineRenderSmartComponent', () => {
   >;
   let updateFilterParamsSpy: jasmine.Spy<(params: BackendFilterParams) => void>;
   let expandAllSpy: jasmine.Spy<() => void>;
+  let timelineQuerySignal: WritableSignal<string>;
+  let timelineExclusionQuerySignal: WritableSignal<string>;
+  let logQuerySignal: WritableSignal<string>;
+  let excludeNoLogsSignal: WritableSignal<boolean>;
+  let filterStartTimeSignal: WritableSignal<bigint | null>;
+  let filterEndTimeSignal: WritableSignal<bigint | null>;
 
   const rootTimeline = createFakeTimeline(1, [1]);
   const namespaceTimeline = createFakeTimeline(2, [1, 2]);
@@ -222,7 +228,34 @@ describe('McpTimelineRenderSmartComponent', () => {
   beforeEach(async () => {
     filteredTimelinesSignal =
       signal<ReadonlyDomainElement<Timeline>[]>(allFakeTimelines);
-    updateFilterParamsSpy = jasmine.createSpy('updateFilterParams');
+    timelineQuerySignal = signal<string>('');
+    timelineExclusionQuerySignal = signal<string>('');
+    logQuerySignal = signal<string>('');
+    excludeNoLogsSignal = signal<boolean>(false);
+    filterStartTimeSignal = signal<bigint | null>(null);
+    filterEndTimeSignal = signal<bigint | null>(null);
+    updateFilterParamsSpy = jasmine
+      .createSpy('updateFilterParams')
+      .and.callFake((params: BackendFilterParams) => {
+        if (params.timelineQuery !== undefined) {
+          timelineQuerySignal.set(params.timelineQuery);
+        }
+        if (params.timelineExclusionQuery !== undefined) {
+          timelineExclusionQuerySignal.set(params.timelineExclusionQuery);
+        }
+        if (params.logQuery !== undefined) {
+          logQuerySignal.set(params.logQuery);
+        }
+        if (params.excludeNoLogs !== undefined) {
+          excludeNoLogsSignal.set(params.excludeNoLogs);
+        }
+        if (params.filterStartTime !== undefined) {
+          filterStartTimeSignal.set(params.filterStartTime);
+        }
+        if (params.filterEndTime !== undefined) {
+          filterEndTimeSignal.set(params.filterEndTime);
+        }
+      });
     expandAllSpy = jasmine.createSpy('expandAllTimelines');
     sessionUrlOpenerSpy = jasmine.createSpy('sessionUrlOpener');
 
@@ -231,6 +264,12 @@ describe('McpTimelineRenderSmartComponent', () => {
       isFiltering: signal(false),
       filteredTimelines: filteredTimelinesSignal,
       filteredLogIds: signal(IdBitset.createEmpty()),
+      timelineQuery: timelineQuerySignal,
+      timelineExclusionQuery: timelineExclusionQuerySignal,
+      logQuery: logQuerySignal,
+      excludeNoLogs: excludeNoLogsSignal,
+      filterStartTime: filterStartTimeSignal,
+      filterEndTime: filterEndTimeSignal,
       backendFilter: {
         updateFilterParams: updateFilterParamsSpy,
       },
@@ -811,6 +850,7 @@ describe('McpTimelineRenderSmartComponent', () => {
     expect(res.height).toBeGreaterThan(310);
   });
 
+  // Loads the scene document from the backend and enables interactive session jump and full-session actions when sceneId is present in route queryParams.
   it('should load scene from backend and enable interactive mode when sceneId is in route queryParams', async () => {
     const queryParamsMap = new Map<string, string>([
       ['sceneId', 'scn_test123'],
@@ -911,7 +951,7 @@ describe('McpTimelineRenderSmartComponent', () => {
 
     localFixture.componentInstance['onOpenFullSession']();
     expect(sessionUrlOpenerSpy).toHaveBeenCalledWith(
-      '/session/0?inspectionId=insp-1&timelineQuery=name+%3D%3D+%22node-3%22',
+      '/session/0?inspectionId=insp-1&timelineQuery=name+%3D%3D+%22node-3%22&excludeNoLogs=false',
     );
   });
 
@@ -1023,7 +1063,7 @@ describe('McpTimelineRenderSmartComponent', () => {
 
       localFixture.componentInstance['onOpenFullSession']();
       expect(sessionUrlOpenerSpy).toHaveBeenCalledWith(
-        '/proxy/test123/session/0?inspectionId=insp-1&timelineQuery=name+%3D%3D+%22node-3%22',
+        '/proxy/test123/session/0?inspectionId=insp-1&timelineQuery=name+%3D%3D+%22node-3%22&excludeNoLogs=false',
       );
     } finally {
       if (originalMetaTag) {
@@ -1577,5 +1617,153 @@ describe('McpTimelineRenderSmartComponent', () => {
       pin.pinX - pin.anchorX < 50 &&
       pin.pinY < pin.anchorY;
     expect(stayedInCrowdedUpperOrNE).toBeFalse();
+  });
+
+  // Forwards exclusion query, excludeNoLogs=false, filter time range, and explicit viewport bounds when opening the full KHI session.
+  it('should forward all active filter and viewport parameters in onOpenFullSession', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-full',
+      timelineQuery: 'match("Pod")',
+      timelineExclusionQuery: 'match("Node")',
+      logQuery: 'severity >= ERROR',
+      excludeNoLogs: false,
+      filterStartTimeNs: '1700000100123456789',
+      filterEndTimeNs: '1700000700000000000',
+      viewStartTimeMs: 1_700_000_200_000,
+      viewEndTimeMs: 1_700_000_500_000,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = sessionUrlOpenerSpy.calls.mostRecent().args[0];
+    const [path, query] = openedUrl.split('?');
+    expect(path).toBe('/session/0');
+    const params = new URLSearchParams(query);
+    expect(params.get('inspectionId')).toBe('insp-full');
+    expect(params.get('timelineQuery')).toBe('match("Pod")');
+    expect(params.get('timelineExclusionQuery')).toBe('match("Node")');
+    expect(params.get('logQuery')).toBe('severity >= ERROR');
+    expect(params.get('excludeNoLogs')).toBe('false');
+    expect(params.get('filterStartTime')).toBe(
+      '2023-11-14T22:15:00.123456789Z',
+    );
+    expect(params.get('filterEndTime')).toBe('2023-11-14T22:25:00Z');
+    expect(params.get('viewStartTime')).toBe('2023-11-14T22:16:40Z');
+    expect(params.get('viewEndTime')).toBe('2023-11-14T22:21:40Z');
+  });
+
+  // Emits only inspectionId in onOpenFullSession when excludeNoLogs is true and the viewport spans the full archive.
+  it('should omit optional query parameters in onOpenFullSession when excludeNoLogs is true and unzoomed', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-minimal',
+      excludeNoLogs: true,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-minimal',
+    );
+  });
+
+  // Forwards excludeNoLogs=false in onOpenFullSession when an MCP scene uses its default excludeNoLogs=false behavior.
+  it('should forward excludeNoLogs=false in onOpenFullSession when omitted from scene params', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-default-scene',
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-default-scene&excludeNoLogs=false',
+    );
+  });
+
+  // Forwards the live viewport range in onOpenFullSession after interactive pan and zoom crops the start of the archive.
+  it('should forward live interactive pan and zoom viewport changes in onOpenFullSession', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-interactive-zoom',
+      excludeNoLogs: true,
+    });
+    fixture.detectChanges();
+
+    const chartWidthPx = component['appliedViewport']()!.chartViewportWidthPx;
+    component['viewportLeftTimeNs'].set(1_200_000_000_000n);
+    component['pixelsPerNs'].set(chartWidthPx / 800_000_000_000);
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = sessionUrlOpenerSpy.calls.mostRecent().args[0];
+    const [path, query] = openedUrl.split('?');
+    expect(path).toBe('/session/0');
+    const params = new URLSearchParams(query);
+    expect(params.get('inspectionId')).toBe('insp-interactive-zoom');
+    expect(params.get('viewStartTime')).toBe('1970-01-01T00:20:00Z');
+    expect(params.get('viewEndTime')).toBe('1970-01-01T00:33:20Z');
+  });
+
+  // Forwards viewport query parameters in onOpenFullSession when only the end of the archive is cropped.
+  it('should forward viewport query parameters in onOpenFullSession when only viewEndTime is narrower than archive', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-end-cropped',
+      excludeNoLogs: true,
+      viewStartTimeMs: 1_000_000,
+      viewEndTimeMs: 1_500_000,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = sessionUrlOpenerSpy.calls.mostRecent().args[0];
+    const [path, query] = openedUrl.split('?');
+    expect(path).toBe('/session/0');
+    const params = new URLSearchParams(query);
+    expect(params.get('inspectionId')).toBe('insp-end-cropped');
+    expect(params.get('viewStartTime')).toBe('1970-01-01T00:16:40Z');
+    expect(params.get('viewEndTime')).toBe('1970-01-01T00:25:00Z');
+  });
+
+  // Omits viewStartTime and viewEndTime in onOpenFullSession when the viewport range is zero-width.
+  it('should omit viewport query parameters in onOpenFullSession when viewport duration is zero', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-zero-viewport',
+      excludeNoLogs: true,
+      viewStartTimeMs: 1_500_000,
+      viewEndTimeMs: 1_500_000,
+    });
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-zero-viewport',
+    );
+  });
+
+  // Omits viewStartTime and viewEndTime in onOpenFullSession when zoomed out to the full archive duration even if offset into overscroll.
+  it('should omit viewport query parameters in onOpenFullSession when full archive span is offset into overscroll', async () => {
+    await component.applyAndMeasure({
+      inspectionId: 'insp-full-offset',
+      excludeNoLogs: true,
+    });
+    fixture.detectChanges();
+
+    const chartWidthPx = component['appliedViewport']()!.chartViewportWidthPx;
+    component['viewportLeftTimeNs'].set(1_050_000_000_000n);
+    component['pixelsPerNs'].set(chartWidthPx / 1_000_000_000_000);
+    fixture.detectChanges();
+
+    component['onOpenFullSession']();
+
+    expect(sessionUrlOpenerSpy).toHaveBeenCalledOnceWith(
+      '/session/0?inspectionId=insp-full-offset',
+    );
   });
 });

@@ -179,6 +179,42 @@ export function formatIsoTimestampNs(
 }
 
 /**
+ * Formats a positive nanosecond Unix timestamp as a compact lossless UTC RFC 3339 string.
+ *
+ * Omits the fractional part for whole seconds and trims trailing fractional zeros while preserving up to nanosecond precision.
+ *
+ * @param timestampNs - Unix timestamp in nanoseconds as bigint.
+ * @returns Compact UTC RFC 3339 string (e.g. "2026-09-17T14:00:00Z" or "2026-09-17T14:00:00.123456789Z"), or empty string when non-positive or out of range.
+ */
+export function formatUtcIsoTimestampNs(timestampNs: bigint): string {
+  if (timestampNs <= 0n) {
+    return '';
+  }
+  try {
+    return Temporal.Instant.fromEpochNanoseconds(timestampNs).toString();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Parses an RFC 3339 / ISO 8601 instant string into a positive nanosecond Unix timestamp with lossless sub-second precision.
+ *
+ * Requires an explicit UTC suffix (`Z`) or numeric timezone offset, and rejects invalid calendar dates, out-of-range clock or offset fields, and non-positive epoch timestamps.
+ *
+ * @param input - Input RFC 3339 / ISO 8601 instant string.
+ * @returns Positive timestamp in nanoseconds as bigint, or null when input is empty or invalid.
+ */
+export function parseUtcIsoTimestampNs(input: string): bigint | null {
+  try {
+    const timestampNs = Temporal.Instant.from(input.trim()).epochNanoseconds;
+    return timestampNs > 0n ? timestampNs : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Parses an ISO 8601 string into a timestamp in nanoseconds (bigint), applying timezoneShiftHours if no timezone is specified.
  *
  * @param input - Input ISO 8601 string (e.g. "2026-09-17T14:00:00Z", "2026-09-17 14:00:00", "2026-09-17T14:00:00+09:00").
