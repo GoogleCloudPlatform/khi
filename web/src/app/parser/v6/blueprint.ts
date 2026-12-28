@@ -46,11 +46,6 @@ import {
   TimelineChunkSchema,
 } from 'src/app/generated/khifile/v6/timeline_pb';
 import { TimelineDTO } from 'src/app/store/domain/timeline-store';
-import {
-  StructValueDTO,
-  StructValueKind,
-} from 'src/app/store/domain/struct-store';
-import { InternedValue } from 'src/app/generated/khifile/shared_pb';
 
 /**
  * Assembler for the file metadata chunk.
@@ -86,39 +81,6 @@ export class V6MetadataAssembler implements DataAssembler<MetadataChunk> {
   }
 }
 
-function mapStructValue(iv: InternedValue): StructValueDTO {
-  switch (iv.kind.case) {
-    case 'nullValue':
-      return { kind: StructValueKind.Null };
-    case 'boolValue':
-      return { kind: StructValueKind.Bool, value: iv.kind.value };
-    case 'int64Value':
-      return { kind: StructValueKind.Int64, value: iv.kind.value };
-    case 'doubleValue':
-      return { kind: StructValueKind.Double, value: iv.kind.value };
-    case 'stringValue':
-      return { kind: StructValueKind.String, stringId: iv.kind.value };
-    case 'structId':
-      return { kind: StructValueKind.StructId, structId: iv.kind.value };
-    case 'structValue':
-      return { kind: StructValueKind.StructId, structId: iv.kind.value.id };
-    case 'listValue':
-      return {
-        kind: StructValueKind.List,
-        values: iv.kind.value.values.map(mapStructValue),
-      };
-    case 'timestampValue':
-      return {
-        kind: StructValueKind.Timestamp,
-        timestampNs:
-          BigInt(iv.kind.value.seconds) * 1_000_000_000n +
-          BigInt(iv.kind.value.nanos),
-      };
-    default:
-      return { kind: StructValueKind.Null };
-  }
-}
-
 /**
  * Assembler for the interning pool chunk.
  */
@@ -131,19 +93,6 @@ export class V6InternPoolAssembler implements DataAssembler<InterningPoolChunk> 
   ingest(proto: InterningPoolChunk): void {
     for (const s of proto.strings) {
       this.builder.addString({ id: s.id, value: s.value });
-    }
-    for (const fps of proto.fieldPathSets) {
-      this.builder.addFieldPathSet({
-        id: fps.id,
-        fieldPathStringIds: fps.fieldPathStringIds,
-      });
-    }
-    for (const st of proto.structs) {
-      this.builder.addStruct({
-        id: st.id,
-        fieldPathSetId: st.fieldPathSetId,
-        values: st.values.map(mapStructValue),
-      });
     }
   }
 }

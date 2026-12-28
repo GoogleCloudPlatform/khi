@@ -44,11 +44,9 @@ import {
   TimelineTypeSchema,
 } from 'src/app/generated/khifile/v6/style_pb';
 import { InspectionDataBuilder } from 'src/app/parser/core/builder';
-import { InternedStructSchema } from 'src/app/generated/khifile/shared_pb';
 import {
   InterningPoolChunkSchema,
   InternStringSchema,
-  InternFieldPathSetSchema,
 } from 'src/app/generated/khifile/v6/intern_pool_pb';
 import { LogChunkSchema, LogSchema } from 'src/app/generated/khifile/v6/log_pb';
 import { create } from '@bufbuild/protobuf';
@@ -82,10 +80,11 @@ describe('V6_BLUEPRINT', () => {
 });
 
 describe('V6InternPoolAssembler', () => {
-  it('should ingest strings, field path sets, and structs directly into builder', () => {
+  // Ingests interned string entries from an InterningPoolChunk directly into the builder.
+  it('should ingest strings directly into builder', () => {
     const builder = jasmine.createSpyObj<InspectionDataBuilder>(
       'InspectionDataBuilder',
-      ['addString', 'addFieldPathSet', 'addStruct'],
+      ['addString'],
     );
     const assembler = new V6InternPoolAssembler(builder);
     const mockChunk = create(InterningPoolChunkSchema, {
@@ -93,34 +92,12 @@ describe('V6InternPoolAssembler', () => {
         create(InternStringSchema, { id: 1, value: 'foo' }),
         create(InternStringSchema, { id: 2, value: 'bar' }),
       ],
-      fieldPathSets: [
-        create(InternFieldPathSetSchema, {
-          id: 10,
-          fieldPathStringIds: [1, 2],
-        }),
-      ],
-      structs: [
-        create(InternedStructSchema, {
-          id: 100,
-          fieldPathSetId: 10,
-          values: [],
-        }),
-      ],
     });
 
     assembler.ingest(mockChunk);
 
     expect(builder.addString).toHaveBeenCalledWith({ id: 1, value: 'foo' });
     expect(builder.addString).toHaveBeenCalledWith({ id: 2, value: 'bar' });
-    expect(builder.addFieldPathSet).toHaveBeenCalledWith({
-      id: 10,
-      fieldPathStringIds: [1, 2],
-    });
-    expect(builder.addStruct).toHaveBeenCalledWith({
-      id: 100,
-      fieldPathSetId: 10,
-      values: [],
-    });
   });
 });
 

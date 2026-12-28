@@ -28,11 +28,6 @@ import {
   EventDTO,
 } from 'src/app/store/domain/timeline-store';
 import {
-  FieldPathSetDTO,
-  StructDTO,
-  StructStore,
-} from 'src/app/store/domain/struct-store';
-import {
   LogType,
   RevisionState,
   Severity,
@@ -54,7 +49,6 @@ export class InspectionDataBuilder {
   private readonly styleStore = new StyleStore();
   private readonly logStore: LogStore;
   private readonly timelineStore: TimelineStore;
-  private readonly structStore: StructStore;
 
   private readonly metadataStore: MetadataStore = {
     header: undefined,
@@ -73,7 +67,6 @@ export class InspectionDataBuilder {
       this.styleStore,
       this.logStore,
     );
-    this.structStore = StructStore.create(this.internPool);
   }
 
   /**
@@ -113,22 +106,6 @@ export class InspectionDataBuilder {
    */
   public addEvent(event: EventDTO): this {
     this.timelineStore.addEvent(event);
-    return this;
-  }
-
-  /**
-   * Adds a FieldPathSet to the struct store.
-   */
-  public addFieldPathSet(set: FieldPathSetDTO): this {
-    this.structStore.addFieldPathSet(set);
-    return this;
-  }
-
-  /**
-   * Adds an InternedStruct to the struct store.
-   */
-  public addStruct(struct: StructDTO): this {
-    this.structStore.addStruct(struct);
     return this;
   }
 
@@ -206,7 +183,6 @@ export class InspectionDataBuilder {
     this.internPool.shrinkToFit();
     this.logStore.shrinkToFit();
     this.timelineStore.shrinkToFit();
-    this.structStore.shrinkToFit();
 
     if (this.iconAtlasPromise) {
       await this.iconAtlasPromise;
@@ -217,7 +193,6 @@ export class InspectionDataBuilder {
       styleStore: this.styleStore,
       logStore: this.logStore,
       timelineStore: this.timelineStore,
-      structStore: this.structStore,
       metadata: this.metadataStore,
     };
   }
