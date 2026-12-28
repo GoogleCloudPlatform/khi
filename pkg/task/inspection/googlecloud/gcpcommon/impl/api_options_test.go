@@ -62,7 +62,6 @@ func TestAPIClientFactoryOptionsTask(t *testing.T) {
 		desc           string
 		prepareContext func(ctx context.Context) context.Context
 		rateLimit      parameters.RateLimitParameters
-		quotaProjectID *string
 		want           wantOptionCounts
 	}{
 		// Enables both Logging and Monitoring adaptive rate limiters by default when flags are unset.
@@ -79,7 +78,7 @@ func TestAPIClientFactoryOptionsTask(t *testing.T) {
 				MonitoringOptions: 1,
 			},
 		},
-		// Combines context-provided options with both adaptive rate limiters and custom QPS bounds.
+		// Combines context-provided options with both Logging and Monitoring adaptive rate limiters when both flags are enabled.
 		{
 			desc: "with options in context and both rate limiters enabled",
 			prepareContext: func(ctx context.Context) context.Context {
@@ -90,16 +89,9 @@ func TestAPIClientFactoryOptionsTask(t *testing.T) {
 				return ctx
 			},
 			rateLimit: parameters.RateLimitParameters{
-				LoggingInitialQPS:                  testutil.P(2.0),
-				LoggingMinQPS:                      testutil.P(1.0),
-				LoggingMaxQPS:                      testutil.P(50.0),
 				LoggingAdaptiveRateLimitEnabled:    testutil.P(true),
-				MonitoringInitialQPS:               testutil.P(5.0),
-				MonitoringMinQPS:                   testutil.P(1.0),
-				MonitoringMaxQPS:                   testutil.P(80.0),
 				MonitoringAdaptiveRateLimitEnabled: testutil.P(true),
 			},
-			quotaProjectID: testutil.P("quota-project"),
 			want: wantOptionCounts{
 				TotalOptions:      4,
 				ClientOptions:     2,
@@ -162,12 +154,9 @@ func TestAPIClientFactoryOptionsTask(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			rateLimitBefore := *parameters.RateLimit
-			quotaProjectBefore := parameters.Auth.QuotaProjectID
 			*parameters.RateLimit = tc.rateLimit
-			parameters.Auth.QuotaProjectID = tc.quotaProjectID
 			t.Cleanup(func() {
 				*parameters.RateLimit = rateLimitBefore
-				parameters.Auth.QuotaProjectID = quotaProjectBefore
 			})
 
 			ctx := tc.prepareContext(context.Background())

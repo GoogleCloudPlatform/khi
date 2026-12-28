@@ -267,12 +267,12 @@ type BindingTemplateSpec struct {
 	ZeroBasedYAxis bool
 }
 
-// ResourceLabelKey returns name prefixed with ResourceLabelPrefix once, leaving empty strings unchanged.
+// ResourceLabelKey returns name prefixed with ResourceLabelPrefix once.
 func ResourceLabelKey(name string) string {
 	return ensureLabelPrefix(ResourceLabelPrefix, name)
 }
 
-// MetricLabelKey returns name prefixed with MetricLabelPrefix once, leaving empty strings unchanged.
+// MetricLabelKey returns name prefixed with MetricLabelPrefix once.
 func MetricLabelKey(name string) string {
 	return ensureLabelPrefix(MetricLabelPrefix, name)
 }
@@ -386,7 +386,7 @@ func (k BucketOptionsKind) String() string {
 }
 
 func ensureLabelPrefix(prefix string, name string) string {
-	if name == "" || strings.HasPrefix(name, prefix) {
+	if strings.HasPrefix(name, prefix) {
 		return name
 	}
 	return prefix + name

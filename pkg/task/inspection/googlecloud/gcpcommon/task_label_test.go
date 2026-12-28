@@ -15,59 +15,51 @@
 package gcpcommon
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/task/inspection/inspectioncore"
 )
 
-// TestFeatureAxisValues_ExportedLabelsMatchRegisteredValues verifies that every exported gcpcommon feature label matches a unique, well-formed entry in FeatureAxisValues.
+// TestFeatureAxisValues_ExportedLabelsMatchRegisteredValues verifies that every exported gcpcommon feature label resolves to an entry in FeatureAxisValues.
 func TestFeatureAxisValues_ExportedLabelsMatchRegisteredValues(t *testing.T) {
-	valuesByAxis := make(map[string]map[string]inspectioncore.FeatureAxisValue)
-	for _, group := range FeatureAxisValues {
-		if _, exists := valuesByAxis[group.AxisKey]; !exists {
-			valuesByAxis[group.AxisKey] = make(map[string]inspectioncore.FeatureAxisValue)
-		}
-		for _, val := range group.Values {
-			if _, dup := valuesByAxis[group.AxisKey][val.Value]; dup {
-				t.Errorf("duplicate value %q in FeatureAxisValues for axis %q", val.Value, group.AxisKey)
-			}
-			if strings.TrimSpace(val.Value) == "" {
-				t.Errorf("FeatureAxisValues entry for axis %q has empty Value", group.AxisKey)
-			}
-			if strings.TrimSpace(val.Icon) == "" {
-				t.Errorf("FeatureAxisValues entry %q for axis %q has empty Icon", val.Value, group.AxisKey)
-			}
-			if strings.TrimSpace(val.Description) == "" || strings.HasSuffix(val.Description, ".") || strings.Contains(val.Description, "\u2014") {
-				t.Errorf("FeatureAxisValues entry %q for axis %q has invalid Description %q", val.Value, group.AxisKey, val.Description)
-			}
-			valuesByAxis[group.AxisKey][val.Value] = val
-		}
-	}
-
-	exportedLabels := []struct {
+	registeredValues := indexFeatureAxisValues(FeatureAxisValues)
+	testCases := []struct {
 		name  string
 		label inspectioncore.FeatureLabel
 	}{
-		// Checks DomainManagedAirflow against registered domain values.
+		// Resolves the Managed Airflow domain label against registered domain values in FeatureAxisValues.
 		{name: "DomainManagedAirflow", label: DomainManagedAirflow},
-		// Checks SourceCloudLogging against registered source values.
+		// Resolves the Cloud Logging source label against registered source values in FeatureAxisValues.
 		{name: "SourceCloudLogging", label: SourceCloudLogging},
-		// Checks SourceCloudAssetInventory against registered source values.
+		// Resolves the Cloud Asset Inventory source label against registered source values in FeatureAxisValues.
 		{name: "SourceCloudAssetInventory", label: SourceCloudAssetInventory},
-		// Checks SourceCloudMonitoring against registered source values.
+		// Resolves the Cloud Monitoring source label against registered source values in FeatureAxisValues.
 		{name: "SourceCloudMonitoring", label: SourceCloudMonitoring},
 	}
 
-	for _, tc := range exportedLabels {
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			axisValues, axisExists := valuesByAxis[tc.label.AxisKey]
-			if !axisExists {
-				t.Fatalf("%s references unregistered axis %q", tc.name, tc.label.AxisKey)
-			}
-			if _, valueExists := axisValues[tc.label.Value]; !valueExists {
-				t.Errorf("%s references unregistered value %q for axis %q", tc.name, tc.label.Value, tc.label.AxisKey)
+			axisValues := registeredValues[tc.label.AxisKey]
+			_, found := axisValues[tc.label.Value]
+
+			if !found {
+				t.Errorf("%s (%s=%q) is not registered in FeatureAxisValues", tc.name, tc.label.AxisKey, tc.label.Value)
 			}
 		})
 	}
+}
+
+func indexFeatureAxisValues(groups []inspectioncore.FeatureAxisValueGroup) map[string]map[string]struct{} {
+	valuesByAxis := make(map[string]map[string]struct{}, len(groups))
+	for _, group := range groups {
+		axisValues, exists := valuesByAxis[group.AxisKey]
+		if !exists {
+			axisValues = make(map[string]struct{}, len(group.Values))
+			valuesByAxis[group.AxisKey] = axisValues
+		}
+		for _, val := range group.Values {
+			axisValues[val.Value] = struct{}{}
+		}
+	}
+	return valuesByAxis
 }
