@@ -22,8 +22,11 @@ $z-index-spacer: 999;
 $z-index-index: 800;
 $z-index-overlay: 900;
 $z-index-header: 700;
-$z-index-cursor-header: 701;
+$z-index-cursor-bridge: 701;
+$z-index-cursor-secondary-header: 702;
+$z-index-cursor-header: 703;
 $z-index-cursor-body: 502;
+$z-index-cursor-body-primary: 503;
 $z-index-hover-overlay: 1500;
 $z-index-sticky-chart: 501;
 $z-index-chart: 6;
@@ -45,18 +48,12 @@ $preview-range-border-color: mat.m2-get-color-from-palette(
   mat.$m2-cyan-palette,
   700
 );
-$secondary-cursor-line-color: mat.m2-get-color-from-palette(
-  mat.$m2-amber-palette,
-  700
-);
-$secondary-cursor-label-bg-color: mat.m2-get-color-from-palette(
-  mat.$m2-amber-palette,
-  100
-);
-$secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
-  mat.$m2-gray-palette,
-  900
-);
+$primary-cursor-color: #1d4ed8;
+$primary-cursor-label-bg-color: #172554;
+$secondary-cursor-line-color: #ea580c;
+$secondary-cursor-label-bg-color: #fff7ed;
+$secondary-cursor-label-text-color: #9a3412;
+$cursor-halo-color: rgba(255, 255, 255, 0.92);
 
 // stick-to-header mixin is for the container element sticky to the header area.
 // margin-left is applied to align with the right grid area (header or chart) without considering the size of the gutter.
@@ -267,60 +264,119 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
   }
 }
 
-@keyframes neon-pulse {
-  0% {
-    background-color: color(display-p3 1 1 0);
-    box-shadow:
-      0 0 1px color(display-p3 1 1 1 / 1),
-      0 0 2px color(display-p3 1 1 0 / 0.8),
-      0 0 3px color(display-p3 1 1 0 / 0.4);
-  }
-
-  50% {
-    background-color: color(display-p3 1 1 1);
-    box-shadow:
-      0 0 1px color(display-p3 1 1 1 / 1),
-      0 0 2px color(display-p3 0 1 1 / 0.8),
-      0 0 3px color(display-p3 0 1 1 / 0.4);
-  }
+.vertical-line {
+  width: 4px;
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  background-color: $primary-cursor-color;
+  border-left: 1px solid $cursor-halo-color;
+  border-right: 1px solid $cursor-halo-color;
 }
 
-.vertical-line {
-  width: 1px;
-  transform: translateX(-50%);
-  opacity: 0.8;
-  background-color: color(display-p3 1 1 0);
-  box-shadow:
-    0 0 1px color(display-p3 1 1 1 / 1),
-    0 0 2px color(display-p3 1 1 0 / 0.8),
-    0 0 3px color(display-p3 1 1 0 / 0.4);
-  animation: neon-pulse 10s ease-in-out infinite;
+.cursor-delta-bridge-container {
+  @include stick-to-header(0);
+  width: var(--bridge-width);
+  height: var(--header-height);
+  z-index: $z-index-cursor-bridge;
+  pointer-events: none;
+  transform: translateX(var(--bridge-left));
+
+  .cursor-delta-bridge-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 48px;
+    height: 4px;
+    box-sizing: border-box;
+    background-color: $secondary-cursor-line-color;
+    border-top: 1px solid $cursor-halo-color;
+    border-bottom: 1px solid $cursor-halo-color;
+  }
+
+  .cursor-delta-bridge-arrow {
+    position: absolute;
+    top: 46px;
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+
+    &.direction-right {
+      right: 5px;
+      border-left: 7px solid $secondary-cursor-line-color;
+    }
+
+    &.direction-left {
+      left: 5px;
+      border-right: 7px solid $secondary-cursor-line-color;
+    }
+  }
+
+  .cursor-delta-bridge-label {
+    position: absolute;
+    top: 50px;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background-color: #fff;
+    color: $secondary-cursor-label-text-color;
+    border: 1.5px solid $secondary-cursor-line-color;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+    font-family: 'Google Sans Code', 'Roboto Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
 }
 
 .cursor-time-label-container {
   @include stick-to-header(0);
   width: 0;
+  height: var(--header-height);
   z-index: $z-index-cursor-header;
   pointer-events: none;
   transform: translateX(var(--cursor-offset-left));
 
   .cursor-vertical-line-header {
     position: absolute;
-    top: 10px;
+    top: 23px;
     bottom: 0;
+  }
+
+  .cursor-playhead-pin {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    transform: translateX(-50%);
+    overflow: visible;
+
+    polygon {
+      fill: $primary-cursor-color;
+      stroke: #fff;
+      stroke-width: 1.3;
+    }
   }
 
   .cursor-time-label {
     position: absolute;
+    top: 5px;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
     white-space: nowrap;
-    left: 10px;
-    top: 10px;
-    background-color: color(display-p3 1 1 0);
-    border: 1px solid color(display-p3 0 0 0/0.3);
-    padding: 2px 5px;
+    background-color: $primary-cursor-label-bg-color;
+    color: #fff;
+    border-left: 3px solid $primary-cursor-color;
+    padding: 3px 7px;
     border-radius: 5px;
-    font-size: 16px;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.24);
+    font-family: 'Google Sans Code', 'Roboto Mono', monospace;
+    font-size: 11.5px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
   }
 }
 
@@ -355,49 +411,100 @@ $secondary-cursor-label-text-color: mat.m2-get-color-from-palette(
 
 .cursor-vertical-line-body-container {
   @include chart-item(var(--cursor-offset-left), 0);
-  z-index: $z-index-cursor-body;
+  z-index: $z-index-cursor-body-primary;
   height: 100%;
   pointer-events: none;
 }
 
 .cursor-vertical-line-body {
-  width: 1px;
   height: 100%;
 }
 
 .secondary-vertical-line {
-  width: 0;
-  border-left: 1.5px dashed $secondary-cursor-line-color;
+  width: 4px;
   transform: translateX(-50%);
-  opacity: 0.9;
+  background-image:
+    linear-gradient(
+      to bottom,
+      transparent 0 1px,
+      $secondary-cursor-line-color 1px 7px,
+      transparent 7px 10px
+    ),
+    linear-gradient(to bottom, $cursor-halo-color 0 8px, transparent 8px 10px);
+  background-size:
+    2px 10px,
+    4px 10px;
+  background-position:
+    center top,
+    center top;
+  background-repeat: repeat-y, repeat-y;
 }
 
 .secondary-cursor-time-label-container {
   @include stick-to-header(0);
   width: 0;
-  z-index: $z-index-cursor-header;
+  height: var(--header-height);
+  z-index: $z-index-cursor-secondary-header;
   pointer-events: none;
   transform: translateX(var(--secondary-cursor-offset-left));
 
   .secondary-cursor-vertical-line-header {
     position: absolute;
-    top: 34px;
+    top: 25px;
     bottom: 0;
+  }
+
+  .secondary-cursor-playhead-pin {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    transform: translateX(-50%);
+    overflow: visible;
+
+    polygon {
+      fill: $secondary-cursor-label-bg-color;
+      stroke: $secondary-cursor-line-color;
+      stroke-width: 2;
+    }
   }
 
   .secondary-cursor-time-label {
     position: absolute;
-    white-space: nowrap;
-    left: 8px;
-    top: 34px;
     margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
     background-color: $secondary-cursor-label-bg-color;
     color: $secondary-cursor-label-text-color;
-    border: 1px dashed $secondary-cursor-line-color;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 12px;
+    border: 1.5px solid $secondary-cursor-line-color;
+    padding: 2px 6px 2px 4px;
+    border-radius: 5px;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+    font-family: 'Google Sans Code', 'Roboto Mono', monospace;
+    font-size: 11px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+
+  .secondary-cursor-badge {
+    font-family: Roboto, sans-serif;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background-color: $secondary-cursor-line-color;
+    color: #fff;
+  }
+
+  .secondary-cursor-inline-delta {
+    padding: 1px 4px;
+    border-radius: 3px;
+    background-color: rgba(234, 88, 12, 0.14);
+    color: $secondary-cursor-label-text-color;
+    font-weight: 700;
   }
 }
 

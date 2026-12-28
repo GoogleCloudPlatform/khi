@@ -145,10 +145,52 @@
       ></div>
     }
     @if (!staticExport()) {
+      @let cursorLayout = cursorOverlayLayout();
+      @if (cursorLayout.bridge; as bridge) {
+        <div
+          class="cursor-delta-bridge-container"
+          [style.--bridge-left.px]="bridge.leftPx"
+          [style.--bridge-width.px]="bridge.widthPx"
+        >
+          <div class="cursor-delta-bridge-line"></div>
+          @if (bridge.showArrowHead) {
+            <span
+              class="cursor-delta-bridge-arrow"
+              [class.direction-right]="bridge.direction === 1"
+              [class.direction-left]="bridge.direction === -1"
+              aria-hidden="true"
+            ></span>
+          }
+          @if (bridge.showDeltaChip) {
+            <span
+              class="cursor-delta-bridge-label"
+              [style.left.px]="bridge.deltaChipCenterPx"
+            >
+              {{ bridge.direction === 1 ? "→" : "←" }}
+              {{ secondaryCursorDeltaString() }}
+            </span>
+          }
+        </div>
+      }
       @if (isCursorVisible()) {
         <div class="cursor-time-label-container">
           <div class="cursor-vertical-line-header vertical-line"></div>
-          <p class="cursor-time-label">{{ cursorTimeString() }}</p>
+          <svg
+            class="cursor-playhead-pin"
+            width="14"
+            height="15"
+            viewBox="0 0 14 15"
+            aria-hidden="true"
+          >
+            <polygon points="1,1 13,1 13,8 7,14 1,8"></polygon>
+          </svg>
+          <p
+            class="cursor-time-label"
+            [style.left.px]="cursorLayout.primaryLabelOffsetPx"
+            [attr.title]="cursorTimeFullString()"
+          >
+            <span class="cursor-time-text">{{ cursorTimeString() }}</span>
+          </p>
         </div>
         <div class="cursor-vertical-line-body-container">
           <div class="cursor-vertical-line-body vertical-line"></div>
@@ -159,8 +201,36 @@
           <div
             class="secondary-cursor-vertical-line-header secondary-vertical-line"
           ></div>
-          <p class="secondary-cursor-time-label">
-            {{ secondaryCursorTimeString() }}
+          <svg
+            class="secondary-cursor-playhead-pin"
+            width="14"
+            height="16"
+            viewBox="0 0 14 16"
+            aria-hidden="true"
+          >
+            <polygon points="7,1 12.5,8 7,15 1.5,8"></polygon>
+          </svg>
+          <p
+            class="secondary-cursor-time-label"
+            [style.left.px]="cursorLayout.secondaryLabelOffsetPx"
+            [style.top.px]="cursorLayout.secondaryLabelTopPx"
+            [attr.title]="
+              'Log: ' +
+              secondaryCursorTimeFullString() +
+              ' (' +
+              secondaryCursorDeltaString() +
+              ')'
+            "
+          >
+            <span class="secondary-cursor-badge">LOG</span>
+            <span class="cursor-time-text">{{
+              secondaryCursorTimeString()
+            }}</span>
+            @if (cursorLayout.showInlineDeltaInSecondaryLabel) {
+              <span class="secondary-cursor-inline-delta">{{
+                secondaryCursorDeltaString()
+              }}</span>
+            }
           </p>
         </div>
         <div class="secondary-cursor-vertical-line-body-container">

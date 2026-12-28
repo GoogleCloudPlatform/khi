@@ -118,6 +118,7 @@ type TimelineFrameStoryViewModel =
 })
 class TimelineFrameStoriesComponent {
   readonly filterToErrorLogs = input(false);
+  readonly showCursorOffset = input(false);
 
   readonly khiInspectionData = resource({
     loader: async () => {
@@ -137,8 +138,15 @@ class TimelineFrameStoriesComponent {
           ? BigInt(inspectionData.metadata.header.endTimeUnixSeconds) *
             1_000_000_000n
           : 1_000_000n;
-        this.pixelsPerNs.set(3000 / Math.max(1, Number(maxTimeNs - minTimeNs)));
+        const spanNs = maxTimeNs > minTimeNs ? maxTimeNs - minTimeNs : 1n;
+        this.pixelsPerNs.set(3000 / Math.max(1, Number(spanNs)));
         this.viewportLeftTimeNs.set(minTimeNs);
+        if (this.showCursorOffset()) {
+          const primaryNs = minTimeNs + spanNs / 6n;
+          const secondaryNs = primaryNs + spanNs / 18n;
+          this.timeCursorNs.set(primaryNs);
+          this.secondaryTimeCursorNs.set(secondaryNs);
+        }
       }
     });
   }
@@ -356,6 +364,9 @@ const meta: Meta<TimelineFrameStoriesComponent> = {
     filterToErrorLogs: {
       control: 'boolean',
     },
+    showCursorOffset: {
+      control: 'boolean',
+    },
     viewModel: {
       control: false,
     },
@@ -390,5 +401,11 @@ export const Default: Story = {
 export const WithLogFilter: Story = {
   args: {
     filterToErrorLogs: true,
+  },
+};
+
+export const WithCursorOffset: Story = {
+  args: {
+    showCursorOffset: true,
   },
 };
