@@ -17,8 +17,6 @@
 import {
   BufferLayoutBuilder,
   nextCapacity,
-  reallocateBuffer,
-  reallocateUint32Array,
 } from 'src/app/store/domain/buffer-util';
 
 describe('buffer-util', () => {
@@ -53,85 +51,6 @@ describe('buffer-util', () => {
     });
   });
 
-  describe('reallocateBuffer', () => {
-    it('allocates a new buffer and copies old data up to bytesToCopy', () => {
-      const oldBuffer = new ArrayBuffer(16);
-      const oldView = new Uint8Array(oldBuffer);
-      for (let i = 0; i < 16; i++) {
-        oldView[i] = i + 1;
-      }
-
-      const newBuffer = reallocateBuffer(oldBuffer, 32, 16);
-      expect(newBuffer.byteLength).toBe(32);
-
-      const newView = new Uint8Array(newBuffer);
-      for (let i = 0; i < 16; i++) {
-        expect(newView[i]).toBe(i + 1);
-      }
-      for (let i = 16; i < 32; i++) {
-        expect(newView[i]).toBe(0);
-      }
-    });
-
-    it('defaults bytesToCopy to min(old.byteLength, newByteLength) when omitted', () => {
-      const oldBuffer = new ArrayBuffer(16);
-      const oldView = new Uint8Array(oldBuffer);
-      for (let i = 0; i < 16; i++) {
-        oldView[i] = i + 1;
-      }
-
-      const expandedBuffer = reallocateBuffer(oldBuffer, 24);
-      expect(expandedBuffer.byteLength).toBe(24);
-      const expandedView = new Uint8Array(expandedBuffer);
-      for (let i = 0; i < 16; i++) {
-        expect(expandedView[i]).toBe(i + 1);
-      }
-
-      const shrunkBuffer = reallocateBuffer(oldBuffer, 8);
-      expect(shrunkBuffer.byteLength).toBe(8);
-      const shrunkView = new Uint8Array(shrunkBuffer);
-      for (let i = 0; i < 8; i++) {
-        expect(shrunkView[i]).toBe(i + 1);
-      }
-    });
-
-    it('handles shrinking buffers properly', () => {
-      const oldBuffer = new ArrayBuffer(16);
-      const oldView = new Uint8Array(oldBuffer);
-      for (let i = 0; i < 16; i++) {
-        oldView[i] = i + 1;
-      }
-
-      const newBuffer = reallocateBuffer(oldBuffer, 8, 8);
-      expect(newBuffer.byteLength).toBe(8);
-
-      const newView = new Uint8Array(newBuffer);
-      for (let i = 0; i < 8; i++) {
-        expect(newView[i]).toBe(i + 1);
-      }
-    });
-
-    it('creates a zero-filled buffer when bytesToCopy is zero', () => {
-      const oldBuffer = new ArrayBuffer(16);
-      new Uint8Array(oldBuffer).fill(0xff);
-
-      const newBuffer = reallocateBuffer(oldBuffer, 16, 0);
-      expect(newBuffer.byteLength).toBe(16);
-      const view = new Uint8Array(newBuffer);
-      for (let i = 0; i < 16; i++) {
-        expect(view[i]).toBe(0);
-      }
-    });
-
-    it('handles shrinking to zero byteLength', () => {
-      const oldBuffer = new ArrayBuffer(16);
-      new Uint8Array(oldBuffer).fill(0x42);
-
-      const newBuffer = reallocateBuffer(oldBuffer, 0, 0);
-      expect(newBuffer.byteLength).toBe(0);
-    });
-  });
-
   describe('BufferLayoutBuilder', () => {
     it('calculates sequential field offsets with default 4-byte alignment', () => {
       const builder = new BufferLayoutBuilder();
@@ -162,39 +81,6 @@ describe('buffer-util', () => {
       expect(offset1).toBe(0);
       expect(offset2).toBe(0);
       expect(builder.totalBytes).toBe(0);
-    });
-  });
-
-  describe('reallocateUint32Array', () => {
-    it('reallocates Uint32Array and copies existing elements', () => {
-      const oldArr = new Uint32Array([10, 20, 30]);
-      const newArr = reallocateUint32Array(oldArr, 5);
-
-      expect(newArr.length).toBe(5);
-      expect(newArr[0]).toBe(10);
-      expect(newArr[1]).toBe(20);
-      expect(newArr[2]).toBe(30);
-      expect(newArr[3]).toBe(0);
-      expect(newArr[4]).toBe(0);
-    });
-
-    it('reallocates Uint32Array with specific copyLength', () => {
-      const oldArr = new Uint32Array([10, 20, 30, 40]);
-      const newArr = reallocateUint32Array(oldArr, 6, 2);
-
-      expect(newArr.length).toBe(6);
-      expect(newArr[0]).toBe(10);
-      expect(newArr[1]).toBe(20);
-      expect(newArr[2]).toBe(0);
-    });
-
-    it('handles shrinking Uint32Array', () => {
-      const oldArr = new Uint32Array([10, 20, 30, 40]);
-      const newArr = reallocateUint32Array(oldArr, 2);
-
-      expect(newArr.length).toBe(2);
-      expect(newArr[0]).toBe(10);
-      expect(newArr[1]).toBe(20);
     });
   });
 });

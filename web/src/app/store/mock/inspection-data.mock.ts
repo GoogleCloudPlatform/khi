@@ -17,7 +17,6 @@
 import { InspectionData } from 'src/app/store/domain/inspection-data';
 import { InternPoolStore } from 'src/app/store/domain/intern-pool-store';
 import { StyleStore } from 'src/app/store/domain/style-store';
-import { StructStore } from 'src/app/store/domain/struct-store';
 import { LogStore } from 'src/app/store/domain/log-store';
 import {
   TimelineStore,
@@ -759,14 +758,11 @@ export async function createMockInspectionData(): Promise<InspectionData> {
     queries: [],
   };
 
-  const structStore = StructStore.create(internPool);
-
   return {
     internPool,
     styleStore,
     logStore,
     timelineStore,
-    structStore,
     metadata,
   };
 }

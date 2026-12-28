@@ -22,7 +22,6 @@ import { InternPoolStore } from 'src/app/store/domain/intern-pool-store';
 import { StyleStore } from 'src/app/store/domain/style-store';
 import { LogStore } from 'src/app/store/domain/log-store';
 import { TimelineStore } from 'src/app/store/domain/timeline-store';
-import { StructStore } from 'src/app/store/domain/struct-store';
 import { WorkbenchClientService } from 'src/app/services/api/workbench/workbench-client.service';
 
 describe('SelectionManager', () => {
@@ -245,7 +244,6 @@ describe('SelectionManager', () => {
       styleStore,
       logStore,
       timelineStore,
-      structStore: StructStore.create(internPool),
     };
     dataStore.setNewInspectionData(mockData);
   });
@@ -510,7 +508,6 @@ describe('SelectionManager', () => {
       styleStore,
       logStore: multiRevLogStore,
       timelineStore: multiRevTimelineStore,
-      structStore: StructStore.create(internPool),
     });
 
     const timeline = multiRevTimelineStore.getTimeline(1);
