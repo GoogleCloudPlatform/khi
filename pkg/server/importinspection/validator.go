@@ -148,22 +148,29 @@ func metadataChunks(khiReader *khifilev6.Reader) iter.Seq2[*pb.MetadataChunk, er
 	}
 }
 
-// nextMetadataChunk reads chunks sequentially until the next metadata chunk, EOF, or a read/unmarshal error.
+// nextMetadataChunk reads chunks sequentially until the next metadata chunk, EOF, or a read/decompress/unmarshal error.
+// Non-metadata chunks are skipped before gzip decompression.
 func nextMetadataChunk(khiReader *khifilev6.Reader) (*pb.MetadataChunk, error) {
 	for {
-		chunk, err := khiReader.NextChunk()
+		rawChunk, err := khiReader.NextRawChunk()
 		if errors.Is(err, io.EOF) {
 			return nil, io.EOF
 		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to read chunk from KHI file: %w", err)
 		}
-		if chunk.Type != khifilev6.ChunkTypeMetadata {
+		if rawChunk.Type != khifilev6.ChunkTypeMetadata {
 			continue
 		}
 		var metadataChunk pb.MetadataChunk
-		if err := proto.Unmarshal(chunk.Data, &metadataChunk); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal metadata chunk: %w", err)
+		err = rawChunk.DecompressWith(func(data []byte) error {
+			if err := proto.Unmarshal(data, &metadataChunk); err != nil {
+				return fmt.Errorf("failed to unmarshal metadata chunk: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to decode metadata chunk: %w", err)
 		}
 		return &metadataChunk, nil
 	}

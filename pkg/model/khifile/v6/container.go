@@ -39,6 +39,12 @@ const (
 	ChunkTypeTimeline ChunkType = 5
 	// ChunkTypeServerInternPool identifies chunks containing server-only interned strings and structs.
 	ChunkTypeServerInternPool ChunkType = 6
+	// ChunkTypeMetricCatalog identifies chunks containing client-readable metric definitions and binding templates.
+	ChunkTypeMetricCatalog ChunkType = 7
+	// ChunkTypeMetricSeries identifies chunks containing server-only metric series and histogram bucket dictionaries.
+	ChunkTypeMetricSeries ChunkType = 8
+	// ChunkTypeMetricData identifies chunks containing server-only metric point batches.
+	ChunkTypeMetricData ChunkType = 9
 )
 
 var (
@@ -51,6 +57,8 @@ var (
 	ErrInvalidMagicBytes = errors.New("invalid magic bytes")
 	// ErrUnsupportedVersion indicates that the file format version is not supported.
 	ErrUnsupportedVersion = errors.New("unsupported version")
+	// ErrDecompressedChunkTooLarge indicates that a decompressed chunk exceeds the 64 MiB maximum allowed size.
+	ErrDecompressedChunkTooLarge = errors.New("decompressed chunk exceeds maximum allowed size (64MB)")
 )
 
 var (
@@ -181,6 +189,7 @@ func (w *Writer) WriteGenerator(gen ChunkGenerator) error {
 
 // DecompressWith decompresses the gzip payload using pooled resources and passes the uncompressed byte slice
 // to the callback. The buffer is recycled once the callback returns.
+// Returns an error wrapping ErrDecompressedChunkTooLarge if the uncompressed payload exceeds 64 MiB.
 func (rc *RawChunk) DecompressWith(fn func(data []byte) error) error {
 	gr := gzipReaderPool.Get().(*gzip.Reader)
 	if err := gr.Reset(bytes.NewReader(rc.Data)); err != nil {
@@ -205,9 +214,12 @@ func (rc *RawChunk) DecompressWith(fn func(data []byte) error) error {
 		}
 	}()
 
-	const maxUncompressedSize = 64 * 1024 * 1024 // 64MB limit to match Protobuf parser limits
-	if _, err := io.Copy(buf, io.LimitReader(gr, maxUncompressedSize)); err != nil {
+	const maxUncompressedSize = 64 * 1024 * 1024 // 64 MiB Protobuf single-message parser limit.
+	if _, err := io.Copy(buf, io.LimitReader(gr, maxUncompressedSize+1)); err != nil {
 		return fmt.Errorf("failed to decompress payload: %w", err)
+	}
+	if buf.Len() > maxUncompressedSize {
+		return fmt.Errorf("failed to decompress chunk type %d: %w", rc.Type, ErrDecompressedChunkTooLarge)
 	}
 
 	return fn(buf.Bytes())

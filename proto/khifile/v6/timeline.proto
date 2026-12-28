@@ -18,6 +18,7 @@ package khifile.v6;
 
 import "google/protobuf/timestamp.proto";
 import "khifile/shared.proto";
+import "khifile/v6/metric.proto";
 
 option go_package = "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6;khifilev6";
 
@@ -48,6 +49,8 @@ message TimelineItems {
   repeated Revision revisions = 2;
   // Event associated with this timeline.
   repeated Event events = 3;
+  // Metric binding attached when this timeline represents a metric row.
+  TimelineMetricAttachment metric = 4;
 }
 
 // Revision represents a continuous state of a resource changed by a request.

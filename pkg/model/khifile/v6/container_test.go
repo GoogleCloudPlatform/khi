@@ -26,6 +26,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	pb "github.com/GoogleCloudPlatform/khi/pkg/generated/khifile/v6"
 )
 
 func TestWriter_Header(t *testing.T) {
@@ -271,4 +273,426 @@ func TestContainer_NextRawChunk_And_Decompress(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestContainer_MetricChunksAndTimelineRoundTrip verifies WriteChunk/NextChunk round-tripping for metric chunks 7-9 and TimelineItems with and without metric attachments.
+func TestContainer_MetricChunksAndTimelineRoundTrip(t *testing.T) {
+	testCases := []struct {
+		name          string
+		chunkType     ChunkType
+		input         proto.Message
+		newMessage    func() proto.Message
+		wantChunkType ChunkType
+		want          proto.Message
+	}{
+		// Round-trips ChunkTypeMetricCatalog (7) with metric definitions and binding templates.
+		{
+			name:      "metric catalog chunk (type 7)",
+			chunkType: ChunkTypeMetricCatalog,
+			input: &pb.MetricCatalogChunk{
+				Definitions: []*pb.MetricDefinition{
+					{
+						MetricId:               proto.Uint32(1),
+						MetricTypeStringId:     proto.Uint32(10),
+						DisplayNameStringId:    proto.Uint32(11),
+						SourceProviderStringId: proto.Uint32(12),
+						ResourceTypeStringId:   proto.Uint32(13),
+						Kind:                   pb.MetricKind_METRIC_KIND_CUMULATIVE.Enum(),
+						ValueType:              pb.MetricValueType_METRIC_VALUE_TYPE_DOUBLE.Enum(),
+						UnitStringId:           proto.Uint32(14),
+						SamplePeriodNs:         proto.Int64(60_000_000_000),
+						LabelKeyStringIds:      []uint32{20, 21},
+					},
+				},
+				Templates: []*pb.MetricBindingTemplate{
+					{
+						TemplateId:                 proto.Uint32(100),
+						MetricId:                   proto.Uint32(1),
+						DefaultGroupByKeyStringIds: []uint32{20},
+						DefaultTransform:           pb.MetricTransform_METRIC_TRANSFORM_RATE.Enum(),
+						DefaultReducer:             pb.MetricReducer_METRIC_REDUCER_SUM.Enum(),
+						Visualization:              pb.MetricVisualizationType_METRIC_VISUALIZATION_TYPE_LINE.Enum(),
+						DisplayUnitStringId:        proto.Uint32(15),
+						ZeroBasedYAxis:             proto.Bool(true),
+					},
+				},
+			},
+			newMessage:    func() proto.Message { return &pb.MetricCatalogChunk{} },
+			wantChunkType: ChunkType(7),
+			want: &pb.MetricCatalogChunk{
+				Definitions: []*pb.MetricDefinition{
+					{
+						MetricId:               proto.Uint32(1),
+						MetricTypeStringId:     proto.Uint32(10),
+						DisplayNameStringId:    proto.Uint32(11),
+						SourceProviderStringId: proto.Uint32(12),
+						ResourceTypeStringId:   proto.Uint32(13),
+						Kind:                   pb.MetricKind_METRIC_KIND_CUMULATIVE.Enum(),
+						ValueType:              pb.MetricValueType_METRIC_VALUE_TYPE_DOUBLE.Enum(),
+						UnitStringId:           proto.Uint32(14),
+						SamplePeriodNs:         proto.Int64(60_000_000_000),
+						LabelKeyStringIds:      []uint32{20, 21},
+					},
+				},
+				Templates: []*pb.MetricBindingTemplate{
+					{
+						TemplateId:                 proto.Uint32(100),
+						MetricId:                   proto.Uint32(1),
+						DefaultGroupByKeyStringIds: []uint32{20},
+						DefaultTransform:           pb.MetricTransform_METRIC_TRANSFORM_RATE.Enum(),
+						DefaultReducer:             pb.MetricReducer_METRIC_REDUCER_SUM.Enum(),
+						Visualization:              pb.MetricVisualizationType_METRIC_VISUALIZATION_TYPE_LINE.Enum(),
+						DisplayUnitStringId:        proto.Uint32(15),
+						ZeroBasedYAxis:             proto.Bool(true),
+					},
+				},
+			},
+		},
+		// Round-trips ChunkTypeMetricSeries (8) with all BucketOptions variants and series label-value dictionaries.
+		{
+			name:      "metric series chunk (type 8)",
+			chunkType: ChunkTypeMetricSeries,
+			input: &pb.MetricSeriesChunk{
+				BucketOptions: []*pb.BucketOptions{
+					{
+						BucketOptionsId: proto.Uint32(1),
+						Options: &pb.BucketOptions_Linear{
+							Linear: &pb.LinearBuckets{
+								NumFiniteBuckets: proto.Int32(10),
+								Width:            proto.Float64(0.5),
+								Offset:           proto.Float64(1.0),
+							},
+						},
+					},
+					{
+						BucketOptionsId: proto.Uint32(2),
+						Options: &pb.BucketOptions_Exponential{
+							Exponential: &pb.ExponentialBuckets{
+								NumFiniteBuckets: proto.Int32(8),
+								GrowthFactor:     proto.Float64(2.0),
+								Scale:            proto.Float64(0.01),
+							},
+						},
+					},
+					{
+						BucketOptionsId: proto.Uint32(3),
+						Options: &pb.BucketOptions_Explicit{
+							Explicit: &pb.ExplicitBuckets{
+								Bounds: []float64{0.1, 0.5, 1.0, 5.0},
+							},
+						},
+					},
+				},
+				Series: []*pb.MetricSeries{
+					{
+						SeriesId:            proto.Uint32(7),
+						MetricId:            proto.Uint32(1),
+						LabelValueStringIds: []uint32{0x80000001, 0},
+						PointCount:          proto.Uint64(42),
+						MinEndTimeNs:        proto.Int64(1_700_000_000_000_000_000),
+						MaxEndTimeNs:        proto.Int64(1_700_003_600_000_000_000),
+					},
+				},
+			},
+			newMessage:    func() proto.Message { return &pb.MetricSeriesChunk{} },
+			wantChunkType: ChunkType(8),
+			want: &pb.MetricSeriesChunk{
+				BucketOptions: []*pb.BucketOptions{
+					{
+						BucketOptionsId: proto.Uint32(1),
+						Options: &pb.BucketOptions_Linear{
+							Linear: &pb.LinearBuckets{
+								NumFiniteBuckets: proto.Int32(10),
+								Width:            proto.Float64(0.5),
+								Offset:           proto.Float64(1.0),
+							},
+						},
+					},
+					{
+						BucketOptionsId: proto.Uint32(2),
+						Options: &pb.BucketOptions_Exponential{
+							Exponential: &pb.ExponentialBuckets{
+								NumFiniteBuckets: proto.Int32(8),
+								GrowthFactor:     proto.Float64(2.0),
+								Scale:            proto.Float64(0.01),
+							},
+						},
+					},
+					{
+						BucketOptionsId: proto.Uint32(3),
+						Options: &pb.BucketOptions_Explicit{
+							Explicit: &pb.ExplicitBuckets{
+								Bounds: []float64{0.1, 0.5, 1.0, 5.0},
+							},
+						},
+					},
+				},
+				Series: []*pb.MetricSeries{
+					{
+						SeriesId:            proto.Uint32(7),
+						MetricId:            proto.Uint32(1),
+						LabelValueStringIds: []uint32{0x80000001, 0},
+						PointCount:          proto.Uint64(42),
+						MinEndTimeNs:        proto.Int64(1_700_000_000_000_000_000),
+						MaxEndTimeNs:        proto.Int64(1_700_003_600_000_000_000),
+					},
+				},
+			},
+		},
+		// Round-trips ChunkTypeMetricData (9) with both scalar and CSR distribution series batches.
+		{
+			name:      "metric data chunk (type 9)",
+			chunkType: ChunkTypeMetricData,
+			input: &pb.MetricDataChunk{
+				ScalarBatches: []*pb.ScalarSeriesBatch{
+					{
+						SeriesId:         proto.Uint32(7),
+						BaseEndTimeNs:    proto.Int64(1_700_000_000_000_000_000),
+						EndTimeDeltaNs:   []int64{0, 60_000_000_000},
+						BaseStartTimeNs:  proto.Int64(1_699_999_940_000_000_000),
+						StartTimeDeltaNs: []int64{0, 60_000_000_000},
+						DoubleValues:     []float64{12.5, 18.25},
+					},
+					{
+						SeriesId:       proto.Uint32(8),
+						BaseEndTimeNs:  proto.Int64(1_700_000_000_000_000_000),
+						EndTimeDeltaNs: []int64{0, 30_000_000_000},
+						Int64Values:    []int64{-5, 10},
+					},
+				},
+				DistributionBatches: []*pb.DistributionSeriesBatch{
+					{
+						SeriesId:         proto.Uint32(9),
+						BaseEndTimeNs:    proto.Int64(1_700_000_000_000_000_000),
+						EndTimeDeltaNs:   []int64{0},
+						BaseStartTimeNs:  proto.Int64(1_699_999_940_000_000_000),
+						StartTimeDeltaNs: []int64{0},
+						BucketOptionsIds: []uint32{3},
+						Counts:           []uint64{5},
+						Means:            []float64{1.2},
+						NnzBucketOffsets: []uint32{0, 2},
+						NnzBucketIndices: []uint32{1, 3},
+						NnzBucketCounts:  []uint64{2, 3},
+					},
+				},
+			},
+			newMessage:    func() proto.Message { return &pb.MetricDataChunk{} },
+			wantChunkType: ChunkType(9),
+			want: &pb.MetricDataChunk{
+				ScalarBatches: []*pb.ScalarSeriesBatch{
+					{
+						SeriesId:         proto.Uint32(7),
+						BaseEndTimeNs:    proto.Int64(1_700_000_000_000_000_000),
+						EndTimeDeltaNs:   []int64{0, 60_000_000_000},
+						BaseStartTimeNs:  proto.Int64(1_699_999_940_000_000_000),
+						StartTimeDeltaNs: []int64{0, 60_000_000_000},
+						DoubleValues:     []float64{12.5, 18.25},
+					},
+					{
+						SeriesId:       proto.Uint32(8),
+						BaseEndTimeNs:  proto.Int64(1_700_000_000_000_000_000),
+						EndTimeDeltaNs: []int64{0, 30_000_000_000},
+						Int64Values:    []int64{-5, 10},
+					},
+				},
+				DistributionBatches: []*pb.DistributionSeriesBatch{
+					{
+						SeriesId:         proto.Uint32(9),
+						BaseEndTimeNs:    proto.Int64(1_700_000_000_000_000_000),
+						EndTimeDeltaNs:   []int64{0},
+						BaseStartTimeNs:  proto.Int64(1_699_999_940_000_000_000),
+						StartTimeDeltaNs: []int64{0},
+						BucketOptionsIds: []uint32{3},
+						Counts:           []uint64{5},
+						Means:            []float64{1.2},
+						NnzBucketOffsets: []uint32{0, 2},
+						NnzBucketIndices: []uint32{1, 3},
+						NnzBucketCounts:  []uint64{2, 3},
+					},
+				},
+			},
+		},
+		// Preserves backward compatibility for TimelineItems without a metric attachment.
+		{
+			name:      "timeline chunk without metric attachment (v6 compatibility)",
+			chunkType: ChunkTypeTimeline,
+			input: &pb.TimelineChunk{
+				TimelineItems: []*pb.TimelineItems{
+					{
+						Id: proto.Uint32(1),
+						Events: []*pb.Event{
+							{LogId: proto.Uint32(42)},
+						},
+					},
+				},
+			},
+			newMessage:    func() proto.Message { return &pb.TimelineChunk{} },
+			wantChunkType: ChunkType(5),
+			want: &pb.TimelineChunk{
+				TimelineItems: []*pb.TimelineItems{
+					{
+						Id: proto.Uint32(1),
+						Events: []*pb.Event{
+							{LogId: proto.Uint32(42)},
+						},
+					},
+				},
+			},
+		},
+		// Round-trips TimelineItems carrying a TimelineMetricAttachment with EQ label filters.
+		{
+			name:      "timeline chunk with metric attachment",
+			chunkType: ChunkTypeTimeline,
+			input: &pb.TimelineChunk{
+				TimelineItems: []*pb.TimelineItems{
+					{
+						Id: proto.Uint32(2),
+						Metric: &pb.TimelineMetricAttachment{
+							TemplateId: proto.Uint32(100),
+							Filters: []*pb.MetricLabelFilter{
+								{
+									LabelKeyStringId: proto.Uint32(20),
+									ValueStringId:    proto.Uint32(30),
+								},
+							},
+						},
+					},
+				},
+			},
+			newMessage:    func() proto.Message { return &pb.TimelineChunk{} },
+			wantChunkType: ChunkType(5),
+			want: &pb.TimelineChunk{
+				TimelineItems: []*pb.TimelineItems{
+					{
+						Id: proto.Uint32(2),
+						Metric: &pb.TimelineMetricAttachment{
+							TemplateId: proto.Uint32(100),
+							Filters: []*pb.MetricLabelFilter{
+								{
+									LabelKeyStringId: proto.Uint32(20),
+									ValueStringId:    proto.Uint32(30),
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			w, err := NewWriter(&buf)
+			if err != nil {
+				t.Fatalf("NewWriter() unexpected error: %v", err)
+			}
+			if err := w.WriteChunk(tc.chunkType, tc.input); err != nil {
+				t.Fatalf("WriteChunk() unexpected error: %v", err)
+			}
+			r, err := NewReader(&buf)
+			if err != nil {
+				t.Fatalf("NewReader() unexpected error: %v", err)
+			}
+
+			gotChunk, err := r.NextChunk()
+
+			if err != nil {
+				t.Fatalf("NextChunk() unexpected error: %v", err)
+			}
+			if gotChunk.Type != tc.wantChunkType {
+				t.Errorf("NextChunk() Type = %d, want %d", gotChunk.Type, tc.wantChunkType)
+			}
+			gotMsg := tc.newMessage()
+			if err := proto.Unmarshal(gotChunk.Data, gotMsg); err != nil {
+				t.Fatalf("proto.Unmarshal() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, gotMsg, protocmp.Transform()); diff != "" {
+				t.Errorf("round-tripped proto mismatch (-want +got):\n%s", diff)
+			}
+			if _, err := r.NextChunk(); !errors.Is(err, io.EOF) {
+				t.Errorf("trailing NextChunk() error = %v, want io.EOF", err)
+			}
+		})
+	}
+}
+
+// TestRawChunk_DecompressWith_SizeLimit verifies that DecompressWith accepts payloads up to 64 MiB and rejects payloads exceeding 64 MiB with ErrDecompressedChunkTooLarge.
+func TestRawChunk_DecompressWith_SizeLimit(t *testing.T) {
+	const limitBytes = 64 * 1024 * 1024
+
+	testCases := []struct {
+		name             string
+		uncompressedSize int
+		wantErr          error
+		wantCallbackLen  int
+		wantCallbacks    int
+	}{
+		// Accepts a gzip payload whose decompressed size equals the 64 MiB boundary exactly.
+		{
+			name:             "exact 64 MiB payload succeeds",
+			uncompressedSize: limitBytes,
+			wantErr:          nil,
+			wantCallbackLen:  limitBytes,
+			wantCallbacks:    1,
+		},
+		// Rejects a gzip payload that decompresses to 64 MiB + 1 byte without invoking the callback.
+		{
+			name:             "64 MiB plus 1 byte payload returns ErrDecompressedChunkTooLarge",
+			uncompressedSize: limitBytes + 1,
+			wantErr:          ErrDecompressedChunkTooLarge,
+			wantCallbackLen:  0,
+			wantCallbacks:    0,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rawChunk := &RawChunk{
+				Type: ChunkTypeMetricData,
+				Data: gzipZeroBytes(t, tc.uncompressedSize),
+			}
+			gotCallbacks := 0
+			gotLen := 0
+
+			err := rawChunk.DecompressWith(func(data []byte) error {
+				gotCallbacks++
+				gotLen = len(data)
+				return nil
+			})
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("DecompressWith() error = %v, want %v", err, tc.wantErr)
+			}
+			if gotCallbacks != tc.wantCallbacks {
+				t.Errorf("callback count = %d, want %d", gotCallbacks, tc.wantCallbacks)
+			}
+			if gotLen != tc.wantCallbackLen {
+				t.Errorf("callback payload len = %d, want %d", gotLen, tc.wantCallbackLen)
+			}
+		})
+	}
+}
+
+// gzipZeroBytes compresses n zero bytes into a gzip payload for boundary size tests.
+func gzipZeroBytes(t *testing.T, n int) []byte {
+	t.Helper()
+	var gzBuf bytes.Buffer
+	gw, err := gzip.NewWriterLevel(&gzBuf, gzip.BestSpeed)
+	if err != nil {
+		t.Fatalf("gzip.NewWriterLevel() unexpected error: %v", err)
+	}
+	zeroChunk := make([]byte, 64*1024)
+	remaining := n
+	for remaining > 0 {
+		writeLen := min(remaining, len(zeroChunk))
+		if _, err := gw.Write(zeroChunk[:writeLen]); err != nil {
+			t.Fatalf("gzip.Writer.Write() unexpected error: %v", err)
+		}
+		remaining -= writeLen
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip.Writer.Close() unexpected error: %v", err)
+	}
+	return gzBuf.Bytes()
 }

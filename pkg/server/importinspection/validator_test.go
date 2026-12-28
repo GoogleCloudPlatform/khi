@@ -279,6 +279,63 @@ func TestValidateAndExtractMetadata(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		// Skips metric chunks 7-9 without decompressing their payloads while still extracting metadata chunks.
+		{
+			name: "skips metric chunks 7-9 with non-gzip payloads without decompressing",
+			setupFile: func(t *testing.T, dir string) string {
+				var buf bytes.Buffer
+				writer := mustNewKHIWriter(t, &buf)
+				mustWriteRawKHIChunk(t, writer, &khifilev6.RawChunk{
+					Type: khifilev6.ChunkTypeMetricCatalog,
+					Data: []byte("not-valid-gzip-metric-catalog"),
+				})
+				headerChunk := &pb.MetadataChunk{
+					Metadata: []*pb.MetadataItem{
+						{
+							Payload: &pb.MetadataItem_Header{
+								Header: &pb.HeaderMetadata{
+									InspectionName: proto.String("With-Metric-Chunks"),
+									InspectionType: proto.String("gcp-gke"),
+								},
+							},
+						},
+					},
+				}
+				mustWriteKHIChunk(t, writer, khifilev6.ChunkTypeMetadata, headerChunk)
+				mustWriteRawKHIChunk(t, writer, &khifilev6.RawChunk{
+					Type: khifilev6.ChunkTypeMetricSeries,
+					Data: []byte("not-valid-gzip-metric-series"),
+				})
+				mustWriteRawKHIChunk(t, writer, &khifilev6.RawChunk{
+					Type: khifilev6.ChunkTypeMetricData,
+					Data: []byte("not-valid-gzip-metric-data"),
+				})
+				return writeTestFileBytes(t, dir, "metric_chunks_skipped.khi", buf.Bytes())
+			},
+			want: wantExtractedMetadata{
+				Header: &inspectionmetadata.HeaderMetadata{
+					InspectionName: "With-Metric-Chunks",
+					InspectionType: "gcp-gke",
+				},
+				ProgressPhase:    inspectionmetadata.TaskPhaseDone,
+				HasErrorMetadata: true,
+			},
+			wantErr: false,
+		},
+		// Rejects a KHI file whose metadata chunk contains invalid non-gzip bytes.
+		{
+			name: "corrupt gzip payload in metadata chunk",
+			setupFile: func(t *testing.T, dir string) string {
+				var buf bytes.Buffer
+				writer := mustNewKHIWriter(t, &buf)
+				mustWriteRawKHIChunk(t, writer, &khifilev6.RawChunk{
+					Type: khifilev6.ChunkTypeMetadata,
+					Data: []byte("not-valid-gzip-metadata"),
+				})
+				return writeTestFileBytes(t, dir, "bad_gzip_metadata.khi", buf.Bytes())
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tc := range testCases {

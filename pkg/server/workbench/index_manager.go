@@ -362,37 +362,9 @@ func (m *InspectionIndexManager) buildTrigramIndexFromReader(reader io.Reader, o
 			return nil, fmt.Errorf("failed to read next chunk: %w", err)
 		}
 
-		decompressed, err := rawChunk.Decompress()
+		logs, err = ingestTrigramChunk(rawChunk, pool, logs)
 		if err != nil {
-			return nil, fmt.Errorf("failed to decompress chunk: %w", err)
-		}
-		if decompressed.Type == khifilev6model.ChunkTypeInternPool || decompressed.Type == khifilev6model.ChunkTypeServerInternPool {
-			var poolChunk khifilev6.InterningPoolChunk
-			if err := proto.Unmarshal(decompressed.Data, &poolChunk); err != nil {
-				return nil, fmt.Errorf("failed to unmarshal intern pool chunk: %w", err)
-			}
-			pool.IngestChunk(&poolChunk)
-		} else if decompressed.Type == khifilev6model.ChunkTypeLog {
-			var logChunk khifilev6.LogChunk
-			if err := proto.Unmarshal(decompressed.Data, &logChunk); err != nil {
-				return nil, fmt.Errorf("failed to unmarshal log chunk: %w", err)
-			}
-			for _, l := range logChunk.Logs {
-				if l.Id != nil {
-					var sumID, bodyID uint32
-					if l.SummaryStringId != nil {
-						sumID = *l.SummaryStringId
-					}
-					if l.BodyStructId != nil {
-						bodyID = *l.BodyStructId
-					}
-					logs = append(logs, cel.LogTrigramItem{
-						ID:              *l.Id,
-						SummaryStringID: sumID,
-						BodyStructID:    bodyID,
-					})
-				}
-			}
+			return nil, err
 		}
 	}
 
@@ -475,4 +447,49 @@ func (m *InspectionIndexManager) loadTrigramIndexFromDisk(inspectionID string) (
 		return nil, fmt.Errorf("failed to read trigram index from %s: %w", filePath, err)
 	}
 	return idx, nil
+}
+
+// ingestTrigramChunk decompresses and ingests intern pool or log chunks into pool and logs,
+// skipping non-target chunk types before gzip decompression.
+func ingestTrigramChunk(rawChunk *khifilev6model.RawChunk, pool *khifilev6model.ReadonlyInternPool, logs []cel.LogTrigramItem) ([]cel.LogTrigramItem, error) {
+	switch rawChunk.Type {
+	case khifilev6model.ChunkTypeInternPool, khifilev6model.ChunkTypeServerInternPool, khifilev6model.ChunkTypeLog:
+	default:
+		return logs, nil
+	}
+	err := rawChunk.DecompressWith(func(data []byte) error {
+		if rawChunk.Type == khifilev6model.ChunkTypeLog {
+			var logChunk khifilev6.LogChunk
+			if err := proto.Unmarshal(data, &logChunk); err != nil {
+				return fmt.Errorf("failed to unmarshal log chunk: %w", err)
+			}
+			logs = appendLogTrigramItems(logs, logChunk.GetLogs())
+			return nil
+		}
+		var poolChunk khifilev6.InterningPoolChunk
+		if err := proto.Unmarshal(data, &poolChunk); err != nil {
+			return fmt.Errorf("failed to unmarshal intern pool chunk: %w", err)
+		}
+		pool.IngestChunk(&poolChunk)
+		return nil
+	})
+	if err != nil {
+		return logs, fmt.Errorf("failed to process chunk type %d: %w", rawChunk.Type, err)
+	}
+	return logs, nil
+}
+
+// appendLogTrigramItems appends trigram indexing entries for each log with a populated ID.
+func appendLogTrigramItems(dst []cel.LogTrigramItem, logs []*khifilev6.Log) []cel.LogTrigramItem {
+	for _, l := range logs {
+		if l.Id == nil {
+			continue
+		}
+		dst = append(dst, cel.LogTrigramItem{
+			ID:              l.GetId(),
+			SummaryStringID: l.GetSummaryStringId(),
+			BodyStructID:    l.GetBodyStructId(),
+		})
+	}
+	return dst
 }
