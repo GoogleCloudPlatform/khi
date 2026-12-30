@@ -44,68 +44,61 @@ func resolveTypeRecursive(path string, current reflect.Type, resolver *structure
 	if strings.Count(path, ".") > MAXIMUM_STRUCTURE_DEPTH {
 		return fmt.Errorf("maximum structure depth reached. is this a recursive structure?")
 	}
-	kind := current.Kind()
-	switch kind {
+	switch current.Kind() {
 	case reflect.Struct:
-		fieldCount := current.NumField()
-		for i := 0; i < fieldCount; i++ {
-			field := current.Field(i)
-			fieldKind := field.Type.Kind()
-			json, ok := field.Tag.Lookup("json")
-			if !ok {
-				continue
-			}
-			jsonSegments := strings.Split(json, ",")
-			if slices.Contains(jsonSegments, "inline") {
-				err := resolveTypeRecursive(path, field.Type, resolver)
-				if err != nil {
-					return err
-				}
-			} else {
-				jsonName := jsonSegments[0]
-				jsonFieldPath := fmt.Sprintf("%s.%s", path, jsonName)
-				if path == "" {
-					jsonFieldPath = jsonName
-				}
-				if jsonName == "-" {
-					continue
-				}
-				if fieldKind == reflect.Slice || fieldKind == reflect.Array {
-					patchStrategy, ok := field.Tag.Lookup("patchStrategy")
-					if !ok || patchStrategy != "merge" {
-						resolver.MergeStrategies[jsonFieldPath] = structured.MergeStrategyReplace
-					} else {
-						resolver.MergeStrategies[jsonFieldPath] = structured.MergeStrategyMerge
-						patchMergeKey, ok := field.Tag.Lookup("patchMergeKey")
-						if ok {
-							resolver.MergeKeys[jsonFieldPath] = patchMergeKey
-						} else {
-							resolver.MergeKeys[jsonFieldPath] = ""
-						}
-					}
-					err := resolveTypeRecursive(jsonFieldPath+".[]", field.Type.Elem(), resolver)
-					if err != nil {
-						return err
-					}
-
-				} else if fieldKind == reflect.Struct || fieldKind == reflect.Ptr {
-					fieldType := field.Type
-					if fieldKind == reflect.Ptr {
-						fieldType = field.Type.Elem()
-					}
-					err := resolveTypeRecursive(jsonFieldPath, fieldType, resolver)
-					if err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
-	case reflect.Chan:
-		return fmt.Errorf("unsupported kind %s", current.Kind())
-	case reflect.Ptr:
+		return resolveStructFields(path, current, resolver)
+	case reflect.Chan, reflect.Ptr:
 		return fmt.Errorf("unsupported kind %s", current.Kind())
 	default:
 		return nil
 	}
+}
+
+func resolveStructFields(path string, structType reflect.Type, resolver *structured.MergeConfigResolver) error {
+	fieldCount := structType.NumField()
+	for i := 0; i < fieldCount; i++ {
+		if err := resolveStructField(path, structType.Field(i), resolver); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func resolveStructField(path string, field reflect.StructField, resolver *structured.MergeConfigResolver) error {
+	jsonTag, ok := field.Tag.Lookup("json")
+	if !ok {
+		return nil
+	}
+	jsonSegments := strings.Split(jsonTag, ",")
+	if slices.Contains(jsonSegments, "inline") {
+		return resolveTypeRecursive(path, field.Type, resolver)
+	}
+	jsonName := jsonSegments[0]
+	if jsonName == "-" {
+		return nil
+	}
+	jsonFieldPath := jsonName
+	if path != "" {
+		jsonFieldPath = fmt.Sprintf("%s.%s", path, jsonName)
+	}
+	switch field.Type.Kind() {
+	case reflect.Slice, reflect.Array:
+		return resolveSliceOrArrayField(jsonFieldPath, field, resolver)
+	case reflect.Struct:
+		return resolveTypeRecursive(jsonFieldPath, field.Type, resolver)
+	case reflect.Ptr:
+		return resolveTypeRecursive(jsonFieldPath, field.Type.Elem(), resolver)
+	default:
+		return nil
+	}
+}
+
+func resolveSliceOrArrayField(jsonFieldPath string, field reflect.StructField, resolver *structured.MergeConfigResolver) error {
+	if field.Tag.Get("patchStrategy") == "merge" {
+		resolver.MergeStrategies[jsonFieldPath] = structured.MergeStrategyMerge
+		resolver.MergeKeys[jsonFieldPath] = field.Tag.Get("patchMergeKey")
+	} else {
+		resolver.MergeStrategies[jsonFieldPath] = structured.MergeStrategyReplace
+	}
+	return resolveTypeRecursive(jsonFieldPath+".[]", field.Type.Elem(), resolver)
 }
