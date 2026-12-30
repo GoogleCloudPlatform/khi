@@ -50,30 +50,31 @@ func WithContext(ctx context.Context, tp *inspectionmetadata.TaskProgressMetadat
 
 // FromContext retrieves the TaskProgressMetadata bound to the context, returning a no-op instance if absent.
 func FromContext(ctx context.Context) *inspectionmetadata.TaskProgressMetadata {
-	if tp, ok := ctx.Value(taskProgressContextKey{}).(*inspectionmetadata.TaskProgressMetadata); ok && tp != nil {
-		return tp
+	if taskProgress, ok := ctx.Value(taskProgressContextKey{}).(*inspectionmetadata.TaskProgressMetadata); ok && taskProgress != nil {
+		return taskProgress
 	}
 	return noopProgress
 }
 
 // TaskInterceptor attaches a TaskProgressMetadata to the task execution context and resolves it when the task completes.
-// It also wraps task execution in a task-scoped cancelable context so any background progress trackers are cleanly stopped upon task exit.
+// It cancels taskCtx before resolving the task to signal context-bound background trackers to stop.
 func TaskInterceptor(ctx context.Context, task coretask.UntypedTask, next func(context.Context) (any, error)) (any, error) {
-	taskCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	if metadataSet, err := khictx.GetValue(taskCtx, inspectionmetadata.MapContextKey); err == nil {
+	if metadataSet, err := khictx.GetValue(ctx, inspectionmetadata.MapContextKey); err == nil {
 		if progressMeta, found := typedmap.Get(metadataSet, inspectionmetadata.ProgressMetadataKey); found {
 			taskID := task.UntypedID().String()
-			if tp, err := progressMeta.GetOrCreateTaskProgress(taskID); err == nil {
-				tp.SetLabel(ResolveTitle(task))
-				taskCtx = WithContext(taskCtx, tp)
+			if taskProgress, err := progressMeta.GetOrCreateTaskProgress(taskID); err == nil {
+				taskProgress.SetLabel(ResolveTitle(task))
+				ctx = WithContext(ctx, taskProgress)
 				defer func() {
+					// ResolveTask fails only after overall progress leaves RUNNING, which is expected on cancellation or error.
 					_ = progressMeta.ResolveTask(taskID)
 				}()
 			}
 		}
 	}
+
+	taskCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	return next(taskCtx)
 }
 

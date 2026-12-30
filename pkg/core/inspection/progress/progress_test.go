@@ -16,7 +16,11 @@ package progress
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"testing/synctest"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/GoogleCloudPlatform/khi/pkg/common/khictx"
 	"github.com/GoogleCloudPlatform/khi/pkg/common/typedmap"
@@ -25,6 +29,7 @@ import (
 	"github.com/GoogleCloudPlatform/khi/pkg/core/task/taskid"
 )
 
+// TestResolveTitle verifies task display title resolution from explicit labels and shortened task IDs.
 func TestResolveTitle(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -65,6 +70,14 @@ func TestResolveTitle(t *testing.T) {
 			opts:      nil,
 			wantTitle: "custom-task-id",
 		},
+		// Falls back to the shortened task ID when the explicit title label is empty.
+		{
+			name:      "empty title label falls back to shortened ID",
+			baseID:    "khi.google.com/inspection/googlecloudcommon/list-log-entries",
+			hash:      "k8s_audit",
+			opts:      []coretask.LabelOpt{coretask.WithTitle("")},
+			wantTitle: "googlecloudcommon/list-log-entries#k8s_audit",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -85,134 +98,454 @@ func TestResolveTitle(t *testing.T) {
 	}
 }
 
+// TestContextPropagationAndReport verifies context binding, progress reporting, and no-op fallbacks.
 func TestContextPropagationAndReport(t *testing.T) {
 	testCases := []struct {
-		name              string
-		setupCtx          func(tp *inspectionmetadata.TaskProgressMetadata) context.Context
-		action            func(ctx context.Context)
-		wantRatio         float32
-		wantIndeterminate bool
-		wantMsg           string
+		name        string
+		setupCtx    func(taskProgress *inspectionmetadata.TaskProgressMetadata) context.Context
+		action      func(ctx context.Context)
+		want        inspectionmetadata.TaskProgressSnapshot
+		wantContext inspectionmetadata.TaskProgressSnapshot
 	}{
+		// Reports ratio and message onto the TaskProgressMetadata attached to the context.
 		{
 			name: "Report updates ratio and message on populated context",
-			setupCtx: func(tp *inspectionmetadata.TaskProgressMetadata) context.Context {
-				return WithContext(context.Background(), tp)
+			setupCtx: func(taskProgress *inspectionmetadata.TaskProgressMetadata) context.Context {
+				return WithContext(context.Background(), taskProgress)
 			},
 			action: func(ctx context.Context) {
 				Report(ctx, 0.5, "Halfway done")
 			},
-			wantRatio:         0.5,
-			wantIndeterminate: false,
-			wantMsg:           "Halfway done",
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "test-task",
+				Label:   "test-task",
+				Message: "Halfway done",
+				Ratio:   0.5,
+			},
+			wantContext: inspectionmetadata.TaskProgressSnapshot{
+				ID:      "test-task",
+				Label:   "test-task",
+				Message: "Halfway done",
+				Ratio:   0.5,
+			},
 		},
+		// Switches a previously determinate progress to indeterminate with a new message.
 		{
 			name: "ReportIndeterminate sets indeterminate flag and message",
-			setupCtx: func(tp *inspectionmetadata.TaskProgressMetadata) context.Context {
-				return WithContext(context.Background(), tp)
+			setupCtx: func(taskProgress *inspectionmetadata.TaskProgressMetadata) context.Context {
+				return WithContext(context.Background(), taskProgress)
 			},
 			action: func(ctx context.Context) {
 				Report(ctx, 0.5, "Halfway done")
 				ReportIndeterminate(ctx, "Searching resources...")
 			},
-			wantRatio:         0,
-			wantIndeterminate: true,
-			wantMsg:           "Searching resources...",
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:            "test-task",
+				Label:         "test-task",
+				Message:       "Searching resources...",
+				Indeterminate: true,
+			},
+			wantContext: inspectionmetadata.TaskProgressSnapshot{
+				ID:            "test-task",
+				Label:         "test-task",
+				Message:       "Searching resources...",
+				Indeterminate: true,
+			},
 		},
+		// Ignores updates and preserves the immutable no-op snapshot when context has no progress bound.
 		{
 			name: "FromContext and Report on empty context safely no-op without panic",
 			setupCtx: func(_ *inspectionmetadata.TaskProgressMetadata) context.Context {
 				return context.Background()
 			},
 			action: func(ctx context.Context) {
-				noop := FromContext(ctx)
-				if noop == nil {
-					t.Fatal("FromContext(empty) returned nil, want non-nil no-op instance")
-				}
 				Report(ctx, 0.8, "No panic on empty context")
 				ReportIndeterminate(ctx, "No indeterminate mutation")
-				noop.SetLabel("mutated")
-				snap := noop.Snapshot()
-				if snap.Ratio != 0 || snap.Message != "" || snap.Indeterminate || snap.Label != "noop" {
-					t.Errorf("noop.Snapshot() = %+v, want unmodified noop snapshot", snap)
-				}
+				FromContext(ctx).SetLabel("mutated")
 			},
-			wantRatio:         0,
-			wantIndeterminate: false,
-			wantMsg:           "",
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:    "test-task",
+				Label: "test-task",
+			},
+			wantContext: inspectionmetadata.TaskProgressSnapshot{
+				ID:    "noop",
+				Label: "noop",
+			},
+		},
+		// Returns the unmodified no-op metadata when WithContext is explicitly called with a nil pointer.
+		{
+			name: "WithContext with nil metadata falls back to unmodified noop metadata",
+			setupCtx: func(_ *inspectionmetadata.TaskProgressMetadata) context.Context {
+				return WithContext(context.Background(), nil)
+			},
+			action: func(ctx context.Context) {
+				Report(ctx, 0.8, "Ignored by noop")
+				ReportIndeterminate(ctx, "Ignored indeterminate")
+				FromContext(ctx).SetLabel("mutated")
+			},
+			want: inspectionmetadata.TaskProgressSnapshot{
+				ID:    "test-task",
+				Label: "test-task",
+			},
+			wantContext: inspectionmetadata.TaskProgressSnapshot{
+				ID:    "noop",
+				Label: "noop",
+			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tp := inspectionmetadata.NewTaskProgressMetadata("test-task")
-			ctx := tc.setupCtx(tp)
+			taskProgress := inspectionmetadata.NewTaskProgressMetadata("test-task")
+			ctx := tc.setupCtx(taskProgress)
+
 			tc.action(ctx)
 
-			snap := tp.Snapshot()
-			if snap.Ratio != tc.wantRatio {
-				t.Errorf("snap.Ratio = %v, want %v", snap.Ratio, tc.wantRatio)
+			if diff := cmp.Diff(tc.want, taskProgress.Snapshot()); diff != "" {
+				t.Errorf("taskProgress.Snapshot() mismatch (-want +got):\n%s", diff)
 			}
-			if snap.Indeterminate != tc.wantIndeterminate {
-				t.Errorf("snap.Indeterminate = %v, want %v", snap.Indeterminate, tc.wantIndeterminate)
+			gotContextMeta := FromContext(ctx)
+			if gotContextMeta == nil {
+				t.Fatal("FromContext() returned nil, want non-nil no-op instance")
 			}
-			if snap.Message != tc.wantMsg {
-				t.Errorf("snap.Message = %q, want %q", snap.Message, tc.wantMsg)
+			if diff := cmp.Diff(tc.wantContext, gotContextMeta.Snapshot()); diff != "" {
+				t.Errorf("FromContext(ctx).Snapshot() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
+// TestTaskInterceptor verifies progress metadata attachment, context cancellation, and task resolution across normal, error, and degraded contexts.
 func TestTaskInterceptor(t *testing.T) {
+	errTaskFailed := errors.New("task failed")
+	newReadyProgress := func() *inspectionmetadata.Progress {
+		prog := inspectionmetadata.NewProgress()
+		prog.SetTotalTaskCount(1)
+		return prog
+	}
+
+	type taskInterceptorSnapshots struct {
+		InFlightTask inspectionmetadata.TaskProgressSnapshot
+		InFlight     inspectionmetadata.ProgressSnapshot
+		After        inspectionmetadata.ProgressSnapshot
+	}
+
 	testCases := []struct {
-		name        string
-		setupCtx    func() (context.Context, *inspectionmetadata.Progress)
-		taskErr     error
-		wantTaskErr bool
+		name          string
+		setupCtx      func(t *testing.T) (context.Context, *inspectionmetadata.Progress)
+		taskResult    any
+		taskErr       error
+		wantResult    any
+		wantErr       error
+		wantSnapshots taskInterceptorSnapshots
 	}{
+		// Attaches task progress during execution, cancels taskCtx, and resolves the task on success.
 		{
 			name: "attaches progress, cancels task context on exit, and resolves task",
-			setupCtx: func() (context.Context, *inspectionmetadata.Progress) {
-				prog := inspectionmetadata.NewProgress()
-				prog.SetTotalTaskCount(1)
+			setupCtx: func(_ *testing.T) (context.Context, *inspectionmetadata.Progress) {
+				prog := newReadyProgress()
 				md := typedmap.NewTypedMap()
 				typedmap.Set(md, inspectionmetadata.ProgressMetadataKey, prog)
 				ctx := khictx.WithValue(context.Background(), inspectionmetadata.MapContextKey, md.AsReadonly())
 				return ctx, prog
 			},
+			taskResult: "ok",
+			wantResult: "ok",
+			wantSnapshots: taskInterceptorSnapshots{
+				InFlightTask: inspectionmetadata.TaskProgressSnapshot{
+					ID:      "test-task#default",
+					Label:   "Test Task",
+					Message: "in progress",
+					Ratio:   0.5,
+				},
+				InFlight: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{
+						{
+							ID:      "test-task#default",
+							Label:   "Test Task",
+							Message: "in progress",
+							Ratio:   0.5,
+						},
+					},
+				},
+				After: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "1 of 1 tasks complete",
+						Ratio:   1,
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+			},
 		},
+		// Propagates task errors while still cancelling taskCtx and resolving the task in Progress.
+		{
+			name: "propagates task error while still cancelling context and resolving task",
+			setupCtx: func(_ *testing.T) (context.Context, *inspectionmetadata.Progress) {
+				prog := newReadyProgress()
+				md := typedmap.NewTypedMap()
+				typedmap.Set(md, inspectionmetadata.ProgressMetadataKey, prog)
+				ctx := khictx.WithValue(context.Background(), inspectionmetadata.MapContextKey, md.AsReadonly())
+				return ctx, prog
+			},
+			taskResult: "partial",
+			taskErr:    errTaskFailed,
+			wantResult: "partial",
+			wantErr:    errTaskFailed,
+			wantSnapshots: taskInterceptorSnapshots{
+				InFlightTask: inspectionmetadata.TaskProgressSnapshot{
+					ID:      "test-task#default",
+					Label:   "Test Task",
+					Message: "in progress",
+					Ratio:   0.5,
+				},
+				InFlight: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{
+						{
+							ID:      "test-task#default",
+							Label:   "Test Task",
+							Message: "in progress",
+							Ratio:   0.5,
+						},
+					},
+				},
+				After: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "1 of 1 tasks complete",
+						Ratio:   1,
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+			},
+		},
+		// Runs next with a cancelable context and no-op progress when the metadata map is absent.
 		{
 			name: "executes safely when metadata map is absent from context",
-			setupCtx: func() (context.Context, *inspectionmetadata.Progress) {
-				return context.Background(), nil
+			setupCtx: func(_ *testing.T) (context.Context, *inspectionmetadata.Progress) {
+				return context.Background(), newReadyProgress()
+			},
+			taskResult: "ok",
+			wantResult: "ok",
+			wantSnapshots: taskInterceptorSnapshots{
+				InFlightTask: inspectionmetadata.TaskProgressSnapshot{
+					ID:    "noop",
+					Label: "noop",
+				},
+				InFlight: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+				After: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+			},
+		},
+		// Runs next with a cancelable context and no-op progress when ProgressMetadataKey is missing from the metadata map.
+		{
+			name: "executes safely when ProgressMetadataKey is absent from metadata map",
+			setupCtx: func(_ *testing.T) (context.Context, *inspectionmetadata.Progress) {
+				md := typedmap.NewTypedMap()
+				ctx := khictx.WithValue(context.Background(), inspectionmetadata.MapContextKey, md.AsReadonly())
+				return ctx, newReadyProgress()
+			},
+			taskResult: "ok",
+			wantResult: "ok",
+			wantSnapshots: taskInterceptorSnapshots{
+				InFlightTask: inspectionmetadata.TaskProgressSnapshot{
+					ID:    "noop",
+					Label: "noop",
+				},
+				InFlight: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+				After: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseRunning,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+			},
+		},
+		// Runs next with no-op progress when Progress has already transitioned out of RUNNING.
+		{
+			name: "executes safely when progress is already cancelled",
+			setupCtx: func(t *testing.T) (context.Context, *inspectionmetadata.Progress) {
+				t.Helper()
+				prog := newReadyProgress()
+				if err := prog.MarkCancelled(); err != nil {
+					t.Fatalf("prog.MarkCancelled() unexpected error: %v", err)
+				}
+				md := typedmap.NewTypedMap()
+				typedmap.Set(md, inspectionmetadata.ProgressMetadataKey, prog)
+				ctx := khictx.WithValue(context.Background(), inspectionmetadata.MapContextKey, md.AsReadonly())
+				return ctx, prog
+			},
+			taskResult: "ok",
+			wantResult: "ok",
+			wantSnapshots: taskInterceptorSnapshots{
+				InFlightTask: inspectionmetadata.TaskProgressSnapshot{
+					ID:    "noop",
+					Label: "noop",
+				},
+				InFlight: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseCancelled,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
+				After: inspectionmetadata.ProgressSnapshot{
+					Phase: inspectionmetadata.TaskPhaseCancelled,
+					TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+						ID:      "Total",
+						Label:   "Total",
+						Message: "0 of 1 tasks complete",
+					},
+					TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+				},
 			},
 		},
 	}
+
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, prog := tc.setupCtx()
+			ctx, prog := tc.setupCtx(t)
 			taskID := taskid.NewDefaultImplementationID[any]("test-task")
 			task := coretask.DefineConstant[any](taskID, nil, coretask.WithTitle("Test Task"))
 
 			var capturedCtx context.Context
-			_, err := TaskInterceptor(ctx, task, func(tCtx context.Context) (any, error) {
+			var gotSnapshots taskInterceptorSnapshots
+
+			gotResult, err := TaskInterceptor(ctx, task, func(tCtx context.Context) (any, error) {
 				capturedCtx = tCtx
-				_ = NewTracker(tCtx, 100)
 				Report(tCtx, 0.5, "in progress")
-				return "ok", tc.taskErr
+				gotSnapshots.InFlightTask = FromContext(tCtx).Snapshot()
+				gotSnapshots.InFlight = prog.Snapshot()
+				return tc.taskResult, tc.taskErr
 			})
-			if (err != nil) != tc.wantTaskErr {
-				t.Errorf("TaskInterceptor() error = %v, wantErr %v", err, tc.wantTaskErr)
+			gotSnapshots.After = prog.Snapshot()
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("TaskInterceptor() error = %v, want %v", err, tc.wantErr)
 			}
-			if capturedCtx.Err() == nil {
-				t.Errorf("capturedCtx.Err() = nil, want context cancelled upon task exit")
+			if gotResult != tc.wantResult {
+				t.Errorf("TaskInterceptor() result = %v, want %v", gotResult, tc.wantResult)
 			}
-			if prog != nil {
-				snap := prog.Snapshot()
-				if len(snap.TaskProgresses) != 0 {
-					t.Errorf("len(snap.TaskProgresses) = %d, want 0 after ResolveTask", len(snap.TaskProgresses))
-				}
+			if !errors.Is(capturedCtx.Err(), context.Canceled) {
+				t.Errorf("capturedCtx.Err() = %v, want %v", capturedCtx.Err(), context.Canceled)
+			}
+			if diff := cmp.Diff(tc.wantSnapshots, gotSnapshots); diff != "" {
+				t.Errorf("TaskInterceptor() snapshots mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestTaskInterceptorStopsUnfinishedTracker verifies TaskInterceptor cancels taskCtx and stops unfinished background Tracker goroutines on exit.
+func TestTaskInterceptorStopsUnfinishedTracker(t *testing.T) {
+	prog := inspectionmetadata.NewProgress()
+	prog.SetTotalTaskCount(1)
+	md := typedmap.NewTypedMap()
+	typedmap.Set(md, inspectionmetadata.ProgressMetadataKey, prog)
+	ctx := khictx.WithValue(context.Background(), inspectionmetadata.MapContextKey, md.AsReadonly())
+	task := coretask.DefineConstant[any](taskid.NewDefaultImplementationID[any]("test-task"), nil, coretask.WithTitle("Test Task"))
+
+	var capturedCtxErr error
+	var inFlightSnap inspectionmetadata.ProgressSnapshot
+	var gotResult any
+	var gotErr error
+
+	synctest.Test(t, func(t *testing.T) {
+		var capturedCtx context.Context
+		gotResult, gotErr = TaskInterceptor(ctx, task, func(tCtx context.Context) (any, error) {
+			capturedCtx = tCtx
+			tracker := NewTracker(tCtx, 100, WithUnit("logs"))
+			tracker.Inc()
+			inFlightSnap = prog.Snapshot()
+			return "ok", nil
+		})
+		synctest.Wait()
+		capturedCtxErr = capturedCtx.Err()
+	})
+
+	if gotErr != nil {
+		t.Fatalf("TaskInterceptor() unexpected error: %v", gotErr)
+	}
+	if gotResult != "ok" {
+		t.Errorf("TaskInterceptor() result = %v, want %q", gotResult, "ok")
+	}
+	if !errors.Is(capturedCtxErr, context.Canceled) {
+		t.Errorf("capturedCtx.Err() = %v, want %v", capturedCtxErr, context.Canceled)
+	}
+	wantInFlight := inspectionmetadata.ProgressSnapshot{
+		Phase: inspectionmetadata.TaskPhaseRunning,
+		TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+			ID:      "Total",
+			Label:   "Total",
+			Message: "0 of 1 tasks complete",
+		},
+		TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{
+			{
+				ID:      "test-task#default",
+				Label:   "Test Task",
+				Message: "0/100 logs",
+				Ratio:   0,
+			},
+		},
+	}
+	if diff := cmp.Diff(wantInFlight, inFlightSnap); diff != "" {
+		t.Errorf("in-flight Progress.Snapshot() mismatch (-want +got):\n%s", diff)
+	}
+	wantAfter := inspectionmetadata.ProgressSnapshot{
+		Phase: inspectionmetadata.TaskPhaseRunning,
+		TotalProgress: &inspectionmetadata.TaskProgressSnapshot{
+			ID:      "Total",
+			Label:   "Total",
+			Message: "1 of 1 tasks complete",
+			Ratio:   1,
+		},
+		TaskProgresses: []inspectionmetadata.TaskProgressSnapshot{},
+	}
+	if diff := cmp.Diff(wantAfter, prog.Snapshot()); diff != "" {
+		t.Errorf("post-exit Progress.Snapshot() mismatch (-want +got):\n%s", diff)
 	}
 }
